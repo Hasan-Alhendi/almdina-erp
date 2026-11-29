@@ -145,10 +145,11 @@ function assertAnchorStable(camera, focal, factor) {
     });
 }
 
-assert.equal(CanvasRenderer.columnCount(1220, 1100), 2);
+assert.equal(CanvasRenderer.defaultBoardColumns(6), 6);
+assert.equal(CanvasRenderer.defaultBoardColumns(8), 4);
 assert.match(controller, /metrics\.minX/);
 assert.match(controller, /lastCanvasPointerClient/);
-assert.match(page, /canvas_renderer\.js\?v=58/);
-assert.match(page, /board_editor\.css\?v=53/);
+assert.match(page, /canvas_renderer\.js\?v=60/);
+assert.match(page, /controller\.js\?v=60/);
 
 console.log("board_editor_camera_density.test.js: ok");

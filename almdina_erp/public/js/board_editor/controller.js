@@ -555,13 +555,9 @@
             }
         }
 
-        function currentLayout(viewportWidth) {
+        function currentLayout() {
             const sheets = store.snapshot().projection.sheets || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const saved = store.snapshot().viewport.columns;
-            const columns = saved || CanvasRenderer.columnCount(maxBoard, viewportWidth);
-            let layout = CanvasRenderer.sheetLayout(sheets, columns);
+            let layout = CanvasRenderer.sheetLayout(sheets);
             const session = store.snapshot().session;
             if (session) layout = CanvasRenderer.mergeSessionLayout(layout, session);
             return layout;
@@ -571,13 +567,8 @@
             if (!store) return;
             const view = store.snapshot();
             if (!view.session) return;
-            const size = stageSize();
             const sheets = view.projection.sheets || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const columns = view.viewport.columns
-                || CanvasRenderer.columnCount(maxBoard, size.width || 1);
-            const layout = CanvasRenderer.sheetLayout(sheets, columns);
+            const layout = CanvasRenderer.sheetLayout(sheets);
             const next = SessionDocument.relayoutUnmovedBoards(view.session, layout);
             // Layout-only: do not push a history command for unmoved board grid.
             store.replaceWorkingSession(next);
@@ -589,12 +580,10 @@
             if (size.width < 40 || size.height < 40) return false;
             const view = store.snapshot();
             const sheets = view.projection.sheets || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const columns = CanvasRenderer.columnCount(maxBoard, size.width);
-            const scale = CanvasRenderer.openingScale(maxBoard, columns, size.width);
-            let layout = CanvasRenderer.sheetLayout(sheets, columns);
+            let layout = CanvasRenderer.sheetLayout(sheets);
             if (view.session) layout = CanvasRenderer.mergeSessionLayout(layout, view.session);
+            const columns = layout.columns;
+            const scale = CanvasRenderer.openingScale(layout.maxBoardMm, columns, size.width);
             const camera = CanvasRenderer.frameCamera(
                 layout.fitBounds,
                 scale,
@@ -663,7 +652,7 @@
         function fitCurrentBoards() {
             if (!store) return false;
             const size = stageSize();
-            const layout = currentLayout(size.width);
+            const layout = currentLayout();
             const camera = CanvasRenderer.fitBoards(layout.fitBounds, size.width, size.height);
             if (!camera) return false;
             rememberCamera({
@@ -804,7 +793,7 @@
             const size = stageSize();
             if (size.width < 40 || size.height < 40) return;
             const view = store.snapshot().viewport;
-            const layout = currentLayout(size.width);
+            const layout = currentLayout();
             const board = layout.positions[String(sheetNo)];
             if (!board) return;
             const scale = Number(view.scale) || 1;
@@ -845,7 +834,7 @@
             }
             const size = stageSize();
             if (size.width < 40 || size.height < 40) return;
-            const layout = currentLayout(size.width);
+            const layout = currentLayout();
             const board = layout.positions[String(piece.sheet_no)];
             if (!board) {
                 revealSheet(piece.sheet_no);
@@ -1005,12 +994,8 @@
         }
 
         function ensureSession(payload, options) {
-            const size = stageSize();
             const sheets = (payload.projection && payload.projection.sheets) || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const columns = CanvasRenderer.columnCount(maxBoard, size.width || 1100);
-            const layout = CanvasRenderer.sheetLayout(sheets, columns);
+            const layout = CanvasRenderer.sheetLayout(sheets);
             let session = SessionDocument.buildFromProjection(payload.projection, layout);
             const draft = payload.editor_draft || {};
             const applySaved = !options || options.applySavedDraft !== false;
@@ -1021,6 +1006,12 @@
                     session = applied.session;
                 }
             }
+            // Default board packing is presentation policy (print-style rows).
+            // Snap unmoved boards to the current grid after draft apply so old
+            // 1/2-column draft origins do not freeze the editor layout. Keep
+            // user_moved boards untouched; baseline fingerprint is taken after
+            // this snap so open alone does not mark the session dirty.
+            session = SessionDocument.relayoutUnmovedBoards(session, layout);
             const history = History.create(session);
             store.attachSession(history.get(), history);
             store.noteDraftBaseline({

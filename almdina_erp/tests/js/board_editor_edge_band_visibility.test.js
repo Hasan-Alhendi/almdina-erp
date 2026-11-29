@@ -443,10 +443,10 @@ const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/boar
 const arCsv = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 const storeSource = fs.readFileSync(path.join(root, "public/js/board_editor/store.js"), "utf8");
 assert.match(page, /store\.js\?v=25/);
-assert.match(page, /canvas_renderer\.js\?v=59/);
+assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /sidebar_renderer\.js\?v=22/);
 assert.match(page, /right_sidebar_renderer\.js\?v=5/);
-assert.match(page, /controller\.js\?v=59/);
+assert.match(page, /controller\.js\?v=60/);
 assert.match(page, /board_editor\.css\?v=55/);
 assert.match(storeSource, /showEdgeBands:\s*false/);
 assert.match(storeSource, /pieceEdgeBandOverrides/);

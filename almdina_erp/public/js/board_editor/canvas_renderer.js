@@ -562,7 +562,38 @@
         };
     }
 
+    function printStyleRowSizes(count) {
+        // Same row packing as cutting-plan print (`printRowSizes`), kept local so
+        // the editor does not couple to the print document builder.
+        if (count <= 0) return [];
+        if (count <= 6) return [count];
+        if (count === 7) return [4, 3];
+        if (count === 8) return [4, 4];
+        if (count === 9) return [5, 4];
+        return [5, Math.max(0, count - 5)].filter(Boolean);
+    }
+
+    function editorBoardRowSizes(totalCount) {
+        const total = Math.max(0, Math.floor(Number(totalCount) || 0));
+        if (!total) return [];
+        const rows = [];
+        let remaining = total;
+        while (remaining > 0) {
+            const chunk = Math.min(10, remaining);
+            rows.push(...printStyleRowSizes(chunk));
+            remaining -= chunk;
+        }
+        return rows;
+    }
+
+    function defaultBoardColumns(sheetCount) {
+        const rows = editorBoardRowSizes(sheetCount);
+        return rows.length ? Math.max(...rows) : 1;
+    }
+
     function columnCount(maxBoardMm, viewportWidth) {
+        // Legacy viewport heuristic kept for older call sites/tests. Default
+        // board arrangement uses defaultBoardColumns(sheetCount) instead.
         const width = Number(viewportWidth) || 0;
         const boardMm = Math.max(1, Number(maxBoardMm) || 1);
         if (width < 40) return 2;
@@ -859,8 +890,8 @@
     function openingScale(maxBoardMm, columns, viewportWidth) {
         const width = Math.max(1, Number(viewportWidth) || 0);
         const boardMm = Math.max(1, Number(maxBoardMm) || 1);
-        const cols = columns === 1 ? 1 : 2;
-        const gridMm = boardMm * cols + BOARD_GAP_MM * (cols - 1);
+        const cols = Math.max(1, Number(columns) || 1);
+        const gridMm = boardMm * cols + BOARD_GAP_MM * Math.max(0, cols - 1);
         let scale = (width * GRID_WIDTH_RATIO) / gridMm;
         if (boardMm * scale > BOARD_SCREEN_MAX_PX) scale = BOARD_SCREEN_MAX_PX / boardMm;
         return scale * OPENING_SCALE_FACTOR;
@@ -936,59 +967,62 @@
         };
     }
 
-    function sheetLayout(sheets, columns) {
+    function sheetLayout(sheets) {
         // Editor display positions only. Piece coordinates stay in usable-sheet
         // millimetres and are translated by origin + applied trim.
+        // Default arrangement mirrors cutting-plan print row packing (not A4
+        // page sizing). Viewport width must not reshuffle row membership.
         const list = sheets || [];
-        const cols = columns === 1 ? 1 : 2;
         const sizes = list.map((sheet) => sheetSize(sheet));
+        const rowSizes = editorBoardRowSizes(list.length);
+        const cols = rowSizes.length ? Math.max(...rowSizes) : 1;
         let maxWidth = 1;
         sizes.forEach((size) => {
             maxWidth = Math.max(maxWidth, size.widthMm);
         });
-        const stride = maxWidth + BOARD_GAP_MM;
-        const rowCount = Math.max(1, Math.ceil(list.length / cols) || 1);
-        const rowHeightMm = [];
-        for (let row = 0; row < rowCount; row += 1) {
-            let height = 1;
-            for (let col = 0; col < cols; col += 1) {
-                const size = sizes[row * cols + col];
-                if (size) height = Math.max(height, size.heightMm);
-            }
-            rowHeightMm.push(height);
-        }
-        const rowOriginY = (row) => {
-            let y = 0;
-            for (let index = 0; index < row; index += 1) {
-                y += BOARD_TITLE_MM + rowHeightMm[index] + BOARD_GAP_MM;
-            }
-            return y;
-        };
+
         const positions = {};
-        list.forEach((sheet, index) => {
-            const size = sizes[index];
-            const row = Math.floor(index / cols);
-            const top = rowOriginY(row);
-            positions[String(sheet.sheet_no)] = {
-                originX: (index % cols) * stride,
-                originY: top + BOARD_TITLE_MM,
-                titleY: top + 26,
-                widthMm: size.widthMm,
-                heightMm: size.heightMm,
-                trimX: size.trimX,
-                trimY: size.trimY,
-                sheetNo: sheet.sheet_no,
-            };
+        let cursor = 0;
+        let top = 0;
+        let gridWidth = 1;
+        rowSizes.forEach((rowCount) => {
+            const rowItems = [];
+            for (let offset = 0; offset < rowCount; offset += 1) {
+                const index = cursor + offset;
+                if (index >= list.length) break;
+                rowItems.push({ sheet: list[index], size: sizes[index] });
+            }
+            let rowHeight = 1;
+            rowItems.forEach((item) => {
+                rowHeight = Math.max(rowHeight, item.size.heightMm);
+            });
+            let x = 0;
+            rowItems.forEach((item, itemIndex) => {
+                positions[String(item.sheet.sheet_no)] = {
+                    originX: x,
+                    originY: top + BOARD_TITLE_MM,
+                    titleY: top + 26,
+                    widthMm: item.size.widthMm,
+                    heightMm: item.size.heightMm,
+                    trimX: item.size.trimX,
+                    trimY: item.size.trimY,
+                    sheetNo: item.sheet.sheet_no,
+                };
+                x += item.size.widthMm;
+                if (itemIndex < rowItems.length - 1) x += BOARD_GAP_MM;
+            });
+            if (rowItems.length) {
+                gridWidth = Math.max(gridWidth, x);
+            }
+            top += BOARD_TITLE_MM + rowHeight + BOARD_GAP_MM;
+            cursor += rowCount;
         });
-        const occupied = Math.min(cols, Math.max(list.length, 1));
-        const gridWidth = occupied * maxWidth + Math.max(0, occupied - 1) * BOARD_GAP_MM;
-        const gridHeight = list.length
-            ? rowOriginY(rowCount - 1) + BOARD_TITLE_MM + rowHeightMm[rowCount - 1]
-            : 1;
+        const gridHeight = list.length ? Math.max(1, top - BOARD_GAP_MM) : 1;
         const fitBounds = { x: 0, y: 0, width: Math.max(gridWidth, 1), height: Math.max(gridHeight, 1) };
         return {
             positions,
             columns: cols,
+            rowSizes,
             maxBoardMm: maxWidth,
             fitBounds,
             staging: {
@@ -1959,13 +1993,9 @@
             (previousStage && previousStage.clientHeight) || host.clientHeight || 480,
             1
         );
-        const boardWidths = sheets.map((sheet) => sheetSize(sheet).widthMm);
-        const columns = storeView.viewport.columns || columnCount(
-            boardWidths.length ? Math.max(...boardWidths) : 1,
-            stageW
-        );
-        let layout = sheetLayout(sheets, columns);
+        let layout = sheetLayout(sheets);
         layout = mergeSessionLayout(layout, session);
+        const columns = layout.columns;
         let scale = Number(storeView.viewport.scale) || 0;
         if (!storeView.viewport.opened && !storeView.viewport.userAdjusted) {
             scale = openingScale(layout.maxBoardMm, columns, stageW);
@@ -3896,6 +3926,8 @@
         frameCamera,
         contentFrame,
         columnCount,
+        defaultBoardColumns,
+        editorBoardRowSizes,
         openingScale,
         shouldZoomWheel,
         normalizedWheelPixels,

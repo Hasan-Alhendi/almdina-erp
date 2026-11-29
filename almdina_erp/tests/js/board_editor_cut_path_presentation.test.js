@@ -267,7 +267,7 @@ store.setViewport({
 
 const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/board_editor.js"), "utf8");
 assert.match(page, /store\.js\?v=25/);
-assert.match(page, /canvas_renderer\.js\?v=59/);
+assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /sidebar_renderer\.js\?v=22/);
 
 console.log("board editor CUT_PATH presentation hide passed");
