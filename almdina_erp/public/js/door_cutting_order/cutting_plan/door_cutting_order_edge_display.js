@@ -53,11 +53,15 @@
         return override || String(defaultType || "").trim();
     }
 
+    function sideHasExplicitSource(piece, side) {
+        if (!piece || !EDGE_SIDE_OVERRIDE[side]) return false;
+        return String(piece[EDGE_SIDE_OVERRIDE[side]] || "").trim() !== "";
+    }
+
     function sideIsCustom(piece, side, defaultType) {
-        return edgeTypeIsNonDefault(
-            effectiveSideEdgeType(piece, side, defaultType),
-            defaultType
-        );
+        // Visual custom/default styling is source-based, not value-based:
+        // any non-empty override means the side was explicitly assigned.
+        return sideHasExplicitSource(piece, side);
     }
 
     function breakIsCustom(piece, defaultType) {
@@ -241,6 +245,7 @@
         edgeTypeIsNonDefault,
         effectiveSideEdgeType,
         sideIsCustom,
+        sideHasExplicitSource,
         breakIsCustom,
         mapSemanticSidesToDisplay,
         pieceEdgeFlags,
