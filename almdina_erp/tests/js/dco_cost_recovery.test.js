@@ -181,9 +181,7 @@ assert.equal(settingsDraft.draft.cutting_cost_per_board_usd, 4, "C04");
 
 const clippedDoor = piece("CLIP-1", { piece_type: "Clipped Corner" });
 prices.stagePendingPrice(clippedDoor, "clipped", "7");
-const clipped = draftFrom({}, Cost.manualPricesFromPieces([clippedDoor]), [], [clippedDoor]);
-assert.equal(clipped.manual_prices[0].kind, "clipped", "C05");
-assert.equal(clipped.manual_prices[0].raw_value, "7", "C05");
+assert.equal(Cost.manualPricesFromPieces([clippedDoor]).length, 0, "C05 no new clipped capture");
 
 const offcut = draftFrom({ offcut_price_usd: 9 }, [], [
     { piece_instance_id: "INST-1", business_state: "FACTORY_FACTORY" },
@@ -351,9 +349,9 @@ const limitedDraft = draftFrom(
 );
 const limited = Cost.applyPlan(limitedDraft, {
     edit_cost_settings: true,
-    edit_clipped_price: false,
+    edit_clipped_price: true,
     edit_offcut_classification: false,
-    official: officialFor(limitedDraft, [door, clippedDoor]),
+    official: officialFor(limitedDraft, [door]),
 });
 assert.equal(limited.blocked, false, "C30");
 assert.equal(JSON.stringify(limited.prices.map((row) => row.kind)), JSON.stringify(["special"]), "C30");
@@ -443,7 +441,7 @@ const markup = checkpoint.costDiscoveryHtml({
     captured_at: "2026-11-29T10:00:00.000Z",
     door_count: 2,
     special_count: 2,
-    clipped_count: 0,
+    has_unsupported_inputs: true,
     offcut_count: 1,
     conflict: true,
 }, "DCO-1");
@@ -451,6 +449,8 @@ assert.equal(markup.includes("Restore cost edits") || markup.includes("Review co
 assert.equal(markup.includes('data-cost-recovery-action="continue"'), true, "C11");
 assert.equal(markup.includes('data-cost-recovery-action="delete"'), true, "C12");
 assert.equal(markup.includes('data-cost-recovery-action="dismiss"'), false, "C11");
+assert.equal(markup.includes("Edited clipped-corner prices"), false, "C05");
+assert.equal(markup.includes("Some inputs are no longer supported and will remain in the local draft."), true);
 const checkpointSource = fs.readFileSync(path.resolve(
     __dirname,
     "../../public/js/door_cutting_order/recovery/presentation/door_cutting_order_cost_checkpoint.js"

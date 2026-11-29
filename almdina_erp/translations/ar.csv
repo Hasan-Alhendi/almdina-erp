@@ -4492,7 +4492,7 @@ Restore cost edits,استعادة تعديلات التكلفة
 Local cost draft,مسودة تكلفة محلية
 Doors with edited prices,الدرف التي عُدّلت أسعارها
 Edited special prices,الأسعار الخاصة المعدلة
-Edited clipped-corner prices,أسعار قص الزوايا المعدلة
+Some inputs are no longer supported and will remain in the local draft.,بعض المدخلات لم تعد مدعومة وستبقى في المسودة المحلية.
 Edited offcut inputs,مدخلات الفضلة المعدلة
 The server cost changed after this draft was saved. It will not be applied automatically.,تغيرت التكلفة الرسمية بعد حفظ هذه المسودة. لن تُطبَّق تلقائيًا.
 "This local cost draft is not saved officially. Allowed inputs will be restored after the current cost is verified, and you must press Save to persist them.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد المدخلات المسموحة بعد التحقق من التكلفة الحالية، ويجب الضغط على حفظ لتثبيتها.

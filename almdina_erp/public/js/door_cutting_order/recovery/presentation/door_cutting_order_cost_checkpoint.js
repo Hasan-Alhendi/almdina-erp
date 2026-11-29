@@ -9,6 +9,8 @@
     const dialogs = new WeakMap();
     const applying = new WeakMap();
     const DISCOVERY_CLEANUP_EFFECT = "cost-recovery-discovery";
+    const CHECKPOINT_EFFECT = "cost-recovery-checkpoint";
+    const SESSION_EFFECT = "cost-recovery-session";
 
     function translate(message, replacements) {
         const locale = window.AlmdinaLocale;
@@ -154,10 +156,22 @@
         const context = documentContext();
         const run = () => { flush(frm, state); };
         if (context && typeof context.scheduleFrame === "function") {
-            context.scheduleFrame(frm, "cost-recovery-checkpoint", run);
+            context.scheduleFrame(frm, CHECKPOINT_EFFECT, run);
             return;
         }
         Promise.resolve().then(run);
+    }
+
+    function endSession(frm, state = currentState(frm)) {
+        if (!state || costStates.get(frm) !== state) return false;
+        costStates.delete(frm);
+        const context = documentContext();
+        context?.cancelEffect?.(frm, CHECKPOINT_EFFECT);
+        context?.cancelEffect?.(frm, SESSION_EFFECT);
+        state.session.dispose();
+        state.retained = null;
+        state.lastParts = null;
+        return true;
     }
 
     function liveInputs(frm, state) {
@@ -285,11 +299,12 @@
                 dirtyScope: "COST",
                 capture: async () => {
                     const captured = await captureProjection(frm, state);
-                    state.lastParts = captured.parts;
+                    if (currentState(frm) === state) state.lastParts = captured.parts;
                     return { payload: captured.payload, asset_refs: captured.asset_refs };
                 },
                 onStateChange: (snapshot) => {
-                    if (snapshot.state === factory.STATES.ERROR && typeof frappe.show_alert === "function") {
+                    if (currentState(frm) === state && snapshot.state === factory.STATES.ERROR
+                        && typeof frappe.show_alert === "function") {
                         frappe.show_alert({
                             message: translate("Could not save the local recovery copy. Keep this page open until the draft is resolved."),
                             indicator: "red",
@@ -301,12 +316,11 @@
             console.debug("DCO cost recovery session is unavailable", error);
             return null;
         }
+        endSession(frm, costStates.get(frm));
         costStates.set(frm, state);
         if (typeof context.registerCleanup === "function") {
-            context.registerCleanup(frm, "cost-recovery-session", () => {
-                if (costStates.get(frm) !== state || state.departureFlush) return;
-                state.session.dispose();
-                costStates.delete(frm);
+            context.registerCleanup(frm, SESSION_EFFECT, () => {
+                if (!state.departureFlush) endSession(frm, state);
             });
         }
         return state;
@@ -317,7 +331,8 @@
         const recovery = app();
         if (!recovery || !viewCosts(frm)) return false;
         let state = currentState(frm);
-        const inputs = liveInputs(frm, state);
+        if (state?.deleting) return false;
+        const inputs = liveInputs(frm, null);
         if (!recovery.hasInputs(inputs)) return false;
         state = state || createCostState(frm, null);
         if (!state) return false;
@@ -344,31 +359,63 @@
     }
 
     function flush(frm, state = currentState(frm)) {
-        if (!state) return Promise.resolve({ ok: true, value: null });
-        return state.session.flush().catch((error) => ({
+        if (!state || state !== currentState(frm)) return Promise.resolve({ ok: true, value: null });
+        if (state.flushing) return state.flushing;
+        if (state.deleting) return Promise.resolve({ ok: false, error: { code: "delete_in_progress" } });
+        state.flushing = state.session.flush().catch((error) => ({
             ok: false,
             error: { code: String(error && error.code || "storage_failure"), message: String(error && error.message || error) },
-        }));
+        })).finally(() => { state.flushing = null; });
+        return state.flushing;
+    }
+
+    async function deleteDisplayedDraft(frm, discovery, record, ownsDiscovery) {
+        const identity = { ...discovery.identity, draft_id: record.draft_id };
+        const current = currentState(frm);
+        const sessionIdentity = current?.session.identity();
+        const state = sessionIdentity
+            && current.session.snapshot().target_name === identity.target_name
+            && ["site", "user", "target_doctype", "draft_id"]
+                .every(key => sessionIdentity[key] === identity[key])
+            ? current : null;
+        // Pause new flushes while the repository compares the displayed revision.
+        if (state) state.deleting = true;
+        try {
+            if (state?.flushing) await state.flushing;
+            if (!ownsDiscovery()) return null;
+            const result = await repository().delete(
+                identity, record.recovery_revision, record.official_save_attempted_at || null
+            );
+            if (result?.ok && result.value === true && state) endSession(frm, state);
+            return result;
+        } finally {
+            if (state) state.deleting = false;
+        }
     }
 
     async function protect(frm) {
         const recovery = app();
         const existing = currentState(frm);
+        // The route owner already flushed and reports failures when suspending.
+        if (existing?.departureFlush) return { ok: true };
         const dirty = existing && existing.session.snapshot().recovery_revision !== existing.session.snapshot().saved_revision;
-        if (!recovery.hasInputs(liveInputs(frm, existing)) && !dirty) return { ok: true, empty: true };
-        noteInputs(frm);
-        const result = await flush(frm);
-        const snapshot = currentState(frm) && currentState(frm).session.snapshot();
-        return { ok: recovery.localSaveConfirmed(snapshot), result };
+        const hasLiveInputs = recovery.hasInputs(liveInputs(frm, null));
+        if (!hasLiveInputs && !dirty) return { ok: true, empty: true };
+        if (hasLiveInputs && !noteInputs(frm)) return { ok: false };
+        const state = currentState(frm);
+        const result = await flush(frm, state);
+        return {
+            ok: result.ok === true && state === currentState(frm)
+                && recovery.localSaveConfirmed(state?.session.snapshot()),
+            result,
+        };
     }
 
     function permissionsFor(frm) {
         const costEdit = window.AlmdinaCostEditSessionUX;
-        const clipped = can(frm, "edit_special_price") || can(frm, "approve_special_price");
         return {
             view_costs: viewCosts(frm),
             edit_cost_settings: Boolean(costEdit && costEdit.canEditCostSettings && costEdit.canEditCostSettings(frm)),
-            edit_clipped_price: clipped,
             edit_offcut_classification: can(frm, "set_offcut_execution_owner"),
         };
     }
@@ -423,8 +470,10 @@
                 <div><strong>${escapeHtml(translate("Last local save"))}:</strong> <bdi>${escapeHtml(userTimestamp(summary.captured_at))}</bdi></div>
                 <div><strong>${escapeHtml(translate("Doors with edited prices"))}:</strong> ${summary.door_count}</div>
                 <div><strong>${escapeHtml(translate("Edited special prices"))}:</strong> ${summary.special_count}</div>
-                <div><strong>${escapeHtml(translate("Edited clipped-corner prices"))}:</strong> ${summary.clipped_count}</div>
                 <div><strong>${escapeHtml(translate("Edited offcut inputs"))}:</strong> ${summary.offcut_count}</div>
+                ${summary.has_unsupported_inputs
+                    ? `<div class="text-warning">${escapeHtml(translate("Some inputs are no longer supported and will remain in the local draft."))}</div>`
+                    : ""}
                 ${summary.conflict
                     ? `<div class="text-warning">${escapeHtml(translate("The server cost changed after this draft was saved. It will not be applied automatically."))}</div>`
                     : ""}
@@ -624,10 +673,7 @@
                     if (!ownsDiscovery()) return;
                     let result;
                     try {
-                        result = await repository().delete({
-                            ...discovery.identity,
-                            draft_id: record.draft_id,
-                        }, record.recovery_revision, record.official_save_attempted_at || null);
+                        result = await deleteDisplayedDraft(frm, discovery, record, ownsDiscovery);
                     } catch (error) {
                         if (!ownsDiscovery()) return;
                         releaseAction();
@@ -635,7 +681,7 @@
                         return;
                     }
                     if (!ownsDiscovery()) return;
-                    if (!result || result.ok !== true) {
+                    if (!result?.ok || result.value !== true) {
                         releaseAction();
                         frappe.msgprint(translate("Could not save the local recovery copy. Keep this page open until the draft is resolved."));
                         return;
@@ -802,7 +848,12 @@
         if (discovery) releaseDiscovery(frm, discovery);
         const state = currentState(frm);
         if (!state) return { ok: true, value: null };
-        const result = await flush(frm, state);
+        state.departureFlush = flush(frm, state);
+        const result = await state.departureFlush;
+        if (currentState(frm) !== state) {
+            endSession(frm, state);
+            return result;
+        }
         const confirmed = app().localSaveConfirmed(state.session.snapshot());
         if (!result || result.ok !== true || !confirmed && state.session.snapshot().state === "ERROR") {
             frappe.show_alert?.({
@@ -819,8 +870,7 @@
                 : null;
             if (store && store.snapshot && store.snapshot().editing) store.cancelEdit();
         }
-        state.session.dispose();
-        if (costStates.get(frm) === state) costStates.delete(frm);
+        endSession(frm, state);
         return result || { ok: false };
     }
 
@@ -832,7 +882,7 @@
             snapshot
             && Number(snapshot.recovery_revision || 0) !== Number(snapshot.saved_revision || 0)
         );
-        if (!recovery.hasInputs(liveInputs(frm, existing)) && !dirty) {
+        if (!recovery.hasInputs(liveInputs(frm, null)) && !dirty) {
             return { ok: true, empty: true, revision: null, parts: null };
         }
         const state = existing || createCostState(frm, null);
@@ -877,8 +927,7 @@
                 null
             );
             if (!removed || removed.ok !== true) return { action: "retain" };
-            state.session.dispose();
-            if (costStates.get(frm) === state) costStates.delete(frm);
+            endSession(frm, state);
             return decision;
         }
         if (!remaining) return { action: decision.action || "retain" };
@@ -927,6 +976,7 @@
         suspend,
         flush,
         protect,
+        endSession,
         prepareOfficialSave,
         finishOfficialSave,
         notifyOffline,

@@ -125,7 +125,22 @@ unchanged. Older COST records that contain only the two settings fields stay
 readable. Cost discovery, conflict review, and restore are a COST-scoped use of
 the same repository and checkpoint session; they do not merge a DCO or PLAN
 draft. Official cost cleanup deletes a revision only after every input in that
-revision has a proven save result. The standalone Special Shape workspace does
+revision has a proven save result. Cost Cancel flushes live inputs before leaving
+edit mode and releases the in-memory checkpoint session while keeping the local
+record. If the flush fails, discarding the live inputs requires confirmation.
+Re-entry discovers the record again. Confirmed local deletion uses the displayed
+CAS fences and releases only the matching checkpoint session. If a matching
+session is still active, deletion waits for its current write to settle and
+pauses new writes during the comparison. The next captured edit uses a new
+draft ID after deletion.
+
+New COST checkpoints capture special-door prices only. Older clipped-corner price
+entries remain readable and are retained as unsupported data. They are neither
+applied during restore nor removed by proof of an ordinary Cost Save. Recovery
+shows a generic retention notice and the existing explicit deletion still
+applies to the whole draft.
+
+The standalone Special Shape workspace does
 not read the DCO local store. Its projection and asset repository remain seams.
 
 Unsaved piece identities use recovery-local UUIDs held outside the DocType. Existing

@@ -211,7 +211,10 @@ offcut_assignments[]: piece_instance_id, business_state
 
 Records written before manual prices and offcut rows existed remain valid:
 missing optional sections mean those inputs were not captured. A price-only edit
-is recoverable without a dirty board-rate draft. Capture and restore require the
+is recoverable without a dirty board-rate draft. Only `kind=special` is newly
+captured or restored. The reader accepts legacy `kind=clipped` entries and
+preserves them through subsequent checkpoint writes to the same draft.
+Capture and restore require the
 current `view_costs` capability and the specific edit capability for each input.
 A fresh Cost workspace load must still resolve the same plan, settings hash,
 piece identity, and pricing basis before draft hydration. Recovery must not copy

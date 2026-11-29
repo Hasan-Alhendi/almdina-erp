@@ -492,14 +492,26 @@
         if (!sessionIsCurrent(frm, sessionContext)) return false;
         if (!isEditing(frm)) return false;
         const token = captureDocument(frm);
+        const isCurrent = () => documentStillCurrent(frm, token) && sessionIsCurrent(frm, sessionContext);
         const store = storeFor(frm);
-        const costRecovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
-        if (costRecovery && typeof costRecovery.protect === "function") {
+        const costRecovery = costRecoveryCheckpoint();
+        if (!sessionContext?.rollbackStart && typeof costRecovery?.protect === "function") {
             const protectedCopy = await costRecovery.protect(frm);
-            if (!protectedCopy.ok && typeof costRecovery.notifyOffline === "function") {
-                costRecovery.notifyOffline(frm, false);
+            if (!isCurrent()) return false;
+            if (!protectedCopy.ok) {
+                const discard = await new Promise(resolve => {
+                    if (typeof frappe.confirm !== "function") return resolve(false);
+                    frappe.confirm(
+                        translate("The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?"),
+                        () => resolve(true),
+                        () => resolve(false)
+                    );
+                });
+                if (!discard || !isCurrent()) return false;
             }
         }
+        costRecovery?.endSession?.(frm);
+        window.AlmdinaCostOffcutAssignmentUX?.clearPending?.(frm);
         if (store) store.cancelEdit();
         unmountDraftControls(frm);
 

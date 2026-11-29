@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -37,7 +38,7 @@ function record(id = "cost-draft-1") {
     };
 }
 
-function createHarness() {
+function createHarness(integrated = false) {
     let activeTab = "cost_tab";
     let currentForm = null;
     let site = "erp.example.test";
@@ -58,6 +59,9 @@ function createHarness() {
     const messages = [];
     const alerts = [];
     const confirms = [];
+    const officialSaves = [];
+    let language = "en";
+    const frames = new Map();
     const metrics = {
         backdropCount: 0,
         cancelCalls: 0,
@@ -159,6 +163,7 @@ function createHarness() {
             const state = {
                 recovery_revision: Number(options.recoveryRevision || 0),
                 saved_revision: Number(options.savedRevision || 0),
+                target_name: options.targetName,
                 state: "CLEAN",
             };
             sessionStates.push(state);
@@ -190,14 +195,22 @@ function createHarness() {
         },
     };
 
+    const settings = { board_rate_usd: 20, cutting_cost_per_board_usd: 3, offcut_price_usd: 5 };
     const storeState = {
-        baseline: { board_rate_usd: 20, offcut_price_usd: 5 },
-        data: { cutting_plan: "PLAN-1", order: { board_rate_usd: 20, offcut_price_usd: 5 } },
-        draft: { board_rate_usd: 20, offcut_price_usd: 5 },
+        status: "ready",
+        baseline: settings,
+        data: { can_edit_cost_settings: true, cutting_plan: "PLAN-1", order: settings },
+        draft: { ...settings },
         dirty: false,
         editing: false,
     };
     const store = {
+        beginEdit() { storeState.editing = true; return true; },
+        replaceDraft(draft) {
+            storeState.draft = { ...draft };
+            storeState.dirty = JSON.stringify(draft) !== JSON.stringify(storeState.baseline);
+        },
+        commit() { return this.cancelEdit(); },
         patchDraft(settings) {
             metrics.patchCalls += 1;
             Object.assign(storeState.draft, settings);
@@ -206,7 +219,12 @@ function createHarness() {
             return true;
         },
         snapshot() { return { ...storeState, draft: { ...storeState.draft } }; },
-        cancelEdit() { storeState.editing = false; return true; },
+        cancelEdit() {
+            storeState.editing = false;
+            storeState.dirty = false;
+            storeState.draft = { ...storeState.baseline };
+            return true;
+        },
     };
 
     const coordinatorState = { activeKind: null, phase: "idle", sessionGeneration: 0, token: null };
@@ -274,9 +292,14 @@ function createHarness() {
             return true;
         },
         scheduleFrame(_frm, _key, callback) {
+            if (integrated) {
+                frames.set(_key, callback);
+                return 1;
+            }
             Promise.resolve().then(callback);
             return 1;
         },
+        cancelEffect(_frm, key) { frames.delete(key); },
     };
 
     const CostRecoveryError = class CostRecoveryError extends Error {
@@ -406,7 +429,7 @@ function createHarness() {
         msgprint(message) { messages.push(message); },
         session: { user },
         show_alert(message) { alerts.push(message); },
-        ui: { Dialog },
+        ui: { Dialog, form: { on() {} } },
         utils: { escape_html: (value) => String(value ?? "") },
     };
     fakeWindow.frappe = frappe;
@@ -432,6 +455,7 @@ function createHarness() {
         Number,
         Object,
         Promise,
+        structuredClone,
         Set,
         String,
         WeakMap,
@@ -439,6 +463,102 @@ function createHarness() {
     });
     vm.runInContext(source, sandbox, { filename: "door_cutting_order_cost_checkpoint.js" });
     checkpoint = fakeWindow.AlmdinaDcoRecovery.CostCheckpoint;
+
+    let integratedRepo;
+    let failTransaction = null;
+    let holdWrite = null;
+    if (integrated) {
+        const recovery = fakeWindow.AlmdinaDcoRecovery;
+        for (const name of ["Projection", "CheckpointSession", "CostRecovery"]) delete recovery[name];
+        delete fakeWindow.AlmdinaOrderMutationImpactPolicy;
+        delete fakeWindow.AlmdinaDcoEditSessionCoordinator;
+        const load = (file) => vm.runInContext(
+            fs.readFileSync(path.resolve(__dirname, "../../public/js/door_cutting_order", file), "utf8"),
+            sandbox, { filename: path.basename(file) }
+        );
+        [
+            "recovery/application/door_cutting_order_recovery_projection.js",
+            "recovery/application/door_cutting_order_checkpoint_session.js",
+            "recovery/application/door_cutting_order_cost_recovery.js",
+            "recovery/infrastructure/door_cutting_order_recovery_indexeddb.js",
+            "recovery/infrastructure/door_cutting_order_local_draft_repository.js",
+            "order_entry/door_cutting_order_mutation_impact_policy.js",
+            "core/door_cutting_order_edit_session_coordinator.js",
+        ].forEach(load);
+        const buckets = new Map();
+        const gateway = {
+            randomUUID: crypto.randomUUID,
+            async sha256(value) { return crypto.createHash("sha256").update(value).digest("hex"); },
+            async transaction(names, mode, operation) {
+                if (mode === "readwrite" && holdWrite) {
+                    const hold = holdWrite;
+                    holdWrite = null;
+                    hold.started.resolve();
+                    await hold.resume.promise;
+                }
+                if (mode === "readwrite" && failTransaction) {
+                    throw Object.assign(new Error("Injected local storage failure"), { code: failTransaction });
+                }
+                const stores = Object.fromEntries(names.map(name => {
+                    if (!buckets.has(name)) buckets.set(name, new Map());
+                    const rows = buckets.get(name);
+                    return [name, {
+                        get: key => rows.get(key),
+                        put: row => rows.set(row.storage_key, row),
+                        delete: key => rows.delete(key),
+                        index: index => ({
+                            getAll: value => [...rows.values()].filter(row => row[index] === value),
+                            getAllKeys: value => [...rows.values()].filter(row => row[index] === value)
+                                .map(row => row.storage_key),
+                        }),
+                    }];
+                }));
+                return operation(stores, async value => value);
+            },
+        };
+        integratedRepo = recovery.LocalDraftRepository.create({ gateway });
+        recovery.LocalCheckpoint.repository = () => integratedRepo;
+        const catalog = fs.readFileSync(path.resolve(__dirname, "../../translations/ar.csv"), "utf8");
+        fakeWindow.AlmdinaLocale = {
+            translate: message => language === "ar"
+                ? catalog.split("\n").find(line => line.startsWith(message + ","))?.slice(message.length + 1)
+                    || message
+                : message,
+            direction: () => language === "ar" ? "rtl" : "ltr",
+        };
+        fakeWindow.AlmdinaCostWorkspaceState.settings = () => storeState.data.order;
+        const priceOwner = fakeWindow.AlmdinaCostPermissionsUX;
+        priceOwner.restorePendingPrices = (frm, prices) => {
+            for (const price of prices) stagePrice(frm, price.raw_value, price.kind);
+        };
+        priceOwner.discardPendingPriceEdits = async (frm) => {
+            for (const piece of frm.doc.pieces) {
+                delete piece.__almdina_pending_price_edit;
+                delete piece.__almdina_pending_price_raw;
+            }
+        };
+        priceOwner.clearPendingSpecialPrices = priceOwner.discardPendingPriceEdits;
+        priceOwner.pendingSpecialPrices = (frm) => frm.doc.pieces
+            .filter(row => row.__almdina_pending_price_edit === "special")
+            .map(row => ({ piece_name: row.name, unit_price_usd: Number(row.__almdina_pending_price_raw) }));
+        fakeWindow.AlmdinaCostWorkspaceAPI = {
+            async saveWorkspace(name, changes) {
+                officialSaves.push({ name, changes });
+                return {
+                    order: settings,
+                    saved_special_piece_names: changes.special_prices.map(row => row.piece_name),
+                };
+            },
+        };
+        let offcutDraft = [];
+        Object.assign(fakeWindow.AlmdinaCostOffcutAssignmentUX, {
+            pendingAssignments: () => offcutDraft,
+            restorePending(_frm, rows) { offcutDraft = rows; },
+            clearPending() { offcutDraft = []; },
+        });
+        delete fakeWindow.AlmdinaCostEditSessionUX;
+        load("costing/door_cutting_order_cost_edit_session_ux.js");
+    }
 
     function makeForm(name = "DCO-1") {
         const frm = {
@@ -486,7 +606,263 @@ function createHarness() {
         setUser(value) { user = value; },
         setViewCosts(value) { viewCosts = value; },
         storeState,
+        frames,
+        officialSaves,
+        integratedRepo,
+        edit: fakeWindow.AlmdinaCostEditSessionUX,
+        recovery: fakeWindow.AlmdinaDcoRecovery,
+        failWrites(code) { failTransaction = code; },
+        holdNextWrite() {
+            holdWrite = { started: deferred(), resume: deferred() };
+            return holdWrite;
+        },
+        setLanguage(value) { language = value; },
+        offcut: fakeWindow.AlmdinaCostOffcutAssignmentUX,
     };
+}
+
+function stagePrice(frm, value, kind = "special") {
+    const piece = frm.doc.pieces[0];
+    piece.__almdina_pending_price_edit = kind;
+    piece.__almdina_pending_price_raw = value;
+}
+
+async function costRecords(harness, frm) {
+    const identity = harness.recovery.LocalCheckpoint.recoveryIdentity("discovery");
+    const result = await harness.recovery.CostRecovery.discover(
+        harness.integratedRepo, { ...identity, target_name: frm.doc.name }
+    );
+    assert.equal(result.ok, true);
+    return result.value.records;
+}
+
+async function testCancelDeleteStartsFreshCheckpoint() {
+    const harness = createHarness(true);
+    const { checkpoint, edit, confirms } = harness;
+    const frm = harness.makeForm();
+    assert.equal(await edit.startEditing(frm), true);
+    stagePrice(frm, "15");
+    harness.offcut.restorePending(frm, [{ piece_instance_id: "OFF-1", business_state: "FACTORY_FACTORY" }]);
+    assert.equal(checkpoint.noteInputs(frm), true);
+    const initialWrite = await checkpoint.flush(frm);
+    assert.equal(initialWrite.ok, true, JSON.stringify(initialWrite.error));
+    assert.equal(await edit.cancelEditing(frm), true);
+    assert.equal(harness.offcut.pendingAssignments(frm).length, 0);
+    assert.equal(edit.isEditing(frm), false);
+    assert.equal(harness.officialSaves.length, 0);
+    const [saved] = await costRecords(harness, frm);
+    assert.ok(saved);
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+        assert.equal(await edit.startEditing(frm), false);
+        await harness.dialogs.at(-1).click("continue");
+        assert.equal(edit.isEditing(frm), true);
+        assert.equal(frm.doc.pieces[0].__almdina_pending_price_raw, "15");
+        assert.equal(harness.offcut.pendingAssignments(frm)[0].piece_instance_id, "OFF-1");
+        assert.equal(await edit.cancelEditing(frm), true);
+        assert.equal((await costRecords(harness, frm))[0].draft_id, saved.draft_id);
+    }
+    assert.equal(await edit.startEditing(frm), false);
+    await harness.dialogs.at(-1).click("delete");
+    await confirms.at(-1).yes();
+    assert.equal((await costRecords(harness, frm)).length, 0);
+    assert.equal(await edit.startEditing(frm), true);
+    stagePrice(frm, "29");
+    assert.equal(checkpoint.noteInputs(frm), true);
+    const freshWrite = await checkpoint.flush(frm);
+    assert.equal(freshWrite.ok, true, JSON.stringify(freshWrite.error));
+    const [fresh] = await costRecords(harness, frm);
+    assert.notEqual(fresh.draft_id, saved.draft_id);
+    assert.equal(fresh.recovery_revision, 1);
+}
+
+async function testDeleteWithQueuedCheckpoint() {
+    const harness = createHarness(true);
+    const { checkpoint, edit, confirms } = harness;
+    const frm = harness.makeForm();
+    await edit.startEditing(frm);
+    stagePrice(frm, "15");
+    checkpoint.noteInputs(frm);
+    const first = await checkpoint.flush(frm);
+    assert.equal(first.ok, true);
+    const dialog = await checkpoint.initialize(frm);
+    stagePrice(frm, "29");
+    checkpoint.noteInputs(frm);
+    const frameKey = "cost-recovery-checkpoint";
+    const lateFrame = harness.frames.get(frameKey);
+    assert.equal(typeof lateFrame, "function");
+    await dialog.click("delete");
+    harness.failWrites("quota_exceeded");
+    await confirms.at(-1).yes();
+    assert.equal(dialog.visible, true);
+    assert.equal((await costRecords(harness, frm))[0].draft_id, first.value.draft_id);
+    assert.equal(harness.frames.get(frameKey), lateFrame);
+    harness.failWrites(null);
+
+    await dialog.click("delete");
+    await confirms.at(-1).yes();
+    assert.equal(harness.frames.has(frameKey), false);
+    lateFrame();
+    await settle();
+    assert.equal((await costRecords(harness, frm)).length, 0);
+    assert.equal(dialog.visible, false);
+    assert.equal(harness.metrics.backdropCount, 0);
+}
+
+async function testDeletePreservesNewerRevision() {
+    const harness = createHarness(true);
+    const { checkpoint, edit } = harness;
+    const frm = harness.makeForm();
+    await edit.startEditing(frm);
+    stagePrice(frm, "15");
+    checkpoint.noteInputs(frm);
+    await checkpoint.flush(frm);
+    const dialog = await checkpoint.initialize(frm);
+    stagePrice(frm, "29");
+    checkpoint.noteInputs(frm);
+    const gate = harness.holdNextWrite();
+    const write = checkpoint.flush(frm);
+    await gate.started.promise;
+    await dialog.click("delete");
+    const deletion = harness.confirms.at(-1).yes();
+    assert.equal((await costRecords(harness, frm)).length, 1, "delete waits for the in-flight checkpoint");
+    gate.resume.resolve();
+    assert.equal((await write).ok, true);
+    await deletion;
+    const [newer] = await costRecords(harness, frm);
+    assert.equal(newer.recovery_revision, 2);
+    assert.equal(newer.payload.cost_workspace_draft.manual_prices[0].raw_value, "29");
+    assert.equal(dialog.visible, true, "the displayed revision no longer passes CAS");
+    assert.ok(dialog.buttons.every(button => !button.disabled));
+}
+
+async function testDeletePreservesDifferentSession() {
+    const harness = createHarness(true);
+    const { checkpoint, edit, integratedRepo: repo } = harness;
+    const frm = harness.makeForm();
+    await edit.startEditing(frm);
+    stagePrice(frm, "15");
+    checkpoint.noteInputs(frm);
+    await edit.cancelEditing(frm);
+    const [old] = await costRecords(harness, frm);
+    const identity = harness.recovery.LocalCheckpoint.recoveryIdentity(old.draft_id);
+    await repo.delete({ ...identity, target_name: frm.doc.name }, old.recovery_revision, null);
+    assert.equal(await edit.startEditing(frm), true);
+    stagePrice(frm, "29");
+    checkpoint.noteInputs(frm);
+
+    // A separate tab publishes a different draft while this new session has a queued write.
+    const inserted = await repo.write({
+        ...old, ...identity, draft_id: crypto.randomUUID(),
+        recovery_revision: 1, expected_recovery_revision: 0,
+    });
+    assert.equal(inserted.ok, true);
+    const dialog = await checkpoint.initialize(frm);
+    await dialog.click("delete");
+    await harness.confirms.at(-1).yes();
+    assert.equal(harness.frames.has("cost-recovery-checkpoint"), true);
+    const write = await checkpoint.flush(frm);
+    assert.equal(write.ok, true);
+    assert.equal(write.value.payload.cost_workspace_draft.manual_prices[0].raw_value, "29");
+    assert.notEqual(write.value.draft_id, inserted.value.draft_id);
+    assert.equal(write.value.recovery_revision, 1);
+}
+
+async function testCancelCheckpointFailureRequiresConsent() {
+    const harness = createHarness(true);
+    const { checkpoint, edit, confirms } = harness;
+    const frm = harness.makeForm();
+    await edit.startEditing(frm);
+    stagePrice(frm, "15");
+    checkpoint.noteInputs(frm);
+    await checkpoint.flush(frm);
+    const [previous] = await costRecords(harness, frm);
+    stagePrice(frm, "29");
+    checkpoint.noteInputs(frm);
+    harness.failWrites("quota_exceeded");
+    harness.setLanguage("ar");
+    const rejected = edit.cancelEditing(frm);
+    for (let turn = 0; !confirms.length && turn < 100; turn += 1) await settle();
+    assert.match(confirms[0].message, /تعذر حفظ أحدث التغييرات محليًا/);
+    confirms[0].no();
+    assert.equal(await rejected, false);
+    assert.equal(edit.isEditing(frm), true);
+    assert.equal(frm.doc.pieces[0].__almdina_pending_price_raw, "29");
+    harness.setLanguage("en");
+    const accepted = edit.cancelEditing(frm);
+    for (let turn = 0; confirms.length < 2 && turn < 100; turn += 1) await settle();
+    assert.match(confirms[1].message, /The latest changes could not be saved locally/);
+    confirms[1].yes();
+    assert.equal(await accepted, true);
+    assert.equal(edit.isEditing(frm), false);
+    assert.equal(frm.doc.pieces[0].__almdina_pending_price_raw, undefined);
+    const [kept] = await costRecords(harness, frm);
+    assert.equal(kept.payload_hash, previous.payload_hash);
+    assert.equal(harness.officialSaves.length, 0);
+}
+
+async function testLegacyAndIndependentDrafts() {
+    const harness = createHarness(true);
+    const { checkpoint, edit, integratedRepo: repo, recovery } = harness;
+    const { Projection } = recovery;
+    const frm = harness.makeForm();
+    await edit.startEditing(frm);
+    stagePrice(frm, "15");
+    checkpoint.noteInputs(frm);
+    await edit.cancelEditing(frm);
+    const [saved] = await costRecords(harness, frm);
+    const payload = Projection.deserialize(saved.payload, "COST");
+    const identity = recovery.LocalCheckpoint.recoveryIdentity(saved.draft_id);
+    payload.cost_workspace_draft.manual_prices.push({
+        kind: "clipped", piece_key: "OLD-CORNER", raw_value: "7", input_state: "modified",
+    });
+    const legacy = await repo.write({
+        ...saved, ...identity, payload, expected_recovery_revision: saved.recovery_revision,
+        recovery_revision: saved.recovery_revision + 1,
+    });
+    assert.equal(legacy.ok, true, JSON.stringify(legacy.error));
+    const independent = [
+        { draft_id: crypto.randomUUID(), dirty_scope: "DCO" },
+        { draft_id: crypto.randomUUID(), dirty_scope: "PLAN" },
+    ];
+    for (const draft of independent) {
+        const seeded = await repo.write({
+            ...saved, ...identity, ...draft, recovery_revision: 1, expected_recovery_revision: 0,
+            payload: Projection.createPayload({
+                dco: payload.dco, dirtyScope: draft.dirty_scope,
+                planWorkspaceDraft: draft.dirty_scope === "PLAN"
+                    ? { projection_version: 1, baseline: { plan_name: "PLAN-1", normalized_settings_hash: "hash" },
+                        draft: { kerf_mm: 3 } }
+                    : null,
+            }),
+        });
+        assert.equal(seeded.ok, true, JSON.stringify(seeded.error));
+    }
+    harness.setLanguage("ar");
+    assert.equal(await edit.startEditing(frm), false);
+    const dialog = harness.dialogs.at(-1);
+    const html = dialog.options.fields[0].options;
+    assert.match(html, /بعض المدخلات لم تعد مدعومة وستبقى في المسودة المحلية/);
+    assert.doesNotMatch(html, /قص الزوايا|OLD-CORNER|Review cost differences/);
+    await dialog.click("continue");
+    assert.equal(frm.doc.pieces[0].__almdina_pending_price_raw, "15");
+    assert.equal(frm.doc.pieces[0].__almdina_pending_price_edit, "special");
+    assert.equal(await edit.saveEditing(frm), true);
+    assert.deepEqual(harness.officialSaves[0].changes.special_prices, [{ piece_name: "ROW-1", unit_price_usd: 15 }]);
+    const [kept] = await costRecords(harness, frm);
+    const keptPrices = Projection.deserialize(kept.payload, "COST").cost_workspace_draft.manual_prices;
+    assert.equal(keptPrices.length, 1);
+    assert.equal(keptPrices[0].kind, "clipped");
+    assert.equal(keptPrices[0].raw_value, "7");
+    assert.equal(await edit.startEditing(frm), false);
+    await harness.dialogs.at(-1).click("delete");
+    await harness.confirms.at(-1).yes();
+    assert.equal((await costRecords(harness, frm)).length, 0);
+    for (const draft of independent) {
+        const found = await repo.read({
+            ...recovery.LocalCheckpoint.recoveryIdentity(draft.draft_id), target_name: frm.doc.name,
+        });
+        assert.equal(found.value?.dirty_scope, draft.dirty_scope);
+    }
 }
 
 async function testSingleFlightAndModalLifecycle() {
@@ -682,6 +1058,12 @@ async function testPermissionConflictAndActionNavigationGuards() {
 }
 
 (async () => {
+    await testCancelDeleteStartsFreshCheckpoint();
+    await testDeleteWithQueuedCheckpoint();
+    await testDeletePreservesNewerRevision();
+    await testDeletePreservesDifferentSession();
+    await testCancelCheckpointFailureRequiresConsent();
+    await testLegacyAndIndependentDrafts();
     await testSingleFlightAndModalLifecycle();
     await testRestoreActionLockFailureAndOfficialSave();
     await testDeleteCancelSuccessAndFailure();

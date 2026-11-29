@@ -71,7 +71,7 @@
     function manualPricesFromPieces(pieces) {
         return (Array.isArray(pieces) ? pieces : []).flatMap((piece) => {
             const kind = piece && piece.__almdina_pending_price_edit;
-            if (kind !== "special" && kind !== "clipped") return [];
+            if (kind !== "special") return [];
             if (!piece || !Object.prototype.hasOwnProperty.call(piece, "__almdina_pending_price_raw")) return [];
             const key = String(piece.name || "").trim();
             if (!key) return [];
@@ -138,12 +138,11 @@
     function summarize(cost) {
         const prices = Array.isArray(cost && cost.manual_prices) ? cost.manual_prices : [];
         const special = prices.filter((price) => price.kind === "special");
-        const clipped = prices.filter((price) => price.kind === "clipped");
-        const doors = new Set(prices.map((price) => price.piece_key));
+        const doors = new Set(special.map((price) => price.piece_key));
         return Object.freeze({
             door_count: doors.size,
             special_count: special.length,
-            clipped_count: clipped.length,
+            has_unsupported_inputs: prices.some((price) => price.kind === "clipped"),
             settings_count: Object.keys(cost && cost.draft || {}).length,
             offcut_count: Array.isArray(cost && cost.offcut_assignments) ? cost.offcut_assignments.length : 0,
         });
@@ -195,7 +194,7 @@
             String(piece.piece_key || piece.name || ""),
             piece,
         ]));
-        prices.forEach((price) => {
+        prices.filter((price) => price.kind === "special").forEach((price) => {
             const row = pieces.get(price.piece_key);
             if (!row) {
                 conflicts.push(Object.freeze({ code: "piece_missing", piece_key: price.piece_key, kind: price.kind }));
@@ -218,10 +217,7 @@
     }
 
     function pricePermitted(price, permissions) {
-        if (!permissions) return false;
-        if (price.kind === "special") return permissions.edit_cost_settings === true;
-        if (price.kind === "clipped") return permissions.edit_clipped_price === true;
-        return false;
+        return price.kind === "special" && permissions?.edit_cost_settings === true;
     }
 
     function applyPlan(cost, permissions) {
@@ -283,12 +279,10 @@
                 if (same(next.draft[fieldname], attempt.draft[fieldname])) delete next.draft[fieldname];
             });
         }
-        const provenPrices = [
-            ...(proof && proof.special || []).map((row) => ({ ...row, kind: "special" })),
-            ...(proof && proof.clipped || []).map((row) => ({ ...row, kind: "clipped" })),
-        ];
+        const provenPrices = proof?.special || [];
         next.manual_prices = next.manual_prices.filter((price) => {
-            const proven = provenPrices.find((row) => row.piece_key === price.piece_key && row.kind === price.kind);
+            if (price.kind !== "special") return true;
+            const proven = provenPrices.find((row) => row.piece_key === price.piece_key);
             if (!proven) return true;
             return !(same(price.raw_value, proven.raw_value) && price.input_state === proven.input_state);
         });
@@ -398,7 +392,7 @@
         if (!assessment.reveal) fail("permission_denied", "Cost draft values are hidden");
         return root.Projection.canonicalStringify({
             draft: cost.draft || {},
-            manual_prices: cost.manual_prices || [],
+            manual_prices: (cost.manual_prices || []).filter((price) => price.kind === "special"),
             offcut_assignments: cost.offcut_assignments || [],
         });
     }

@@ -225,6 +225,10 @@
         return true;
     }
 
+    function clearPending(frm) {
+        delete frm.__almdina_offcut_pending_assignments;
+    }
+
     function hasPending(frm) {
         const root = rootFor(frm);
         const offcut = projection(frm);
@@ -326,6 +330,7 @@
         pendingAssignments,
         savedAssignments,
         restorePending,
+        clearPending,
         savePending,
         formatMeasureNumber,
         formatMeasureText,
