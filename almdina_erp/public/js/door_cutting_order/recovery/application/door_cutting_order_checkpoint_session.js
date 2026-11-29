@@ -217,11 +217,12 @@
             transition(STATES.LOCAL_SAVING);
             let capture;
             try {
-                capture = await options.capture({
+                capture = options.capture({
                     dirtyScope: captureScope,
                     recoveryRevision: captureRevision,
                     session: snapshot(),
                 });
+                if (capture && typeof capture.then === "function") capture = await capture;
             } catch (error) {
                 return failFlush(error, "capture_failure");
             }

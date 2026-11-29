@@ -44,7 +44,6 @@
     const unownedErrorStatuses = new WeakMap();
     const initializations = new WeakMap();
     const editInitializations = new WeakMap();
-    const editDismissed = new WeakMap();
     const editRestoreInProgress = new WeakMap();
     const dialogs = new WeakMap();
     const observedSaves = new WeakMap();
@@ -300,6 +299,7 @@
         const context = documentContext();
         if (!state || !context || typeof context.isSameDocument !== "function") return state || null;
         if (context.isSameDocument(frm, state.documentToken)) return state;
+        if (state.departureFlush) return null;
         state.session.dispose();
         if (state.statusElement) state.statusElement.remove();
         states.delete(frm);
@@ -505,6 +505,8 @@
                     ),
                 capture: ({ dirtyScope }) => workspaceProjection(frm, state, dirtyScope),
                 onStateChange: (snapshot) => {
+                    if (typeof context.isSameDocument === "function"
+                        && !context.isSameDocument(frm, state.documentToken)) return;
                     const previous = state.statusElement && state.statusElement.dataset.recoveryState;
                     if (!shouldPaintRecoveryStatus(previous, snapshot)) return;
                     renderCheckpointStatus(frm, state, snapshot);
@@ -521,6 +523,7 @@
         states.set(frm, state);
         if (typeof context.registerCleanup === "function") {
             context.registerCleanup(frm, CLEANUP_EFFECT, () => {
+                if (state.departureFlush) return;
                 const active = states.get(frm);
                 if (state.statusElement) state.statusElement.remove();
                 state.session.dispose();
@@ -1246,23 +1249,59 @@
             </div>
             </div>
             <div class="dco-recovery-list">${cards}</div>
-            <div class="almdina-ui dco-recovery-dismiss">
-                ${uiButton({
-                    label: translate("Not now"),
-                    variant: "secondary",
-                    attrs: { "data-edit-recovery-action": "dismiss" },
-                })}
-            </div>
         `;
     }
 
-    function dismissEditRecoveryDialog(frm, initialization = null, markDismissed = true) {
+    function routeStillShowsOrder(frm) {
+        if (!frm || !frm.doc || !frm.doc.name || typeof frappe.get_route !== "function") return false;
+        const route = frappe.get_route() || [];
+        return route[0] === "Form"
+            && route[1] === "Door Cutting Order"
+            && route.slice(2).join("/") === String(frm.doc.name);
+    }
+
+    function dismissEditRecoveryDialog(frm, initialization = null) {
         if (initialization && editInitializations.get(frm) !== initialization) return false;
         const dialog = dialogs.get(frm);
-        if (dialog && dialogs.get(frm) === dialog) dialogs.delete(frm);
+        if (dialog && dialogs.get(frm) === dialog) {
+            dialog.__almdinaAllowHide = true;
+            dialogs.delete(frm);
+        }
         if (dialog && typeof dialog.hide === "function") dialog.hide();
-        if (markDismissed) editDismissed.set(frm, activeDocumentGuard(frm));
         return true;
+    }
+
+    function hasPendingEditDecision(frm) {
+        const active = editInitializations.get(frm);
+        return Boolean(
+            active
+            && active.available
+            && typeof active.isCurrent === "function"
+            && active.isCurrent()
+            && dialogs.has(frm)
+        );
+    }
+
+    async function suspendForDeparture(frm) {
+        const active = editInitializations.get(frm);
+        if (active) active.available = false;
+        dismissEditRecoveryDialog(frm, active || null);
+        editInitializations.delete(frm);
+        const state = states.get(frm);
+        if (!state || state.mode !== "EDIT") return { ok: true, value: null };
+        if (state.departureFlush) return state.departureFlush;
+        const flushing = flushState(frm, state).then((result) => {
+            if (!result || result.ok !== true) {
+                frappe.show_alert?.({
+                    message: translate("Could not save the local recovery copy. Keep this page open until the draft is resolved."),
+                    indicator: "red",
+                }, 8);
+            }
+            if (states.get(frm) === state) releaseEditState(frm, state);
+            return result || { ok: false };
+        });
+        state.departureFlush = flushing;
+        return flushing;
     }
 
     function displayConflictValue(value) {
@@ -1643,9 +1682,13 @@
         });
         dialogs.set(frm, dialog);
         dialog.onhide = () => {
+            if (dialog.__almdinaAllowHide) return;
             if (dialogs.get(frm) !== dialog || editInitializations.get(frm) !== initialization) return;
+            if (initialization.isCurrent() && initialization.available && routeStillShowsOrder(frm)) {
+                dialog.show();
+                return;
+            }
             dialogs.delete(frm);
-            if (initialization.isCurrent()) editDismissed.set(frm, initialization.isCurrent);
         };
         dialog.show();
         const wrapper = dialog.$wrapper && typeof dialog.$wrapper.get === "function"
@@ -1671,10 +1714,6 @@
             const button = event.target.closest("[data-edit-recovery-action]");
             if (!button || button.disabled || actionInFlight || !ownsDiscovery()) return;
             const action = button.dataset.editRecoveryAction;
-            if (action === "dismiss") {
-                dismissEditRecoveryDialog(frm, initialization);
-                return;
-            }
             const card = button.closest("[data-draft-id]");
             const selected = card && accepted.get(card.dataset.draftId);
             if (!selected) return;
@@ -1858,6 +1897,12 @@
                         initialization.available = false;
                         frm.remove_custom_button?.(translate("Restore order edits"));
                         dismissEditRecoveryDialog(frm, initialization);
+                        const revision = window.AlmdinaOrderRevisionUX;
+                        if (revision && typeof revision.isEditSessionActive === "function"
+                            && revision.isEditSessionActive(frm)
+                            && typeof revision.ensureLockedPrimaryAction === "function") {
+                            revision.ensureLockedPrimaryAction(frm);
+                        }
                     }
                     else {
                         actionInFlight = false;
@@ -1883,8 +1928,24 @@
         if (!frm?.doc || isNew(frm) || !root.EditRecovery || !root.EditRecoveryApi || editRestoreOwnsDocument(frm)) {
             return Promise.resolve(null);
         }
+        if (frm.__almdina_reloading_official_visit) return Promise.resolve(null);
+        if (!reopen && frm.__almdina_edit_session_abandoned && typeof frm.is_dirty === "function" && frm.is_dirty()
+            && typeof frm.reload_doc === "function") {
+            frm.__almdina_reloading_official_visit = true;
+            return Promise.resolve(frm.reload_doc()).finally(() => {
+                frm.__almdina_reloading_official_visit = false;
+            }).then(() => {
+                if (window.cur_frm && window.cur_frm !== frm) return null;
+                return initializeEditForm(frm);
+            });
+        }
         const active = editInitializations.get(frm);
-        if (active?.isCurrent() && (dialogs.has(frm) || (!reopen && active.loadedModified === frm.doc.modified))) {
+        if (active?.isCurrent() && dialogs.has(frm)) {
+            if (reopen) dialogs.get(frm)?.show?.();
+            offerEditRecoveryButton(frm, active);
+            return active.promise;
+        }
+        if (active?.isCurrent() && !reopen && active.loadedModified === frm.doc.modified) {
             offerEditRecoveryButton(frm, active);
             return active.promise;
         }
@@ -1938,7 +1999,6 @@
                     if (reopen) showRecoveryError(translate("Save or cancel the current form changes before restoring the draft."));
                     return null;
                 }
-                if (!reopen && editDismissed.get(frm)?.()) return null;
                 initialization.sessionGeneration = snapshot.sessionGeneration;
                 initialization.activeOrderSession = snapshot.activeKind === "order";
                 return showEditRecoveryDialog(frm, records, initialization, eligibility, official);
@@ -2695,6 +2755,8 @@
         initializeNewForm,
         continueDraft,
         initializeEditForm,
+        suspendForDeparture,
+        hasPendingEditDecision,
         beforeEditCancel,
         isHydratingEdit,
         markDirty,

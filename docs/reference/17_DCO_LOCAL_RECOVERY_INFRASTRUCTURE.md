@@ -275,8 +275,14 @@ state. Browser-local assets still have no active DCO producer.
 
 A server version conflict offers an allowed-field comparison and an explicit
 copy action. Clipboard export rechecks document authorization and the selected
-local revision. Ignoring or closing discovery retains the draft and keeps a
-reopen button on the current order. Subsequent edits use a new draft identity.
+local revision. While the user remains on the order, discovery offers only
+restore and delete; Escape, the dialog close control, and an outside click do
+not bypass that decision, and a conflicting or unauthorized draft is still not
+applied. Leaving the order closes the dialog without deleting any draft.
+Returning to the same order, including when Frappe reuses the Form object, is
+a new document visit: the previous edit session is not resumed, the official
+document is shown for reading, and discovery opens again. Subsequent edits use
+a new draft identity.
 Delete uses confirmation and the displayed revision and attempt fences. Cancel
 uses the existing edit owner and retains the last local checkpoint.
 

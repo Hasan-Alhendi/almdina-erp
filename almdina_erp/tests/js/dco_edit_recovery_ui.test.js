@@ -40,8 +40,10 @@ let capabilityRefreshes = 0;
 const recoveryAlerts = [];
 
 function makeDialog(options) {
-    const buttonNames = ["continue", "delete", "dismiss"];
     const markup = String(options.fields && options.fields[0] && options.fields[0].options || "");
+    const buttonNames = ["continue", "delete", "dismiss"].filter((action) =>
+        markup.includes(`data-edit-recovery-action="${action}"`)
+    );
     const wrapper = {
         clickHandler: null,
         buttons: buttonNames.map((action) => ({
@@ -91,8 +93,14 @@ function makeDialog(options) {
         $wrapper: { get() { return wrapper; } },
         wrapper,
         hidden: false,
-        show() { this.shown = true; },
-        hide() { this.hidden = true; },
+        show() {
+            this.shown = true;
+            this.hidden = false;
+        },
+        hide() {
+            this.hidden = true;
+            if (typeof this.onhide === "function") this.onhide();
+        },
     };
     dialogs.push(dialog);
     return dialog;
@@ -214,6 +222,10 @@ const fakeFrappe = {
     session: { user: "operator@example.test" },
     utils: { copy_to_clipboard(value) { clipboardCopy = value; } },
     datetime: {},
+    get_route() {
+        const name = fakeWindow.cur_frm && fakeWindow.cur_frm.doc && fakeWindow.cur_frm.doc.name;
+        return fakeFrappe.routeOverride || ["Form", "Door Cutting Order", name];
+    },
     model: {
         clear_doc(doctype, name) {
             const doc = fakeWindow.cur_frm.doc;
@@ -1267,11 +1279,33 @@ async function runSaveFences() {
     fakeWindow.cur_frm = discardForm;
     selectedRecord = makeRecord();
     await loaded(discardForm);
-    dialogs.at(-1).wrapper.fire("delete");
+    const decisionDialog = dialogs.at(-1);
+    assert.equal(decisionDialog.options.static, true, "EDIT recovery stays open until restore or delete");
+    assert.equal(decisionDialog.options.fields[0].options.includes('data-edit-recovery-action="dismiss"'), false,
+        "EDIT recovery does not offer a temporary dismissal");
+    assert.equal(decisionDialog.options.fields[0].options.includes('data-edit-recovery-action="continue"'), true);
+    assert.equal(decisionDialog.options.fields[0].options.includes('data-edit-recovery-action="delete"'), true);
+    decisionDialog.hide();
+    assert.equal(decisionDialog.hidden, false, "Escape or an outside click cannot bypass the decision on this order");
+    decisionDialog.wrapper.fire("delete");
     assert.ok(confirmCallbacks, "deleting a draft requires an explicit user confirmation");
+    const deletesBeforeCancel = deletes;
+    await confirmCallbacks.no();
+    assert.equal(deletes, deletesBeforeCancel, "cancelling deletion keeps the draft");
+    assert.equal(decisionDialog.hidden, false, "cancelling deletion keeps the recovery decision open");
+    const originalDelete = repository.delete;
+    repository.delete = async () => ({ ok: false, error: { code: "conflict" } });
+    decisionDialog.wrapper.fire("delete");
     await confirmCallbacks.yes();
-    assert.equal(deletes, 1);
+    await settle();
+    assert.equal(decisionDialog.hidden, false, "a failed delete does not close the decision");
+    assert.equal(deletes, deletesBeforeCancel, "a rejected delete does not count as removal");
+    repository.delete = originalDelete;
+    decisionDialog.wrapper.fire("delete");
+    await confirmCallbacks.yes();
+    assert.equal(deletes, deletesBeforeCancel + 1);
     assert.equal(repository.lastDelete.revision, selectedRecord.recovery_revision);
+    assert.equal(decisionDialog.hidden, true, "a confirmed delete closes the decision");
 
     const forcedForm = form();
     fakeWindow.cur_frm = forcedForm;
@@ -1288,36 +1322,57 @@ async function runSaveFences() {
     assert.equal(coordinatorStarts, startsBeforeForcedDismiss, "permission revocation does not open an edit session");
     assert.equal(coordinatorCancels, cancelsBeforeForcedDismiss, "permission revocation does not cancel an unrelated edit session");
 
-    const dismissedVisitForm = form();
-    fakeWindow.cur_frm = dismissedVisitForm;
+    const sameOrderForm = form();
+    fakeWindow.cur_frm = sameOrderForm;
     permission = true;
     selectedRecord = makeRecord();
-    await loaded(dismissedVisitForm);
-    const dismissedDialog = dialogs.at(-1);
-    dismissedDialog.wrapper.fire("dismiss");
-    assert.equal(dismissedDialog.hidden, true);
-    const discoveriesAfterDismiss = recoveryDiscoveries;
-    const dialogsAfterDismiss = dialogs.length;
-    await handlers["Door Cutting Order"].refresh(dismissedVisitForm);
-    await loaded(dismissedVisitForm);
-    assert.equal(recoveryDiscoveries, discoveriesAfterDismiss,
-        "ordinary refresh in the same visit must respect an explicit dismissal");
-    assert.equal(dialogs.length, dialogsAfterDismiss,
-        "an explicitly dismissed recovery choice must not reopen in the same visit");
+    await loaded(sameOrderForm);
+    const sameOrderDialog = dialogs.at(-1);
+    const discoveriesBeforeLeave = recoveryDiscoveries;
+    const deletesBeforeLeave = deletes;
+    fakeFrappe.routeOverride = ["List", "Door Cutting Order"];
+    sameOrderDialog.hide();
+    assert.equal(sameOrderDialog.hidden, true, "leaving the order closes the recovery decision");
+    assert.equal(deletes, deletesBeforeLeave, "leaving the order does not delete the draft");
+    const sameOrderVisit = DocumentContext.capture(sameOrderForm);
+    documentTokens.set(sameOrderForm, {
+        identity: sameOrderVisit.identity,
+        generation: sameOrderVisit.generation + 1,
+    });
+    sameOrderForm.__almdina_edit_session_abandoned = true;
+    sameOrderForm.dirtyState = true;
+    sameOrderForm.doc.customer = "UNSAVED-CACHED-EDIT";
+    let officialReloads = 0;
+    sameOrderForm.reload_doc = function reloadOfficial() {
+        officialReloads += 1;
+        this.dirtyState = false;
+        this.doc.customer = "SERVER-CUSTOMER";
+        return Promise.resolve();
+    };
+    fakeFrappe.routeOverride = null;
+    await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.initializeEditForm(sameOrderForm);
+    assert.equal(officialReloads, 1, "returning to the cached form reloads the official document");
+    assert.equal(sameOrderForm.doc.customer, "SERVER-CUSTOMER");
+    assert.equal(recoveryDiscoveries, discoveriesBeforeLeave + 1,
+        "returning to the same order and the same Form rediscovers the EDIT draft");
+    assert.equal(dialogs.at(-1).shown, true);
+    assert.equal(dialogs.at(-1).hidden, false);
+    assert.notEqual(dialogs.at(-1), sameOrderDialog);
 
-    const dismissedVisit = DocumentContext.capture(dismissedVisitForm);
-    cleanups.get(dismissedVisitForm).cleanup();
-    dismissedVisitForm.doc = { ...form().doc, name: "DCO-DISMISS-REUSED-B" };
-    documentTokens.set(dismissedVisitForm, {
+    const reusedOrderForm = sameOrderForm;
+    const reusedVisit = DocumentContext.capture(reusedOrderForm);
+    cleanups.get(reusedOrderForm).cleanup();
+    reusedOrderForm.doc = { ...form().doc, name: "DCO-DISMISS-REUSED-B" };
+    reusedOrderForm.__almdina_edit_session_abandoned = false;
+    reusedOrderForm.dirtyState = false;
+    documentTokens.set(reusedOrderForm, {
         identity: "Door Cutting Order::DCO-DISMISS-REUSED-B",
-        generation: dismissedVisit.generation + 1,
+        generation: reusedVisit.generation + 1,
     });
     selectedRecord = makeRecord({ target_name: "DCO-DISMISS-REUSED-B" });
-    await loaded(dismissedVisitForm);
-    assert.equal(recoveryDiscoveries, discoveriesAfterDismiss + 1,
-        "dismissing A must not suppress B's valid draft discovery when Frappe reuses its Form");
-    assert.equal(dialogs.length, dialogsAfterDismiss + 1,
-        "B receives its own explicit recovery choice after A's visit cleanup");
+    await loaded(reusedOrderForm);
+    assert.equal(recoveryDiscoveries, discoveriesBeforeLeave + 2,
+        "opening another order on the reused Form discovers that order's draft");
     assert.equal(dialogs.at(-1).shown, true);
 
     const english = form();

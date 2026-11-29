@@ -169,6 +169,10 @@
         return (frm && frm.doc && frm.doc.revision_state) || "Current";
     }
 
+    function documentGeneration(frm) {
+        return Number(frm && frm._almdinaDocumentContextGeneration || 0);
+    }
+
     function sessionStore() {
         frappe.provide("frappe.almdina");
         if (!frappe.almdina._orderEditSessions) {
@@ -228,8 +232,10 @@
         if (enabled) {
             frm.__almdina_edit_session_abandoned = false;
             frm.__almdina_edit_session_order = name || null;
+            frm.__almdina_edit_session_generation = documentGeneration(frm);
         } else {
             frm.__almdina_edit_session_order = null;
+            frm.__almdina_edit_session_generation = null;
         }
         if (!name || frm.is_new()) {
             if (!enabled) {
@@ -251,6 +257,7 @@
             sessionStore()[name] = {
                 active: true,
                 recalculated,
+                generation: documentGeneration(frm),
                 // sticky survives one in-form save/reload only (plan checkpoint).
                 sticky: options.sticky === true || Boolean(previous && previous.sticky),
             };
@@ -276,7 +283,9 @@
             if (!sameDoc) return;
             target.__almdina_edit_session = false;
             target.__almdina_edit_session_order = null;
+            target.__almdina_edit_session_generation = null;
             target.__almdina_recalc_after_edit = false;
+            target.__almdina_preserve_edit_session_after_save = false;
             target.__almdina_edit_session_abandoned = true;
         });
     }
@@ -294,7 +303,9 @@
         if (
             !frm.__almdina_edit_session
             || frm.__almdina_edit_session_abandoned
+            || frm._almdinaDocumentVisitDeparted
             || frm.__almdina_edit_session_order !== frm.doc.name
+            || Number(frm.__almdina_edit_session_generation) !== documentGeneration(frm)
         ) {
             return;
         }
@@ -304,6 +315,7 @@
         };
         entry.active = true;
         entry.sticky = true;
+        entry.generation = documentGeneration(frm);
         entry.recalculated = Boolean(
             entry.recalculated || frm.__almdina_recalc_after_edit
         );
@@ -355,11 +367,19 @@
 
         const name = frm.doc.name;
         const entry = sessionEntry(name);
+        const generation = documentGeneration(frm);
 
         // One-shot restore after an in-form checkpoint save/reload.
-        if (entry && entry.active && entry.sticky) {
+        if (
+            entry
+            && entry.active
+            && entry.sticky
+            && Number(entry.generation) === generation
+            && !frm._almdinaDocumentVisitDeparted
+        ) {
             frm.__almdina_edit_session = true;
             frm.__almdina_edit_session_order = name;
+            frm.__almdina_edit_session_generation = generation;
             frm.__almdina_edit_session_abandoned = false;
             frm.__almdina_recalc_after_edit = Boolean(entry.recalculated);
             entry.sticky = false;
@@ -368,9 +388,10 @@
         }
 
         // Re-entry after leave: always start locked, even if the Form object was cached.
-        if (frm.__almdina_edit_session_abandoned) {
+        if (frm.__almdina_edit_session_abandoned || frm._almdinaDocumentVisitDeparted) {
             frm.__almdina_edit_session = false;
             frm.__almdina_edit_session_order = null;
+            frm.__almdina_edit_session_generation = null;
             frm.__almdina_recalc_after_edit = false;
             delete sessionStore()[name];
             return;
@@ -380,6 +401,7 @@
         if (
             frm.__almdina_edit_session
             && frm.__almdina_edit_session_order === name
+            && Number(frm.__almdina_edit_session_generation) === generation
         ) {
             if (entry && entry.active) {
                 frm.__almdina_recalc_after_edit = Boolean(entry.recalculated);
@@ -389,8 +411,38 @@
 
         frm.__almdina_edit_session = false;
         frm.__almdina_edit_session_order = null;
+        frm.__almdina_edit_session_generation = null;
         frm.__almdina_recalc_after_edit = false;
         delete sessionStore()[name];
+    }
+
+    const orderVisitEnds = new WeakMap();
+
+    function endOrderVisit(frm) {
+        if (!frm || frm.doctype !== "Door Cutting Order" || (typeof frm.is_new === "function" && frm.is_new())) {
+            return Promise.resolve(false);
+        }
+        const existing = orderVisitEnds.get(frm);
+        if (existing) return existing;
+        const ending = (async () => {
+            frm.__almdina_preserve_edit_session_after_save = false;
+            const context = window.AlmdinaDocumentContext;
+            if (context && typeof context.markVisitDeparted === "function") context.markVisitDeparted(frm);
+            try {
+                const checkpoint = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.LocalCheckpoint;
+                if (checkpoint && typeof checkpoint.suspendForDeparture === "function") {
+                    await checkpoint.suspendForDeparture(frm);
+                }
+            } finally {
+                const name = (frm.doc && frm.doc.name) || frm.docname;
+                if (name) abandonStoredEditSession(name, frm);
+            }
+            return true;
+        })().finally(() => {
+            if (orderVisitEnds.get(frm) === ending) orderVisitEnds.delete(frm);
+        });
+        orderVisitEnds.set(frm, ending);
+        return ending;
     }
 
     function adoptHydratedOrderEditSession(frm) {
@@ -450,7 +502,15 @@
         if (frappe.almdina._editSessionAbandonGuardV2) return;
         frappe.almdina._editSessionAbandonGuardV2 = true;
 
-        const syncFromRoute = () => abandonEditSessionsNotOnRoute();
+        const syncFromRoute = () => {
+            abandonEditSessionsNotOnRoute();
+            const frm = window.cur_frm && window.cur_frm.doctype === "Door Cutting Order"
+                ? window.cur_frm
+                : cachedOrderForm();
+            if (!frm || frm.doctype !== "Door Cutting Order" || (typeof frm.is_new === "function" && frm.is_new())) return;
+            const name = (frm.doc && frm.doc.name) || frm.docname;
+            if (name && currentOrderRouteName() !== name) endOrderVisit(frm);
+        };
 
         if (frappe.router && typeof frappe.router.on === "function") {
             frappe.router.on("change", syncFromRoute);
@@ -460,10 +520,7 @@
 
         $(document).on("form-unload", (_event, frm) => {
             if (!frm || frm.doctype !== "Door Cutting Order" || frm.is_new()) return;
-            if (shouldPreserveEditSessionAcrossNavigation(frm)) return;
-            const name = (frm.doc && frm.doc.name) || frm.docname;
-            if (!name) return;
-            abandonStoredEditSession(name, frm);
+            endOrderVisit(frm);
         });
     }
 
@@ -605,6 +662,12 @@
             return;
         }
         if (canOfferEditSession(frm)) {
+            const checkpoint = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.LocalCheckpoint;
+            if (checkpoint && typeof checkpoint.hasPendingEditDecision === "function"
+                && checkpoint.hasPendingEditDecision(frm)) {
+                if (typeof checkpoint.initializeEditForm === "function") checkpoint.initializeEditForm(frm, true);
+                return;
+            }
             const coordinator = window.AlmdinaDcoEditSessionCoordinator;
             if (coordinator && typeof coordinator.start === "function") {
                 coordinator.start(frm, "order");
@@ -1016,7 +1079,9 @@
                 || (visit && (!visit.isCurrent() || visit.modified === frm.doc.modified || documentIsDirty(frm)))) return;
             const intent = checkpointIntents.get(frm);
             if (intent?.visit.isCurrent() && !intent.acknowledged) return;
-            const preserveSession = intent?.visit.isCurrent() && intent.acknowledged === frm.doc.modified;
+            const preserveSession = !frm._almdinaDocumentVisitDeparted
+                && intent?.visit.isCurrent()
+                && intent.acknowledged === frm.doc.modified;
             if (intent && !preserveSession) finishCheckpointIntent(frm, intent);
             if (preserveSession && isEditSessionActive(frm)) {
                 // Keep the acknowledged version for duplicate native hooks.
@@ -1167,5 +1232,6 @@
         restorePrimaryAfterPlanEngine,
         ensureLockedPrimaryAction,
         abandonStoredEditSession,
+        endOrderVisit,
     });
 })();
