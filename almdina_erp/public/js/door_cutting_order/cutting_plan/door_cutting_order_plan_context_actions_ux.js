@@ -3,13 +3,15 @@
 
     if (window.AlmdinaPlanContextActionsUX) return;
 
-    const STYLE_ID = "dco-plan-context-actions-css-v5";
+    const STYLE_ID = "dco-plan-context-actions-css-v6";
     const LEGACY_STYLE_IDS = Object.freeze([
         "dco-plan-context-actions-css",
         "dco-plan-context-actions-css-v2",
         "dco-plan-context-actions-css-v3",
         "dco-plan-context-actions-css-v4",
+        "dco-plan-context-actions-css-v5",
     ]);
+    const EDIT_SUSPEND_REASON = "Unavailable while editing cutting settings";
     const HOST_CLASS = "dco-plan-context-actions-host";
     const TAB_ROWS = Object.freeze({
         System: "system_draft",
@@ -230,14 +232,22 @@
         return "";
     }
 
+    // Visibility (eligible) vs Availability (can*): edit mode only flips
+    // availability so eligible controls stay mounted and become disabled.
+
+    function approveEligible(frm, tab, row) {
+        if (!hasApproveCapability(frm) || tab === "Approved") return false;
+        if (!rowHasPlan(row) && tab !== "BoardEditor") return false;
+        return true;
+    }
+
     function canApprove(frm, tab, row) {
-        if (!hasApproveCapability(frm)) return false;
+        if (!approveEligible(frm, tab, row)) return false;
+        if (isEditing(frm)) return false;
         if (row && row.can_approve === false) return false;
         if (row && row.manufacturing_blocked === true) return false;
         return Boolean(
-            tab !== "Approved"
-            && !isEditing(frm)
-            && rowHasPlan(row)
+            rowHasPlan(row)
             && hasOperationalAccess(frm)
             && String(row.status || "") === "Draft"
             && row.validation
@@ -246,30 +256,36 @@
         );
     }
 
-    function canCancelApproval(frm, tab) {
+    function cancelApprovalEligible(frm, tab) {
         const data = workspaceData(frm) || {};
         const caps = workspaceCapabilities(frm);
         return Boolean(
             tab === "Approved"
             && String(data.approved_plan || "").trim()
-            && !isEditing(frm)
             && caps.approve
             && can(frm, "approve_dxf")
             && hasOperationalAccess(frm)
         );
     }
 
-    function canPrint(frm, row) {
+    function canCancelApproval(frm, tab) {
+        return Boolean(cancelApprovalEligible(frm, tab) && !isEditing(frm));
+    }
+
+    function printEligible(frm, row) {
         const caps = workspaceCapabilities(frm);
         return Boolean(
-            !isEditing(frm)
-            && rowHasPlan(row)
+            rowHasPlan(row)
             && caps.print
             && can(frm, "print_cutting_plan")
         );
     }
 
-    function canOpenBoardEditor(frm, row) {
+    function canPrint(frm, row) {
+        return Boolean(printEligible(frm, row) && !isEditing(frm));
+    }
+
+    function boardEditorEligible(frm, row) {
         const caps = workspaceCapabilities(frm);
         const tab = activeTab(frm);
         const tabCapability = tab === "Custom"
@@ -293,11 +309,14 @@
                 && tabCapOk
             );
         return Boolean(
-            !isEditing(frm)
-            && identityOk
+            identityOk
             && can(frm, "view_cutting_plan")
             && can(frm, "use_board_editor")
         );
+    }
+
+    function canOpenBoardEditor(frm, row) {
+        return Boolean(boardEditorEligible(frm, row) && !isEditing(frm));
     }
 
     let openBoardEditorGuardUntil = 0;
@@ -352,7 +371,7 @@
         return true;
     }
 
-    function canExport(frm, row) {
+    function exportEligible(frm, row) {
         const caps = workspaceCapabilities(frm);
         if (row && row.can_export === false) return false;
         if (row && row.manufacturing_blocked === true) return false;
@@ -361,12 +380,15 @@
             && hasOriginalDxfFile(row)
             && preferOriginalUpload(frm, row);
         return Boolean(
-            !isEditing(frm)
-            && (!isHistoricalRow(frm, row) || archiveOnly)
+            (!isHistoricalRow(frm, row) || archiveOnly)
             && (archiveOnly || rowHasPlan(row))
             && caps.export_dxf
             && can(frm, "export_dxf")
         );
+    }
+
+    function canExport(frm, row) {
+        return Boolean(exportEligible(frm, row) && !isEditing(frm));
     }
 
     function uploadedFile(frm) {
@@ -375,15 +397,18 @@
         return String((uploaded && uploaded.dxf && uploaded.dxf.file) || "").trim();
     }
 
-    function canUpload(frm) {
+    function uploadEligible(frm) {
         const caps = workspaceCapabilities(frm);
         const replacing = Boolean(uploadedFile(frm));
         return Boolean(
-            !isEditing(frm)
-            && hasOperationalAccess(frm)
+            hasOperationalAccess(frm)
             && (replacing ? caps.replace_dxf : caps.upload_dxf)
             && can(frm, replacing ? "replace_dxf" : "upload_dxf")
         );
+    }
+
+    function canUpload(frm) {
+        return Boolean(uploadEligible(frm) && !isEditing(frm));
     }
 
     function toolIcon(kind) {
@@ -403,11 +428,16 @@
         const href = String(options.href || "").trim();
         const icon = toolIcon(options.icon);
         const disabled = options.disabled === true;
-        const title = esc(label);
+        const title = esc(String(options.title || label).trim() || label);
+        const disabledClass = disabled ? " is-disabled" : "";
         if (href) {
+            if (disabled) {
+                // Keep the destination for restore, but do not navigate while suspended.
+                return `<a class="btn btn-default btn-sm dco-plan-tool-btn ${className}${disabledClass}" role="link" aria-disabled="true" tabindex="-1" data-almdina-href="${esc(href)}" title="${title}" aria-label="${title}"><span class="dco-plan-tool-btn__icon" aria-hidden="true">${icon}</span><span class="dco-plan-tool-btn__label">${esc(label)}</span></a>`;
+            }
             return `<a class="btn btn-default btn-sm dco-plan-tool-btn ${className}" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${title}" aria-label="${title}"><span class="dco-plan-tool-btn__icon" aria-hidden="true">${icon}</span><span class="dco-plan-tool-btn__label">${esc(label)}</span></a>`;
         }
-        return `<button type="button" class="btn btn-default btn-sm dco-plan-tool-btn ${className}"${disabled ? " disabled" : ""} title="${title}" aria-label="${title}"><span class="dco-plan-tool-btn__icon" aria-hidden="true">${icon}</span><span class="dco-plan-tool-btn__label">${esc(label)}</span></button>`;
+        return `<button type="button" class="btn btn-default btn-sm dco-plan-tool-btn ${className}${disabledClass}"${disabled ? " disabled aria-disabled=\"true\"" : ""} title="${title}" aria-label="${title}"><span class="dco-plan-tool-btn__icon" aria-hidden="true">${icon}</span><span class="dco-plan-tool-btn__label">${esc(label)}</span></button>`;
     }
 
     function approveShortLabel(frm, tab) {
@@ -614,6 +644,20 @@
                 outline:none;
                 box-shadow:0 0 0 2px color-mix(in srgb, var(--alm-primary, #172033) 14%, transparent);
             }
+            .dco-plan-tool-btn:disabled,
+            .dco-plan-tool-btn.is-disabled,
+            .dco-plan-tool-btn[aria-disabled="true"],
+            .dco-plan-context-approve:disabled,
+            .dco-plan-context-cancel:disabled {
+                opacity:0.72 !important;
+                filter:grayscale(0.3);
+                cursor:not-allowed !important;
+                pointer-events:none !important;
+                box-shadow:none !important;
+                background:var(--alm-surface-muted, #f2f4f7) !important;
+                border-color:var(--alm-card-border, #e4e8ee) !important;
+                color:var(--alm-text-subtle, #667085) !important;
+            }
             .dco-plan-tool-btn__icon {
                 display:inline-flex;
                 width:16px;
@@ -752,6 +796,9 @@
     }
 
     async function runApproval(frm) {
+        const tab = activeTab(frm);
+        const row = rowForTab(frm, tab);
+        if (!canApprove(frm, tab, row)) return false;
         const controls = window.AlmdinaPlanControlsUX;
         if (!controls || typeof controls.runApproval !== "function") {
             frappe.msgprint(translate("Could not load the cutting plan approval command. Reload the page and try again."));
@@ -761,6 +808,7 @@
     }
 
     async function runCancelApproval(frm) {
+        if (!canCancelApproval(frm, activeTab(frm))) return false;
         const api = window.AlmdinaPlanWorkspaceAPI;
         if (!api || typeof api.cancelApproval !== "function") {
             frappe.msgprint(translate("Could not load the command that cancels cutting plan approval. Reload the page and try again."));
@@ -791,6 +839,8 @@
     }
 
     function runPrint(frm) {
+        const row = rowForTab(frm);
+        if (!canPrint(frm, row)) return false;
         const tabs = window.AlmdinaPlanTabsUX;
         if (!tabs || typeof tabs.printActivePlan !== "function") return false;
         tabs.printActivePlan(frm);
@@ -798,11 +848,12 @@
     }
 
     function runExport(frm) {
+        const row = rowForTab(frm);
+        if (!canExport(frm, row)) return false;
         if (!frappe.almdina || typeof frappe.almdina.export_order_dxf !== "function") {
             frappe.msgprint(translate("Could not load the secure DXF export service."));
             return false;
         }
-        const row = rowForTab(frm);
         return frappe.almdina.export_order_dxf(frm.doc.name, activeTab(frm), {
             archiveOnly: isHistoricalRow(frm, row),
             hasOriginalFile: hasOriginalDxfFile(row),
@@ -813,6 +864,7 @@
     }
 
     function runUpload(frm) {
+        if (!canUpload(frm)) return false;
         if (!frappe.almdina || typeof frappe.almdina.upload_production_dxf !== "function") {
             frappe.msgprint(translate("Could not load the secure DXF upload service."));
             return false;
@@ -821,21 +873,23 @@
     }
 
     function primaryActionHtml(frm, tab, row) {
+        const editing = isEditing(frm);
+        const suspendTitle = translate(EDIT_SUSPEND_REASON);
         if (tab === "Approved") {
-            return `
-                ${canCancelApproval(frm, tab)
-                    ? uiButton({
-                        label: translate("Cancel plan approval"),
-                        variant: "secondary",
-                        size: "btn-sm",
-                        className: "dco-plan-context-cancel",
-                        attrs: {
-                            title: translate("Cancel plan approval"),
-                            "aria-label": translate("Cancel plan approval"),
-                        },
-                    })
-                    : ""}
-            `;
+            if (!cancelApprovalEligible(frm, tab)) return "";
+            const enabled = canCancelApproval(frm, tab);
+            return uiButton({
+                label: translate("Cancel plan approval"),
+                variant: "secondary",
+                size: "btn-sm",
+                className: "dco-plan-context-cancel",
+                disabled: !enabled,
+                attrs: {
+                    title: enabled ? translate("Cancel plan approval") : suspendTitle,
+                    "aria-label": translate("Cancel plan approval"),
+                    "aria-disabled": enabled ? "false" : "true",
+                },
+            });
         }
         const allowed = canApprove(frm, tab, row);
         if (allowed) {
@@ -843,8 +897,14 @@
         }
         // Capability holders see why approval is closed. Users without approve
         // capability keep the historical empty/silent surface.
-        if (!hasApproveCapability(frm)) return "";
-        if (!rowHasPlan(row) && tab !== "BoardEditor") return "";
+        if (!approveEligible(frm, tab, row)) return "";
+        // During settings edit keep the approve control mounted and disabled
+        // without swapping it for a denial chip (layout stability).
+        if (editing) {
+            return approveActionButton(frm, tab, true)
+                .replace(/title="[^"]*"/g, `title="${esc(suspendTitle)}"`)
+                .replace(/aria-label="[^"]*"/g, `aria-label="${esc(suspendTitle)}"`);
+        }
         const reason = approveDenialReason(frm, tab, row);
         if (!reason) {
             return approveActionButton(frm, tab, true);
@@ -899,34 +959,49 @@
         const tab = activeTab(frm);
         const orderName = String((frm.doc && frm.doc.name) || "").trim();
         const planName = String((row && row.name) || "").trim();
-        const boardEditor = canOpenBoardEditor(frm, row) && orderName && planName
+        const suspendTitle = translate(EDIT_SUSPEND_REASON);
+        const boardEnabled = canOpenBoardEditor(frm, row);
+        const boardEditor = boardEditorEligible(frm, row) && orderName && planName
             ? iconToolButton({
                 className: "dco-open-board-editor",
                 label: translate("Open board editor"),
                 icon: "grid",
                 href: boardEditorAppPath(orderName, planName),
+                disabled: !boardEnabled,
+                title: boardEnabled ? translate("Open board editor") : suspendTitle,
             })
             : "";
-        const print = canPrint(frm, row)
+        const printEnabled = canPrint(frm, row);
+        const print = printEligible(frm, row)
             ? iconToolButton({
                 className: "dco-print-cutting-plan",
                 label: translate("Print"),
                 icon: "printer",
+                disabled: !printEnabled,
+                title: printEnabled ? translate("Print") : suspendTitle,
             })
             : "";
-        const exportDxf = canExport(frm, row)
+        const exportEnabled = canExport(frm, row);
+        const exportDxf = exportEligible(frm, row)
             ? iconToolButton({
                 className: "dco-export-dxf",
                 label: exportLabel(tab, row),
                 icon: "download",
+                disabled: !exportEnabled,
+                title: exportEnabled ? exportLabel(tab, row) : suspendTitle,
             })
             : "";
         // Upload is not an edit action for Board Editor copies.
-        const upload = (tab !== "BoardEditor" && canUpload(frm))
+        const uploadEnabled = canUpload(frm);
+        const upload = (tab !== "BoardEditor" && uploadEligible(frm))
             ? iconToolButton({
                 className: "dco-upload-dxf-plan",
                 label: uploadedFile(frm) ? translate("Replace the uploaded plan") : translate("Upload a DXF plan"),
                 icon: "upload",
+                disabled: !uploadEnabled,
+                title: uploadEnabled
+                    ? (uploadedFile(frm) ? translate("Replace the uploaded plan") : translate("Upload a DXF plan"))
+                    : suspendTitle,
             })
             : "";
         return `${boardEditor}${upload}${exportDxf}${print}`;
@@ -1015,15 +1090,9 @@
             return false;
         }
 
-        const editing = isEditing(frm);
-        if (editing) {
-            target.empty();
-            syncWorkspaceMeta(frm, "", "");
-            return true;
-        }
-
         const tab = activeTab(frm);
         const row = rowForTab(frm, tab);
+        const editing = isEditing(frm);
         const metrics = planMetrics(row);
         const boardsChip = rowHasPlan(row)
             ? `<span class="dco-plan-context-chip is-boards" role="status" aria-label="${esc(translate("{0} sheets", [metrics.boards]))}"><span class="dco-plan-context-boards-value" style="direction:ltr;">${esc(metrics.boards)}</span><span class="dco-plan-context-boards-label">${esc(translate("Sheets"))}</span></span>`
@@ -1033,10 +1102,12 @@
 
         // Tools stay compact next to approval. Boards/status chips live in the
         // workspace title meta so the board gallery can start sooner.
-        // data-almdina-context-tools marks a completed normal-mode paint so surface
-        // recovery can detect a wiped host even when every tool gate is false.
+        // data-almdina-context-tools marks a completed paint so surface recovery
+        // can detect a wiped host even when every tool gate is false. Edit mode
+        // keeps eligible actions mounted and disables availability instead of
+        // emptying the host.
         target.html(`
-            <div class="almdina-ui dco-plan-context-bar" dir="${esc(uiDirection())}" data-active-plan-source="${esc(tab)}" data-almdina-context-tools="1">
+            <div class="almdina-ui dco-plan-context-bar" dir="${esc(uiDirection())}" data-active-plan-source="${esc(tab)}" data-almdina-context-tools="1"${editing ? ' data-almdina-plan-edit-suspended="1"' : ""}>
                 <div class="dco-plan-context-primary">
                     ${primaryActionHtml(frm, tab, row)}
                     <div class="dco-plan-context-tools">${inlineTools}</div>
@@ -1045,14 +1116,39 @@
         `);
         syncWorkspaceMeta(frm, boardsChip, statusChip);
 
-        target.find(".dco-plan-context-approve").off("click").on("click", () => runApproval(frm));
-        target.find(".dco-plan-context-cancel").off("click").on("click", () => runCancelApproval(frm));
-        target.find(".dco-open-board-editor").off("click").on("click", (event) => {
-            runOpenBoardEditor(frm, event);
+        target.find(".dco-plan-context-approve").off("click").on("click", (event) => {
+            if (event.currentTarget && event.currentTarget.disabled) return false;
+            return runApproval(frm);
         });
-        target.find(".dco-print-cutting-plan").off("click").on("click", () => runPrint(frm));
-        target.find(".dco-export-dxf").off("click").on("click", () => runExport(frm));
-        target.find(".dco-upload-dxf-plan").off("click").on("click", () => runUpload(frm));
+        target.find(".dco-plan-context-cancel").off("click").on("click", (event) => {
+            if (event.currentTarget && event.currentTarget.disabled) return false;
+            return runCancelApproval(frm);
+        });
+        target.find(".dco-open-board-editor").off("click").on("click", (event) => {
+            if (
+                event.currentTarget
+                && (
+                    event.currentTarget.getAttribute("aria-disabled") === "true"
+                    || event.currentTarget.classList.contains("is-disabled")
+                )
+            ) {
+                if (typeof event.preventDefault === "function") event.preventDefault();
+                return false;
+            }
+            return runOpenBoardEditor(frm, event);
+        });
+        target.find(".dco-print-cutting-plan").off("click").on("click", (event) => {
+            if (event.currentTarget && event.currentTarget.disabled) return false;
+            return runPrint(frm);
+        });
+        target.find(".dco-export-dxf").off("click").on("click", (event) => {
+            if (event.currentTarget && event.currentTarget.disabled) return false;
+            return runExport(frm);
+        });
+        target.find(".dco-upload-dxf-plan").off("click").on("click", (event) => {
+            if (event.currentTarget && event.currentTarget.disabled) return false;
+            return runUpload(frm);
+        });
         return true;
     }
 
@@ -1101,8 +1197,18 @@
     window.AlmdinaPlanContextActionsUX = Object.freeze({
         activeTab,
         rowForTab,
+        approveEligible,
         canApprove,
+        cancelApprovalEligible,
+        canCancelApproval,
+        printEligible,
+        canPrint,
+        boardEditorEligible,
         canOpenBoardEditor,
+        exportEligible,
+        canExport,
+        uploadEligible,
+        canUpload,
         approveDenialReason,
         boardEditorAppPath,
         boardEditorHref,

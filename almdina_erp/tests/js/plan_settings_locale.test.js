@@ -29,6 +29,7 @@ for (const row of [
     "The cutting plan has not been calculated yet,لم تُحسب خطة القص بعد",
     "The cutting plan needs recalculation,خطة القص تحتاج إعادة حساب",
     "Finish your changes, then recalculate with the current settings.,أنهِ تعديلاتك ثم أعد الحساب بالإعدادات الحالية.",
+    "Unavailable while editing cutting settings,غير متاح أثناء تعديل إعدادات القص",
 ]) {
     assert.ok(catalog.includes(row), row);
 }

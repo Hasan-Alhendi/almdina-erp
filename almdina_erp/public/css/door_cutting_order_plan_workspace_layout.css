@@ -127,9 +127,42 @@ body.dco-plan-results-tab-active .dco-operator-form [data-fieldname="plan_contro
     box-sizing: border-box !important;
 }
 
-body.dco-plan-settings-edit-active .dco-operator-form:has(.dco-plan-settings-editor) .dco-plan-actions-shell,
-body.dco-plan-results-tab-active .dco-operator-form:has(.dco-plan-settings-editor) .dco-plan-actions-shell {
-    display: none !important;
+/* Plan action buttons stay mounted during settings edit. Visibility/layout are
+   unchanged; blocked actions use disabled + muted styles below via
+   setPlanActionsSuspended() instead of display:none on the shell. */
+
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-approve-cutting-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-print-cutting-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-export-dxf:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-upload-dxf-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-open-board-editor:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-approve-cutting-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-print-cutting-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-export-dxf:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-upload-dxf-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-open-board-editor:disabled {
+    opacity: 0.72 !important;
+    filter: grayscale(0.35) !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    background: var(--alm-surface-muted, #f2f4f7) !important;
+    border-color: var(--alm-card-border, #e4e8ee) !important;
+    color: var(--alm-text-subtle, #667085) !important;
+}
+
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-approve-cutting-plan:disabled .icon,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-print-cutting-plan:disabled .icon,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-export-dxf:disabled .icon,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-upload-dxf-plan:disabled .icon,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-open-board-editor:disabled .icon,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .btn:disabled .icon,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .btn:disabled svg,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .btn:disabled svg {
+    opacity: 0.7 !important;
+    color: var(--alm-text-subtle, #667085) !important;
+    fill: currentColor !important;
 }
 
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-section-card.dco-layout-card > .section-head,

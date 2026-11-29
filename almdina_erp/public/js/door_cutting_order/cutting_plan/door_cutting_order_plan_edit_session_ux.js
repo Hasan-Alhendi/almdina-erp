@@ -135,15 +135,21 @@
     const BLOCKED_PLAN_ACTIONS = [
         // Preview/recalculation remains active while editing; all operations that
         // depend on a persisted plan stay suspended until Save/Cancel.
+        // Include both legacy plan_control_actions buttons and modern context-host tools.
         ".dco-approve-cutting-plan",
+        ".dco-plan-context-approve",
+        ".dco-plan-context-cancel",
         ".dco-print-cutting-plan",
         ".dco-export-dxf",
         ".dco-upload-dxf-plan",
+        ".dco-open-board-editor",
     ].join(",");
     const ORIGINAL_DISABLED_ATTR = "data-almdina-plan-edit-original-disabled";
+    const ORIGINAL_TITLE_ATTR = "data-almdina-plan-edit-original-title";
+    const ORIGINAL_HREF_ATTR = "data-almdina-plan-edit-original-href";
     const PHASE_DISABLED_ATTR = "data-almdina-plan-phase-original-disabled";
     const EDITOR_SELECTOR = ".dco-plan-settings-editor";
-    const STYLE_ID = "almdina-plan-settings-editor-style-v9";
+    const STYLE_ID = "almdina-plan-settings-editor-style-v10";
     const LEGACY_EDITOR_STYLE_IDS = Object.freeze([
         "almdina-plan-settings-editor-style",
         "almdina-plan-settings-editor-style-v4",
@@ -151,6 +157,7 @@
         "almdina-plan-settings-editor-style-v6",
         "almdina-plan-settings-editor-style-v7",
         "almdina-plan-settings-editor-style-v8",
+        "almdina-plan-settings-editor-style-v9",
     ]);
 
     function documentContext() {
@@ -363,6 +370,17 @@
         return window.jQuery ? window.jQuery(node) : null;
     }
 
+    function contextActionsHost(frm) {
+        const root = formRoot$(frm);
+        if (!root || !root.length) return null;
+        const host = root.find(".dco-plan-context-actions-host").first();
+        return host.length ? host : null;
+    }
+
+    function actionSuspendHosts(frm) {
+        return [actionSurface(frm), contextActionsHost(frm)].filter(Boolean);
+    }
+
     function settingsSlotHost(frm) {
         const root = formRoot$(frm);
         if (!root || !root.length) return null;
@@ -438,22 +456,75 @@
     }
 
     function setPlanActionsSuspended(frm, suspended) {
-        const wrapper = actionSurface(frm);
-        if (!wrapper) return;
-        wrapper.find(BLOCKED_PLAN_ACTIONS).each((_, element) => {
-            const button = $(element);
-            if (suspended) {
-                if (button.attr(ORIGINAL_DISABLED_ATTR) === undefined) {
-                    button.attr(ORIGINAL_DISABLED_ATTR, button.prop("disabled") ? "1" : "0");
+        const hosts = actionSuspendHosts(frm);
+        if (!hosts.length) return;
+        const suspendedTitle = translate("Unavailable while editing cutting settings");
+        hosts.forEach((wrapper) => {
+            wrapper.find(BLOCKED_PLAN_ACTIONS).each((_, element) => {
+                const button = $(element);
+                const node = element;
+                const isAnchor = String((node && node.tagName) || "").toUpperCase() === "A";
+                if (suspended) {
+                    if (button.attr(ORIGINAL_DISABLED_ATTR) === undefined) {
+                        button.attr(
+                            ORIGINAL_DISABLED_ATTR,
+                            button.prop("disabled") || button.attr("aria-disabled") === "true" ? "1" : "0"
+                        );
+                    }
+                    if (button.attr(ORIGINAL_TITLE_ATTR) === undefined) {
+                        const existingTitle = button.attr("title");
+                        button.attr(ORIGINAL_TITLE_ATTR, existingTitle == null ? "" : String(existingTitle));
+                    }
+                    if (isAnchor && button.attr(ORIGINAL_HREF_ATTR) === undefined) {
+                        const href = button.attr("href") || button.attr("data-almdina-href") || "";
+                        button.attr(ORIGINAL_HREF_ATTR, href);
+                    }
+                    if (isAnchor) {
+                        const href = button.attr("href") || button.attr("data-almdina-href") || "";
+                        if (href) button.attr("data-almdina-href", href);
+                        button.removeAttr("href")
+                            .attr("role", "link")
+                            .attr("tabindex", "-1")
+                            .addClass("is-disabled");
+                    } else {
+                        button.prop("disabled", true);
+                    }
+                    button.attr("aria-disabled", "true").attr("title", suspendedTitle);
+                    return;
                 }
-                button.prop("disabled", true).attr("aria-disabled", "true");
-                return;
-            }
-            const original = button.attr(ORIGINAL_DISABLED_ATTR);
-            if (original === undefined) return;
-            button.prop("disabled", original === "1");
-            button.attr("aria-disabled", original === "1" ? "true" : "false");
-            button.removeAttr(ORIGINAL_DISABLED_ATTR);
+                const original = button.attr(ORIGINAL_DISABLED_ATTR);
+                if (original === undefined) return;
+                const wasDisabled = original === "1";
+                if (isAnchor) {
+                    const href = button.attr(ORIGINAL_HREF_ATTR) || button.attr("data-almdina-href") || "";
+                    button.removeClass("is-disabled").removeAttr("tabindex");
+                    if (wasDisabled) {
+                        button.removeAttr("href")
+                            .attr("aria-disabled", "true")
+                            .attr("tabindex", "-1")
+                            .addClass("is-disabled");
+                        if (href) button.attr("data-almdina-href", href);
+                    } else if (href) {
+                        button.attr("href", href)
+                            .attr("aria-disabled", "false")
+                            .removeAttr("data-almdina-href");
+                    } else {
+                        button.attr("aria-disabled", "false");
+                    }
+                } else {
+                    button.prop("disabled", wasDisabled);
+                    button.attr("aria-disabled", wasDisabled ? "true" : "false");
+                }
+                const originalTitle = button.attr(ORIGINAL_TITLE_ATTR);
+                if (originalTitle === undefined || originalTitle === "") {
+                    button.removeAttr("title");
+                } else {
+                    button.attr("title", originalTitle);
+                }
+                button.removeAttr(ORIGINAL_DISABLED_ATTR);
+                button.removeAttr(ORIGINAL_TITLE_ATTR);
+                button.removeAttr(ORIGINAL_HREF_ATTR);
+            });
         });
     }
 
@@ -618,12 +689,15 @@
             }
             .dco-plan-settings-editor__input-wrap {
                 display: inline-flex !important;
+                flex-direction: row !important;
                 align-items: center !important;
-                gap: 3px !important;
+                gap: 4px !important;
                 position: static !important;
                 flex: 0 0 auto !important;
                 min-width: 0 !important;
                 max-width: none !important;
+                /* Keep value → spinner → unit order at the field end in RTL/LTR. */
+                direction: ltr !important;
             }
             .dco-plan-settings-editor .form-control {
                 width: auto !important;
@@ -638,22 +712,24 @@
                 background: transparent !important;
                 box-shadow: none !important;
                 font-size: var(--dco-settings-chip-font) !important;
-                font-weight: 850 !important;
+                font-weight: 700 !important;
                 line-height: 1.2 !important;
                 color: var(--dco-settings-chip-value) !important;
                 text-align: start !important;
                 direction: ltr !important;
                 flex: 0 0 auto !important;
             }
-            /* Keep native number steppers visible; only strip Frappe chrome. */
+            /* Native steppers stay at the inline-end of the number text. */
             .dco-plan-settings-editor input[type="number"].form-control {
                 min-width: 7ch !important;
                 width: auto !important;
                 max-width: 10ch !important;
-                padding-inline-end: 1.15em !important;
+                padding-inline-end: 1.35em !important;
                 -moz-appearance: number-input !important;
                 appearance: auto !important;
                 field-sizing: content;
+                font-variant-numeric: tabular-nums !important;
+                font-weight: 700 !important;
             }
             .dco-plan-settings-editor input[type="number"].form-control::-webkit-outer-spin-button,
             .dco-plan-settings-editor input[type="number"].form-control::-webkit-inner-spin-button {
@@ -662,6 +738,7 @@
                 display: inline-block !important;
                 height: 1.1em !important;
                 margin: 0 !important;
+                margin-inline-start: 2px !important;
                 pointer-events: auto !important;
             }
             .dco-plan-settings-editor__field[data-tool-diameter="1"] input[type="number"].form-control {
@@ -857,10 +934,13 @@
             `;
         }
         const suffix = spec.suffix ? escapeHtml(translate(spec.suffix)) : "";
+        const wrapClass = suffix
+            ? "dco-plan-settings-editor__input-wrap has-suffix"
+            : "dco-plan-settings-editor__input-wrap";
         return `
             <div class="dco-plan-settings-editor__field"${compact} data-fieldname="${fieldname}">
                 <label for="dco-plan-setting-${fieldname}">${label}</label>
-                <div class="dco-plan-settings-editor__input-wrap">
+                <div class="${wrapClass}">
                     <input
                         id="dco-plan-setting-${fieldname}"
                         class="form-control"

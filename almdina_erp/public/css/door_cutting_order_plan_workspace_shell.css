@@ -222,15 +222,27 @@ body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_cont
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--alm-accent, #2563eb) 16%, transparent) !important;
 }
 
-body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] .dco-plan-settings-editor__input-wrap.has-suffix .form-control {
-    padding-inline-start: 26px !important;
-    padding-inline-end: 8px !important;
+body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] .dco-plan-settings-editor__input-wrap {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 4px !important;
+    direction: ltr !important;
+}
+
+body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] .dco-plan-settings-editor__input-wrap.has-suffix .form-control,
+body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] .dco-plan-settings-editor input[type="number"].form-control {
+    padding-inline-start: 8px !important;
+    padding-inline-end: 1.35em !important;
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
 }
 
 body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] .dco-plan-settings-editor__suffix {
     color: var(--alm-text-subtle, #667085) !important;
     font-size: 10px !important;
     font-weight: 700 !important;
+    order: 2 !important;
 }
 
 body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] .dco-plan-settings-editor__footer {
