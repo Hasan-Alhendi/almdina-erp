@@ -155,19 +155,19 @@ assert.match(
 const mixed = regularPiece({
     edge_long_left_type_override: "ABS Special",
     edge_width_bottom_type_override: "PVC Other",
-    edge_width_top_type_override: "PVC Default", // explicit default stays solid red
+    edge_width_top_type_override: "PVC Default",
 });
 const mixedHtml = renderer.build(frm, planFor(mixed));
-assert.equal((mixedHtml.match(/dco-edge-line--custom/g) || []).length, 2);
-assert.match(mixedHtml, /border-top:3px solid #d00000/);
+assert.equal((mixedHtml.match(/dco-edge-line--custom/g) || []).length, 3);
 assert.match(mixedHtml, /border-right:3px solid #d00000/);
 assert.doesNotMatch(mixedHtml, /border-left:3px solid #d00000/);
 assert.doesNotMatch(mixedHtml, /border-bottom:3px solid #d00000/);
+assert.doesNotMatch(mixedHtml, /border-top:3px solid #d00000/);
 
 const customFlags = fakeWindow.__edgeCustomFlags(frm, mixed, null);
 assert.equal(customFlags.left, 1);
 assert.equal(customFlags.right, 0);
-assert.equal(customFlags.top, 0);
+assert.equal(customFlags.top, 1);
 assert.equal(customFlags.bottom, 1);
 
 const rotatedCustom = regularPiece({
@@ -244,9 +244,8 @@ const clippedPiece = {
 const clippedHtml = renderer.build(frm, planFor(clippedPiece));
 assert.match(clippedHtml, /dco-edge-break-only-svg/);
 assert.match(clippedHtml, /dco-edge-line--custom/);
-// Explicit default on the right stays solid (inherits parent red, no custom class on that path).
 assert.ok(
-    (clippedHtml.match(/dco-edge-line--custom/g) || []).length >= 1,
+    (clippedHtml.match(/dco-edge-line--custom/g) || []).length >= 2,
     "break-only non-default keeps dash-dot classification",
 );
 
