@@ -2,7 +2,7 @@
     "use strict";
 
     const PAGE_ROUTE = "board-editor";
-    const STYLE = "/assets/almdina_erp/css/board_editor.css?v=53";
+    const STYLE = "/assets/almdina_erp/css/board_editor.css?v=55";
     const ASSET_ROOT = "/assets/almdina_erp/js/board_editor";
     const PREREQUISITES = Object.freeze([
         "/assets/almdina_erp/js/almdina_ui.js",
@@ -11,7 +11,7 @@
     const MODULES = Object.freeze([
         `${ASSET_ROOT}/api.js?v=23`,
         `${ASSET_ROOT}/history.js?v=18`,
-        `${ASSET_ROOT}/session_document.js?v=25`,
+        `${ASSET_ROOT}/session_document.js?v=28`,
         `${ASSET_ROOT}/distribution.js?v=18`,
         `${ASSET_ROOT}/move_geometry.js?v=24`,
         `${ASSET_ROOT}/snap_geometry.js?v=25`,
@@ -35,12 +35,12 @@
         `${ASSET_ROOT}/drawing_compile.js?v=4`,
         `${ASSET_ROOT}/drawing_snap.js?v=1`,
         `${ASSET_ROOT}/drawing_reference.js?v=1`,
-        `${ASSET_ROOT}/store.js?v=24`,
-        `${ASSET_ROOT}/canvas_renderer.js?v=58`,
+        `${ASSET_ROOT}/store.js?v=25`,
+        `${ASSET_ROOT}/canvas_renderer.js?v=63`,
         `${ASSET_ROOT}/drawing_properties_panel.js?v=4`,
-        `${ASSET_ROOT}/sidebar_renderer.js?v=21`,
+        `${ASSET_ROOT}/sidebar_renderer.js?v=22`,
         `${ASSET_ROOT}/right_sidebar_renderer.js?v=5`,
-        `${ASSET_ROOT}/controller.js?v=57`,
+        `${ASSET_ROOT}/controller.js?v=63`,
     ]);
 
     function pageModule() {

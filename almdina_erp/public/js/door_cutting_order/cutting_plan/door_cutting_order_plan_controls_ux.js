@@ -129,9 +129,11 @@
     }
 
     function installStyles() {
-        if (document.getElementById("dco-simple-plan-controls-css")) return;
+        if (document.getElementById("dco-simple-plan-controls-css-v2")) return;
+        const legacy = document.getElementById("dco-simple-plan-controls-css");
+        if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
         $("head").append(`
-            <style id="dco-simple-plan-controls-css">
+            <style id="dco-simple-plan-controls-css-v2">
                 [data-fieldname="plan_control_actions"] .dco-plan-actions {
                     display:flex !important;align-items:center !important;justify-content:flex-start !important;
                     gap:8px !important;flex-wrap:wrap !important;
@@ -142,6 +144,37 @@
                 [data-fieldname="plan_control_actions"] .dco-recalculate-plan,
                 [data-fieldname="plan_control_actions"] .dco-approve-cutting-plan {
                     min-width:210px;min-height:40px !important;font-weight:850 !important;border-radius:10px !important;
+                }
+                [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan,
+                [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan.btn,
+                [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan.alm-btn-primary {
+                    min-width:0 !important;
+                    width:auto !important;
+                    min-height:34px !important;
+                    height:auto !important;
+                    padding:6px 14px !important;
+                    white-space:nowrap;
+                    border-radius:var(--alm-radius-button, 10px) !important;
+                    border:1px solid var(--alm-warning, #b45309) !important;
+                    background:var(--alm-warning, #b45309) !important;
+                    color:#fff !important;
+                    box-shadow:none !important;
+                    font-weight:var(--alm-font-weight-heavy, 800) !important;
+                }
+                [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan:hover:not(:disabled),
+                [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan:focus-visible:not(:disabled) {
+                    background:color-mix(in srgb, var(--alm-warning, #b45309) 88%, #000) !important;
+                    border-color:color-mix(in srgb, var(--alm-warning, #b45309) 88%, #000) !important;
+                    color:#fff !important;
+                }
+                [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan:disabled {
+                    opacity:.58 !important;
+                    color:#fff !important;
+                }
+                @media (max-width:560px) {
+                    [data-fieldname="plan_control_actions"] .dco-plan-recalc-action-bar .dco-recalculate-plan {
+                        width:100% !important;
+                    }
                 }
                 [data-fieldname="plan_control_actions"] .dco-print-cutting-plan,
                 [data-fieldname="plan_control_actions"] .dco-export-dxf,
@@ -500,14 +533,40 @@
                 async () => {
                     try {
                         await transport.approve(frm.doc.name, source, planName || null);
-                        // Show the newly approved copy without requiring a manual refresh.
-                        frm.__almdina_active_plan_tab = "Approved";
+                        // Invalidate first so a keep-paint of the pre-approval
+                        // workspace cannot short-circuit the forced reload, and
+                        // only then select Approved — otherwise the loading paint
+                        // renders “no approved plan” into the Approved tab.
+                        const planOwner = stateOwner();
+                        if (planOwner && typeof planOwner.invalidate === "function") {
+                            planOwner.invalidate(frm, "cutting_plan_approved");
+                        }
                         await refreshWorkspaceOwners(frm);
+                        const afterSnap = planOwner && typeof planOwner.snapshot === "function"
+                            ? planOwner.snapshot(frm)
+                            : null;
+                        const approvedName = String(
+                            (afterSnap && afterSnap.data && afterSnap.data.approved_plan)
+                            || planName
+                            || ""
+                        ).trim();
+                        if (approvedName) {
+                            frm.doc.approved_plan = approvedName;
+                        }
+                        frm.__almdina_active_plan_tab = "Approved";
+                        const tabs = window.AlmdinaPlanTabsUX;
+                        if (tabs && typeof tabs.renderDualTabs === "function") {
+                            tabs.renderDualTabs(frm);
+                        }
                         const context = documentContext();
                         if (context && typeof context.refreshStageContext === "function") {
                             await context.refreshStageContext(frm);
                         } else if (context && typeof context.ensureStageContext === "function") {
                             await context.ensureStageContext(frm, { force: true });
+                        }
+                        frm.__almdina_active_plan_tab = "Approved";
+                        if (tabs && typeof tabs.renderDualTabs === "function") {
+                            tabs.renderDualTabs(frm);
                         }
                         frappe.show_alert({ message: translate("The cutting plan was approved for production."), indicator: "green" }, 5);
                         resolve(true);
@@ -554,13 +613,28 @@
         return field && field.$wrapper && field.$wrapper.length ? field.$wrapper : null;
     }
 
-    function bindRecalculateDelegation(frm, wrapper) {
-        const node = wrapper.get(0);
+    function formRoot$(frm) {
+        const wrapper = frm && frm.wrapper;
+        if (!wrapper) return null;
+        const node = wrapper.nodeType ? wrapper : wrapper[0];
+        if (!node) return null;
+        return window.jQuery ? window.jQuery(node) : null;
+    }
+
+    function recalculateScope(frm, wrapper) {
+        const root = formRoot$(frm);
+        if (root && root.length) return root;
+        return wrapper;
+    }
+
+    function bindRecalculateDelegation(frm, target) {
+        if (!target || !target.length) return;
+        const node = target.get(0);
         if (!node) return;
         node.__almdinaRecalculateFrm = frm;
         if (node.__almdinaRecalculateDelegated) return;
         node.__almdinaRecalculateDelegated = true;
-        wrapper.on("click.almdinaRecalculate", ".dco-recalculate-plan", (event) => {
+        target.on("click.almdinaRecalculate", ".dco-recalculate-plan", (event) => {
             event.preventDefault();
             event.stopPropagation();
             const current = node.__almdinaRecalculateFrm || frm;
@@ -571,18 +645,42 @@
 
     function buttonHost(frm, wrapper) {
         if (workspaceEditing(frm)) {
-            wrapper.children(".dco-plan-calculate-host").remove();
-            const slot = wrapper.find('[data-role="recalc"]').first();
+            wrapper.find(".dco-plan-calculate-host").remove();
+            // Prefer the editor chip toolbar slot. It may live in the workspace
+            // settings slot outside plan_control_actions after the chip redesign.
+            let slot = wrapper.find('[data-role="recalc"]').first();
+            if (!slot.length) {
+                const root = formRoot$(frm);
+                if (root && root.length) {
+                    slot = root.find(
+                        ".dco-plan-workspace-settings-slot [data-role=\"recalc\"], .dco-plan-settings-editor [data-role=\"recalc\"]"
+                    ).first();
+                }
+            }
             return slot.length ? slot : null;
         }
         if (hasSystemDraft(frm)) {
-            wrapper.children(".dco-plan-calculate-host").remove();
+            wrapper.find(".dco-plan-calculate-host").remove();
             return false;
         }
-        let host = wrapper.children(".dco-plan-calculate-host").first();
+        const actionSlot = wrapper.find('[data-role="stale-recalc-slot"]').first();
+        let host = wrapper.find(".dco-plan-calculate-host").first();
         if (!host.length) {
-            wrapper.append('<div class="dco-plan-calculate-host"></div>');
-            host = wrapper.children(".dco-plan-calculate-host").first();
+            const markup = '<div class="dco-plan-calculate-host"></div>';
+            if (actionSlot.length) {
+                actionSlot.append(markup);
+                host = actionSlot.children(".dco-plan-calculate-host").first();
+            } else {
+                wrapper.append(markup);
+                host = wrapper.children(".dco-plan-calculate-host").first();
+            }
+            return host;
+        }
+        if (actionSlot.length) {
+            const alreadyNested = actionSlot.find(".dco-plan-calculate-host").first();
+            if (!alreadyNested.length || alreadyNested.get(0) !== host.get(0)) {
+                actionSlot.append(host);
+            }
         }
         return host;
     }
@@ -590,14 +688,16 @@
     function syncRecalculateButton(frm) {
         const wrapper = actionWrapper(frm);
         if (!wrapper || !workspaceReady(frm)) return;
+        const scope = recalculateScope(frm, wrapper);
         bindRecalculateDelegation(frm, wrapper);
+        bindRecalculateDelegation(frm, scope);
         const host = buttonHost(frm, wrapper);
         if (host === false) {
-            wrapper.find(".dco-recalculate-plan").remove();
+            scope.find(".dco-recalculate-plan").remove();
             return;
         }
         if (!host) {
-            const existing = wrapper.find(".dco-recalculate-plan").first();
+            const existing = scope.find(".dco-recalculate-plan").first();
             if (existing.length) bindRecalculationAction(frm, existing);
             return;
         }
@@ -612,7 +712,7 @@
             });
             host.append(button);
         }
-        wrapper.find(".dco-recalculate-plan").each((_, element) => {
+        scope.find(".dco-recalculate-plan").each((_, element) => {
             if (button.get(0) !== element) $(element).remove();
         });
         const inEditor = String(host.attr("data-role") || "") === "recalc";

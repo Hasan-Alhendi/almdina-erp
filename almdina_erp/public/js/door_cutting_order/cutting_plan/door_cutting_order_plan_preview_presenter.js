@@ -3,7 +3,8 @@
 
     if (window.AlmdinaPlanPreviewPresenter) return;
 
-    const STYLE_ID = "almdina-plan-preview-style";
+    const STYLE_ID = "almdina-plan-preview-style-v2";
+    const LEGACY_STYLE_IDS = Object.freeze(["almdina-plan-preview-style"]);
     const TRIM_REASON_LABELS = Object.freeze({
         preferred_retained: "The requested trim margin was kept",
         improved_feasibility: "Trim was reduced so every piece could be placed",
@@ -59,13 +60,17 @@
     });
 
     function installStyles() {
+        LEGACY_STYLE_IDS.forEach((id) => {
+            const legacy = document.getElementById(id);
+            if (legacy) legacy.remove();
+        });
         if (document.getElementById(STYLE_ID)) return;
         $("head").append(`
             <style id="${STYLE_ID}">
                 .dco-plan-preview-banner {
-                    display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
-                    margin:0 0 12px;padding:11px 13px;border:1px solid color-mix(in srgb, var(--alm-primary, #172033) 28%, transparent);
-                    border-radius:11px;background:color-mix(in srgb, var(--alm-primary, #172033) 6%, transparent);
+                    display:flex;align-items:center;justify-content:space-between;gap:10px;
+                    margin:0 0 8px;padding:7px 10px;border:1px solid color-mix(in srgb, var(--alm-primary, #172033) 28%, transparent);
+                    border-radius:var(--alm-radius-sm, 10px);background:color-mix(in srgb, var(--alm-primary, #172033) 6%, transparent);
                 }
                 .dco-plan-preview-banner.is-stale {
                     border-color:rgba(217,119,6,.30);background:rgba(245,158,11,.075);
@@ -73,13 +78,13 @@
                 .dco-plan-preview-banner.is-error {
                     border-color:rgba(220,38,38,.26);background:rgba(239,68,68,.065);
                 }
-                .dco-plan-preview-banner strong { font-size:12px; }
+                .dco-plan-preview-banner strong { font-size:11.5px; font-weight:850; }
                 .dco-plan-preview-banner span {
-                    display:block;margin-top:3px;color:var(--text-muted,#687481);
-                    font-size:10.5px;line-height:1.55;
+                    display:block;margin-top:2px;color:var(--text-muted,#687481);
+                    font-size:10px;line-height:1.4;
                 }
                 .dco-plan-preview-badge {
-                    flex:0 0 auto;padding:4px 8px;border-radius:999px;background:var(--alm-primary,#172033);
+                    flex:0 0 auto;padding:3px 8px;border-radius:999px;background:var(--alm-primary,#172033);
                     color:#fff !important;font-size:10px;font-weight:800;white-space:nowrap;
                 }
                 .dco-plan-preview-banner .dco-plan-preview-badge {
@@ -88,11 +93,12 @@
                 .dco-plan-preview-banner.is-stale .dco-plan-preview-badge { background:#b45309; }
                 .dco-plan-preview-banner.is-error .dco-plan-preview-badge { background:#b91c1c; }
                 .dco-plan-preview-summary {
-                    display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;
+                    display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;
+                    margin:0 0 8px;
                 }
                 .dco-plan-preview-summary__item {
-                    padding:10px 12px;border:1px solid color-mix(in srgb, var(--alm-primary, #172033) 18%, transparent);
-                    border-radius:11px;background:color-mix(in srgb, var(--alm-primary, #172033) 4%, transparent);
+                    padding:7px 9px;border:1px solid color-mix(in srgb, var(--alm-primary, #172033) 18%, transparent);
+                    border-radius:var(--alm-radius-sm, 10px);background:color-mix(in srgb, var(--alm-primary, #172033) 4%, transparent);
                 }
                 .dco-plan-preview-summary__item.is-cost {
                     border-color:rgba(31,130,82,.24);background:rgba(31,130,82,.055);
@@ -112,13 +118,27 @@
                 .dco-plan-preview-summary__item.is-cost strong { color:#14653d;direction:ltr;text-align:start; }
                 .dco-plan-preview-summary__item.is-adaptive strong { color:#8a4b08; }
                 .dco-plan-preview-status {
-                    padding:12px 14px;border:1px dashed var(--border-color,#ccd3da);
-                    border-radius:11px;background:var(--subtle-fg,#fafafa);
+                    padding:8px 10px;border:1px dashed var(--border-color,#ccd3da);
+                    border-radius:var(--alm-radius-sm, 10px);background:var(--alm-surface-muted,#f4f6f8);
                 }
-                .dco-plan-preview-status strong { display:block;font-size:12px;font-weight:850; }
+                .dco-plan-preview-status strong { display:block;font-size:11.5px;font-weight:850; }
                 .dco-plan-preview-status span {
-                    display:block;margin-top:4px;color:var(--text-muted,#687481);
-                    font-size:10.5px;line-height:1.6;
+                    display:block;margin-top:3px;color:var(--text-muted,#687481);
+                    font-size:10px;line-height:1.45;
+                }
+                .dco-plan-preview-status.is-compact-idle {
+                    display:none !important;
+                    margin:0 !important;
+                    padding:0 !important;
+                    border:0 !important;
+                    background:transparent !important;
+                    min-height:0 !important;
+                }
+                [data-fieldname="plan_controls_intro"]:has(.dco-plan-preview-status.is-compact-idle) {
+                    display:none !important;
+                    margin:0 !important;
+                    padding:0 !important;
+                    min-height:0 !important;
                 }
                 @media (max-width:480px) {
                     .dco-plan-preview-banner { display:block; }
@@ -127,6 +147,21 @@
                 }
             </style>
         `);
+    }
+
+    function syncTrialChip(frm, status, title, description) {
+        const wrapper = actionWrapper(frm);
+        const chip = wrapper && wrapper.find('[data-role="trial"]').first();
+        if (!chip || !chip.length) return;
+        if (status === "idle") {
+            chip
+                .text(translate(title))
+                .attr("title", translate(description))
+                .attr("aria-label", translate(description))
+                .prop("hidden", false);
+            return;
+        }
+        chip.text("").removeAttr("title").removeAttr("aria-label").prop("hidden", true);
     }
 
     function translate(message, replacements) {
@@ -345,6 +380,25 @@
         const wrapper = planWrapper(frm);
         const content = wrapper && wrapper.find(".dco-plan-tab-content").first();
         const [title, description, badge] = statusCopy(status);
+        syncTrialChip(frm, status, title, description);
+
+        if (status === "idle") {
+            if (content && content.length) {
+                content.find(".dco-plan-preview-banner").remove();
+            }
+            const summary = summaryWrapper(frm);
+            if (summary) {
+                summary.html(`
+                    <div class="dco-plan-preview-status is-compact-idle" dir="${escapeHtml(uiDirection())}" hidden>
+                        <strong>${htmlMessage(title)}</strong>
+                        <span>${htmlMessage(description)}</span>
+                    </div>
+                `);
+            }
+            syncAddonCutterBanner(frm);
+            return true;
+        }
+
         if (content && content.length) {
             const stateClass = status === "stale"
                 ? " is-stale"
@@ -428,6 +482,7 @@
             </div>
         `);
         lockSourceTabs(frm);
+        syncTrialChip(frm, previewState.status, "", "");
         const decorations = window.AlmdinaPlanContentUX;
         if (decorations && typeof decorations.apply === "function") decorations.apply(frm);
         renderPreviewSummary(frm, payload.summary || {}, plan);
@@ -442,6 +497,7 @@
         note.attr("dir", uiDirection());
         if (!editing) {
             note.text(translate("Press “Edit” to try other settings. The saved plan will not change while you are trying them."));
+            syncTrialChip(frm, "", "", "");
             return;
         }
         const hasCost = previewCostVisible(frm);
@@ -455,6 +511,7 @@
             error: "The preview failed. Adjust the settings if needed, then recalculate.",
         };
         if (status === "ready") {
+            syncTrialChip(frm, "", "", "");
             note.text(translate(committable
                 ? hasCost
                     ? "The current preview is ready to save. The cost shown is an estimate for this plan and becomes official when you save."
@@ -462,6 +519,8 @@
                 : "The preview was shown but cannot be saved. Try other settings, then recalculate."));
             return;
         }
+        const [title, description] = statusCopy(status);
+        syncTrialChip(frm, status, title, description);
         note.text(translate(messages[status] || messages.idle));
     }
 
@@ -470,6 +529,15 @@
         if (tabs && typeof tabs.renderDualTabs === "function") tabs.renderDualTabs(frm);
         const planUx = window.AlmdinaDoorCuttingPlanUX;
         if (planUx && typeof planUx.refresh === "function") planUx.refresh(frm);
+    }
+
+    function galleryToggleMarkup(collapsed) {
+        const label = translate(collapsed ? "Expand gallery" : "Collapse gallery");
+        const safeLabel = escapeHtml(label);
+        return `<button type="button" class="dco-candidate-toggle${collapsed ? " is-collapsed" : ""}" data-gallery-action="toggle" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${safeLabel}" title="${safeLabel}">`
+            + '<svg class="dco-candidate-toggle__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+            + '<path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>'
+            + "</svg></button>";
     }
 
     function galleryMarkup(frm, canvas) {
@@ -481,37 +549,40 @@
             frm.__almdinaCandidateGalleryCollapsed = Boolean(window.matchMedia?.("(max-width: 767px)").matches);
         }
         const collapsed = frm.__almdinaCandidateGalleryCollapsed;
-        const best = payload.candidates[0].summary;
-        function distinction(candidate) {
-            const boards = Number(candidate.summary?.totals?.required_boards || 0) - Number(best.totals?.required_boards || 0);
-            if (boards > 0) return translate("{0} additional boards", [boards]);
-            const difference = Number(best.quality?.largest_reusable_free_area_m2 || 0) - Number(candidate.summary?.quality?.largest_reusable_free_area_m2 || 0);
-            if (difference > .000001) return translate("{0} m² less reusable offcut", [difference.toFixed(3)]);
-            return translate("Alternative layout");
-        }
         const cards = payload.candidates.map((candidate, index) => {
             const totals = candidate.summary?.totals || {}, quality = candidate.summary?.quality || {};
             const selected = candidate.candidate_id === payload.candidate_id;
+            const boards = Number(totals.required_boards || 0);
+            const offcut = Number(quality.largest_reusable_free_area_m2 || 0).toFixed(3);
+            const badgeLabel = index === 0 ? translate("Recommended") : translate("Alternative layout");
+            const badgeClass = index === 0
+                ? "dco-candidate-card__badge is-recommended"
+                : "dco-candidate-card__badge is-alternative";
+            const offcutFull = translate("Reusable offcut: {0} m²", [offcut]);
             return `<button type="button" class="dco-candidate-card${selected ? " is-selected" : ""}"
                 data-candidate-id="${escapeHtml(candidate.candidate_id)}" aria-pressed="${selected}" ${state.candidateBusy ? "disabled" : ""}>
-                <span class="dco-candidate-card__heading"><strong>${escapeHtml(translate("Plan {0}", [index + 1]))}</strong>
-                <span>${escapeHtml(index === 0 ? translate("Recommended") : distinction(candidate))}</span></span>
-                <span>${escapeHtml(translate("{0} boards", [Number(totals.required_boards || 0)]))}</span>
-                <span>${escapeHtml(translate("Reusable offcut: {0} m²", [Number(quality.largest_reusable_free_area_m2 || 0).toFixed(3)]))}</span>
-                <span class="dco-candidate-card__valid">${htmlMessage("Manufacturing checks passed")}</span>
+                <span class="dco-candidate-card__heading">
+                    <strong>${escapeHtml(translate("Plan {0}", [index + 1]))}</strong>
+                    <span class="${badgeClass}">${escapeHtml(badgeLabel)}</span>
+                </span>
+                <span class="dco-candidate-card__metrics">
+                    <span>${escapeHtml(translate("Boards: {0}", [boards]))}</span>
+                    <span title="${escapeHtml(offcutFull)}">${escapeHtml(translate("Offcut: {0} m²", [offcut]))}</span>
+                </span>
                 </button>`;
         }).join("");
         const ui = window.AlmdinaUi;
-        const toggle = ui?.button?.({label: translate(collapsed ? "Plans" : "Collapse plan gallery"),
-            className: "dco-candidate-toggle", attrs: {"data-gallery-action": "toggle", "aria-expanded": !collapsed, "aria-label": translate(collapsed ? "Show plan gallery" : "Collapse plan gallery")}}) || "";
+        const toggle = galleryToggleMarkup(collapsed);
         const more = ui?.button?.({label: translate("Continue search (+{0} seconds)", [payload.search_budget_sec]),
             className: "dco-candidate-continue", disabled: state.candidateBusy || !payload.can_continue,
             attrs: {"data-gallery-action": "continue"}}) || "";
         return `<div class="almdina-ui dco-candidate-layout${collapsed ? " is-collapsed" : ""}">
             <aside class="dco-candidate-gallery" dir="${escapeHtml(uiDirection())}" aria-label="${escapeHtml(translate("Plan alternatives"))}">
-                ${toggle}<div class="dco-candidate-gallery__body">
-                <div class="dco-candidate-gallery__intro"><strong>${htmlMessage("Plan alternatives")}</strong>
-                <span>${htmlMessage(payload.candidates.length === 1 ? "Only one manufacturing-valid plan was found." : "Choose a layout to preview. Nothing is saved until you press Save.")}</span></div>
+                <div class="dco-candidate-gallery__header">
+                    <strong class="dco-candidate-gallery__title">${htmlMessage("Plan alternatives")}</strong>
+                    ${toggle}
+                </div>
+                <div class="dco-candidate-gallery__body">
                 <div class="dco-candidate-gallery__cards">${cards}</div>${more}
                 <span class="dco-candidate-gallery__notice">${htmlMessage(state.candidateBusy ? "Searching or loading a plan…" : "Search is limited to three batches per preview.")}</span>
                 </div></aside><div class="dco-candidate-canvas" dir="${escapeHtml(uiDirection())}">${canvas}</div></div>`;

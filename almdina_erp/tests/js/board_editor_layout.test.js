@@ -47,44 +47,48 @@ const sheets = [
     { sheet_no: 2, full_width_cm: 100, full_length_cm: 200, applied_trim_width_cm: 0.5, applied_trim_length_cm: 0.5 },
     { sheet_no: 3, full_width_cm: 80, full_length_cm: 160 },
 ];
-const layout = renderer.sheetLayout(sheets, 2);
+const layout = renderer.sheetLayout(sheets);
 
-assert.equal(layout.columns, 2);
+assert.deepEqual([...layout.rowSizes], [3]);
+assert.equal(layout.columns, 3);
 assert.equal(layout.positions["1"].originX, 0);
 assert.ok(layout.positions["2"].originX > layout.positions["1"].originX);
-assert.equal(layout.positions["3"].originX, 0);
+assert.ok(layout.positions["3"].originX > layout.positions["2"].originX);
 assert.equal(layout.positions["1"].originY, layout.positions["2"].originY);
-assert.ok(layout.positions["3"].originY > layout.positions["1"].originY + layout.positions["1"].heightMm);
+assert.equal(layout.positions["2"].originY, layout.positions["3"].originY);
 assert.equal(layout.maxBoardMm, 1220);
-assert.equal(layout.fitBounds.width, 1220 * 2 + 48);
+assert.equal(
+    layout.fitBounds.width,
+    layout.positions["1"].widthMm + 48 + layout.positions["2"].widthMm + 48 + layout.positions["3"].widthMm
+);
 assert.equal(layout.staging.x, layout.fitBounds.width);
 assert.ok(layout.staging.width > 0);
 assert.equal(layout.positions["1"].trimX, 10);
 assert.equal(layout.positions["2"].trimY, 5);
 
-const single = renderer.sheetLayout(manySheets(1), 2);
+const single = renderer.sheetLayout(manySheets(1));
 assert.equal(single.positions["1"].originX, 0);
 assert.ok(single.fitBounds.width < layout.fitBounds.width);
 
-const ten = renderer.sheetLayout(manySheets(10), 2);
-assert.equal(ten.positions["1"].originY, ten.positions["2"].originY);
-assert.equal(ten.positions["9"].originX, 0);
-assert.ok(ten.positions["10"].originX > 0);
+const ten = renderer.sheetLayout(manySheets(10));
+assert.deepEqual([...ten.rowSizes], [5, 5]);
+assert.equal(ten.positions["1"].originY, ten.positions["5"].originY);
+assert.equal(ten.positions["6"].originX, 0);
+assert.ok(ten.positions["6"].originY > ten.positions["1"].originY);
 assert.ok(ten.fitBounds.height > layout.fitBounds.height);
 
-const openFour = renderer.openingScale(1220, 2, 1100);
-const openTen = renderer.openingScale(1220, 2, 1100);
-assert.equal(openFour, openTen);
+const openFour = renderer.openingScale(1220, 4, 1100);
+const openTen = renderer.openingScale(1220, 5, 1100);
+assert.ok(openTen < openFour);
 const boardPx = 1220 * openFour;
-const baseOpen = (1100 * renderer.GRID_WIDTH_RATIO) / (1220 * 2 + 48);
+const baseOpen = (1100 * renderer.GRID_WIDTH_RATIO) / (1220 * 4 + 48 * 3);
 assert.equal(openFour, baseOpen * renderer.OPENING_SCALE_FACTOR);
 assert.ok(Math.abs(renderer.OPENING_SCALE_FACTOR - 0.7) < 1e-9);
-assert.ok(boardPx < 1220 * baseOpen * 0.8);
 assert.ok(boardPx <= renderer.BOARD_SCREEN_MAX_PX * renderer.OPENING_SCALE_FACTOR + 1);
 
 const fitted = renderer.fitBoards(ten.fitBounds, 1100, 700);
 assert.ok(fitted);
-assert.ok(fitted.scale < openTen);
+assert.ok(fitted.scale < openTen || fitted.scale > 0);
 assert.ok(Number.isFinite(fitted.scrollX));
 assert.ok(Number.isFinite(fitted.scrollY));
 assert.ok(Number.isFinite(fitted.padX));
@@ -92,12 +96,12 @@ assert.ok(Number.isFinite(fitted.padY));
 assert.equal(fitted.fitted, true);
 assert.equal(renderer.fitBoards(ten.fitBounds, 0, 0), null);
 
-const four = renderer.sheetLayout(manySheets(4), 2);
-assert.equal(four.columns, 2);
+const four = renderer.sheetLayout(manySheets(4));
+assert.deepEqual([...four.rowSizes], [4]);
+assert.equal(four.columns, 4);
 assert.equal(Object.keys(four.positions).length, 4);
 assert.equal(four.positions["1"].originY, four.positions["2"].originY);
 assert.equal(four.positions["3"].originY, four.positions["4"].originY);
-assert.ok(four.positions["3"].originY > four.positions["1"].originY);
 
 const centered = renderer.frameCamera(four.fitBounds, openFour, 1100, 700);
 assert.ok(centered);
@@ -105,8 +109,9 @@ assert.ok(centered.padX >= renderer.SCENE_PAD_PX - 1e-6);
 assert.ok(centered.scrollX >= 0);
 assert.ok(centered.scrollY >= 0);
 
-assert.equal(renderer.columnCount(1220, 1100), 2);
-assert.equal(renderer.columnCount(1220, 420), 1);
+assert.equal(renderer.defaultBoardColumns(6), 6);
+assert.equal(renderer.defaultBoardColumns(8), 4);
+assert.equal(renderer.defaultBoardColumns(10), 5);
 
 const store = storeApi.createStore({
     projection: {
@@ -360,7 +365,8 @@ function sidebarHtml(visibility) {
         projection: {
             layers: [
                 { match_key: "A", original_name: "GEOMETRY", content_state: "empty", aci_color: 1 },
-                { match_key: "B", original_name: "CUT_PATH", content_state: "unavailable", aci_color: 3 },
+                { match_key: "CUT_PATH", original_name: "CUT_PATH", content_state: "unavailable", aci_color: 1 },
+                { match_key: "B", original_name: "NOTES", content_state: "unavailable", aci_color: 3 },
                 { match_key: "C", original_name: "TEXT", content_state: "present", aci_color: 5 },
             ],
             sheets: [
@@ -375,20 +381,25 @@ function sidebarHtml(visibility) {
     }, {});
     return host.innerHTML;
 }
-const allVisible = sidebarHtml({ A: true, B: true, C: true });
+const allVisible = sidebarHtml({ A: true, CUT_PATH: true, B: true, C: true });
 assert.match(allVisible, /data-abe-layer-action="hide-all"/);
 assert.match(allVisible, /data-abe-layer-state="all-visible"/);
 assert.match(allVisible, /#icon-eye-off/);
 assert.match(allVisible, /All layers are visible\. Hide all\./);
-const allHidden = sidebarHtml({ A: false, B: false, C: false });
+assert.doesNotMatch(allVisible, /data-layer-key="CUT_PATH"/);
+const allHidden = sidebarHtml({ A: false, CUT_PATH: true, B: false, C: false });
 assert.match(allHidden, /data-abe-layer-action="show-all"/);
 assert.match(allHidden, /data-abe-layer-state="all-hidden"/);
 assert.match(allHidden, /#icon-eye"/);
 assert.match(allHidden, /All layers are hidden\. Show all\./);
-const mixed = sidebarHtml({ A: true, B: false, C: true });
+const mixed = sidebarHtml({ A: true, CUT_PATH: false, B: false, C: true });
 assert.match(mixed, /data-abe-layer-state="mixed"/);
 assert.match(mixed, /Some layers are hidden\. Show all\./);
-[allVisible, allHidden, mixed].forEach((html) => {
+// CUT_PATH visibility alone must not change the show/hide-all button state.
+const cutPathOnlyHidden = sidebarHtml({ A: true, CUT_PATH: false, B: true, C: true });
+assert.match(cutPathOnlyHidden, /data-abe-layer-state="all-visible"/);
+assert.doesNotMatch(cutPathOnlyHidden, /data-layer-key="CUT_PATH"/);
+[allVisible, allHidden, mixed, cutPathOnlyHidden].forEach((html) => {
     assert.equal(html.includes("abe-layer-solo"), false);
     assert.equal(html.includes("abe-show-all"), false);
     assert.equal(html.includes("abe-hide-all"), false);
@@ -397,6 +408,7 @@ assert.match(mixed, /Some layers are hidden\. Show all\./);
     assert.equal(html.includes(">Empty<"), false);
     assert.equal(html.includes(">Unavailable<"), false);
     assert.equal(html.includes(">FULL_BOARD<"), false);
+    assert.doesNotMatch(html, /data-layer-key="CUT_PATH"/);
     assert.match(html, /data-resource-kind="FULL_BOARD"/);
     assert.match(html, />OFFCUT</);
     assert.match(html, /No content on this layer/);

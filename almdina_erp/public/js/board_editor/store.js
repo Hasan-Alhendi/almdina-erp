@@ -451,15 +451,22 @@
             return response || null;
         }
 
+        function isCutPathPresentationKey(key) {
+            return String(key || "").trim().toUpperCase() === "CUT_PATH";
+        }
+
         function setLayerVisible(matchKey, visible) {
             const key = String(matchKey || "").trim();
-            if (!key) return;
+            if (!key || isCutPathPresentationKey(key)) return;
             state.layerVisibility[key] = Boolean(visible);
             emit();
         }
 
         function setAllLayersVisible(visible) {
+            // Toggle only presentable DXF layers. CUT_PATH stays out of the UI
+            // and must not affect show/hide-all accounting or reappear on canvas.
             Object.keys(state.layerVisibility).forEach((key) => {
+                if (isCutPathPresentationKey(key)) return;
                 state.layerVisibility[key] = Boolean(visible);
             });
             emit();
@@ -468,6 +475,7 @@
         function showOnlyLayer(matchKey) {
             const wanted = String(matchKey || "").trim();
             Object.keys(state.layerVisibility).forEach((key) => {
+                if (isCutPathPresentationKey(key)) return;
                 state.layerVisibility[key] = key === wanted;
             });
             emit();
