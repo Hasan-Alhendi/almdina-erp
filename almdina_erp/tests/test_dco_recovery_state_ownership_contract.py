@@ -109,8 +109,8 @@ class TestDcoRecoveryStateOwnershipContract(unittest.TestCase):
             "DOM toggle classes are presentation only",
             "Special Shape Documentation workspace",
             "view_costs",
-            "Protected manual prices",
-            "must not be replayed by recovery",
+            "Unsaved Cost manual inputs",
+            "Do not autosave",
             "canonical live input",
         ):
             self.assertIn(required_boundary, manifest)

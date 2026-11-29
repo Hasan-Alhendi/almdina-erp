@@ -389,7 +389,7 @@ const explicitDefault = {
     ...inheritedEdges,
     edge_width_top_type_override: "PVC Default",
 };
-assert.equal(classified(inheritedPiece, explicitDefault, "PVC Default").top, 0);
+assert.equal(classified(inheritedPiece, explicitDefault, "PVC Default").top, 1);
 const explicitView = renderPiece({
     ...inheritedPiece,
     piece_instance_id: "pi-explicit",
@@ -401,7 +401,8 @@ const explicitView = renderPiece({
 }, {
     scale: 0.25, opened: true, userAdjusted: true, columns: 1, scrollX: 0, scrollY: 0, fitted: false, cameraToken: 9,
 }, "PVC Default");
-assert.equal(parseBands(explicitView.host.innerHTML).find((band) => band.side === "top").stroke, "#d00000");
+assert.equal(parseBands(explicitView.host.innerHTML).find((band) => band.side === "top").stroke, "#1d4ed8");
+assert.equal(parseBands(explicitView.host.innerHTML).find((band) => band.side === "top").dash, true);
 
 const mixedEdges = {
     ...inheritedEdges,

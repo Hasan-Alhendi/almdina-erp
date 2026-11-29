@@ -102,6 +102,7 @@ doctype_js = {
         "public/js/door_cutting_order/recovery/application/door_cutting_order_checkpoint_session.js",
         "public/js/door_cutting_order/recovery/application/door_cutting_order_new_recovery.js",
         "public/js/door_cutting_order/recovery/application/door_cutting_order_edit_recovery.js",
+        "public/js/door_cutting_order/recovery/application/door_cutting_order_cost_recovery.js",
         "public/js/door_cutting_order/core/door_cutting_order_workspace_asset_registry.js",
         "public/js/door_cutting_order/core/door_cutting_order_workspace_asset_status_ux.js",
         "public/js/door_cutting_order/core/door_cutting_order_workspace_activation_lifecycle.js",
@@ -186,6 +187,7 @@ doctype_js = {
         # It batches local IndexedDB writes through DocumentContext frames and
         # never calls the official Save path.
         "public/js/door_cutting_order/recovery/presentation/door_cutting_order_local_checkpoint.js",
+        "public/js/door_cutting_order/recovery/presentation/door_cutting_order_cost_checkpoint.js",
         # Explicit Order-save intent must win over any transient plan-checkpoint
         # preserve marker before Frappe evaluates after_save.
         "public/js/door_cutting_order/core/door_cutting_order_edit_save_intent_ux.js",

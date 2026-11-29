@@ -1243,7 +1243,7 @@
         return `
             <div class="almdina-ui" dir="${uiDirection()}">
             <div class="dco-recovery-intro">
-                <div>${escapeHtml(translate("Order number"))}: <bdi dir="ltr">${escapeHtml(official.name)}</bdi></div>
+                <div>${escapeHtml(translate("Order number"))}: <bdi dir="${"ltr"}">${escapeHtml(official.name)}</bdi></div>
                 <div>${escapeHtml(translate("Official piece count"))}: ${official.pieces?.length || 0}</div>
                 ${escapeHtml(translate("This local draft is not saved officially. Its allowed inputs will be restored after the server version is verified, and you must press Save to persist them officially."))}
             </div>
@@ -1288,9 +1288,19 @@
         dismissEditRecoveryDialog(frm, active || null);
         editInitializations.delete(frm);
         const state = states.get(frm);
-        if (!state || state.mode !== "EDIT") return { ok: true, value: null };
-        if (state.departureFlush) return state.departureFlush;
-        const flushing = flushState(frm, state).then((result) => {
+        const costFlush = root.CostCheckpoint && typeof root.CostCheckpoint.suspend === "function"
+            ? root.CostCheckpoint.suspend(frm)
+            : Promise.resolve({ ok: true, value: null });
+        if (!state || state.mode !== "EDIT") {
+            await costFlush;
+            return { ok: true, value: null };
+        }
+        if (state.departureFlush) {
+            await costFlush;
+            return state.departureFlush;
+        }
+        const flushing = Promise.all([flushState(frm, state), costFlush]).then((results) => {
+            const result = results[0];
             if (!result || result.ok !== true) {
                 frappe.show_alert?.({
                     message: translate("Could not save the local recovery copy. Keep this page open until the draft is resolved."),
@@ -2083,6 +2093,10 @@
         ) return;
         const snapshot = detail.snapshot;
         if (!snapshot || snapshot.editing !== true || snapshot.dirty !== true) return;
+        if (dirtyScope === "COST" && root.CostCheckpoint && typeof root.CostCheckpoint.noteStore === "function") {
+            root.CostCheckpoint.noteStore(frm, snapshot);
+            return;
+        }
         markDirty(frm, dirtyScope);
     }
 
@@ -2096,6 +2110,10 @@
             if (!store || typeof store.subscribe !== "function") return [];
             return [store.subscribe((snapshot) => {
                 if (!snapshot || snapshot.editing !== true || snapshot.dirty !== true) return;
+                if (dirtyScope === "COST" && root.CostCheckpoint && typeof root.CostCheckpoint.noteStore === "function") {
+                    root.CostCheckpoint.noteStore(frm, snapshot);
+                    return;
+                }
                 markDirty(frm, dirtyScope);
             })];
         });
@@ -2123,6 +2141,12 @@
             return Boolean(snapshot && snapshot.editing === true && snapshot.dirty === true);
         });
         if (candidates.length !== 1) return false;
+        if (candidates[0][0] === "COST" && root.CostCheckpoint && typeof root.CostCheckpoint.noteStore === "function") {
+            const snapshot = candidates[0][1] && candidates[0][1].snapshot
+                ? candidates[0][1].snapshot(frm)
+                : null;
+            return root.CostCheckpoint.noteStore(frm, snapshot);
+        }
         return markDirty(frm, candidates[0][0]);
     }
 
@@ -2768,5 +2792,8 @@
         },
         repository,
         assets,
+        siteIdentity,
+        userIdentity,
+        recoveryIdentity,
     });
 })();
