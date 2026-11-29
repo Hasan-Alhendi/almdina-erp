@@ -243,6 +243,73 @@ def test_reference_entity_on_geometry_is_not_bound_by_layer_name():
     assert refs[0]["affiliation_status"] == AFFILIATION_REFERENCE
     assert refs[0]["piece_id"] is None
     assert refs[0]["layer_match_key"] == GEOMETRY_LAYER
+    assert refs[0]["element_id"] == "reference:entity:99:idx:0"
+
+
+def test_shared_dxf_entity_id_segments_do_not_collide():
+    """Uploaded DXF polylines explode into segments that share entity_id."""
+
+    projection = project_board_editor(
+        {"sheets": []},
+        source_kind="uploaded",
+        reference_entities=[
+            {
+                "entity_id": 16,
+                "entity_type": "LWPOLYLINE",
+                "layer": "NOTES",
+                "kind": ELEMENT_KIND_REFERENCE,
+                "reason": "designer_or_unaffiliated_layer",
+                "start": [0, 0],
+                "end": [10, 0],
+                "geometry": {"path": [[0, 0], [10, 0]], "closed": False},
+            },
+            {
+                "entity_id": 16,
+                "entity_type": "LWPOLYLINE",
+                "layer": "NOTES",
+                "kind": ELEMENT_KIND_REFERENCE,
+                "reason": "designer_or_unaffiliated_layer",
+                "start": [10, 0],
+                "end": [10, 10],
+                "geometry": {"path": [[10, 0], [10, 10]], "closed": False},
+            },
+            {
+                "entity_id": 16,
+                "entity_type": "LWPOLYLINE",
+                "layer": "NOTES",
+                "kind": ELEMENT_KIND_REFERENCE,
+                "reason": "designer_or_unaffiliated_layer",
+                "start": [10, 10],
+                "end": [0, 10],
+                "geometry": {"path": [[10, 10], [0, 10]], "closed": False},
+            },
+            {
+                "entity_id": 16,
+                "entity_type": "LWPOLYLINE",
+                "layer": "NOTES",
+                "kind": ELEMENT_KIND_REFERENCE,
+                "reason": "designer_or_unaffiliated_layer",
+                "start": [0, 10],
+                "end": [0, 0],
+                "geometry": {"path": [[0, 10], [0, 0]], "closed": False},
+            },
+        ],
+    )
+    refs = [
+        element
+        for element in projection["elements"]
+        if element["kind"] == ELEMENT_KIND_REFERENCE
+    ]
+    ids = [row["element_id"] for row in refs]
+    assert len(refs) == 4
+    assert len(ids) == len(set(ids))
+    assert ids == [
+        "reference:entity:16:idx:0",
+        "reference:entity:16:idx:1",
+        "reference:entity:16:idx:2",
+        "reference:entity:16:idx:3",
+    ]
+    assert {row["payload"]["entity_id"] for row in refs} == {16}
 
 
 def test_piece_identity_and_glass_hosting_tree():

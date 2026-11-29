@@ -86,6 +86,7 @@ jobs:
           node --check almdina_erp/tests/js/plan_cost_workspace_visual.test.js
           node --check almdina_erp/tests/js/order_lifecycle_jquery_thenable.test.js
           node --check almdina_erp/tests/js/dco_workspace_mutation_impact.test.js
+          node --check almdina_erp/tests/js/dco_edit_recovery_restored_inputs.test.js
           node --check almdina_erp/tests/js/plan_recalculation_job.test.js
           node --check almdina_erp/tests/js/measurement_lifecycle.test.js
           node --check almdina_erp/tests/js/measurement_presentation_readiness.test.js
@@ -185,7 +186,9 @@ jobs:
         run: node almdina_erp/tests/js/order_lifecycle_jquery_thenable.test.js
 
       - name: Simulate DCO post-save workspace invalidation
-        run: node almdina_erp/tests/js/dco_workspace_mutation_impact.test.js
+        run: |
+          node almdina_erp/tests/js/dco_workspace_mutation_impact.test.js
+          node almdina_erp/tests/js/dco_edit_recovery_restored_inputs.test.js
 
       - name: Simulate Save-triggered background plan recalculation
         run: node almdina_erp/tests/js/plan_recalculation_job.test.js
@@ -197,6 +200,8 @@ jobs:
           node almdina_erp/tests/js/dco_local_checkpoint.test.js
           node almdina_erp/tests/js/dco_new_recovery.test.js
           node almdina_erp/tests/js/dco_new_recovery_save.test.js
+          node almdina_erp/tests/js/dco_cost_recovery.test.js
+          node almdina_erp/tests/js/dco_cost_recovery_lifecycle.test.js
 
       - name: Simulate measurement lifecycle and presentation readiness
         run: |

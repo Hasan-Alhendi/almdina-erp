@@ -67,6 +67,7 @@
         if (!frm || !frm.doc || Number(frm.doc.docstatus || 0) !== 0) return false;
         if (frm.is_new()) return can(frm, "create_order");
         if ((frm.doc.revision_state || "Current") === "Superseded") return false;
+        if (String(frm.doc.current_production_stage || "").trim()) return false;
 
         const revisionUx = window.AlmdinaOrderRevisionUX;
         if (revisionUx && typeof revisionUx.isEditableDraft === "function") {
@@ -349,13 +350,21 @@
             removeManagedLifecycleButton(frm, LABELS.return_to_draft);
         }
         if (canCancelOrder(frm, context)) {
+            const cancelLabel = labelText(LABELS.cancel);
             const cancelButton = ensureLifecycleButton(
                 frm,
-                labelText(LABELS.cancel),
+                cancelLabel,
                 () => cancelOrder(frm)
             );
             if (cancelButton && typeof cancelButton.removeClass === "function") {
                 cancelButton.removeClass("btn-default").addClass("btn-danger");
+            }
+            const icons = window.AlmdinaDcoPageActionIcons;
+            if (icons && typeof icons.ensure === "function") {
+                const rendered = cancelButton
+                    || (frm.custom_buttons && frm.custom_buttons[cancelLabel])
+                    || null;
+                icons.ensure(rendered, { icon: "circle-x", label: cancelLabel });
             }
         } else {
             removeManagedLifecycleButton(frm, LABELS.cancel);

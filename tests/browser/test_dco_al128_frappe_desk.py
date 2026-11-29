@@ -200,6 +200,112 @@ def _checkpoint_record(page: Page, name: str) -> dict[str, Any]:
     )
 
 
+def test_real_desk_edit_restore_offline_conflict_and_native_save() -> None:
+    fixture = fixtures()
+    assert fixture["versions"] == {"frappe": "16.17.5", "erpnext": "16.17.0"}
+    name = fixture["identity_b"]
+    with sync_playwright() as playwright_instance:
+        browser = _browser(playwright_instance)
+        context = browser.new_context(viewport={"width": 1800, "height": 1200})
+        other_context = browser.new_context(viewport={"width": 1800, "height": 1200})
+        page = context.new_page()
+        other = other_context.new_page()
+        attach_diagnostics(page)
+        try:
+            _login(page, fixture["editor"], fixture["password"])
+            _login(other, fixture["editor"], fixture["password"])
+            _open_order(page, name, 10)
+            _open_order(other, name, 10)
+            baseline = _server_document(page, name)
+
+            def local_change(value: str) -> dict[str, Any]:
+                return page.evaluate(
+                    """async value => {
+                        await cur_frm.set_value("order_notes", value);
+                        const saved = await AlmdinaDcoRecovery.LocalCheckpoint.flush(cur_frm);
+                        if (!saved.ok) throw new Error(saved.error.code);
+                        return AlmdinaDcoRecovery.LocalCheckpoint.snapshot(cur_frm);
+                    }""", value,
+                )
+
+            _start_real_edit_session(page)
+            context.set_offline(True)
+            first_width = page.locator(
+                '[data-fieldname="pieces_fast_entry"] .dco-fast-table input[data-field="width_cm"]'
+            ).first
+            first_width.fill("61.5")
+            first_width.press("Tab")
+            page.wait_for_function("() => Number(cur_frm.doc.pieces[0].width_cm) === 61.5")
+            checkpoint = local_change("AL131 offline local input")
+            assert checkpoint["recovery_revision"] == checkpoint["saved_revision"]
+            context.set_offline(False)
+            _open_order(page, name, 10)
+            choice = page.locator(".modal.show [data-edit-recovery-action=continue]")
+            expect(choice).to_be_visible(timeout=30_000)
+            page.locator(".modal.show [data-edit-recovery-action=dismiss]").click()
+            expect(choice).to_be_hidden()
+            assert _checkpoint_record(page, name)["records"][0]["draft_id"] == checkpoint["draft_id"]
+            assert _server_document(page, name) == baseline
+            _open_order(page, name, 10)
+            expect(choice).to_be_visible(timeout=30_000)
+            choice.click()
+            page.wait_for_function(
+                """() => cur_frm.is_dirty() && frappe.almdina.orderCanEdit(cur_frm)
+                    && cur_frm.doc.order_notes === 'AL131 offline local input'
+                    && Number(cur_frm.doc.pieces[0].width_cm) === 61.5"""
+            )
+            assert page.evaluate("cur_frm.doc.pieces[0].name") == baseline["pieces"][0]["name"]
+            assert _server_document(page, name) == baseline
+
+            assert page.evaluate("() => frappe.almdina.persistOrderEditCheckpoint(cur_frm)") is True
+            internal = _server_document(page, name)
+            assert internal["order_notes"] == "AL131 offline local input"
+            assert internal["pieces"][0]["width_cm"] == 61.5
+            checkpoint_after_save = page.evaluate("AlmdinaDcoRecovery.LocalCheckpoint.snapshot(cur_frm)")
+            assert checkpoint_after_save["expected_server_modified"] == internal["modified"]
+            assert checkpoint_after_save["session_origin_modified"] == baseline["modified"]
+            assert page.evaluate("frappe.almdina.orderCanEdit(cur_frm)") is True
+            local_change("AL131 explicit save")
+            page.evaluate(
+                """async () => {
+                    await cur_frm.save("Save", undefined, null, () => {});
+                }"""
+            )
+            assert _server_document(page, name)["order_notes"] == "AL131 explicit save"
+            assert _checkpoint_record(page, name)["records"] == []
+
+            _open_order(page, name, 10)
+            _start_real_edit_session(page)
+            local_change("AL131 conflicting input")
+            _open_order(page, name, 10)
+            choice.click(timeout=30_000)
+            page.wait_for_function("() => cur_frm.is_dirty() && cur_frm.doc.order_notes === 'AL131 conflicting input'")
+            other.evaluate(
+                """name => frappe.xcall("frappe.client.set_value", {
+                    doctype: "Door Cutting Order", name, fieldname: "order_notes", value: "AL131 other version"
+                })""", name,
+            )
+            with page.expect_response(lambda response: "frappe.desk.form.save.savedocs" in response.url) as stale_save:
+                page.evaluate("""() => { cur_frm.save("Save", undefined, null, () => {}); }""")
+            assert "TimestampMismatchError" in stale_save.value.text()
+            assert _server_document(page, name)["order_notes"] == "AL131 other version"
+            assert len(_checkpoint_record(page, name)["records"]) == 1
+            _open_order(page, name, 10)
+            expect(choice).to_be_visible(timeout=30_000)
+            choice.click()
+            conflict = page.locator(".modal.show [data-edit-recovery-conflict]")
+            expect(conflict).to_be_visible(timeout=30_000)
+            expect(conflict).to_contain_text("AL131 conflicting input")
+            expect(conflict).to_contain_text("AL131 other version")
+            assert page.evaluate("cur_frm.doc.order_notes") == "AL131 other version"
+            assert _server_document(page, name)["order_notes"] == "AL131 other version"
+            assert _checkpoint_record(page, name)["records"][0]["payload"]["dco"]["order_notes"] == "AL131 conflicting input"
+        finally:
+            other_context.close()
+            context.close()
+            browser.close()
+
+
 def test_real_desk_edits_checkpoint_and_permission_isolation() -> None:
     """Drive the supported Desk controls and inspect IndexedDB after refresh."""
     fixture = fixtures()

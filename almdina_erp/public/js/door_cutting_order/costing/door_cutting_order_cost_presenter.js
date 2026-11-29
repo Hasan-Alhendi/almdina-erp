@@ -542,6 +542,13 @@
     }
 
     function specialPriceInputValue(row) {
+        const source = row && row.source;
+        if (source && source.__almdina_pending_price_edit === "special"
+            && Object.prototype.hasOwnProperty.call(source, "__almdina_pending_price_raw")) {
+            return source.__almdina_pending_price_input_state === "cleared"
+                ? ""
+                : String(source.__almdina_pending_price_raw ?? "");
+        }
         if (specialPriceReady(row)) return number(row.approvedUnit);
         return number(row.estimatedUnit);
     }

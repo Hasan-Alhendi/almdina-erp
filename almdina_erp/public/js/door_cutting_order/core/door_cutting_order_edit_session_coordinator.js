@@ -121,7 +121,7 @@
         return typeof adapter.canStart !== "function" || adapter.canStart(frm) === true;
     }
 
-    async function run(frm, kind, command, intermediatePhase) {
+    async function run(frm, kind, command, intermediatePhase, options = {}) {
         const state = stateFor(frm);
         const adapter = adapterFor(kind);
         if (!state || !adapter || !validKind(kind)) return false;
@@ -153,6 +153,7 @@
                 kind,
                 document: token,
                 sessionGeneration: state.sessionGeneration,
+                rollbackStart: command === "cancel" && options.rollbackStart === true,
             })));
             if (states.get(frm) !== state || !sameToken(state.token, token) || !isCurrent(frm, token)) return false;
             if (result === false) {
@@ -178,7 +179,7 @@
 
     function start(frm, kind) { return run(frm, String(kind || ""), "start", "starting"); }
     function save(frm, kind) { return run(frm, String(kind || ""), "save", "saving"); }
-    function cancel(frm, kind) { return run(frm, String(kind || ""), "cancel", "cancelling"); }
+    function cancel(frm, kind, options) { return run(frm, String(kind || ""), "cancel", "cancelling", options); }
 
     // Compatibility projections are one-way: legacy feature-local flags may be
     // updated by the registered adapter, but they never answer coordinator state.

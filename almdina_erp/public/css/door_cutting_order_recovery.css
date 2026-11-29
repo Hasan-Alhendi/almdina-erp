@@ -1,0 +1,40 @@
+.dco-recovery-intro {
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--bg-light-gray);
+    margin-block-end: 12px;
+    line-height: 1.8;
+}
+
+.dco-recovery-list {
+    display: grid;
+    gap: 12px;
+    max-height: 55vh;
+    overflow: auto;
+}
+
+.dco-recovery-card {
+    display: grid;
+    gap: 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px;
+    overflow-wrap: anywhere;
+}
+
+.dco-recovery-card__title {
+    font-weight: 700;
+    color: var(--orange-700);
+}
+
+.dco-recovery-card__actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-block-start: 8px;
+}
+
+.dco-recovery-new {
+    margin-block-start: 14px;
+    width: 100%;
+}

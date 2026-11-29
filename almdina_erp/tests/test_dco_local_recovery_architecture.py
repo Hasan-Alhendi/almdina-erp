@@ -47,6 +47,10 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             "public/js/door_cutting_order/recovery/application/"
             "door_cutting_order_new_recovery.js"
         )
+        cost_recovery = (
+            "public/js/door_cutting_order/recovery/application/"
+            "door_cutting_order_cost_recovery.js"
+        )
         revision_owner = "public/js/door_cutting_order/core/door_cutting_order_revision_ux.js"
         integration = (
             "public/js/door_cutting_order/recovery/presentation/"
@@ -61,6 +65,7 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             recovery_api,
             checkpoint_session,
             new_recovery,
+            cost_recovery,
             integration,
         ):
             self.assertEqual(manifest.count(asset), 1)
@@ -73,6 +78,11 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
         self.assertLess(manifest.index(asset_repository), manifest.index(recovery_api))
         self.assertLess(manifest.index(recovery_api), manifest.index(checkpoint_session))
         self.assertLess(manifest.index(checkpoint_session), manifest.index(new_recovery))
+        self.assertLess(manifest.index(new_recovery), manifest.index(cost_recovery))
+        self.assertLess(manifest.index(integration), manifest.index(
+            "public/js/door_cutting_order/recovery/presentation/"
+            "door_cutting_order_cost_checkpoint.js"
+        ))
         self.assertLess(manifest.index(revision_owner), manifest.index(integration))
 
     def test_browser_storage_is_bounded_to_infrastructure(self) -> None:
@@ -104,7 +114,10 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             / "infrastructure"
             / "door_cutting_order_recovery_api.js"
         ).read_text(encoding="utf-8")
-        self.assertEqual(api.count("frappe.call("), 1)
+        self.assertEqual(api.count("frappe.call("), 3)
+        self.assertEqual(api.count('type: "GET"'), 2)
+        self.assertIn("get_order_lifecycle_context", api)
+        self.assertIn("frappe.client.get", api)
         self.assertIn("reconcile_new_order_creation", api)
 
     def test_workspace_recovery_observes_the_existing_store_owner(self) -> None:
@@ -358,7 +371,11 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             repository,
         )
         self.assertIn(
-            "Recovery checkpoint cannot advance while official Save is pending",
+            "official_save_attempt_revision",
+            repository,
+        )
+        self.assertIn(
+            "Newer local input may advance under a pending attempt",
             repository,
         )
         self.assertIn(
@@ -405,9 +422,19 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             '["stale_revision", "revision_conflict", "save_attempt_conflict"].includes(code)',
             presentation,
         )
-        self.assertIn("expectedRevision: operation.attemptedRevision", presentation)
+        self.assertIn("expectedRevision: attemptRevision", presentation)
         self.assertIn("expectedAttemptedAt: operation.cleanupAttemptedAt", presentation)
-        self.assertIn("expectedRevision: reconciledSnapshot.recovery_revision", presentation)
+        self.assertIn("provesAcknowledgedOfficialInsert", presentation)
+        self.assertIn("markObservedSaveAcknowledged", presentation)
+        self.assertIn("retainUnconfirmedOfficialSave", presentation)
+        self.assertIn(
+            "Order data was saved locally. Please check your internet connection and try again.",
+            presentation,
+        )
+        self.assertIn("allCurrentInputsSavedLocally", presentation)
+        self.assertIn("operation.recoveryFeedbackShown", presentation)
+        self.assertIn("officialSaveAttemptRevision(", presentation)
+        self.assertIn("operation.acknowledgedInsert === true", presentation)
         self.assertIn(
             "saveOperation.cleanupAttemptedAt = preAttempt.official_save_attempted_at",
             presentation,

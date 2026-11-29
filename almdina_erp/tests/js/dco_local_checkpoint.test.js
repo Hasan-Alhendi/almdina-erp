@@ -311,12 +311,10 @@ function runFrame(frm) {
     await handlers["Door Cutting Order"].before_save(editForm);
     editForm.doc.modified = "2026-08-29 09:00:00.000000";
     await handlers["Door Cutting Order"].after_save(editForm);
-    runFrame(editForm);
     await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.flush(editForm);
-    assert.equal(writes.length, 2);
-    assert.equal(writes[1].expected_recovery_revision, writes[0].recovery_revision);
-    assert.equal(writes[1].session_origin_modified, "2026-08-29 08:00:00.000000");
-    assert.equal(writes[1].expected_server_modified, "2026-08-29 09:00:00.000000");
+    assert.equal(writes.length, 1, "an unbound after_save is not request acknowledgement");
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(editForm).expected_server_modified,
+        "2026-08-29 08:00:00.000000");
     assert.equal(officialSaveCalls, 0, "local checkpoint integration never invokes frm.save()");
 
     const newForm = form("new-door-cutting-order-1", true);

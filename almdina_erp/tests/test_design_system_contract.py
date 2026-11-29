@@ -104,6 +104,7 @@ DCO_FINAL_PRICE_APPROVAL = ROOT / "public" / "js" / "door_cutting_order" / "cost
 DCO_FINAL_PRICE_APPROVAL_CSS = ROOT / "public" / "css" / "door_cutting_order_final_price_approval.css"
 DCO_WORKSPACE_ASSET = ROOT / "public" / "js" / "door_cutting_order" / "core" / "door_cutting_order_workspace_asset_status_ux.js"
 DCO_RECOVERY = ROOT / "public" / "js" / "door_cutting_order" / "recovery" / "presentation" / "door_cutting_order_local_checkpoint.js"
+DCO_COST_RECOVERY = ROOT / "public" / "js" / "door_cutting_order" / "recovery" / "presentation" / "door_cutting_order_cost_checkpoint.js"
 SPECIAL_SHAPE_SHELL = ROOT / "public" / "js" / "special_shape_documentation" / "presentation" / "workspace_shell.js"
 SPECIAL_SHAPE_PAGE = ROOT / "almdina_erp" / "page" / "door_drawing" / "door_drawing.js"
 FACTORY_MASTER_DATA_PAGE = ROOT / "almdina_erp" / "page" / "factory_master_data" / "factory_master_data.js"
@@ -140,6 +141,7 @@ MIGRATED_SURFACES = (
     DCO_FINAL_PRICE_APPROVAL,
     DCO_WORKSPACE_ASSET,
     DCO_RECOVERY,
+    DCO_COST_RECOVERY,
     SPECIAL_SHAPE_SHELL,
     FACTORY_MASTER_DATA_PAGE,
     FACTORY_PLAN_ARCHIVE_PAGE,

@@ -58,7 +58,7 @@ _DERIVED_PIECE_FIELDS = (
 )
 
 
-def _authorized_order_for_lookup(order_name: str) -> Any | None:
+def _authorized_order_for_lookup(order_name: str, *, for_update: bool = False) -> Any | None:
     normalized_name = str(order_name or "").strip()
     if not normalized_name or normalized_name.startswith("new-"):
         require_doctype_capability(
@@ -67,7 +67,7 @@ def _authorized_order_for_lookup(order_name: str) -> Any | None:
         )
         return None
 
-    order = frappe.get_doc("Door Cutting Order", normalized_name)
+    order = frappe.get_doc("Door Cutting Order", normalized_name, for_update=for_update)
     order.check_permission("read")
     require_document_capability(
         order,
@@ -102,6 +102,7 @@ def _authorize_profile_override(order: Any) -> str:
     if can_edit_order and user_can_edit_order(
         getattr(order, "status", None),
         revision_state=getattr(order, "revision_state", None),
+        current_production_stage=getattr(order, "current_production_stage", None),
     ):
         return "order"
 
@@ -244,6 +245,7 @@ def save_order_edge_banding_override(
     piece_name: str,
     side: str,
     edge_type: str = "",
+    expected_modified: str | None = None,
 ) -> dict[str, Any]:
     """Persist only one per-side edge profile selection for an existing order.
 
@@ -253,10 +255,15 @@ def save_order_edge_banding_override(
     pricing, or master data.
     """
 
-    order = _authorized_order_for_lookup(order_name)
+    order = _authorized_order_for_lookup(order_name, for_update=True)
     if order is None:
         frappe.throw(_("يجب حفظ الطلب أولًا قبل تخصيص قشاط ضلع منفرد."))
     _authorize_profile_override(order)
+    if not expected_modified or expected_modified != str(order.modified):
+        frappe.throw(
+            _("The order changed after it was opened. Reload it before saving the edge profile."),
+            frappe.TimestampMismatchError,
+        )
 
     side_key = str(side or "").strip()
     config = _SIDE_FIELDS.get(side_key)
@@ -277,6 +284,7 @@ def save_order_edge_banding_override(
 
     return {
         "order_name": order.name,
+        "order_modified": str(frappe.db.get_value("Door Cutting Order", order.name, "modified")),
         "piece": _operational_piece_payload(piece, override_field),
         "side": side_key,
         "effective_edge_type": str(normalized_type or order.default_edge_type or ""),

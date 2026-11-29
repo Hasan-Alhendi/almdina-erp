@@ -131,7 +131,7 @@ function collapsedIdentityLayout(session) {
 
 function runCase(sheetList) {
     const projection = projectionFromSheets(sheetList);
-    const grid = CanvasRenderer.sheetLayout(projection.sheets, 2);
+    const grid = CanvasRenderer.sheetLayout(projection.sheets);
     const base = SessionDocument.buildFromProjection(projection, grid);
     assertNoBoardOverlap(base);
 
@@ -181,7 +181,7 @@ function runCase(sheetList) {
     assert.equal(moved.boards["1"].origin_x_mm, 40);
     const afterRelayout = SessionDocument.relayoutUnmovedBoards(
         moved,
-        CanvasRenderer.sheetLayout(projection.sheets, 2)
+        CanvasRenderer.sheetLayout(projection.sheets)
     );
     assert.equal(afterRelayout.boards["1"].origin_x_mm, 40);
     assert.equal(afterRelayout.boards["1"].user_moved, true);
@@ -214,7 +214,7 @@ runCase(sheetsThree());
 // Spaced saved layout must not be treated as collapsed.
 {
     const projection = projectionFromSheets(sheetsTwo());
-    const grid = CanvasRenderer.sheetLayout(projection.sheets, 2);
+    const grid = CanvasRenderer.sheetLayout(projection.sheets);
     const base = SessionDocument.buildFromProjection(projection, grid);
     const spaced = SessionDocument.exportLayout(base);
     spaced.boards[0].origin_x_mm = 0;

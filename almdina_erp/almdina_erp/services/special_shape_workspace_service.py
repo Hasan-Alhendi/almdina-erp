@@ -49,8 +49,10 @@ def _required(value: Any, label: str) -> str:
     return resolved
 
 
-def _order(order_name: str) -> Any:
-    order = frappe.get_doc("Door Cutting Order", _required(order_name, _("Door Cutting Order")))
+def _order(order_name: str, *, for_update: bool = False) -> Any:
+    order = frappe.get_doc(
+        "Door Cutting Order", _required(order_name, _("Door Cutting Order")), for_update=for_update
+    )
     require_any_document_capability(
         order,
         (Capability.VIEW_DRAWING_WORKSPACE, Capability.EDIT_SPECIAL_DRAWING),
@@ -223,7 +225,7 @@ def save_documentation_workspace(
     piece_name: str,
     documentation_json: str | dict[str, Any],
 ) -> dict[str, Any]:
-    order = _order(order_name)
+    order = _order(order_name, for_update=True)
     _assert_editable(order)
     piece = _piece(order, piece_name)
     documentation = validate_special_shape_drawing(documentation_json)
@@ -241,6 +243,11 @@ def save_documentation_workspace(
         "special_shape_drawing_updated_on": now_datetime(),
     }
     frappe.db.set_value("Door Cutting Order Detail", piece.name, values, update_modified=True)
+    if changed:
+        # The parent Save writes its full child table under the same parent lock.
+        # A stale native form must not replace newer workspace-owned documentation.
+        frappe.db.set_value("Door Cutting Order", order.name, {"modified_by": frappe.session.user})
+        frappe.clear_document_cache("Door Cutting Order", order.name)
     saved = frappe.get_doc("Door Cutting Order Detail", piece.name)
     return {
         "order_name": order.name,

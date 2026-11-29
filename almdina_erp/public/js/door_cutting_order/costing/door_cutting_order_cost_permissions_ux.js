@@ -316,6 +316,41 @@
         piece.__almdina_pending_price_edit = "special";
     }
 
+    function stagePendingPrice(piece, kind, rawValue) {
+        const raw = rawValue == null ? "" : String(rawValue);
+        piece.__almdina_pending_price_raw = raw;
+        piece.__almdina_pending_price_input_state = raw.trim() === "" ? "cleared" : "modified";
+        applyInlinePriceToPiece(piece, kind, raw);
+        piece.__almdina_pending_price_raw = raw;
+        piece.__almdina_pending_price_input_state = raw.trim() === "" ? "cleared" : "modified";
+        return piece;
+    }
+
+    function restorePendingPrices(frm, entries) {
+        (entries || []).forEach((entry) => {
+            const piece = sourcePiece(frm, entry && (entry.piece_key || entry.piece_name));
+            if (!piece || (entry.kind !== "special" && entry.kind !== "clipped")) return;
+            stagePendingPrice(piece, entry.kind, entry.input_state === "cleared" ? "" : entry.raw_value);
+        });
+        refreshInvoiceAfterInlinePrice(frm);
+        return true;
+    }
+
+    function clearAcknowledgedPrices(frm, entries) {
+        (entries || []).forEach((entry) => {
+            const piece = sourcePiece(frm, entry && (entry.piece_key || entry.piece_name));
+            const kind = entry && (entry.kind || "special");
+            if (!piece || piece.__almdina_pending_price_edit !== kind) return;
+            const current = String(piece.__almdina_pending_price_raw ?? "");
+            const sent = String(entry.raw_value ?? "");
+            if (current !== sent) return;
+            clearPendingPriceMarker(piece);
+            delete piece.__almdina_pending_price_raw;
+            delete piece.__almdina_pending_price_input_state;
+        });
+        clearPriceOnlyDirty(frm);
+    }
+
     function refreshInvoiceAfterInlinePrice(frm) {
         syncLocalInvoiceTotals(frm);
         const costUx = window.AlmdinaOrderCostUX;
@@ -417,14 +452,35 @@
             if (!expectedModified) {
                 throw new Error("Could not verify the current order revision. Reload the order and try again.");
             }
+            const sentSpecial = pendingPricePieces(frm)
+                .filter((piece) => piece.__almdina_pending_price_edit === "special")
+                .map((piece) => ({
+                    piece_key: piece.name,
+                    kind: "special",
+                    input_state: String(piece.__almdina_pending_price_raw ?? "").trim() === ""
+                        ? "cleared"
+                        : "modified",
+                    raw_value: String(piece.__almdina_pending_price_raw ?? ""),
+                }));
             const response = await costApi.saveWorkspace(
                 orderName,
                 { special_prices: specialPrices },
                 expectedModified
             );
             if (!documentStillCurrent(frm, token)) return false;
-            rememberPricingCommandModified(frm, response);
-            clearPendingSpecialPrices(frm);
+            const recovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostRecovery;
+            if (recovery && typeof recovery.proofFromWorkspaceResponse === "function") {
+                const proof = recovery.proofFromWorkspaceResponse(
+                    { settings: false, special: sentSpecial },
+                    response
+                );
+                if (!proof) return false;
+                rememberPricingCommandModified(frm, response);
+                clearAcknowledgedPrices(frm, sentSpecial);
+            } else {
+                rememberPricingCommandModified(frm, response);
+                clearPendingSpecialPrices(frm);
+            }
         }
 
         for (const piece of pending.filter(row => row.__almdina_pending_price_edit === "clipped")) {
@@ -434,6 +490,7 @@
                 throw new Error("Could not verify the current order revision. Reload the order and try again.");
             }
 
+            const sentRaw = String(piece.__almdina_pending_price_raw ?? "");
             const response = await frappe.call({
                 method: "almdina_erp.almdina_erp.services.cost_permission_service.update_clipped_corner_edge_price",
                 args: {
@@ -448,7 +505,11 @@
             });
             if (!documentStillCurrent(frm, token)) return false;
             rememberPricingCommandModified(frm, response);
-            clearPendingPriceMarker(piece);
+            clearAcknowledgedPrices(frm, [{
+                piece_key: piece.name,
+                kind: "clipped",
+                raw_value: sentRaw,
+            }]);
         }
 
         clearPriceOnlyDirty(frm);
@@ -514,11 +575,13 @@
             const input = this;
             const piece = sourcePiece(frm, input.getAttribute("data-piece-name"));
             if (!canEditInlinePiecePrice(frm, piece)) return;
-            applyInlinePriceToPiece(
+            stagePendingPrice(
                 piece,
                 input.getAttribute("data-price-kind"),
                 input.value
             );
+            const recovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
+            if (recovery && typeof recovery.noteInputs === "function") recovery.noteInputs(frm);
             if (input.getAttribute("data-price-kind") === "clipped") {
                 markFormDirty(frm);
             }
@@ -705,5 +768,8 @@
         pendingPricePieces,
         pendingSpecialPrices,
         clearPendingSpecialPrices,
+        stagePendingPrice,
+        restorePendingPrices,
+        clearAcknowledgedPrices,
     });
 })();

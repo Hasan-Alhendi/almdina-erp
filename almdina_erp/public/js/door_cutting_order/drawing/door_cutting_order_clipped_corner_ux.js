@@ -777,9 +777,12 @@
         const inheritStroke = options.inheritStroke !== false;
         const color = options.color || "#d00000";
         const strokeWidth = options.strokeWidth || 3;
-        const customColor = options.customColor || "#1d4ed8";
-        // Screen-space dash-dot (CSS px) so board zoom does not stretch the pattern.
-        const customDash = options.customDasharray || "5px 2.5px 1.5px 2.5px";
+        const customColor = options.customColor || "#0f766e";
+        // Empty/missing dash keeps non-default bands solid; only an explicit pattern dashes.
+        const customDash = options.customDasharray == null
+            ? ""
+            : String(options.customDasharray || "");
+        const customDashAttr = customDash ? ` stroke-dasharray="${customDash}"` : "";
         const sideCustom = options.sideCustom || {};
         const offsetX = num(options.offsetX);
         const offsetY = num(options.offsetY);
@@ -790,7 +793,7 @@
             if (!path || path.length < 2) return "";
             const customClass = custom ? " dco-edge-line--custom" : "";
             if (custom) {
-                return `<polyline class="dco-edge-line-svg ${extraClass}${customClass}" fill="none" stroke="${customColor}" stroke-width="${strokeWidth}" stroke-dasharray="${customDash}" stroke-linecap="butt" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${toPoints(path)}"/>`;
+                return `<polyline class="dco-edge-line-svg ${extraClass}${customClass}" fill="none" stroke="${customColor}" stroke-width="${strokeWidth}"${customDashAttr} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${toPoints(path)}"/>`;
             }
             if (inheritStroke) {
                 return `<polyline class="dco-edge-line-svg ${extraClass}" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${toPoints(path)}"/>`;

@@ -348,10 +348,17 @@
                 </div>`;
             }
             if (freshness.needs_recalculation || freshness.reflects_current_order === false) {
-                return `<div class="abe-freshness-banner is-stale" role="status" data-abe-freshness="stale">
-                    <strong>${esc(translate("Cutting plan is out of date"))}</strong>
-                    <span>${esc(translate("Order measurements changed after this plan. Recalculate the cutting plan on the order, then reopen the editor. This view is not the new layout."))}</span>
-                    <button type="button" class="alm-btn-secondary abe-back">${esc(translate("Back to order"))}</button>
+                // Floating warning card (presentation only). Keep .abe-back for
+                // bindFreshnessActions; do not reuse draft-conflict chrome.
+                return `<div class="abe-freshness-banner is-stale abe-freshness-banner--floating" role="status" data-abe-freshness="stale">
+                    <div class="abe-freshness-banner__lead">
+                        <span class="abe-freshness-banner__icon" aria-hidden="true">⚠</span>
+                        <div class="abe-freshness-banner__text">
+                            <strong>${esc(translate("Cutting plan is out of date"))}</strong>
+                            <span>${esc(translate("Order measurements changed after this plan. Recalculate the cutting plan on the order, then reopen the editor. This view is not the new layout."))}</span>
+                        </div>
+                    </div>
+                    <button type="button" class="alm-btn-secondary abe-back abe-freshness-banner__action">${esc(translate("Back to order"))}</button>
                 </div>`;
             }
             return "";
@@ -368,17 +375,43 @@
         function draftBannerHtml(payload) {
             const draft = (payload && payload.editor_draft) || {};
             if (draft.conflict === "source") {
-                // Red top-of-editor alert (abe-freshness-banner.is-stale). The
-                // begin action must stay inside this banner — not in the sidebar.
-                return `<div class="abe-freshness-banner is-stale abe-draft-source-conflict" role="status" data-abe-draft="source-conflict">
-                    <strong>${esc(translate("Saved draft does not match this plan source."))}</strong>
-                    <span>${esc(translate("It was not applied. The cutting plan itself was not changed. Start a new draft from the current source to continue editing and saving. The previous draft is archived first; local unsaved moves on this screen are discarded on start."))}</span>
+                // Floating red warning card (presentation only). Keep
+                // .abe-begin-from-source for bindFreshnessActions; confirm flow
+                // is unchanged. Scope chrome via data-abe-draft=source-conflict.
+                return `<div class="abe-freshness-banner is-stale abe-draft-source-conflict abe-freshness-banner--floating" role="status" data-abe-draft="source-conflict">
+                    <div class="abe-freshness-banner__lead">
+                        <span class="abe-freshness-banner__icon" aria-hidden="true">⚠</span>
+                        <div class="abe-freshness-banner__text">
+                            <strong>${esc(translate("Saved draft does not match this plan source."))}</strong>
+                            <span>${esc(translate("It was not applied. The cutting plan itself was not changed. Start a new draft from the current source to continue editing and saving. The previous draft is archived first; local unsaved moves on this screen are discarded on start."))}</span>
+                        </div>
+                    </div>
                     <div class="abe-freshness-actions">
-                        <button type="button" class="btn alm-btn-primary abe-begin-from-source">${esc(translate("Start draft from current source"))}</button>
+                        <button type="button" class="btn alm-btn-primary abe-begin-from-source abe-freshness-banner__action">${esc(translate("Start draft from current source"))}</button>
                     </div>
                 </div>`;
             }
             return "";
+        }
+
+        function composeEditorBanners(payload) {
+            // Floating cards share one absolute stack so they never overlap;
+            // in-flow strips (calculating / historical / source-view) stay above body.
+            const parts = [
+                freshnessBannerHtml(payload),
+                draftBannerHtml(payload),
+                sourceViewBanner(),
+            ].filter(Boolean);
+            const floating = [];
+            const strips = [];
+            parts.forEach((html) => {
+                if (html.indexOf("abe-freshness-banner--floating") !== -1) floating.push(html);
+                else strips.push(html);
+            });
+            const stack = floating.length
+                ? `<div class="abe-floating-banner-stack">${floating.join("")}</div>`
+                : "";
+            return `${stack}${strips.join("")}`;
         }
 
         function confirmBeginFromCurrentSource() {
@@ -522,13 +555,9 @@
             }
         }
 
-        function currentLayout(viewportWidth) {
+        function currentLayout() {
             const sheets = store.snapshot().projection.sheets || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const saved = store.snapshot().viewport.columns;
-            const columns = saved || CanvasRenderer.columnCount(maxBoard, viewportWidth);
-            let layout = CanvasRenderer.sheetLayout(sheets, columns);
+            let layout = CanvasRenderer.sheetLayout(sheets);
             const session = store.snapshot().session;
             if (session) layout = CanvasRenderer.mergeSessionLayout(layout, session);
             return layout;
@@ -538,13 +567,8 @@
             if (!store) return;
             const view = store.snapshot();
             if (!view.session) return;
-            const size = stageSize();
             const sheets = view.projection.sheets || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const columns = view.viewport.columns
-                || CanvasRenderer.columnCount(maxBoard, size.width || 1);
-            const layout = CanvasRenderer.sheetLayout(sheets, columns);
+            const layout = CanvasRenderer.sheetLayout(sheets);
             const next = SessionDocument.relayoutUnmovedBoards(view.session, layout);
             // Layout-only: do not push a history command for unmoved board grid.
             store.replaceWorkingSession(next);
@@ -556,12 +580,10 @@
             if (size.width < 40 || size.height < 40) return false;
             const view = store.snapshot();
             const sheets = view.projection.sheets || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const columns = CanvasRenderer.columnCount(maxBoard, size.width);
-            const scale = CanvasRenderer.openingScale(maxBoard, columns, size.width);
-            let layout = CanvasRenderer.sheetLayout(sheets, columns);
+            let layout = CanvasRenderer.sheetLayout(sheets);
             if (view.session) layout = CanvasRenderer.mergeSessionLayout(layout, view.session);
+            const columns = layout.columns;
+            const scale = CanvasRenderer.openingScale(layout.maxBoardMm, columns, size.width);
             const camera = CanvasRenderer.frameCamera(
                 layout.fitBounds,
                 scale,
@@ -630,7 +652,7 @@
         function fitCurrentBoards() {
             if (!store) return false;
             const size = stageSize();
-            const layout = currentLayout(size.width);
+            const layout = currentLayout();
             const camera = CanvasRenderer.fitBoards(layout.fitBounds, size.width, size.height);
             if (!camera) return false;
             rememberCamera({
@@ -771,7 +793,7 @@
             const size = stageSize();
             if (size.width < 40 || size.height < 40) return;
             const view = store.snapshot().viewport;
-            const layout = currentLayout(size.width);
+            const layout = currentLayout();
             const board = layout.positions[String(sheetNo)];
             if (!board) return;
             const scale = Number(view.scale) || 1;
@@ -812,7 +834,7 @@
             }
             const size = stageSize();
             if (size.width < 40 || size.height < 40) return;
-            const layout = currentLayout(size.width);
+            const layout = currentLayout();
             const board = layout.positions[String(piece.sheet_no)];
             if (!board) {
                 revealSheet(piece.sheet_no);
@@ -972,12 +994,8 @@
         }
 
         function ensureSession(payload, options) {
-            const size = stageSize();
             const sheets = (payload.projection && payload.projection.sheets) || [];
-            const widths = sheets.map((sheet) => (Number(sheet.full_width_cm) || Number(sheet.w) || 122) * 10);
-            const maxBoard = widths.length ? Math.max(...widths) : 1;
-            const columns = CanvasRenderer.columnCount(maxBoard, size.width || 1100);
-            const layout = CanvasRenderer.sheetLayout(sheets, columns);
+            const layout = CanvasRenderer.sheetLayout(sheets);
             let session = SessionDocument.buildFromProjection(payload.projection, layout);
             const draft = payload.editor_draft || {};
             const applySaved = !options || options.applySavedDraft !== false;
@@ -988,6 +1006,12 @@
                     session = applied.session;
                 }
             }
+            // Default board packing is presentation policy (print-style rows).
+            // Snap unmoved boards to the current grid after draft apply so old
+            // 1/2-column draft origins do not freeze the editor layout. Keep
+            // user_moved boards untouched; baseline fingerprint is taken after
+            // this snap so open alone does not mark the session dirty.
+            session = SessionDocument.relayoutUnmovedBoards(session, layout);
             const history = History.create(session);
             store.attachSession(history.get(), history);
             store.noteDraftBaseline({
@@ -4187,7 +4211,7 @@
 
         function renderWorkspace(payload) {
             activeOrderName = payload.order_name || "";
-            const banner = `${freshnessBannerHtml(payload)}${draftBannerHtml(payload)}${sourceViewBanner()}`;
+            const banner = composeEditorBanners(payload);
             ensureShell().innerHTML = `
                 <div class="almdina-ui alm-page--workbench abe-page abe-root" dir="${esc(uiDirection())}">
                     ${banner}

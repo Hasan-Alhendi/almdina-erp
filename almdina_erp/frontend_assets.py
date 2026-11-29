@@ -20,10 +20,11 @@ app_include_css = [
     "/assets/almdina_erp/css/role_form.css?v=2",
     "/assets/almdina_erp/css/door_cutting_order_measurement_structure.css",
     "/assets/almdina_erp/css/door_cutting_order_responsive.css",
-    "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=8",
-    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=13",
+    "/assets/almdina_erp/css/door_cutting_order_recovery.css",
+    "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=9",
+    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=1",
+    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=4",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
     # Raw /assets paths are not content-fingerprinted by Frappe; bump the bounded
     # DCO list revision when its presentation contract changes.
@@ -100,6 +101,8 @@ doctype_js = {
         "public/js/door_cutting_order/recovery/infrastructure/door_cutting_order_recovery_api.js",
         "public/js/door_cutting_order/recovery/application/door_cutting_order_checkpoint_session.js",
         "public/js/door_cutting_order/recovery/application/door_cutting_order_new_recovery.js",
+        "public/js/door_cutting_order/recovery/application/door_cutting_order_edit_recovery.js",
+        "public/js/door_cutting_order/recovery/application/door_cutting_order_cost_recovery.js",
         "public/js/door_cutting_order/core/door_cutting_order_workspace_asset_registry.js",
         "public/js/door_cutting_order/core/door_cutting_order_workspace_asset_status_ux.js",
         "public/js/door_cutting_order/core/door_cutting_order_workspace_activation_lifecycle.js",
@@ -172,6 +175,8 @@ doctype_js = {
         "public/js/door_cutting_order/core/door_cutting_order_tab_permissions_ux.js",
         "public/js/door_cutting_order/core/door_cutting_order_permission_refresh_ux.js",
         "public/js/door_cutting_order/responsive/door_cutting_order_header_ux.js",
+        # Idempotent leading icons for DCO page actions (notes / WhatsApp / dispatch / cancel).
+        "public/js/door_cutting_order/core/door_cutting_order_page_action_icons.js",
         # Collaboration is independent from the DCO save/revision lifecycle. This
         # adapter only mounts a button and opens the globally reusable NotesPanel.
         "public/js/door_cutting_order/notes/door_cutting_order_notes_ux.js",
@@ -182,6 +187,7 @@ doctype_js = {
         # It batches local IndexedDB writes through DocumentContext frames and
         # never calls the official Save path.
         "public/js/door_cutting_order/recovery/presentation/door_cutting_order_local_checkpoint.js",
+        "public/js/door_cutting_order/recovery/presentation/door_cutting_order_cost_checkpoint.js",
         # Explicit Order-save intent must win over any transient plan-checkpoint
         # preserve marker before Frappe evaluates after_save.
         "public/js/door_cutting_order/core/door_cutting_order_edit_save_intent_ux.js",

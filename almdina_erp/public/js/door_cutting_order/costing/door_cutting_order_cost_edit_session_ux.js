@@ -348,6 +348,13 @@
         return owner.pendingPricePieces(frm) || [];
     }
 
+    function pendingRaw(frm, pieceName) {
+        const piece = (frm && frm.doc && frm.doc.pieces || []).find((row) => row && row.name === pieceName);
+        return piece && Object.prototype.hasOwnProperty.call(piece, "__almdina_pending_price_raw")
+            ? String(piece.__almdina_pending_price_raw)
+            : null;
+    }
+
     function pendingSpecialPrices(frm) {
         const owner = priceOwner();
         if (!owner || typeof owner.pendingSpecialPrices !== "function") return [];
@@ -365,6 +372,30 @@
         const owner = priceOwner();
         if (!owner || typeof owner.flushPendingPriceEdits !== "function") return false;
         return Boolean(await owner.flushPendingPriceEdits(frm, options));
+    }
+
+    function costRecoveryCheckpoint() {
+        return window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
+    }
+
+    function pendingManualPrices(frm) {
+        return (frm && frm.doc && frm.doc.pieces || []).flatMap((piece) => {
+            const kind = piece && piece.__almdina_pending_price_edit;
+            if (kind !== "special" && kind !== "clipped" || !piece || !piece.name) return [];
+            const raw = pendingRaw(frm, piece.name);
+            return [{
+                piece_key: piece.name,
+                kind,
+                input_state: raw == null || raw.trim() === "" ? "cleared" : "modified",
+                raw_value: raw == null ? "" : raw,
+            }];
+        });
+    }
+
+    function settleCostRecovery(frm, attempt, proof) {
+        const costRecovery = costRecoveryCheckpoint();
+        if (!costRecovery || typeof costRecovery.finishOfficialSave !== "function") return null;
+        return costRecovery.finishOfficialSave(frm, attempt, proof);
     }
 
     async function discardPendingPriceEdits(frm, options = {}) {
@@ -394,6 +425,15 @@
         if (frm.is_dirty && frm.is_dirty()) {
             frappe.msgprint(translate("Save or cancel the current order edits before opening cost editing."));
             return false;
+        }
+        const costRecovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
+        if (costRecovery && typeof costRecovery.blockUntilDecision === "function") {
+            const blocked = await costRecovery.blockUntilDecision(frm);
+            if (!sessionIsCurrent(frm, sessionContext)) return false;
+            if (blocked) {
+                frappe.msgprint(translate("Restore or delete the local cost draft before editing the cost."));
+                return false;
+            }
         }
 
         const token = captureDocument(frm);
@@ -452,7 +492,26 @@
         if (!sessionIsCurrent(frm, sessionContext)) return false;
         if (!isEditing(frm)) return false;
         const token = captureDocument(frm);
+        const isCurrent = () => documentStillCurrent(frm, token) && sessionIsCurrent(frm, sessionContext);
         const store = storeFor(frm);
+        const costRecovery = costRecoveryCheckpoint();
+        if (!sessionContext?.rollbackStart && typeof costRecovery?.protect === "function") {
+            const protectedCopy = await costRecovery.protect(frm);
+            if (!isCurrent()) return false;
+            if (!protectedCopy.ok) {
+                const discard = await new Promise(resolve => {
+                    if (typeof frappe.confirm !== "function") return resolve(false);
+                    frappe.confirm(
+                        translate("The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?"),
+                        () => resolve(true),
+                        () => resolve(false)
+                    );
+                });
+                if (!discard || !isCurrent()) return false;
+            }
+        }
+        costRecovery?.endSession?.(frm);
+        window.AlmdinaCostOffcutAssignmentUX?.clearPending?.(frm);
         if (store) store.cancelEdit();
         unmountDraftControls(frm);
 
@@ -487,6 +546,14 @@
         const owner = stateOwner();
         if (!store || !state) return false;
 
+        const costRecovery = costRecoveryCheckpoint();
+        let costAttempt = null;
+        if (costRecovery && typeof costRecovery.prepareOfficialSave === "function") {
+            costAttempt = await costRecovery.prepareOfficialSave(frm);
+            if (!documentStillCurrent(frm, token) || !sessionIsCurrent(frm, sessionContext)) return false;
+            if (costAttempt && costAttempt.ok === false) return false;
+        }
+
         const offcutUx = window.AlmdinaCostOffcutAssignmentUX;
         let pendingOffcutPrice = null;
         const hasPendingOffcut = Boolean(
@@ -502,6 +569,12 @@
             store.replaceDraft(normalizeCostSettings(capturedBeforeOffcut));
             const savedOffcut = await offcutUx.savePending(frm);
             if (!savedOffcut) return false;
+            await settleCostRecovery(frm, costAttempt, {
+                settings: false,
+                special: [],
+                clipped: [],
+                offcut: true,
+            });
             if (!documentStillCurrent(frm, token)) return false;
             if (!sessionIsCurrent(frm, sessionContext)) return false;
             sync(frm);
@@ -551,6 +624,13 @@
             }
 
             if (pending.dirty || specialPrices.length) {
+                const sentSpecial = specialPrices.map((row) => ({
+                    piece_key: row.piece_name,
+                    kind: "special",
+                    input_state: (pendingRaw(frm, row.piece_name) || "").trim() === "" ? "cleared" : "modified",
+                    raw_value: pendingRaw(frm, row.piece_name) ?? String(row.unit_price_usd ?? ""),
+                }));
+                if (!documentStillCurrent(frm, token) || !sessionIsCurrent(frm, sessionContext)) return false;
                 const expectedModified = String(
                     currentState.data && currentState.data.order_modified
                     || frm.doc.modified
@@ -564,14 +644,22 @@
                     });
                     return false;
                 }
-                const saved = await api.saveWorkspace(
-                    orderName,
-                    {
-                        cost_settings: pending.dirty ? payload : null,
-                        special_prices: specialPrices,
-                    },
-                    expectedModified
-                );
+                let saved;
+                try {
+                    saved = await api.saveWorkspace(
+                        orderName,
+                        {
+                            cost_settings: pending.dirty ? payload : null,
+                            special_prices: specialPrices,
+                        },
+                        expectedModified
+                    );
+                } catch (error) {
+                    if (costRecovery && typeof costRecovery.notifyOffline === "function") {
+                        costRecovery.notifyOffline(frm, Boolean(costAttempt && costAttempt.ok && !costAttempt.empty));
+                    }
+                    return false;
+                }
                 if (!documentStillCurrent(frm, token)) return false;
                 if (!sessionIsCurrent(frm, sessionContext)) return false;
                 if (!validSavedSnapshot(saved)) {
@@ -580,9 +668,22 @@
                         message: translate("The server did not return the saved cost data. Editing was not closed."),
                         indicator: "red",
                     });
+                    await settleCostRecovery(frm, costAttempt, null);
                     return false;
                 }
-                clearPendingSpecialPrices(frm);
+                const prices = priceOwner();
+                const workspaceProof = window.AlmdinaDcoRecovery
+                    && window.AlmdinaDcoRecovery.CostRecovery
+                    && window.AlmdinaDcoRecovery.CostRecovery.proofFromWorkspaceResponse(
+                        { settings: pending.dirty, special: sentSpecial },
+                        saved
+                    );
+                if (prices && typeof prices.clearAcknowledgedPrices === "function") {
+                    prices.clearAcknowledgedPrices(frm, sentSpecial);
+                } else {
+                    clearPendingSpecialPrices(frm);
+                }
+                await settleCostRecovery(frm, costAttempt, workspaceProof);
                 if (owner && typeof owner.commit === "function") {
                     owner.commit(frm, saved);
                 } else {
@@ -609,12 +710,30 @@
         // Clipped-corner pricing keeps its independent command. Special prices
         // were already part of the unified Cost save above; flush only remaining
         // clipped edits and reload one authoritative snapshot.
-        const hadPendingPrices = pendingPricePieces(frm).length > 0;
-        if (hadPendingPrices) {
-            const flushed = await flushPendingPriceEdits(frm, { refresh: false });
+        const sentPrices = pendingManualPrices(frm);
+        let flushedPrices = true;
+        if (sentPrices.length) {
+            try {
+                flushedPrices = await flushPendingPriceEdits(frm, { refresh: false });
+            } catch (error) {
+                flushedPrices = false;
+                if (costRecovery && typeof costRecovery.notifyOffline === "function") {
+                    costRecovery.notifyOffline(frm, Boolean(costAttempt && costAttempt.ok && !costAttempt.empty));
+                }
+            }
             if (!documentStillCurrent(frm, token)) return false;
             if (!sessionIsCurrent(frm, sessionContext)) return false;
-            if (!flushed) return false;
+            const still = new Set(pendingManualPrices(frm).map((row) => `${row.kind}:${row.piece_key}`));
+            const provenPrices = sentPrices.filter((row) => !still.has(`${row.kind}:${row.piece_key}`));
+            if (provenPrices.length) {
+                await settleCostRecovery(frm, costAttempt, {
+                    settings: false,
+                    special: provenPrices.filter((row) => row.kind === "special"),
+                    clipped: provenPrices.filter((row) => row.kind === "clipped"),
+                    offcut: false,
+                });
+            }
+            if (!flushedPrices) return false;
             if (owner && typeof owner.load === "function") {
                 await owner.load(frm, { force: true });
                 if (!documentStillCurrent(frm, token)) return false;
@@ -676,8 +795,14 @@
             // Permission/state loss must not leave an unsaved local price marker
             // that can later leak into another edit session. No authoritative GET
             // is needed: the stored snapshot already owns the read projection.
-            discardPendingPriceEdits(frm, { refresh: false }).catch((error) => {
-                console.debug("Could not discard pending Cost price edits", error);
+            const recovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
+            const protectedCopy = recovery && typeof recovery.protect === "function"
+                ? recovery.protect(frm)
+                : Promise.resolve();
+            protectedCopy.finally(() => {
+                discardPendingPriceEdits(frm, { refresh: false }).catch((error) => {
+                    console.debug("Could not discard pending Cost price edits", error);
+                });
             });
             projectCurrent(frm);
             applyFieldAccess(frm);

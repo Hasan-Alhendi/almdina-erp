@@ -31,10 +31,6 @@ const saveIntentPath = path.join(
 const frappeFormSource = fs.readFileSync(frappeFormPath, "utf8");
 assert.match(frappeFormSource, /validate_and_save\(save_action, callback, btn, on_error, resolve, reject\)/);
 assert.match(frappeFormSource, /if \(on_error\) \{\s*on_error\(\);\s*reject\(\);/s);
-assert.match(
-    fs.readFileSync(path.join(frappeApp, "frappe/__init__.py"), "utf8"),
-    /__version__\s*=\s*"16\.33\.1"/
-);
 
 // Reproduce the Frappe v16.33.1 Form.save / validate_and_save contract that
 // leaves the returned Promise pending when validation fails and on_error is
@@ -70,7 +66,12 @@ function createFrappeSave(options = {}) {
             const succeed = () => {
                 state.successes += 1;
                 if (typeof options.onSuccess === "function") options.onSuccess();
-                if (typeof callback === "function") callback({});
+                if (this?.doc && !this.is_new?.()) {
+                    this.doc.modified = `test-version-${state.successes}`;
+                    if (typeof callback === "function") callback({ docs: [{
+                        doctype: this.doctype, name: this.doc.name, modified: this.doc.modified,
+                    }] });
+                } else if (typeof callback === "function") callback({});
                 resolve();
             };
 
@@ -417,7 +418,7 @@ function settle(ms = 20) {
 
 async function run() {
     const revisionSource = fs.readFileSync(revisionPath, "utf8");
-    assert.match(revisionSource, /function saveDocument\(frm, saveAction\)/);
+    assert.match(revisionSource, /function saveDocument\(frm, saveAction, confirmResponse/);
     assert.match(revisionSource, /on_error/);
     assert.match(revisionSource, /await saveDocument\(frm\)/);
     assert.doesNotMatch(

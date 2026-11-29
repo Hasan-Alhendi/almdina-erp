@@ -38,6 +38,7 @@ jobs:
           node --check almdina_erp/public/js/production_routing_ux.js
           node --check almdina_erp/public/js/shop_floor_quick_actions.js
           node --check almdina_erp/tests/js/document_context.test.js
+          node --check almdina_erp/tests/js/dco_same_order_revisit.test.js
 
       - name: Validate F5 Shop Floor Inbox JavaScript
         shell: bash
@@ -123,7 +124,9 @@ jobs:
         run: python -m unittest almdina_erp.tests.test_frontend_refactor_closure -v
 
       - name: Simulate F4 document-context runtime
-        run: node almdina_erp/tests/js/document_context.test.js
+        run: |
+          node almdina_erp/tests/js/document_context.test.js
+          node almdina_erp/tests/js/dco_same_order_revisit.test.js
 
       - name: Simulate F5 Shop Floor Inbox view model
         run: node almdina_erp/tests/js/shop_floor_inbox_view_model.test.js

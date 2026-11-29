@@ -158,9 +158,12 @@
     }
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
-    const EDGE_BAND_CUSTOM_COLOR = "#1d4ed8";
-    // CSS px dash-dot so zoom/print scale keeps the pattern readable.
-    const EDGE_BAND_CUSTOM_DASHARRAY = "5px 2.5px 1.5px 2.5px";
+    // Keep in sync with AlmdinaEdgeDisplay: teal non-default bands on cyan fills.
+    const EDGE_BAND_CUSTOM_COLOR = "#0f766e";
+    // Keep in sync with AlmdinaEdgeDisplay: non-default bands are solid teal.
+    const EDGE_BAND_CUSTOM_DASHARRAY = "";
+    const EDGE_BAND_DEFAULT_VIEWBOX_INSET = 1;
+    const EDGE_BAND_CUSTOM_VIEWBOX_INSET = 4;
     const EDGE_TYPE_OVERRIDE_FIELDS = Object.freeze([
         "edge_long_right_type_override",
         "edge_long_left_type_override",
@@ -241,9 +244,19 @@
         return edgeDisplay().pieceEdgeCustomFlags(piece, defaultEdgeTypeName(frm), geometryModel);
     }
 
+    function edgeViewBoxInset(custom) {
+        const display = window.AlmdinaEdgeDisplay;
+        if (display && typeof display.bandPaint === "function") {
+            return Number(display.bandPaint(Boolean(custom)).viewBoxInset) || (
+                custom ? EDGE_BAND_CUSTOM_VIEWBOX_INSET : EDGE_BAND_DEFAULT_VIEWBOX_INSET
+            );
+        }
+        return custom ? EDGE_BAND_CUSTOM_VIEWBOX_INSET : EDGE_BAND_DEFAULT_VIEWBOX_INSET;
+    }
+
     function svgEdgeLineMarkup(x1, y1, x2, y2, custom) {
         if (custom) {
-            return `<line class="dco-edge-line-svg dco-edge-line--custom" vector-effect="non-scaling-stroke" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-dasharray="${EDGE_BAND_CUSTOM_DASHARRAY}" stroke-linecap="butt" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+            return `<line class="dco-edge-line-svg dco-edge-line--custom" vector-effect="non-scaling-stroke" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-linecap="round" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }
         return `<line class="dco-edge-line-svg" vector-effect="non-scaling-stroke" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     }
@@ -382,16 +395,26 @@
         return piece;
     }
 
+    function cornerEdgeBandOptions(sideCustom) {
+        const options = {
+            inheritStroke: true,
+            sideCustom,
+            customColor: EDGE_BAND_CUSTOM_COLOR,
+            customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
+        };
+        // When any non-default band is present, pull the drawn paths farther
+        // from the outline so the teal mark is not glued to the border.
+        if (sideCustom && Object.values(sideCustom).some(Boolean)) {
+            options.insetPx = EDGE_BAND_CUSTOM_VIEWBOX_INSET;
+        }
+        return options;
+    }
+
     function posedCornerEdgeMarkup(piece, geometry, sideCustom) {
         // A baked nesting rotation is already the system-plan corner model.
         // Do not rebuild those bands in the unrotated frame.
         if (piece && piece.rotated && !(Math.abs(Number(piece.rotation_deg) || 0) > 1e-6)) {
-            return geometry.edgeBandSvgMarkup(piece, 100, 100, {
-                inheritStroke: true,
-                sideCustom,
-                customColor: EDGE_BAND_CUSTOM_COLOR,
-                customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
-            });
+            return geometry.edgeBandSvgMarkup(piece, 100, 100, cornerEdgeBandOptions(sideCustom));
         }
         // Build bands in the unrotated manufacturing frame, then apply the same
         // session rotation that posed the usable-sheet outline — never twice.
@@ -415,12 +438,7 @@
             original_h: heightMm / 10,
         };
         if (!(Math.abs(angle) > 1e-6)) {
-            return geometry.edgeBandSvgMarkup(localPiece, 100, 100, {
-                inheritStroke: true,
-                sideCustom,
-                customColor: EDGE_BAND_CUSTOM_COLOR,
-                customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
-            });
+            return geometry.edgeBandSvgMarkup(localPiece, 100, 100, cornerEdgeBandOptions(sideCustom));
         }
         if (typeof geometry.points !== "function") return "";
         const localOutline = geometry.points(localPiece, widthMm, heightMm);
@@ -441,7 +459,10 @@
         const spanX = maxX - minX;
         const spanY = maxY - minY;
         if (!(spanX > 1e-6) || !(spanY > 1e-6)) return "";
-        const paths = geometry.clippedEdgePaths(localPiece, widthMm, heightMm);
+        const pathOptions = Object.values(sideCustom || {}).some(Boolean)
+            ? { insetPx: EDGE_BAND_CUSTOM_VIEWBOX_INSET }
+            : {};
+        const paths = geometry.clippedEdgePaths(localPiece, widthMm, heightMm, pathOptions);
         const toView = (path) => (path || []).map((point) => {
             const rotated = rotateCornerBandPoint(point, pivot, angle);
             return [
@@ -450,12 +471,11 @@
             ];
         });
         const customColor = EDGE_BAND_CUSTOM_COLOR;
-        const customDash = EDGE_BAND_CUSTOM_DASHARRAY;
         const polyline = (path, extraClass, custom) => {
             if (!path || path.length < 2) return "";
             const points = path.map((point) => `${Number(point[0].toFixed(4))},${Number(point[1].toFixed(4))}`).join(" ");
             if (custom) {
-                return `<polyline class="dco-edge-line-svg ${extraClass} dco-edge-line--custom" fill="none" stroke="${customColor}" stroke-width="3" stroke-dasharray="${customDash}" stroke-linecap="butt" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
+                return `<polyline class="dco-edge-line-svg ${extraClass} dco-edge-line--custom" fill="none" stroke="${customColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
             }
             return `<polyline class="dco-edge-line-svg ${extraClass}" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
         };
@@ -496,7 +516,7 @@
 
         const edgePiece = resolveCornerEdgePiece(piece, geometryModel);
         if (!edgePiece) return "";
-        // Classify after orientation remap so dash-dot follows the drawn path.
+        // Classify after orientation remap so custom teal marks follow the drawn path.
         const sideCustom = {
             top: sideEdgeIsNonDefault(frm, edgePiece, "width_top"),
             bottom: sideEdgeIsNonDefault(frm, edgePiece, "width_bottom"),
@@ -507,12 +527,7 @@
         };
         const markup = isPosedUsableSheetGeometry(piece)
             ? posedCornerEdgeMarkup(edgePiece, geometry, sideCustom)
-            : geometry.edgeBandSvgMarkup(edgePiece, 100, 100, {
-                inheritStroke: true,
-                sideCustom,
-                customColor: EDGE_BAND_CUSTOM_COLOR,
-                customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
-            });
+            : geometry.edgeBandSvgMarkup(edgePiece, 100, 100, cornerEdgeBandOptions(sideCustom));
         if (!markup) return "";
         const pathData = (
             geometryModel
@@ -557,10 +572,22 @@
         if (geometryModel && geometryModel.vector) {
             const lines = [];
             const end = EDGE_LINE_START + EDGE_LINE_PERCENT;
-            if (left) lines.push(svgEdgeLineMarkup(1, EDGE_LINE_START, 1, end, custom.left));
-            if (right) lines.push(svgEdgeLineMarkup(99, EDGE_LINE_START, 99, end, custom.right));
-            if (top) lines.push(svgEdgeLineMarkup(EDGE_LINE_START, 1, end, 1, custom.top));
-            if (bottom) lines.push(svgEdgeLineMarkup(EDGE_LINE_START, 99, end, 99, custom.bottom));
+            if (left) {
+                const insetX = edgeViewBoxInset(custom.left);
+                lines.push(svgEdgeLineMarkup(insetX, EDGE_LINE_START, insetX, end, custom.left));
+            }
+            if (right) {
+                const insetX = edgeViewBoxInset(custom.right);
+                lines.push(svgEdgeLineMarkup(100 - insetX, EDGE_LINE_START, 100 - insetX, end, custom.right));
+            }
+            if (top) {
+                const insetY = edgeViewBoxInset(custom.top);
+                lines.push(svgEdgeLineMarkup(EDGE_LINE_START, insetY, end, insetY, custom.top));
+            }
+            if (bottom) {
+                const insetY = edgeViewBoxInset(custom.bottom);
+                lines.push(svgEdgeLineMarkup(EDGE_LINE_START, 100 - insetY, end, 100 - insetY, custom.bottom));
+            }
             if (!lines.length) return "";
             return `
                 <svg class="dco-piece-edge-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:3;overflow:hidden;">
@@ -571,33 +598,34 @@
         }
 
         // Rectangle pieces: solid default stays CSS border (existing contract);
-        // non-default sides use an SVG dash-dot stroke for print-safe patterning.
+        // non-default sides use a solid teal SVG stroke for print-safe contrast.
         const customSvgLines = [];
         const end = EDGE_LINE_START + EDGE_LINE_PERCENT;
+        const customInset = edgeViewBoxInset(true);
         if (left) {
             if (custom.left) {
-                customSvgLines.push(svgEdgeLineMarkup(1, EDGE_LINE_START, 1, end, true));
+                customSvgLines.push(svgEdgeLineMarkup(customInset, EDGE_LINE_START, customInset, end, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;left:${inset};top:${EDGE_LINE_START}%;height:${EDGE_LINE_PERCENT}%;border-left:${thickness} solid ${color};z-index:3;"></span>`;
             }
         }
         if (right) {
             if (custom.right) {
-                customSvgLines.push(svgEdgeLineMarkup(99, EDGE_LINE_START, 99, end, true));
+                customSvgLines.push(svgEdgeLineMarkup(100 - customInset, EDGE_LINE_START, 100 - customInset, end, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;right:${inset};top:${EDGE_LINE_START}%;height:${EDGE_LINE_PERCENT}%;border-right:${thickness} solid ${color};z-index:3;"></span>`;
             }
         }
         if (top) {
             if (custom.top) {
-                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, 1, end, 1, true));
+                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, customInset, end, customInset, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;top:${inset};left:${EDGE_LINE_START}%;width:${EDGE_LINE_PERCENT}%;border-top:${thickness} solid ${color};z-index:3;"></span>`;
             }
         }
         if (bottom) {
             if (custom.bottom) {
-                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, 99, end, 99, true));
+                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, 100 - customInset, end, 100 - customInset, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;bottom:${inset};left:${EDGE_LINE_START}%;width:${EDGE_LINE_PERCENT}%;border-bottom:${thickness} solid ${color};z-index:3;"></span>`;
             }
@@ -985,8 +1013,10 @@
         return kind === "double" ? EXTRA_DOUBLE_MARK_COLOR : EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR;
     }
 
-    function extraAddonTextMark(kind, label) {
-        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:block;color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
+    function extraAddonTextMark(kind, label, options = {}) {
+        // In-board marks stay block stacked; legend copy must stay inline beside the swatch.
+        const display = options.inline ? "inline" : "block";
+        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
     }
 
     function extraAddonLegendSwatch(item) {
@@ -1000,7 +1030,7 @@
 
     function edgeBandLegendSwatch(custom) {
         if (custom) {
-            return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-width="1.6" stroke-dasharray="5 2.5 1.5 2.5" stroke-linecap="butt"/></svg>`;
+            return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
         }
         return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_DEFAULT_COLOR}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
     }
@@ -1019,14 +1049,15 @@
         </div>`;
     }
 
-    function render_extra_addon_legend() {
+    function render_extra_addon_legend(options) {
+        const includeTitle = !(options && options.omitTitle);
         const items = EXTRA_ADDON_LEGEND_ITEMS.map(item => {
             const label = extraAddonLegendLabel(item);
             if (item.addonKind) {
                 return `
             <span class="dco-extra-addon-legend-item">
                 ${item.addonKind === "double" ? extraAddonLegendSwatch(item) : ""}
-                ${extraAddonTextMark(item.addonKind, label)}
+                ${extraAddonTextMark(item.addonKind, label, { inline: true })}
             </span>`;
             }
             return `
@@ -1035,8 +1066,11 @@
                 <span>${escape_html(label)}</span>
             </span>`;
         }).join("");
+        const title = includeTitle
+            ? `<span class="dco-extra-addon-legend-title">${htmlText("Door add-on symbols")}</span>`
+            : "";
         return `<div class="dco-extra-addon-legend" dir="${escape_html(uiDirection())}">
-            <span class="dco-extra-addon-legend-title">${htmlText("Door add-on symbols")}</span>
+            ${title}
             ${items}
         </div>`;
     }
@@ -1109,7 +1143,7 @@
         if (!rows.length) return "";
         const items = rows.map(finding => `<li>${escape_html(addonCutterLine(finding))}</li>`).join("");
         const origin = source ? ` data-addon-cutter-source="${escape_html(source)}"` : "";
-        return `<div class="dco-addon-cutter-warning" role="alert"${origin} dir="${escape_html(uiDirection())}"><b>${htmlText("Warning:")}</b><ul class="dco-addon-cutter-warning__items">${items}</ul></div>`;
+        return `<div class="dco-addon-cutter-warning" role="alert"${origin} dir="${escape_html(uiDirection())}"><strong class="dco-addon-cutter-warning__title">${htmlText("Manufacturing error")}</strong><p class="dco-addon-cutter-warning__summary">${htmlText("A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.")}</p><ul class="dco-addon-cutter-warning__items">${items}</ul></div>`;
     }
 
     let addonGuardCache = null;
@@ -1242,9 +1276,31 @@
     function render_plan_meta_strip(frm, plan) {
         const coverage = render_special_raw_coverage(frm, plan);
         const edgeLegend = render_edge_band_legend();
-        const legend = render_extra_addon_legend();
-        if (!coverage && !edgeLegend && !legend) return "";
-        return `<div class="dco-plan-meta-strip" dir="${escape_html(uiDirection())}">${coverage}${edgeLegend}${legend}</div>`;
+        const legend = render_extra_addon_legend({ omitTitle: true });
+        const cards = [];
+        if (edgeLegend) {
+            cards.push(`
+                <div class="dco-drawing-guide__card" data-guide="cut-lines">
+                    <h3 class="dco-drawing-guide__title">${htmlText("Cut lines")}</h3>
+                    <div class="dco-drawing-guide__body">${edgeLegend}</div>
+                </div>
+            `);
+        }
+        if (legend) {
+            cards.push(`
+                <div class="dco-drawing-guide__card" data-guide="door-addons">
+                    <h3 class="dco-drawing-guide__title">${htmlText("Door add-ons")}</h3>
+                    <div class="dco-drawing-guide__body">${legend}</div>
+                </div>
+            `);
+        }
+        // Coverage stays in the plan paint so Content UX can relocate the badge
+        // into the workspace meta row without changing calculation ownership.
+        const guideHtml = cards.length
+            ? `<section class="dco-plan-meta-strip dco-drawing-guide" dir="${escape_html(uiDirection())}" aria-label="${escape_html(translate("Drawing guide"))}">${cards.join("")}</section>`
+            : "";
+        if (!coverage && !guideHtml) return "";
+        return `${coverage || ""}${guideHtml}`;
     }
 
     function extraAddonMarkPlate(slot, kind, innerHtml) {
@@ -1812,17 +1868,16 @@
         if (!requested) return "";
 
         const complete = Boolean(snapshot.complete ?? (placed === requested));
-        const tone = complete
-            ? "border-color:#c9a66b;background:linear-gradient(135deg,#fff8e8,#fffdf8);color:#684117"
-            : "border-color:#dc7b72;background:#fff4f2;color:#9b2f26";
         const counts = `<b>${escape_html(translate("{0} of {1}", [placed, requested]))}</b>`;
         const message = complete
             ? `${htmlText("All special doors were placed in the cutting plan:")} ${counts}`
             : `${htmlText("Warning: only")} ${counts} ${htmlText("special doors were placed in the cutting plan. Review the measurements and the unplaced pieces.")}`;
+        const stateClass = complete ? "is-complete" : "is-incomplete";
 
         return `
-            <div class="dco-special-raw-coverage" style="direction:${escape_html(uiDirection())};border:1px solid;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:700;${tone}">
-                <span style="font-size:16px;margin-left:6px">✦</span>${message}
+            <div class="dco-special-raw-coverage ${stateClass}" dir="${escape_html(uiDirection())}" role="status">
+                <span class="dco-special-raw-coverage__mark" aria-hidden="true">✦</span>
+                <span class="dco-special-raw-coverage__text">${message}</span>
             </div>
         `;
     }
@@ -2157,8 +2212,10 @@
     }
 
     function printOrderMetaHtml(frm, plan, totalSheets, source) {
-        // Plan name / revision stay in the verified print source for freshness
-        // checks, but are intentionally omitted from the printed header.
+        // Plan name / revision / lifecycle status stay in the verified print
+        // source for freshness checks, but are intentionally omitted from the
+        // printed header so the six-column meta grid never grows a second row.
+        void source;
         const items = [
             [translate("Order number"), frm.doc.name || "—"],
             [translate("Customer name"), frm.doc.customer || "—"],
@@ -2167,16 +2224,6 @@
             [translate("Piece count"), requestedPieceCount(frm)],
             [translate("Board size"), printBoardSize(frm, plan)],
         ];
-        if (source && source.displayContext === "historical") {
-            const statusLabel = source.planStatus === "Cancelled"
-                ? translate("Historical plan: Cancelled")
-                : source.planStatus === "Superseded"
-                    ? translate("Historical plan: Superseded")
-                    : source.planStatus === "Approved"
-                        ? translate("Historical plan: Approval is no longer current")
-                        : translate("Historical plan");
-            items.splice(2, 0, [translate("Plan status"), statusLabel]);
-        }
         return `<div class="dco-print-order-meta">${items.map(([label, value]) => `
             <div><b>${escape_html(label)}</b><span>${escape_html(value)}</span></div>
         `).join("")}</div>`;
@@ -2385,7 +2432,7 @@ ${printHeaderCss()}
     white-space: nowrap !important;
     flex: 0 0 auto !important;
 }
-.dco-extra-addon-legend-swatch { width: 7mm !important; height: 2.4mm !important; }
+.dco-extra-addon-legend-swatch { width: 7mm !important; height: 2.4mm !important; flex: 0 0 auto !important; }
 .dco-extra-overlay { display: block !important; }
 .dco-extra-addon-marks {
     display: block !important;
@@ -2422,6 +2469,7 @@ ${printHeaderCss()}
     font-family: Tahoma, Arial, sans-serif !important;
 }
 .dco-extra-addon-legend .dco-extra-addon-text {
+    display: inline !important;
     font-size: 6.2pt !important;
     padding: 0 !important;
 }
@@ -2599,9 +2647,9 @@ ${printHeaderCss()}
 }
 .dco-edge-line-svg.dco-edge-line--custom,
 .dco-piece-edge-svg .dco-edge-line-svg.dco-edge-line--custom {
-    stroke: #1d4ed8 !important;
-    stroke-dasharray: 3.2pt 1.6pt 0.9pt 1.6pt !important;
-    stroke-linecap: butt !important;
+    stroke: #0f766e !important;
+    stroke-dasharray: none !important;
+    stroke-linecap: round !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }

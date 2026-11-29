@@ -219,18 +219,35 @@ test("tabs, preview and independent representation keep or reject the selected s
     assert.equal(h.writes.length, before);
 });
 
-test("historical plans keep printable geometry with a printed lifecycle label", async () => {
+test("historical plans keep printable geometry without a printed lifecycle label", async () => {
     const h = harness();
-    h.state.data.plans.system_draft = {
-        ...row("SYSTEM-CANCELLED", geometry("ARCHIVE-CUT")),
-        status: "Cancelled",
-        display_context: "historical",
-    };
-    h.frm.__almdina_active_plan_tab = "System";
-    assert.equal(await h.print(), true);
-    assert.match(h.writes.at(-1), /ARCHIVE-CUT/);
-    assert.match(h.writes.at(-1), /Historical plan: Cancelled/);
-    assert.match(h.writes.at(-1), /Plan status/);
+    const cases = [
+        ["System", "system_draft", "SYSTEM-CANCELLED", "ARCHIVE-CUT"],
+        ["Custom", "uploaded_draft", "CUSTOM-CANCELLED", "CUSTOM-ARCHIVE-CUT"],
+        ["Approved", "approved", "APPROVED-SUPERSEDED", "APPROVED-ARCHIVE-CUT"],
+    ];
+    for (const [tab, key, name, marker] of cases) {
+        h.state.data.plans[key] = {
+            ...row(name, geometry(marker)),
+            status: tab === "Approved" ? "Superseded" : "Cancelled",
+            display_context: "historical",
+        };
+        h.frm.__almdina_active_plan_tab = tab;
+        assert.equal(await h.print(), true, `print must succeed for historical ${tab}`);
+        const html = h.writes.at(-1);
+        assert.match(html, new RegExp(marker));
+        assert.equal(/Plan status/.test(html), false, `${tab} print must omit Plan status`);
+        assert.equal(/Historical plan/.test(html), false, `${tab} print must omit lifecycle labels`);
+        for (const label of [
+            "Order number", "Customer name", "Board color",
+            "Board count", "Piece count", "Board size",
+        ]) {
+            assert.match(html, new RegExp(label));
+        }
+        const meta = (html.match(/class="dco-print-order-meta">([\s\S]*?)<\/div>\s*(?:<div class="dco-|<div class="dco-edge)/) || [])[1] || "";
+        assert.equal((meta.match(/<div><b>/g) || []).length, 6,
+            `${tab} print meta must stay at six fields`);
+    }
 });
 
 test("final OFFCUT print hides business context and uses solid gray fill", async () => {

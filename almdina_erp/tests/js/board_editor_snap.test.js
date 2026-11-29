@@ -538,9 +538,9 @@ assert.match(css, /\.abe-snap-menu\s*\{[^}]*flex-wrap:\s*wrap/);
 assert.doesNotMatch(css, /\.abe-snap-menu\s*\{[^}]*overflow/);
 const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/board_editor.js"), "utf8");
 assert.match(page, /drawing_snap\.js\?v=1/);
-assert.match(page, /canvas_renderer\.js\?v=58/);
-assert.match(page, /controller\.js\?v=57/);
-assert.match(page, /board_editor\.css\?v=53/);
+assert.match(page, /canvas_renderer\.js\?v=60/);
+assert.match(page, /controller\.js\?v=60/);
+assert.match(page, /board_editor\.css\?v=55/);
 
 console.log("board editor snap tests ok");
 

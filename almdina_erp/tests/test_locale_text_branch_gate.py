@@ -296,6 +296,7 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
             PUBLIC_JS / "door_cutting_order" / "core" / "door_cutting_order_workspace_store.js",
             PUBLIC_JS / "door_cutting_order" / "list_view" / "door_cutting_order_list.js",
             PUBLIC_JS / "door_cutting_order" / "recovery" / "presentation" / "door_cutting_order_local_checkpoint.js",
+            PUBLIC_JS / "door_cutting_order" / "recovery" / "presentation" / "door_cutting_order_cost_checkpoint.js",
         )
         allowed = (
             "دورة الطلب",

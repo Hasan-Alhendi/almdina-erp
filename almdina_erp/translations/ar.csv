@@ -741,6 +741,7 @@ No banding,بدون قشاط
 Choose banding on shape,اختيار القشاط من الشكل
 Edge banding is disabled for special doors in the measurements table,القشاط غير متاح للدرفة الخاصة من جدول القياسات
 Unavailable,غير متاح
+Unavailable while editing cutting settings,غير متاح أثناء تعديل إعدادات القص
 Banding via special price,القشاط عبر السعر الخاص
 Long R,طول يمين
 Long L,طول يسار
@@ -1424,6 +1425,7 @@ A WhatsApp message will not be sent because the session is disconnected.,لن ي
 "Save the order first, then send the measurements table.",احفظ الطلب أولاً ثم أرسل جدول القياسات.
 Send measurements via WhatsApp,إرسال القياسات عبر واتساب
 Send measurement changes via WhatsApp,إرسال تعديلات القياسات عبر واتساب
+Share Changes,مشاركة التعديلات
 Sending WhatsApp…,جاري إرسال واتساب...
 Could not reach the server.,تعذر الاتصال بالخادم.
 Could not identify the order for sending measurements.,تعذر تحديد الطلب لإرسال القياسات.
@@ -1497,6 +1499,10 @@ You can keep working on the order. The cutting plan and cost will update automat
 {0} — {1},{0} — {1}
 ⚡ Recalculation needed,⚡ تحتاج إعادة حساب
 The cutting plan needs recalculation — press “Recalculate with the current settings” when you finish.,خطة القص تحتاج إعادة حساب — اضغط «إعادة الحساب بالإعدادات الحالية» بعد الانتهاء.
+The cutting plan has not been calculated yet,لم تُحسب خطة القص بعد
+Start with “Calculate the cutting plan” using the current settings.,ابدأ بـ«حساب خطة القص» باستخدام الإعدادات الحالية.
+The cutting plan needs recalculation,خطة القص تحتاج إعادة حساب
+Finish your changes, then recalculate with the current settings.,أنهِ تعديلاتك ثم أعد الحساب بالإعدادات الحالية.
 Saving cutting plan settings...,جاري حفظ إعدادات خطة القص...
 Recalculating the cutting plan...,جاري إعادة حساب خطة القص...
 Creating the first cutting plan...,جاري إنشاء خطة القص الأولى...
@@ -1997,6 +2003,9 @@ Saving a local recovery copy…,جارٍ حفظ نسخة الاسترداد مح
 A local recovery copy is saved; the order has not been officially saved on the server.,تم تأكيد حفظ نسخة محلية؛ لم يُحفظ الطلب رسميًا على الخادم.
 Saving the order officially on the server…,جارٍ حفظ الطلب رسميًا على الخادم…
 The official save was sent. Its result is being verified before recovery can continue.,أُرسل الحفظ الرسمي، ويجري التحقق من نتيجته قبل متابعة الاسترداد.
+"Order data was saved locally. Please check your internet connection and try again.",تم حفظ بيانات الطلب محلياً. يرجى التحقق من الاتصال بالإنترنت والمحاولة مجدداً.
+"The order was not saved, and not all current changes could be confirmed locally. Please keep this page open and try again.",لم يكتمل حفظ الطلب، وتعذر تأكيد حفظ جميع التعديلات محلياً. يرجى إبقاء الصفحة مفتوحة والمحاولة مجدداً.
+Official save did not complete,لم يكتمل الحفظ الرسمي
 Restoring the local draft…,جارٍ استعادة المسودة المحلية…
 The order was officially saved.,اكتمل الحفظ الرسمي للطلب.
 Could not save the local recovery copy. Keep this page open until the draft is resolved.,تعذر حفظ نسخة الاسترداد محليًا. تابع العمل مع إبقاء الصفحة مفتوحة حتى تعالج المسودة.
@@ -3124,7 +3133,7 @@ This step saves machining settings only. It does not create a machine file.,هذ
 Save the order before preparing operational files.,احفظ الطلب قبل تجهيز الملفات التشغيلية.
 Loading operational files...,جارٍ تحميل الملفات التشغيلية...
 Operational files could not be loaded.,تعذر تحميل الملفات التشغيلية.
-"This order has no approved cutting plan. Operational files can be prepared only from the current approved plan, whether the system calculated it or it was uploaded and then approved.",لا توجد خطة قص معتمدة لهذا الطلب. لا يمكن تجهيز الملفات التشغيلية إلا من الخطة المعتمدة الحالية، سواء حُسبت في النظام أو رُفعت ثم اعتُمدت.
+"This order has no approved cutting plan. Operational files can be prepared only from the current approved plan, whether the system calculated it, it was uploaded, or it was prepared in the Board Editor and then approved.",لا توجد خطة قص معتمدة لهذا الطلب. لا يمكن تجهيز الملفات التشغيلية إلا من الخطة المعتمدة الحالية، سواء حُسبت في النظام أو رُفعت أو أُعدّت في محرر الألواح ثم اعتُمدت.
 This approved plan source cannot be used for operational files.,لا يمكن استخدام مصدر هذه الخطة المعتمدة للملفات التشغيلية.
 The approved plan is missing a stable piece identity.,الخطة المعتمدة تفتقد هوية ثابتة للدرفة.
 The approved plan liner setup cannot be read.,تعذر قراءة إعداد اللاينر في الخطة المعتمدة.
@@ -3814,10 +3823,14 @@ The search batch limit was reached. Create a new preview.,وصلت إلى الح
 Plan {0},الخطة {0}
 {0} boards,{0} ألواح
 Reusable offcut: {0} m²,أكبر فضلة قابلة للاستعمال: {0} م²
+Offcut: {0} m²,الفضلة: {0} م²
+Boards: {0},الألواح: {0}
 Manufacturing checks passed,اجتازت فحوص التصنيع
 Alternative layout,توزيع بديل
 Show plan gallery,إظهار معرض الخطط
 Collapse plan gallery,طي معرض الخطط
+Collapse gallery,طي المعرض
+Expand gallery,توسيع المعرض
 Continue search (+{0} seconds),متابعة البحث (+{0} ثانية)
 Plan alternatives,بدائل خطة القص
 Only one manufacturing-valid plan was found.,توفرت خطة واحدة فقط تجتاز فحوص التصنيع.
@@ -4419,6 +4432,11 @@ The rear groove cutter would cut {0} outside the requested width,ريشة فرز
 "The rear-groove cutter body enters a neighbouring door, so this distribution cannot be saved. Separate those doors or turn the groove toward an open edge.",جسم ريشة فرزة الظهر يدخل درفة مجاورة، لذلك لا يمكن حفظ هذا التوزيع. أبعد الدرفتين أو وجّه الفرزة نحو حافة فارغة.
 تعذر حساب خطة القص,تعذر حساب خطة القص
 تعذر اعتماد خطة القص,تعذر اعتماد خطة القص
+Replace,استبدال
+Drawing guide,دليل الرسم
+Door add-ons,إضافات الدرف
+Manufacturing error,خطأ تصنيع
+A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.,ريشة القص أعرض من مسار إضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها.
 "View and prepare CNC operational files, download NC cutting files, and edit factory CNC defaults.",عرض وتجهيز الملفات التشغيلية لـ CNC، وتحميل ملفات القص NC، وتعديل إعدادات CNC الافتراضية للمعمل.
 "Open operational files for an order with a current approved cutting plan, and download the NC cutting file from the saved sheet settings.",فتح الملفات التشغيلية لطلب بخطّة قص معتمدة حالية، وتحميل ملف القص NC من إعدادات اللوح المحفوظة.
 "Edit sheet settings, associations, toolpaths, and path direction, then save them. Downloading NC still uses the view permission and the saved settings.",تعديل إعدادات اللوح والارتباطات ومسارات الأدوات واتجاه المسارات ثم حفظها. يبقى تحميل NC بصلاحية العرض والإعدادات المحفوظة.
@@ -4427,3 +4445,82 @@ Save the sheet settings before generating the NC file.,احفظ إعدادات �
 "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.","تغير هامش التشذيب. الهامش الحالي {0} مم؛ تم التحقق من هذه الخطة المرفوعة بهامش {1} مم. ارفع DXF جديدًا يطابق الهامش الحالي قبل الاعتماد."
 "Uploaded plan was validated with {0} mm trim margin.","تم التحقق من الخطة المرفوعة بهامش تشذيب {0} مم."
 "The uploaded plan trim margin ({0} mm) does not match the current manufacturing trim ({1} mm). Upload a new DXF that matches the current margin before approval.","هامش التشذيب في الخطة المرفوعة ({0} مم) لا يطابق هامش التصنيع الحالي ({1} مم). ارفع DXF جديدًا يطابق الهامش الحالي قبل الاعتماد."
+A special door cannot be approved on the system plan because its outline is rectangular and has no valid internal through-cut opening.,لا يمكن اعتماد درفة خاصة في خطة النظام لأن محيطها مستطيل ولا يحتوي على فتحة قص نافذة داخلية صحيحة.
+"Provide a non-rectangular cut outline, or add at least one internal through-cut opening. Liners, handles, rear grooves, and guide lines are not openings.",وفّر محيط قص غير مستطيل، أو أضف فتحة قص نافذة داخلية واحدة على الأقل. اللاينر ومسكة اليد والمجرى الخلفي والخطوط الإرشادية ليست فتحات.
+Could not approve the cutting plan,تعذر اعتماد خطة القص
+"A local edit draft is retained, but it cannot be restored after production starts. Use Return to draft with the required permission.",توجد مسودة تعديل محلية محفوظة، لكن لا يمكن استعادتها بعد بدء الإنتاج. استخدم إعادة الطلب إلى المسودة مع الصلاحية المطلوبة.
+Copy draft data,نسخ بيانات المسودة
+Could not confirm local draft deletion. The draft was retained for later verification.,تعذر تأكيد حذف المسودة المحلية. احتُفظ بها للتحقق لاحقًا.
+Could not copy the local draft data.,تعذر نسخ بيانات المسودة المحلية.
+Current server version,نسخة الخادم الحالية
+Delete draft,حذف المسودة
+Delete this local edit draft permanently?,هل تريد حذف مسودة التعديل المحلية نهائيًا؟
+Draft piece count,عدد الدرف في المسودة
+Draft saved at,وقت حفظ المسودة
+Expected server version,نسخة الخادم المتوقعة
+Last local save,آخر حفظ محلي
+Loaded form version,نسخة النموذج المحمّلة
+Local addition,إضافة محلية
+Local draft data was copied.,تم نسخ بيانات المسودة المحلية.
+Local edit draft,مسودة تعديل محلية
+No differences were found in the allowed DCO input fields.,لم توجد فروقات في حقول مدخلات الطلب المسموح بها.
+Not now,تجاهل مؤقتًا
+Persisted piece order,ترتيب الدرف المحفوظة
+Restore edits,استعادة التعديلات
+Restore order edits,استعادة تعديلات الطلب
+Reviewable allowed-input differences,فروقات المدخلات المسموح بمراجعتها
+Save or cancel the current form changes before restoring the draft.,احفظ تغييرات النموذج الحالية أو ألغها قبل استعادة المسودة.
+Server order: {0}; local draft: {1},ترتيب الخادم: {0}؛ ترتيب المسودة المحلية: {1}
+Server row removed in the local draft,صف موجود على الخادم ومحذوف في المسودة المحلية
+Server version conflict,تعارض مع نسخة الخادم
+The draft was not applied. Copy its data or delete it after review.,لم تُطبّق المسودة. انسخ بياناتها أو احذفها بعد مراجعتها.
+The draft was restored to edit mode. Press Save to persist it officially.,استُعيدت المسودة إلى وضع التعديل. اضغط حفظ لتخزينها رسميًا.
+The local draft changed or could not be deleted. It was retained for later verification.,تغيرت المسودة المحلية أو تعذر حذفها. احتُفظ بها للتحقق لاحقًا.
+The server order changed after this draft was saved. It will not be applied automatically.,تغير الطلب على الخادم بعد حفظ هذه المسودة. لن تُطبّق تلقائيًا.
+The server order changed. The local draft was retained and was not applied.,تغير الطلب على الخادم. احتُفظ بالمسودة المحلية ولم تُطبّق.
+"This local draft is not saved officially. Its allowed inputs will be restored after the server version is verified, and you must press Save to persist them officially.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد مدخلاتها المسموح بها بعد التحقق من نسخة الخادم، ويجب الضغط على حفظ لتخزينها رسميًا.
+{0} more differences,{0} فروقات إضافية
+The selected local edit draft is invalid.,مسودة التعديل المحلية المحددة غير صالحة.
+Local recovery is unavailable.,الاستعادة المحلية غير متاحة.
+The local draft contains conflicting piece identities.,تحتوي المسودة المحلية على هويات درف متعارضة.
+The current order rows are unavailable for recovery.,صفوف الطلب الحالية غير متاحة للاستعادة.
+The current server order version could not be verified.,تعذر التحقق من نسخة الطلب الحالية على الخادم.
+The selected local draft could not be verified.,تعذر التحقق من المسودة المحلية المحددة.
+The order changed before the local draft could be restored.,تغير الطلب قبل استعادة المسودة المحلية.
+The local draft changed in another tab. Reopen the order before restoring it.,تغيرت المسودة المحلية في تبويب آخر. أعد فتح الطلب قبل استعادتها.
+The order edit session changed before the local draft could be restored.,تغيرت جلسة تعديل الطلب قبل استعادة المسودة المحلية.
+Current order edit permission is required to restore this draft.,تلزم صلاحية تعديل الطلب الحالية لاستعادة هذه المسودة.
+The current order edit session could not be started.,تعذر بدء جلسة تعديل الطلب الحالية.
+Local edit recovery is unavailable.,استعادة التعديلات المحلية غير متاحة.
+Could not restore the local edit draft.,تعذر استعادة مسودة التعديل المحلية.
+Official piece count,عدد الدرف المحفوظة رسميًا
+Review draft differences,مراجعة فروقات المسودة
+Wait for local recovery to finish before saving.,انتظر انتهاء الاستعادة المحلية قبل الحفظ.
+The order changed after it was opened. Reload it before saving the edge profile.,تغير الطلب بعد فتحه. أعد تحميله قبل حفظ نوع القشاط.
+Official save could not be confirmed. The latest changes are saved locally.,تعذر تأكيد الحفظ الرسمي. أحدث التغييرات محفوظة محليًا.
+Official save could not be confirmed. Keep the order open because local protection is incomplete.,تعذر تأكيد الحفظ الرسمي. أبقِ الطلب مفتوحًا لأن الحفظ المحلي غير مكتمل.
+A recovery copy is saved on this device.,نُسخة الاستعادة محفوظة على هذا الجهاز.
+This order is no longer an editable draft. Its local draft was kept.,لم يعد الطلب مسودة قابلة للتعديل. احتُفظ بمسودته المحلية.
+Copy the local draft data manually,انسخ بيانات المسودة المحلية يدويًا
+The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?,تعذر حفظ أحدث التغييرات محليًا. هل تريد تجاهل تغييرات النموذج الحالية والإبقاء على أي مسودة محلية سابقة؟
+Restore cost edits,استعادة تعديلات التكلفة
+Local cost draft,مسودة تكلفة محلية
+Doors with edited prices,الدرف التي عُدّلت أسعارها
+Edited special prices,الأسعار الخاصة المعدلة
+Some inputs are no longer supported and will remain in the local draft.,بعض المدخلات لم تعد مدعومة وستبقى في المسودة المحلية.
+Edited offcut inputs,مدخلات الفضلة المعدلة
+The server cost changed after this draft was saved. It will not be applied automatically.,تغيرت التكلفة الرسمية بعد حفظ هذه المسودة. لن تُطبَّق تلقائيًا.
+"This local cost draft is not saved officially. Allowed inputs will be restored after the current cost is verified, and you must press Save to persist them.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد المدخلات المسموحة بعد التحقق من التكلفة الحالية، ويجب الضغط على حفظ لتثبيتها.
+Delete this local cost draft permanently?,هل تريد حذف مسودة التكلفة المحلية نهائيًا؟
+Cost inputs were saved on this device. Check the connection and press Save again.,حُفظت مدخلات التكلفة على هذا الجهاز. تحقق من الاتصال ثم اضغط حفظ مرة أخرى.
+"The cost was not saved, and the latest inputs could not be confirmed on this device. Keep this page open and try again.",لم تُحفظ التكلفة، ولم يُؤكَّد حفظ أحدث المدخلات على هذا الجهاز. أبقِ هذه الصفحة مفتوحة ثم أعد المحاولة.
+Restore or delete the local cost draft before editing the cost.,استعد مسودة التكلفة أو احذفها قبل بدء تعديل جديد.
+A priced door is no longer on the order.,درفة مرتبطة بسعر محلي لم تعد موجودة في الطلب.
+The pricing basis of door {0} changed.,تغير أساس تسعير الدرفة {0}.
+The cutting plan used by this cost changed.,تغيرت خطة القص المرتبطة بهذه التكلفة.
+The offcut pieces changed.,تغيرت قطع الفضلة.
+The official cost settings changed.,تغيرت إعدادات التكلفة الرسمية.
+The official order version changed.,تغير إصدار الطلب الرسمي.
+Copied the local cost inputs.,تم نسخ مدخلات التكلفة المحلية.
+Could not copy the local cost inputs.,تعذر نسخ مدخلات التكلفة المحلية.
+Review cost differences,مراجعة فروقات التكلفة
