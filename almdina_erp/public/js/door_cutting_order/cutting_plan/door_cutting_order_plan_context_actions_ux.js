@@ -459,20 +459,6 @@
                 margin:0 0 var(--dco-section-stack-gap, 8px);
                 box-sizing:border-box;
             }
-            .dco-plan-workspace-title-row {
-                display:flex;
-                flex-wrap:wrap;
-                align-items:center;
-                gap:0;
-                min-width:0;
-            }
-            .dco-plan-workspace-title {
-                margin:8px 0 0 !important;
-                font-size:15px !important;
-                font-weight:850 !important;
-                line-height:1.3 !important;
-                color:var(--alm-text-strong, #101828) !important;
-            }
             .dco-plan-workspace-title-meta {
                 display:flex;
                 flex-wrap:wrap;
@@ -480,6 +466,7 @@
                 gap:6px 8px;
                 width:100%;
                 min-width:0;
+                margin-top:8px;
             }
             .dco-plan-workspace-settings-slot {
                 display:inline-flex;

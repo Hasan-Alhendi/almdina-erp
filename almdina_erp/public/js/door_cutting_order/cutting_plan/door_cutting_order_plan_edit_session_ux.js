@@ -143,7 +143,15 @@
     const ORIGINAL_DISABLED_ATTR = "data-almdina-plan-edit-original-disabled";
     const PHASE_DISABLED_ATTR = "data-almdina-plan-phase-original-disabled";
     const EDITOR_SELECTOR = ".dco-plan-settings-editor";
-    const STYLE_ID = "almdina-plan-settings-editor-style-v6";
+    const STYLE_ID = "almdina-plan-settings-editor-style-v9";
+    const LEGACY_EDITOR_STYLE_IDS = Object.freeze([
+        "almdina-plan-settings-editor-style",
+        "almdina-plan-settings-editor-style-v4",
+        "almdina-plan-settings-editor-style-v5",
+        "almdina-plan-settings-editor-style-v6",
+        "almdina-plan-settings-editor-style-v7",
+        "almdina-plan-settings-editor-style-v8",
+    ]);
 
     function documentContext() {
         return window.AlmdinaDocumentContext || null;
@@ -347,6 +355,21 @@
         return wrapper && wrapper.length ? wrapper : null;
     }
 
+    function formRoot$(frm) {
+        const wrapper = frm && frm.wrapper;
+        if (!wrapper) return null;
+        const node = wrapper.nodeType ? wrapper : wrapper[0];
+        if (!node) return null;
+        return window.jQuery ? window.jQuery(node) : null;
+    }
+
+    function settingsSlotHost(frm) {
+        const root = formRoot$(frm);
+        if (!root || !root.length) return null;
+        const slot = root.find(".dco-plan-workspace-settings-slot").first();
+        return slot.length ? slot : null;
+    }
+
     function planPhase(frm) {
         const coordinator = window.AlmdinaDcoEditSessionCoordinator;
         const state = coordinator && typeof coordinator.snapshot === "function"
@@ -400,14 +423,17 @@
                     .removeAttr(PHASE_DISABLED_ATTR);
             }
         });
-        wrapper.find(".dco-recalculate-plan").each((_, element) => {
-            const control = $(element);
-            if (locked) {
-                control.prop("disabled", true).attr("aria-disabled", "true");
-                return;
-            }
-            control.removeAttr(PHASE_DISABLED_ATTR);
-            applyRecalculateAvailability(frm, control);
+        const scopes = [wrapper, settingsSlotHost(frm)].filter(Boolean);
+        scopes.forEach((scope) => {
+            scope.find(".dco-recalculate-plan").each((_, element) => {
+                const control = $(element);
+                if (locked) {
+                    control.prop("disabled", true).attr("aria-disabled", "true");
+                    return;
+                }
+                control.removeAttr(PHASE_DISABLED_ATTR);
+                applyRecalculateAvailability(frm, control);
+            });
         });
     }
 
@@ -465,8 +491,7 @@
     }
 
     function installEditorStyles() {
-        ["almdina-plan-settings-editor-style", "almdina-plan-settings-editor-style-v4", "almdina-plan-settings-editor-style-v5", STYLE_ID].forEach((id) => {
-            if (id === STYLE_ID) return;
+        LEGACY_EDITOR_STYLE_IDS.forEach((id) => {
             const legacy = document.getElementById(id);
             if (legacy) legacy.remove();
         });
@@ -476,279 +501,308 @@
             style.id = STYLE_ID;
             document.head.appendChild(style);
         }
+        // Match read-only chips: shared shell tokens, readable values, no overlay clash.
         style.textContent = `
+            .dco-plan-workspace-settings-slot > .dco-plan-settings-editor,
             .dco-plan-settings-editor {
-                margin: 0;
-                padding: 6px 12px;
-                border: 1px solid var(--alm-card-border, #e4e8ee);
-                border-radius: var(--alm-radius-sm, 10px);
-                background: var(--alm-card, #fff);
-                box-shadow: none;
-                overflow: visible;
-                width: 100%;
-                box-sizing: border-box;
+                --dco-settings-chip-min-height: 26px;
+                --dco-settings-chip-pad-block: 3px;
+                --dco-settings-chip-pad-inline: 9px;
+                --dco-settings-chip-gap: 5px;
+                --dco-settings-chip-font: 11px;
+                --dco-settings-chip-radius: 999px;
+                --dco-settings-chip-border: var(--alm-card-border, var(--border-color, #e2e8f0));
+                --dco-settings-chip-bg: var(--alm-surface-muted, #f4f6f8);
+                --dco-settings-chip-label: var(--alm-text-muted, var(--text-muted, #5f6b78));
+                --dco-settings-chip-value: var(--alm-text-strong, #101828);
+                display: inline-flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                gap: 6px !important;
+                width: auto !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: 0 !important;
+                border-radius: 0 !important;
+                background: transparent !important;
+                box-shadow: none !important;
+                overflow: visible !important;
+                box-sizing: border-box !important;
             }
-            .dco-plan-settings-editor__sheet {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 8px;
-                width: 100%;
-                border: 0;
-                border-radius: 0;
-                background: transparent;
-                overflow: visible;
-                box-shadow: none;
-            }
-            .dco-plan-settings-editor__settings-row {
-                display: flex;
-                flex: 1 1 auto;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px;
-                padding: 0;
-                min-width: 0;
-            }
-            .dco-plan-settings-editor__lead {
-                display: none;
-            }
-            .dco-plan-settings-editor__icon {
-                display: none;
-            }
-            .dco-plan-settings-editor__icon svg {
-                width: 16px;
-                height: 16px;
-                display: block;
-            }
-            .dco-plan-settings-editor__groups {
-                display: flex;
-                flex-direction: row;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px 10px;
-                flex: 1 1 auto;
-                min-width: 0;
-                width: auto;
-            }
-            .dco-plan-settings-editor__grid {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px;
-                flex: 0 1 auto;
-                min-width: 0;
-                padding: 0;
-            }
-            .dco-plan-settings-editor__tool-row {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px;
-                width: auto;
-                flex: 0 1 auto;
-            }
+            .dco-plan-settings-editor__sheet,
+            .dco-plan-settings-editor__settings-row,
+            .dco-plan-settings-editor__groups,
+            .dco-plan-settings-editor__grid,
+            .dco-plan-settings-editor__tool-row,
             .dco-plan-settings-editor__check-row {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px;
-                width: auto;
-                flex: 0 0 auto;
-                margin-inline-start: 0;
+                display: inline-flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                gap: 6px !important;
+                width: auto !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: 0 !important;
+                background: transparent !important;
+                box-shadow: none !important;
+                box-sizing: border-box !important;
             }
-                .dco-plan-settings-editor__field--check label {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 6px;
-                    min-height: 28px;
-                }
-                .dco-plan-settings-editor__field--check input {
-                    width: 16px;
-                    height: 16px;
-                    margin: 0;
-                }
-                .dco-plan-settings-editor__field {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                min-width: 0;
-                min-height: 0;
-                padding: 0;
-                border: 0;
-                border-radius: 0;
-                background: transparent;
-                box-shadow: none;
+            .dco-plan-settings-editor__settings-row,
+            .dco-plan-settings-editor__groups {
+                flex: 1 1 auto !important;
             }
-            .dco-plan-settings-editor__field:first-child {
-                padding-inline-start: 0;
+            .dco-plan-settings-editor__grid,
+            .dco-plan-settings-editor__tool-row,
+            .dco-plan-settings-editor__check-row {
+                flex: 0 1 auto !important;
             }
-            .dco-plan-settings-editor__field label {
-                margin: 0;
-                margin-bottom: 0;
-                font-size: 11px;
-                font-weight: 700;
-                color: var(--text-muted, #667085);
-                white-space: nowrap;
+            .dco-plan-settings-editor__lead,
+            .dco-plan-settings-editor__icon {
+                display: none !important;
+            }
+            .dco-plan-settings-editor__field {
+                display: inline-flex !important;
+                flex: 0 0 auto !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                gap: var(--dco-settings-chip-gap) !important;
+                min-width: 0 !important;
+                min-height: var(--dco-settings-chip-min-height) !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: var(--dco-settings-chip-pad-block) var(--dco-settings-chip-pad-inline) !important;
+                border: 1px solid var(--dco-settings-chip-border) !important;
+                border-radius: var(--dco-settings-chip-radius) !important;
+                background: var(--dco-settings-chip-bg) !important;
+                box-shadow: none !important;
+                color: var(--dco-settings-chip-label) !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 750 !important;
+                line-height: 1.2 !important;
+                white-space: nowrap !important;
+                box-sizing: border-box !important;
+            }
+            .dco-plan-settings-editor__field--check {
+                padding-inline-end: 10px !important;
+            }
+            .dco-plan-settings-editor__field--check label {
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 6px !important;
+                min-height: 18px !important;
+                margin: 0 !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 750 !important;
+                color: var(--dco-settings-chip-label) !important;
+                white-space: nowrap !important;
+                cursor: pointer !important;
+            }
+            .dco-plan-settings-editor__field--check input[type="checkbox"] {
+                width: 14px !important;
+                height: 14px !important;
+                margin: 0 !important;
+                flex: 0 0 auto !important;
+                accent-color: var(--alm-accent, #2563eb);
+            }
+            .dco-plan-settings-editor__field > label {
+                margin: 0 !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 750 !important;
+                color: var(--dco-settings-chip-label) !important;
+                line-height: 1.2 !important;
+                white-space: nowrap !important;
+                flex: 0 0 auto !important;
             }
             .dco-plan-settings-editor__input-wrap {
-                position: relative;
-                flex: 0 1 auto;
-                min-width: 0;
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 3px !important;
+                position: static !important;
+                flex: 0 0 auto !important;
+                min-width: 0 !important;
+                max-width: none !important;
             }
             .dco-plan-settings-editor .form-control {
-                width: auto;
-                min-width: 3.25em;
-                max-width: 9.5em;
-                min-height: 28px;
-                height: 28px;
-                padding: 2px 8px;
-                font-size: 11px;
-                font-weight: 700;
-                border: 1px solid var(--border-color, #d0d5dd);
-                border-radius: var(--alm-radius-button, 8px);
-                background: var(--alm-card, #fff);
-                box-shadow: none;
-                text-align: start;
-                color: var(--text-color, #1f272e);
+                width: auto !important;
+                min-width: 4.75ch !important;
+                max-width: none !important;
+                min-height: 0 !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: 0 !important;
+                border-radius: 0 !important;
+                background: transparent !important;
+                box-shadow: none !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 850 !important;
+                line-height: 1.2 !important;
+                color: var(--dco-settings-chip-value) !important;
+                text-align: start !important;
+                direction: ltr !important;
+                flex: 0 0 auto !important;
             }
-            .dco-plan-settings-editor__field[data-tool-diameter="1"] .form-control {
-                width: 4.8em;
-                min-width: 3.6em;
-                max-width: 5.4em;
-                padding-inline: 6px;
+            /* Keep native number steppers visible; only strip Frappe chrome. */
+            .dco-plan-settings-editor input[type="number"].form-control {
+                min-width: 7ch !important;
+                width: auto !important;
+                max-width: 10ch !important;
+                padding-inline-end: 1.15em !important;
+                -moz-appearance: number-input !important;
+                appearance: auto !important;
+                field-sizing: content;
             }
-            .dco-plan-settings-editor__field[data-tool-diameter="1"] .dco-plan-settings-editor__input-wrap.has-suffix .form-control {
-                padding-inline-start: 22px;
-                padding-inline-end: 4px;
+            .dco-plan-settings-editor input[type="number"].form-control::-webkit-outer-spin-button,
+            .dco-plan-settings-editor input[type="number"].form-control::-webkit-inner-spin-button {
+                -webkit-appearance: inner-spin-button !important;
+                opacity: 1 !important;
+                display: inline-block !important;
+                height: 1.1em !important;
+                margin: 0 !important;
+                pointer-events: auto !important;
+            }
+            .dco-plan-settings-editor__field[data-tool-diameter="1"] input[type="number"].form-control {
+                min-width: 6.5ch !important;
+                max-width: 9ch !important;
             }
             .dco-plan-settings-editor select.form-control {
-                min-width: 7em;
-                max-width: 10.5em;
-                padding-inline-end: 22px;
+                min-width: 7.5em !important;
+                width: auto !important;
+                max-width: 12em !important;
+                padding-inline-end: 1.15em !important;
+                cursor: pointer !important;
+                appearance: none !important;
+                -webkit-appearance: none !important;
+                background-image: none !important;
             }
             .dco-plan-settings-editor .form-control:focus {
-                outline: none;
-                border-color: var(--alm-accent, #2563eb);
-                box-shadow: 0 0 0 2px color-mix(in srgb, var(--alm-accent, #2563eb) 16%, transparent);
+                outline: none !important;
+                box-shadow: none !important;
+                border: 0 !important;
             }
-            .dco-plan-settings-editor__input-wrap.has-suffix .form-control {
-                padding-inline-start: 26px;
-                padding-inline-end: 8px;
+            .dco-plan-settings-editor__field:focus-within {
+                border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 45%, var(--dco-settings-chip-border)) !important;
+                background: color-mix(in srgb, var(--alm-accent, #2563eb) 6%, var(--dco-settings-chip-bg)) !important;
             }
             .dco-plan-settings-editor__suffix {
-                position: absolute;
-                inset-inline-start: 8px;
-                inset-inline-end: auto;
-                top: 50%;
-                transform: translateY(-50%);
-                pointer-events: none;
-                color: var(--text-muted, #667085);
-                font-size: 10px;
-                font-weight: 700;
+                position: static !important;
+                inset: auto !important;
+                transform: none !important;
+                display: inline !important;
+                flex: 0 0 auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                pointer-events: none !important;
+                color: var(--dco-settings-chip-value) !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 850 !important;
+                line-height: 1.2 !important;
+                white-space: nowrap !important;
+                direction: ltr !important;
             }
             .dco-plan-settings-editor__footer {
-                flex: 0 0 auto;
-                margin: 0;
-                margin-inline-start: auto;
+                display: inline-flex !important;
+                flex: 0 0 auto !important;
+                margin: 0 !important;
             }
             .dco-plan-settings-editor__action-bar,
             .dco-plan-settings-editor__action-bar.is-edit-layout,
             .dco-plan-settings-editor__action-bar.is-stale,
             .dco-plan-settings-editor__action-bar.is-calculating {
-                display: flex;
-                flex-direction: row;
-                align-items: center;
-                justify-content: flex-start;
-                gap: 8px;
-                padding: 0;
-                border: 0;
-                background: transparent;
-                color: var(--alm-warning, #b45309);
-                direction: ltr;
+                display: inline-flex !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                justify-content: flex-start !important;
+                gap: 6px !important;
+                padding: 0 !important;
+                border: 0 !important;
+                background: transparent !important;
+                color: var(--alm-warning, #b45309) !important;
             }
             .dco-plan-settings-editor__stale-copy {
-                flex: 0 1 auto;
-                margin: 0;
-                padding: 6px 12px;
-                border: 1px solid #f0c36d;
-                border-radius: 999px;
-                background: var(--alm-warning-bg, #fff7e8);
-                color: var(--alm-warning, #b45309);
-                font-size: 12px;
-                font-weight: 800;
-                line-height: 1.4;
-                white-space: normal;
-                max-width: min(100%, 28rem);
+                flex: 0 1 auto !important;
+                margin: 0 !important;
+                padding: 4px 10px !important;
+                border: 1px solid #f0c36d !important;
+                border-radius: 999px !important;
+                background: var(--alm-warning-bg, #fff7e8) !important;
+                color: var(--alm-warning, #b45309) !important;
+                font-size: 11px !important;
+                font-weight: 800 !important;
+                line-height: 1.3 !important;
+                white-space: normal !important;
+                max-width: min(100%, 22rem) !important;
             }
             .dco-plan-settings-editor__trial-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                min-height: 28px;
-                margin: 0;
-                padding: 3px 10px;
-                border: 1px dashed var(--alm-card-border, #ccd3da);
-                border-radius: 999px;
-                background: var(--alm-surface-muted, #f4f6f8);
-                color: var(--alm-text-strong, #101828);
-                font-size: 11px;
-                font-weight: 800;
-                line-height: 1.2;
-                cursor: help;
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 6px !important;
+                min-height: var(--dco-settings-chip-min-height) !important;
+                margin: 0 !important;
+                padding: var(--dco-settings-chip-pad-block) 9px !important;
+                border: 1px dashed var(--dco-settings-chip-border) !important;
+                border-radius: var(--dco-settings-chip-radius) !important;
+                background: var(--dco-settings-chip-bg) !important;
+                color: var(--dco-settings-chip-value) !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 800 !important;
+                line-height: 1.2 !important;
+                cursor: help !important;
             }
-            .dco-plan-settings-editor__trial-chip[hidden] {
-                display: none !important;
-            }
+            .dco-plan-settings-editor__trial-chip[hidden],
             .dco-plan-settings-editor__stale-copy[hidden] {
                 display: none !important;
             }
             .dco-plan-settings-editor__recalc-slot {
-                flex: 0 0 auto;
+                flex: 0 0 auto !important;
             }
             .dco-plan-settings-editor__recalc-btn.btn::before {
                 content: "↻";
                 margin-inline-end: 6px;
-                font-size: 13px;
+                font-size: 12px;
                 line-height: 1;
             }
             .dco-plan-settings-editor__recalc-btn.btn {
-                min-height: 36px;
-                height: 36px;
-                padding: 0 12px;
-                line-height: 1;
-                border-radius: 999px;
-                font-size: 11px;
-                font-weight: 800;
-                border-color: var(--alm-accent, #2563eb);
-                background: var(--alm-accent, #2563eb);
-                color: var(--alm-on-primary, #fff);
-                white-space: nowrap;
-                box-shadow: 0 3px 8px color-mix(in srgb, var(--alm-accent, #2563eb) 24%, transparent);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
+                min-height: var(--dco-settings-chip-min-height) !important;
+                height: var(--dco-settings-chip-min-height) !important;
+                padding: 0 10px !important;
+                line-height: 1 !important;
+                border-radius: var(--dco-settings-chip-radius) !important;
+                font-size: var(--dco-settings-chip-font) !important;
+                font-weight: 800 !important;
+                border-color: var(--alm-accent, #2563eb) !important;
+                background: var(--alm-accent, #2563eb) !important;
+                color: var(--alm-on-primary, #fff) !important;
+                white-space: nowrap !important;
+                box-shadow: none !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
             }
             .dco-plan-settings-editor__recalc-btn.btn:disabled {
-                opacity: 0.55;
+                opacity: 0.55 !important;
             }
+            body.dco-plan-settings-edit-active [data-fieldname="plan_control_actions"] > .dco-plan-stale-banner,
+            body.dco-plan-settings-edit-active [data-fieldname="plan_control_actions"] > .dco-plan-recalc-action-bar,
             [data-fieldname="plan_control_actions"]:has(.dco-plan-settings-editor) > .dco-plan-stale-banner,
             [data-fieldname="plan_control_actions"]:has(.dco-plan-settings-editor) > .dco-plan-recalc-action-bar {
                 display: none !important;
             }
             @media (max-width: 575px) {
-                .dco-plan-settings-editor__settings-row {
-                    flex-direction: column;
-                    align-items: stretch;
+                .dco-plan-settings-editor,
+                .dco-plan-settings-editor__sheet,
+                .dco-plan-settings-editor__settings-row,
+                .dco-plan-settings-editor__groups {
+                    width: 100% !important;
                 }
                 .dco-plan-settings-editor__footer {
-                    margin-inline-start: 0;
-                    width: 100%;
+                    width: auto !important;
                 }
                 .dco-plan-settings-editor__action-bar {
-                    flex-wrap: wrap;
-                }
-                .dco-plan-settings-editor__recalc-slot .btn {
-                    width: 100%;
+                    flex-wrap: wrap !important;
                 }
             }
         `;
@@ -793,7 +847,7 @@
         if (spec.fieldtype === "Select") {
             return `
                 <div class="dco-plan-settings-editor__field" data-fieldname="${fieldname}">
-                    <label for="dco-plan-setting-${fieldname}">${label}:</label>
+                    <label for="dco-plan-setting-${fieldname}">${label}</label>
                     <div class="dco-plan-settings-editor__input-wrap">
                         <select id="dco-plan-setting-${fieldname}" class="form-control" data-almdina-plan-setting="${fieldname}">
                             ${selectOptions(spec, value)}
@@ -803,11 +857,10 @@
             `;
         }
         const suffix = spec.suffix ? escapeHtml(translate(spec.suffix)) : "";
-        const inputClass = suffix ? "dco-plan-settings-editor__input-wrap has-suffix" : "dco-plan-settings-editor__input-wrap";
         return `
             <div class="dco-plan-settings-editor__field"${compact} data-fieldname="${fieldname}">
-                <label for="dco-plan-setting-${fieldname}">${label}:</label>
-                <div class="${inputClass}">
+                <label for="dco-plan-setting-${fieldname}">${label}</label>
+                <div class="dco-plan-settings-editor__input-wrap">
                     <input
                         id="dco-plan-setting-${fieldname}"
                         class="form-control"
@@ -825,7 +878,9 @@
     }
 
     function editorHost(frm) {
-        return actionSurface(frm);
+        // Prefer the workspace settings slot so edit chips replace the read chips
+        // in the same place. Fall back to the actions surface for unit harnesses.
+        return settingsSlotHost(frm) || actionSurface(frm);
     }
 
     function markEditorDirty(host, dirty) {
@@ -930,12 +985,12 @@
                             <div class="dco-plan-settings-editor__grid dco-plan-settings-editor__tool-row" data-settings-group="tools">${toolFields}</div>
                             <div class="dco-plan-settings-editor__grid dco-plan-settings-editor__check-row" data-settings-group="checks">${checkFields}</div>
                         </div>
-                    </div>
-                    <div class="dco-plan-settings-editor__footer">
-                        <div class="dco-plan-settings-editor__action-bar is-edit-layout">
-                            <div class="dco-plan-settings-editor__recalc-slot" data-role="recalc"></div>
-                            <span class="dco-plan-settings-editor__trial-chip" data-role="trial" hidden></span>
-                            <p class="dco-plan-settings-editor__stale-copy" data-role="stale" hidden></p>
+                        <div class="dco-plan-settings-editor__footer">
+                            <div class="dco-plan-settings-editor__action-bar is-edit-layout">
+                                <div class="dco-plan-settings-editor__recalc-slot" data-role="recalc"></div>
+                                <span class="dco-plan-settings-editor__trial-chip" data-role="trial" hidden></span>
+                                <p class="dco-plan-settings-editor__stale-copy" data-role="stale" hidden></p>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -972,8 +1027,12 @@
     }
 
     function unmountDraftControls(frm) {
-        const wrapper = actionSurface(frm);
-        if (wrapper) wrapper.children(EDITOR_SELECTOR).remove();
+        const hosts = [settingsSlotHost(frm), actionSurface(frm)].filter(Boolean);
+        hosts.forEach((wrapper) => {
+            wrapper.children(EDITOR_SELECTOR).remove();
+            // Also clear nested editors if a previous paint left one deeper.
+            wrapper.find(EDITOR_SELECTOR).remove();
+        });
     }
 
     function focusDraftControl(frm, fieldname) {

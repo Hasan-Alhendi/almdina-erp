@@ -144,7 +144,11 @@ const oneCustom = regularPiece({
 });
 const oneCustomHtml = renderer.build(frm, planFor(oneCustom));
 assert.match(oneCustomHtml, /dco-edge-line--custom[^>]*stroke="#0f766e"/);
-assert.match(oneCustomHtml, /stroke-dasharray="5px 2\.5px 1\.5px 2\.5px"/);
+assert.doesNotMatch(oneCustomHtml, /dco-edge-line--custom[^>]*stroke-dasharray=/);
+assert.match(
+    rendererSource,
+    /\.dco-edge-line-svg\.dco-edge-line--custom[\s\S]*?stroke-dasharray: none !important/,
+);
 assert.equal((oneCustomHtml.match(/dco-edge-line--custom/g) || []).length, 1);
 assert.equal((oneCustomHtml.match(/border-(?:left|right|top|bottom):3px solid #d00000/g) || []).length, 3);
 // Custom top sits farther from the border than the old y=1 glue point.
@@ -248,7 +252,7 @@ assert.match(clippedHtml, /dco-edge-line--custom/);
 // Explicit default on the right stays solid (inherits parent red, no custom class on that path).
 assert.ok(
     (clippedHtml.match(/dco-edge-line--custom/g) || []).length >= 1,
-    "break-only non-default keeps dash-dot classification",
+    "break-only non-default keeps solid custom classification",
 );
 
 const withDouble = regularPiece({

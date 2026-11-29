@@ -10,8 +10,9 @@
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
     // Teal keeps non-default bands distinct from the cyan piece fill and red default.
     const EDGE_BAND_CUSTOM_COLOR = "#0f766e";
-    const EDGE_BAND_CUSTOM_DASHARRAY = "5px 2.5px 1.5px 2.5px";
-    const EDGE_BAND_CUSTOM_DASH = "5 2.5 1.5 2.5";
+    // Non-default bands stay solid like the default band; color alone distinguishes them.
+    const EDGE_BAND_CUSTOM_DASHARRAY = "";
+    const EDGE_BAND_CUSTOM_DASH = "";
     const EDGE_STROKE_PX = 3;
     const EDGE_INSET_PX = 3;
     // Screen/plan viewBox inset for non-default bands (farther from the piece border).

@@ -641,9 +641,6 @@
 			.attr("data-almdina-plan-paint-key", paintKey)
 			.html(`
 				<div class="almdina-ui dco-plan-workspace-chrome" dir="${frappe.utils.escape_html(uiDirection())}">
-					<div class="dco-plan-workspace-title-row">
-						<h2 class="dco-plan-workspace-title">${frappe.utils.escape_html(translate("Piece layout on the boards"))}</h2>
-					</div>
 					<div class="dco-plan-workspace-title-meta" data-role="workspace-meta">
 						<div class="dco-plan-workspace-settings-slot" data-role="settings-slot"></div>
 						<div class="dco-plan-workspace-meta-end" data-role="meta-end">

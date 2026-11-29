@@ -613,13 +613,28 @@
         return field && field.$wrapper && field.$wrapper.length ? field.$wrapper : null;
     }
 
-    function bindRecalculateDelegation(frm, wrapper) {
-        const node = wrapper.get(0);
+    function formRoot$(frm) {
+        const wrapper = frm && frm.wrapper;
+        if (!wrapper) return null;
+        const node = wrapper.nodeType ? wrapper : wrapper[0];
+        if (!node) return null;
+        return window.jQuery ? window.jQuery(node) : null;
+    }
+
+    function recalculateScope(frm, wrapper) {
+        const root = formRoot$(frm);
+        if (root && root.length) return root;
+        return wrapper;
+    }
+
+    function bindRecalculateDelegation(frm, target) {
+        if (!target || !target.length) return;
+        const node = target.get(0);
         if (!node) return;
         node.__almdinaRecalculateFrm = frm;
         if (node.__almdinaRecalculateDelegated) return;
         node.__almdinaRecalculateDelegated = true;
-        wrapper.on("click.almdinaRecalculate", ".dco-recalculate-plan", (event) => {
+        target.on("click.almdinaRecalculate", ".dco-recalculate-plan", (event) => {
             event.preventDefault();
             event.stopPropagation();
             const current = node.__almdinaRecalculateFrm || frm;
@@ -631,7 +646,17 @@
     function buttonHost(frm, wrapper) {
         if (workspaceEditing(frm)) {
             wrapper.find(".dco-plan-calculate-host").remove();
-            const slot = wrapper.find('[data-role="recalc"]').first();
+            // Prefer the editor chip toolbar slot. It may live in the workspace
+            // settings slot outside plan_control_actions after the chip redesign.
+            let slot = wrapper.find('[data-role="recalc"]').first();
+            if (!slot.length) {
+                const root = formRoot$(frm);
+                if (root && root.length) {
+                    slot = root.find(
+                        ".dco-plan-workspace-settings-slot [data-role=\"recalc\"], .dco-plan-settings-editor [data-role=\"recalc\"]"
+                    ).first();
+                }
+            }
             return slot.length ? slot : null;
         }
         if (hasSystemDraft(frm)) {
@@ -663,14 +688,16 @@
     function syncRecalculateButton(frm) {
         const wrapper = actionWrapper(frm);
         if (!wrapper || !workspaceReady(frm)) return;
+        const scope = recalculateScope(frm, wrapper);
         bindRecalculateDelegation(frm, wrapper);
+        bindRecalculateDelegation(frm, scope);
         const host = buttonHost(frm, wrapper);
         if (host === false) {
-            wrapper.find(".dco-recalculate-plan").remove();
+            scope.find(".dco-recalculate-plan").remove();
             return;
         }
         if (!host) {
-            const existing = wrapper.find(".dco-recalculate-plan").first();
+            const existing = scope.find(".dco-recalculate-plan").first();
             if (existing.length) bindRecalculationAction(frm, existing);
             return;
         }
@@ -685,7 +712,7 @@
             });
             host.append(button);
         }
-        wrapper.find(".dco-recalculate-plan").each((_, element) => {
+        scope.find(".dco-recalculate-plan").each((_, element) => {
             if (button.get(0) !== element) $(element).remove();
         });
         const inEditor = String(host.attr("data-role") || "") === "recalc";

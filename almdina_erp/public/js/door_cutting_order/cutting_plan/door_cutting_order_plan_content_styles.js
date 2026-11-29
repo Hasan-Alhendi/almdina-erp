@@ -3,7 +3,7 @@
 
     if (window.AlmdinaPlanContentStyles) return;
 
-    const STYLE_ID = "dco-plan-content-layout-css-v19";
+    const STYLE_ID = "dco-plan-content-layout-css-v21";
     const LEGACY_STYLE_IDS = [
         "dco-plan-content-layout-css-v8",
         "dco-plan-content-layout-css-v9",
@@ -16,6 +16,8 @@
         "dco-plan-content-layout-css-v16",
         "dco-plan-content-layout-css-v17",
         "dco-plan-content-layout-css-v18",
+        "dco-plan-content-layout-css-v19",
+        "dco-plan-content-layout-css-v20",
     ];
     const CSS_TEXT = `
         .dco-operator-form .dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"],
@@ -68,8 +70,12 @@
         .dco-operator-form .dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"] {
             display:none !important;
         }
-        .dco-operator-form .dco-plan-workspace-settings-slot > .dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"] {
+        .dco-operator-form .dco-plan-workspace-settings-slot > .dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"],
+        .dco-operator-form .dco-plan-workspace-settings-slot > .dco-plan-settings-editor {
             display:inline-flex !important;
+            flex-wrap:wrap !important;
+            align-items:center !important;
+            gap:6px !important;
             width:auto !important;
             max-width:100% !important;
             box-sizing:border-box !important;
@@ -80,6 +86,11 @@
             background:transparent !important;
             box-shadow:none !important;
             overflow:visible !important;
+        }
+        .dco-operator-form .dco-plan-workspace-settings-slot .dco-plan-settings-editor__field {
+            flex:0 0 auto !important;
+            min-height:26px !important;
+            box-sizing:border-box !important;
         }
         .dco-operator-form .dco-plan-section-card.dco-layout-card.dco-ui-card,
         .dco-operator-form .dco-plan-layout-section.dco-ui-card,
@@ -152,20 +163,13 @@
             gap:6px !important;
             margin:0 0 6px !important;
         }
-        [data-fieldname="cutting_plan_html"] .dco-plan-workspace-title-row {
-            gap:0 !important;
-            margin:0 !important;
-        }
-        [data-fieldname="cutting_plan_html"] .dco-plan-workspace-title {
-            margin:8px 0 0 !important;
-        }
         [data-fieldname="cutting_plan_html"] .dco-plan-workspace-title-meta {
             display:flex !important;
             flex-wrap:wrap !important;
             align-items:center !important;
             gap:6px 8px !important;
             width:100% !important;
-            margin:0 !important;
+            margin:8px 0 0 !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-plan-workspace-settings-slot {
             display:inline-flex !important;
@@ -374,6 +378,20 @@
             font-size:11px !important;
             font-weight:700 !important;
             line-height:1.2 !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend-item {
+            display:inline-flex !important;
+            align-items:center !important;
+            gap:6px !important;
+            white-space:nowrap !important;
+            flex:0 0 auto !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend-swatch {
+            flex:0 0 auto !important;
+            display:block !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend .dco-extra-addon-text {
+            display:inline !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend-title {
             color:var(--alm-text-strong,#101828) !important;

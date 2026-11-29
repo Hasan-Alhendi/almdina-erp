@@ -160,8 +160,8 @@
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
     // Keep in sync with AlmdinaEdgeDisplay: teal non-default bands on cyan fills.
     const EDGE_BAND_CUSTOM_COLOR = "#0f766e";
-    // CSS px dash-dot so zoom/print scale keeps the pattern readable.
-    const EDGE_BAND_CUSTOM_DASHARRAY = "5px 2.5px 1.5px 2.5px";
+    // Keep in sync with AlmdinaEdgeDisplay: non-default bands are solid teal.
+    const EDGE_BAND_CUSTOM_DASHARRAY = "";
     const EDGE_BAND_DEFAULT_VIEWBOX_INSET = 1;
     const EDGE_BAND_CUSTOM_VIEWBOX_INSET = 4;
     const EDGE_TYPE_OVERRIDE_FIELDS = Object.freeze([
@@ -256,7 +256,7 @@
 
     function svgEdgeLineMarkup(x1, y1, x2, y2, custom) {
         if (custom) {
-            return `<line class="dco-edge-line-svg dco-edge-line--custom" vector-effect="non-scaling-stroke" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-dasharray="${EDGE_BAND_CUSTOM_DASHARRAY}" stroke-linecap="butt" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+            return `<line class="dco-edge-line-svg dco-edge-line--custom" vector-effect="non-scaling-stroke" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-linecap="round" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }
         return `<line class="dco-edge-line-svg" vector-effect="non-scaling-stroke" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     }
@@ -403,7 +403,7 @@
             customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
         };
         // When any non-default band is present, pull the drawn paths farther
-        // from the outline so the dash-dot mark is not glued to the border.
+        // from the outline so the teal mark is not glued to the border.
         if (sideCustom && Object.values(sideCustom).some(Boolean)) {
             options.insetPx = EDGE_BAND_CUSTOM_VIEWBOX_INSET;
         }
@@ -471,12 +471,11 @@
             ];
         });
         const customColor = EDGE_BAND_CUSTOM_COLOR;
-        const customDash = EDGE_BAND_CUSTOM_DASHARRAY;
         const polyline = (path, extraClass, custom) => {
             if (!path || path.length < 2) return "";
             const points = path.map((point) => `${Number(point[0].toFixed(4))},${Number(point[1].toFixed(4))}`).join(" ");
             if (custom) {
-                return `<polyline class="dco-edge-line-svg ${extraClass} dco-edge-line--custom" fill="none" stroke="${customColor}" stroke-width="3" stroke-dasharray="${customDash}" stroke-linecap="butt" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
+                return `<polyline class="dco-edge-line-svg ${extraClass} dco-edge-line--custom" fill="none" stroke="${customColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
             }
             return `<polyline class="dco-edge-line-svg ${extraClass}" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
         };
@@ -517,7 +516,7 @@
 
         const edgePiece = resolveCornerEdgePiece(piece, geometryModel);
         if (!edgePiece) return "";
-        // Classify after orientation remap so dash-dot follows the drawn path.
+        // Classify after orientation remap so custom teal marks follow the drawn path.
         const sideCustom = {
             top: sideEdgeIsNonDefault(frm, edgePiece, "width_top"),
             bottom: sideEdgeIsNonDefault(frm, edgePiece, "width_bottom"),
@@ -599,7 +598,7 @@
         }
 
         // Rectangle pieces: solid default stays CSS border (existing contract);
-        // non-default sides use an SVG dash-dot stroke for print-safe patterning.
+        // non-default sides use a solid teal SVG stroke for print-safe contrast.
         const customSvgLines = [];
         const end = EDGE_LINE_START + EDGE_LINE_PERCENT;
         const customInset = edgeViewBoxInset(true);
@@ -1014,8 +1013,10 @@
         return kind === "double" ? EXTRA_DOUBLE_MARK_COLOR : EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR;
     }
 
-    function extraAddonTextMark(kind, label) {
-        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:block;color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
+    function extraAddonTextMark(kind, label, options = {}) {
+        // In-board marks stay block stacked; legend copy must stay inline beside the swatch.
+        const display = options.inline ? "inline" : "block";
+        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
     }
 
     function extraAddonLegendSwatch(item) {
@@ -1029,7 +1030,7 @@
 
     function edgeBandLegendSwatch(custom) {
         if (custom) {
-            return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-width="1.6" stroke-dasharray="5 2.5 1.5 2.5" stroke-linecap="butt"/></svg>`;
+            return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
         }
         return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_DEFAULT_COLOR}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
     }
@@ -1056,7 +1057,7 @@
                 return `
             <span class="dco-extra-addon-legend-item">
                 ${item.addonKind === "double" ? extraAddonLegendSwatch(item) : ""}
-                ${extraAddonTextMark(item.addonKind, label)}
+                ${extraAddonTextMark(item.addonKind, label, { inline: true })}
             </span>`;
             }
             return `
@@ -2439,7 +2440,7 @@ ${printHeaderCss()}
     white-space: nowrap !important;
     flex: 0 0 auto !important;
 }
-.dco-extra-addon-legend-swatch { width: 7mm !important; height: 2.4mm !important; }
+.dco-extra-addon-legend-swatch { width: 7mm !important; height: 2.4mm !important; flex: 0 0 auto !important; }
 .dco-extra-overlay { display: block !important; }
 .dco-extra-addon-marks {
     display: block !important;
@@ -2476,6 +2477,7 @@ ${printHeaderCss()}
     font-family: Tahoma, Arial, sans-serif !important;
 }
 .dco-extra-addon-legend .dco-extra-addon-text {
+    display: inline !important;
     font-size: 6.2pt !important;
     padding: 0 !important;
 }
@@ -2654,8 +2656,8 @@ ${printHeaderCss()}
 .dco-edge-line-svg.dco-edge-line--custom,
 .dco-piece-edge-svg .dco-edge-line-svg.dco-edge-line--custom {
     stroke: #0f766e !important;
-    stroke-dasharray: 3.2pt 1.6pt 0.9pt 1.6pt !important;
-    stroke-linecap: butt !important;
+    stroke-dasharray: none !important;
+    stroke-linecap: round !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }

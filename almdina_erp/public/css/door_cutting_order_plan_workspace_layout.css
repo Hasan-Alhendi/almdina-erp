@@ -107,8 +107,19 @@ body.dco-plan-results-tab-active .dco-operator-form [data-fieldname="cutting_pla
     box-sizing: border-box !important;
 }
 
-body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-settings-editor,
-body.dco-plan-results-tab-active .dco-operator-form .dco-plan-settings-editor {
+/* Chip toolbar in the workspace settings slot must stay compact like read mode. */
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-workspace-settings-slot > .dco-plan-settings-editor,
+body.dco-plan-results-tab-active .dco-operator-form .dco-plan-workspace-settings-slot > .dco-plan-settings-editor {
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+}
+
+/* Legacy/test mount on the actions surface may still need a full-width block. */
+body.dco-plan-settings-edit-active .dco-operator-form [data-fieldname="plan_control_actions"] > .dco-plan-settings-editor,
+body.dco-plan-results-tab-active .dco-operator-form [data-fieldname="plan_control_actions"] > .dco-plan-settings-editor {
     display: block !important;
     width: 100% !important;
     max-width: none !important;
