@@ -2212,8 +2212,10 @@
     }
 
     function printOrderMetaHtml(frm, plan, totalSheets, source) {
-        // Plan name / revision stay in the verified print source for freshness
-        // checks, but are intentionally omitted from the printed header.
+        // Plan name / revision / lifecycle status stay in the verified print
+        // source for freshness checks, but are intentionally omitted from the
+        // printed header so the six-column meta grid never grows a second row.
+        void source;
         const items = [
             [translate("Order number"), frm.doc.name || "—"],
             [translate("Customer name"), frm.doc.customer || "—"],
@@ -2222,16 +2224,6 @@
             [translate("Piece count"), requestedPieceCount(frm)],
             [translate("Board size"), printBoardSize(frm, plan)],
         ];
-        if (source && source.displayContext === "historical") {
-            const statusLabel = source.planStatus === "Cancelled"
-                ? translate("Historical plan: Cancelled")
-                : source.planStatus === "Superseded"
-                    ? translate("Historical plan: Superseded")
-                    : source.planStatus === "Approved"
-                        ? translate("Historical plan: Approval is no longer current")
-                        : translate("Historical plan");
-            items.splice(2, 0, [translate("Plan status"), statusLabel]);
-        }
         return `<div class="dco-print-order-meta">${items.map(([label, value]) => `
             <div><b>${escape_html(label)}</b><span>${escape_html(value)}</span></div>
         `).join("")}</div>`;

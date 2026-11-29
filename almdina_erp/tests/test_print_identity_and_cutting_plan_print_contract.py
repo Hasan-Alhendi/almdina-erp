@@ -100,10 +100,21 @@ def test_cutting_plan_print_uses_landscape_dynamic_pages_of_at_most_ten_boards()
     )[0]
     assert 'translate("Plan name")' not in meta
     assert 'translate("Plan revision")' not in meta
+    assert 'translate("Plan status")' not in meta
+    assert "Historical plan: Cancelled" not in meta
+    assert 'displayContext === "historical"' not in meta
+    assert "items.splice" not in meta
+    for label in ("Order number", "Customer name", "Board color", "Board count", "Piece count", "Board size"):
+        assert f'translate("{label}")' in meta
     assert 'data-resource-kind="OFFCUT"] .dco-sheet-board' in source
     assert "background: #E5E7EB !important" in source
     assert "stripPrintOnlyBoardChrome" in source
     assert "printCardHtml" in source
+    # Lifecycle remains on the print source for freshness; only the printed
+    # meta strip omits Plan status so the six-column grid stays one row.
+    assert "displayContext" in source
+    assert "planStatus" in source
+    assert "function printSourceStillCurrent" in source
 
 
 def test_section_scoped_settings_save_does_not_require_unrelated_mandatory_fields() -> None:
