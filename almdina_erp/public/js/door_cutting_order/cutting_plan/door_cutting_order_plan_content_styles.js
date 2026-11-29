@@ -277,13 +277,17 @@
             box-shadow:none !important;
             box-sizing:border-box !important;
         }
+        /* Screen-only: title + legend symbols share one compact horizontal row.
+           Print keeps its own legend markup/CSS outside these card wrappers. */
         [data-fieldname="cutting_plan_html"] .dco-drawing-guide__card {
             display:flex !important;
-            flex-direction:column !important;
-            gap:6px !important;
+            flex-direction:row !important;
+            flex-wrap:wrap !important;
+            align-items:center !important;
+            gap:8px 12px !important;
             min-width:0 !important;
             margin:0 !important;
-            padding:7px 9px !important;
+            padding:6px 9px !important;
             border:1px solid var(--alm-card-border,#e4e8ee) !important;
             border-radius:var(--alm-radius-sm, 10px) !important;
             background:var(--alm-card, #fff) !important;
@@ -291,15 +295,20 @@
         }
         [data-fieldname="cutting_plan_html"] .dco-drawing-guide__title {
             margin:0 !important;
+            flex:0 0 auto !important;
+            white-space:nowrap !important;
             font-size:11px !important;
-            font-weight:850 !important;
+            font-weight:800 !important;
+            line-height:1.2 !important;
             color:var(--alm-text-strong,#101828) !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-drawing-guide__body {
             display:flex !important;
+            flex:1 1 auto !important;
             flex-wrap:wrap !important;
             align-items:center !important;
             gap:6px 12px !important;
+            min-width:0 !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-plan-workspace-status-slot {
             display:flex !important;

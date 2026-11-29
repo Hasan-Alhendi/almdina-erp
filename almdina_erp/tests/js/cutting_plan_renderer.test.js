@@ -1445,3 +1445,15 @@ assert.match(styles, /\[data-theme="light"\] \[data-fieldname="cutting_plan_html
 assert.match(styles, /\[data-theme="dark"\] \[data-fieldname="cutting_plan_html"\] \.dco-addon-cutter-warning/);
 assert.match(styles, /#fff5f5/);
 assert.match(styles, /--alm-status-danger-fg/);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide__card \{[^}]*flex-direction:row !important;[^}]*align-items:center !important;/
+);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide__title \{[^}]*font-weight:800 !important;/
+);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-extra-addon-legend-item \{[^}]*white-space:nowrap !important;/
+);
