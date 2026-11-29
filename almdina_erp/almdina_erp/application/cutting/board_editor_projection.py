@@ -1323,10 +1323,12 @@ def _reference_elements_from_raw(
         }:
             linetype_source = LINETYPE_SOURCE_BYLAYER
         entity_id = entity.get("entity_id")
+        # DXF polylines/paths are often exploded into many segments that share
+        # one entity_id. Element ids must stay unique across those segments.
         if entity_id in (None, ""):
             element_id = f"reference:idx:{index}"
         else:
-            element_id = f"reference:entity:{entity_id}"
+            element_id = f"reference:entity:{entity_id}:idx:{index}"
         aci = entity.get("aci_color")
         try:
             aci_color = int(aci) if aci is not None else None
