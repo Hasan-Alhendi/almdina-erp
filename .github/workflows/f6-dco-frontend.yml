@@ -200,6 +200,8 @@ jobs:
           node almdina_erp/tests/js/dco_local_checkpoint.test.js
           node almdina_erp/tests/js/dco_new_recovery.test.js
           node almdina_erp/tests/js/dco_new_recovery_save.test.js
+          node almdina_erp/tests/js/dco_cost_recovery.test.js
+          node almdina_erp/tests/js/dco_cost_recovery_lifecycle.test.js
 
       - name: Simulate measurement lifecycle and presentation readiness
         run: |

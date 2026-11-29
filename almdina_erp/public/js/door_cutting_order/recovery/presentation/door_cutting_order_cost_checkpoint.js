@@ -7,7 +7,8 @@
     const costStates = new WeakMap();
     const discoveries = new WeakMap();
     const dialogs = new WeakMap();
-    let applying = false;
+    const applying = new WeakMap();
+    const DISCOVERY_CLEANUP_EFFECT = "cost-recovery-discovery";
 
     function translate(message, replacements) {
         const locale = window.AlmdinaLocale;
@@ -78,6 +79,67 @@
         return can(frm, "view_costs");
     }
 
+    function activeTabFieldname(frm) {
+        const active = frm && typeof frm.get_active_tab === "function"
+            ? frm.get_active_tab()
+            : null;
+        const activeFieldname = String(active && active.df && active.df.fieldname || "").trim();
+        if (activeFieldname) return activeFieldname;
+        return String(
+            frm
+            && frm.layout
+            && frm.layout.current_tab
+            && frm.layout.current_tab.df
+            && frm.layout.current_tab.df.fieldname
+            || ""
+        ).trim();
+    }
+
+    function costTabIsActive(frm) {
+        return activeTabFieldname(frm) === "cost_tab";
+    }
+
+    function sameDocumentToken(left, right) {
+        return Boolean(
+            left && right
+            && String(left.identity || "") === String(right.identity || "")
+            && Number(left.generation || 0) === Number(right.generation || 0)
+        );
+    }
+
+    function discoveryContextIsCurrent(frm, discovery) {
+        if (!frm || !discovery || discoveries.get(frm) !== discovery) return false;
+        const context = documentContext();
+        if (context && typeof context.isCurrent === "function"
+            && !context.isCurrent(frm, discovery.documentToken)) return false;
+        if (context && typeof context.capture === "function"
+            && !sameDocumentToken(context.capture(frm), discovery.documentToken)) return false;
+        const api = checkpointApi();
+        if (!api || String(frm.doc && frm.doc.name || "") !== discovery.identity.target_name) return false;
+        if (String(api.siteIdentity() || "") !== discovery.identity.site
+            || String(api.userIdentity() || "") !== discovery.identity.user) return false;
+        if (!viewCosts(frm)) return false;
+        return costTabIsActive(frm);
+    }
+
+    function recoveryContextError() {
+        const recovery = app();
+        if (recovery && typeof recovery.CostRecoveryError === "function") {
+            return new recovery.CostRecoveryError(
+                "recovery_context_changed",
+                "The cost recovery visit is no longer current"
+            );
+        }
+        const error = new Error("The cost recovery visit is no longer current");
+        error.code = "recovery_context_changed";
+        return error;
+    }
+
+    function requireDiscoveryContext(frm, discovery) {
+        if (!discoveryContextIsCurrent(frm, discovery)) throw recoveryContextError();
+        return true;
+    }
+
     function currentState(frm) {
         const state = costStates.get(frm);
         const context = documentContext();
@@ -119,10 +181,15 @@
         return order || {};
     }
 
-    async function hashSettings(repo, snapshot) {
+    async function hashSettings(repo, snapshot, guard = null) {
         const source = settingsSource(snapshot);
         const fields = root.Projection.COST_DRAFT_FIELDS;
-        return repo.hashCanonical(Object.fromEntries(fields.map((fieldname) => [fieldname, source[fieldname]])));
+        if (guard) guard();
+        const result = await repo.hashCanonical(
+            Object.fromEntries(fields.map((fieldname) => [fieldname, source[fieldname]]))
+        );
+        if (guard) guard();
+        return result;
     }
 
     async function pieceBaselines(repo, pieces) {
@@ -246,7 +313,7 @@
     }
 
     function noteInputs(frm) {
-        if (applying || !frm || frm.doctype !== "Door Cutting Order") return false;
+        if (applying.has(frm) || !frm || frm.doctype !== "Door Cutting Order") return false;
         const recovery = app();
         if (!recovery || !viewCosts(frm)) return false;
         let state = currentState(frm);
@@ -306,25 +373,34 @@
         };
     }
 
-    async function officialContext(frm, repo) {
+    async function officialContext(frm, repo, guard = null) {
+        if (guard) guard();
         const storeOwner = window.AlmdinaCostWorkspaceState;
         const snapshot = storeOwner && storeOwner.snapshot ? storeOwner.snapshot(frm) : null;
         const offcut = window.AlmdinaCostOffcutAssignmentUX;
         const savedOffcut = offcut && offcut.savedAssignments ? offcut.savedAssignments(frm) : [];
         const pieces = [];
         for (const piece of frm.doc.pieces || []) {
+            if (guard) guard();
             pieces.push({
                 piece_key: String(piece.name || ""),
                 basis_hash: await repo.hashCanonical(app().pricingBasis(piece, window.AlmdinaOrderMutationImpactPolicy)),
             });
+            if (guard) guard();
         }
+        const settingsHash = await hashSettings(repo, snapshot, guard);
+        if (guard) guard();
+        const offcutBaselineHash = await repo.hashCanonical(
+            (savedOffcut || []).map((row) => String(row.piece_instance_id || "")).sort()
+        );
+        if (guard) guard();
         return {
             view_costs: viewCosts(frm),
             modified: String(frm.doc.modified || ""),
             cutting_plan: snapshot && snapshot.data && snapshot.data.cutting_plan || null,
-            settings_hash: await hashSettings(repo, snapshot),
+            settings_hash: settingsHash,
             offcut_price_usd: settingsSource(snapshot).offcut_price_usd ?? null,
-            offcut_baseline_hash: await repo.hashCanonical((savedOffcut || []).map((row) => String(row.piece_instance_id || "")).sort()),
+            offcut_baseline_hash: offcutBaselineHash,
             pieces,
         };
     }
@@ -378,27 +454,46 @@
 
     function hasPendingDecision(frm) {
         const active = discoveries.get(frm);
-        return Boolean(active && active.open && dialogs.has(frm));
+        return Boolean(
+            active
+            && active.open
+            && active.dialog
+            && dialogs.get(frm) === active.dialog
+            && discoveryContextIsCurrent(frm, active)
+        );
     }
 
-    function closeDialog(frm, allow) {
-        const dialog = dialogs.get(frm);
-        if (!dialog) return;
-        dialog.__almdinaAllowHide = allow === true;
-        dialogs.delete(frm);
+    function closeDialog(frm, discovery = discoveries.get(frm)) {
+        const dialog = discovery && discovery.dialog;
+        if (!dialog) return false;
+        discovery.open = false;
+        discovery.dialog = null;
+        if (dialogs.get(frm) === dialog) dialogs.delete(frm);
+        dialog.__almdinaAllowHide = true;
         if (typeof dialog.hide === "function") dialog.hide();
-        const active = discoveries.get(frm);
-        if (active) active.open = false;
+        return true;
     }
 
-    async function applyDraft(frm, record) {
+    function releaseDiscovery(frm, discovery, options = {}) {
+        if (!discovery) return false;
+        discovery.actionInFlight = null;
+        closeDialog(frm, discovery);
+        if (discoveries.get(frm) === discovery) discoveries.delete(frm);
+        if (options.keepApplying !== true && applying.get(frm) === discovery) applying.delete(frm);
+        return true;
+    }
+
+    async function applyDraft(frm, record, discovery) {
         const recovery = app();
         const repo = repository();
+        const guard = () => requireDiscoveryContext(frm, discovery);
+        guard();
         const identity = {
-            ...checkpointApi().recoveryIdentity(record.draft_id),
-            target_name: frm.doc.name,
+            ...discovery.identity,
+            draft_id: record.draft_id,
         };
         const selected = await repo.read(identity);
+        guard();
         if (!selected || selected.ok !== true || !selected.value) {
             throw new recovery.CostRecoveryError("storage_unavailable", "The selected local draft could not be verified");
         }
@@ -408,8 +503,9 @@
         const cost = recovery.validateRecord(selected.value, identity);
         const permissions = {
             ...permissionsFor(frm),
-            official: await officialContext(frm, repo),
+            official: await officialContext(frm, repo, guard),
         };
+        guard();
         const plan = recovery.applyPlan(cost, permissions);
         if (plan.blocked) {
             const error = new recovery.CostRecoveryError(plan.code, "The cost draft cannot be applied");
@@ -418,14 +514,32 @@
             throw error;
         }
         const coordinator = window.AlmdinaDcoEditSessionCoordinator;
-        applying = true;
+        let startedSession = null;
+        applying.set(frm, discovery);
         try {
+            guard();
             const started = coordinator && typeof coordinator.start === "function"
                 ? await coordinator.start(frm, "cost")
                 : false;
+            guard();
             if (started !== true) {
                 throw new recovery.CostRecoveryError("session_unavailable", "The cost edit session could not be started");
             }
+            const coordinatorSnapshot = coordinator && typeof coordinator.snapshot === "function"
+                ? coordinator.snapshot(frm)
+                : null;
+            startedSession = coordinatorSnapshot && coordinatorSnapshot.activeKind === "cost"
+                ? {
+                    kind: "cost",
+                    document: discovery.documentToken,
+                    sessionGeneration: coordinatorSnapshot.sessionGeneration,
+                }
+                : null;
+            if (!startedSession || typeof coordinator.isSessionCurrent !== "function"
+                || !coordinator.isSessionCurrent(frm, startedSession)) {
+                throw recoveryContextError();
+            }
+            guard();
             const store = window.AlmdinaCostWorkspaceState && window.AlmdinaCostWorkspaceState.storeFor
                 ? window.AlmdinaCostWorkspaceState.storeFor(frm)
                 : null;
@@ -439,71 +553,138 @@
             const state = createCostState(frm, selected.value);
             if (state) state.retained = plan.retained;
             if (state && state.session.beginRestore()) state.session.completeRestore();
-            closeDialog(frm, true);
+            guard();
+            releaseDiscovery(frm, discovery, { keepApplying: true });
             return true;
+        } catch (error) {
+            if (startedSession && coordinator && typeof coordinator.isSessionCurrent === "function"
+                && coordinator.isSessionCurrent(frm, startedSession)
+                && typeof coordinator.cancel === "function") {
+                try {
+                    await coordinator.cancel(frm, "cost", { rollbackStart: true });
+                } catch (cancelError) { /* the verified local draft remains available */ }
+            }
+            throw error;
         } finally {
-            applying = false;
+            if (applying.get(frm) === discovery) applying.delete(frm);
         }
     }
 
-    function showDialog(frm, record, summary) {
+    function showDialog(frm, discovery, record, summary) {
+        requireDiscoveryContext(frm, discovery);
+        if (discovery.dialog && dialogs.get(frm) === discovery.dialog) return discovery.dialog;
         const dialog = new frappe.ui.Dialog({
             title: translate("Restore cost edits"),
             static: true,
             fields: [{ fieldtype: "HTML", fieldname: "cost_recovery_draft", options: costDiscoveryHtml(summary, frm.doc.name) }],
         });
         dialogs.set(frm, dialog);
-        const active = discoveries.get(frm);
-        if (active) active.open = true;
+        discovery.dialog = dialog;
+        discovery.open = true;
         dialog.onhide = () => {
-            if (dialog.__almdinaAllowHide) return;
-            if (dialogs.get(frm) === dialog && discoveries.get(frm) && discoveries.get(frm).open) dialog.show();
+            if (dialog.__almdinaAllowHide || dialogs.get(frm) !== dialog) return;
+            discovery.open = false;
+            discovery.dialog = null;
+            dialogs.delete(frm);
+            if (discoveries.get(frm) === discovery) discoveries.delete(frm);
         };
         dialog.show();
         if (dialog.$wrapper && typeof dialog.$wrapper.attr === "function") dialog.$wrapper.attr("dir", uiDirection());
         const wrapper = dialog.$wrapper && dialog.$wrapper.get ? dialog.$wrapper.get(0) : dialog.$wrapper;
         if (!wrapper || typeof wrapper.addEventListener !== "function") return dialog;
+        const ownsDiscovery = () => Boolean(
+            discoveryContextIsCurrent(frm, discovery)
+            && discovery.dialog === dialog
+            && dialogs.get(frm) === dialog
+            && discovery.record === record
+        );
+        const buttons = () => typeof wrapper.querySelectorAll === "function"
+            ? [...wrapper.querySelectorAll("[data-cost-recovery-action]")]
+            : [];
+        const lockButtons = (locked) => buttons().forEach((actionButton) => {
+            actionButton.disabled = locked;
+        });
+        const beginAction = (action) => {
+            if (discovery.actionInFlight || !ownsDiscovery()) return false;
+            discovery.actionInFlight = { action, draftId: String(record.draft_id) };
+            lockButtons(true);
+            return true;
+        };
+        const releaseAction = () => {
+            discovery.actionInFlight = null;
+            if (ownsDiscovery()) lockButtons(false);
+        };
         wrapper.addEventListener("click", async (event) => {
             const button = event.target.closest("[data-cost-recovery-action]");
-            if (!button || button.disabled || discoveries.get(frm) !== active) return;
+            if (!button || button.disabled || !ownsDiscovery()) return;
             const action = button.dataset.costRecoveryAction;
             if (action === "delete") {
+                if (!beginAction(action)) return;
                 const remove = async () => {
-                    const result = await repository().delete({
-                        ...checkpointApi().recoveryIdentity(record.draft_id),
-                        target_name: frm.doc.name,
-                    }, record.recovery_revision, record.official_save_attempted_at || null);
-                    if (!result || result.ok !== true) {
+                    if (!ownsDiscovery()) return;
+                    let result;
+                    try {
+                        result = await repository().delete({
+                            ...discovery.identity,
+                            draft_id: record.draft_id,
+                        }, record.recovery_revision, record.official_save_attempted_at || null);
+                    } catch (error) {
+                        if (!ownsDiscovery()) return;
+                        releaseAction();
                         frappe.msgprint(translate("Could not save the local recovery copy. Keep this page open until the draft is resolved."));
                         return;
                     }
-                    closeDialog(frm, true);
-                    discoveries.delete(frm);
+                    if (!ownsDiscovery()) return;
+                    if (!result || result.ok !== true) {
+                        releaseAction();
+                        frappe.msgprint(translate("Could not save the local recovery copy. Keep this page open until the draft is resolved."));
+                        return;
+                    }
+                    releaseDiscovery(frm, discovery);
                 };
                 if (typeof frappe.confirm === "function") {
-                    frappe.confirm(translate("Delete this local cost draft permanently?"), remove, () => {});
+                    frappe.confirm(translate("Delete this local cost draft permanently?"), remove, () => {
+                        if (ownsDiscovery()) releaseAction();
+                    });
+                } else {
+                    releaseAction();
                 }
                 return;
             }
             if (action === "copy") {
+                if (!beginAction(action)) return;
                 try {
                     const repo = repository();
-                    const identity = { ...checkpointApi().recoveryIdentity(record.draft_id), target_name: frm.doc.name };
+                    const identity = { ...discovery.identity, draft_id: record.draft_id };
                     const selected = await repo.read(identity);
+                    requireDiscoveryContext(frm, discovery);
+                    if (!selected || selected.ok !== true || !selected.value) throw recoveryContextError();
                     const cost = app().validateRecord(selected.value, identity);
-                    const text = app().exportReadable(cost, await officialContext(frm, repo));
+                    const text = app().exportReadable(cost, await officialContext(
+                        frm,
+                        repo,
+                        () => requireDiscoveryContext(frm, discovery)
+                    ));
+                    requireDiscoveryContext(frm, discovery);
                     if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
-                    frappe.show_alert({ message: translate("Copied the local cost inputs."), indicator: "green" });
+                    if (ownsDiscovery()) {
+                        frappe.show_alert({ message: translate("Copied the local cost inputs."), indicator: "green" });
+                    }
                 } catch (error) {
-                    if (error && error.code === "permission_denied") return;
-                    frappe.msgprint(translate("Could not copy the local cost inputs."));
+                    if (ownsDiscovery() && (!error || error.code !== "permission_denied")) {
+                        frappe.msgprint(translate("Could not copy the local cost inputs."));
+                    }
+                } finally {
+                    releaseAction();
                 }
                 return;
             }
             if (action !== "continue") return;
+            if (!beginAction(action)) return;
             try {
-                await applyDraft(frm, record);
+                await applyDraft(frm, record, discovery);
             } catch (error) {
+                if (!ownsDiscovery()) return;
                 if (error && (error.code === "cost_conflict" || error.code === "permission_denied")) {
                     const card = wrapper.querySelector(".dco-recovery-card");
                     if (card && error.plan && error.plan.conflicts) {
@@ -514,9 +695,11 @@
                         }</ul>`;
                         card.appendChild(panel);
                     }
+                    releaseAction();
                     return;
                 }
                 frappe.msgprint(translate("Could not restore the draft"));
+                releaseAction();
             }
         });
         return dialog;
@@ -531,47 +714,92 @@
         return translate("The official order version changed.");
     }
 
-    async function initialize(frm) {
-        if (!frm || frm.doctype !== "Door Cutting Order" || !root.CostRecovery || !viewCosts(frm)) return null;
-        if (hasPendingDecision(frm)) return discoveries.get(frm);
+    function initialize(frm) {
+        if (!frm || frm.doctype !== "Door Cutting Order" || !root.CostRecovery
+            || !viewCosts(frm) || !costTabIsActive(frm)) return Promise.resolve(null);
         const repo = repository();
         const api = checkpointApi();
-        if (!repo || !api) return null;
-        const identity = { ...api.recoveryIdentity("discovery"), target_name: frm.doc.name };
-        const result = await app().discover(repo, identity);
-        if (!result || result.ok !== true || !result.value.records.length) return null;
-        const record = result.value.records[0];
-        let summary;
-        let conflict = false;
-        try {
-            const cost = app().validateRecord(record, { ...identity, draft_id: record.draft_id });
-            const official = await officialContext(frm, repo);
-            conflict = app().assessRestore(cost, official).ok !== true;
-            const counts = app().summarize(cost);
-            summary = { ...counts, draft_id: record.draft_id, captured_at: record.captured_at, conflict };
-        } catch (error) {
-            console.debug("DCO cost recovery discovery skipped an unreadable draft", error && error.code);
-            return null;
+        const context = documentContext();
+        const documentToken = context && typeof context.capture === "function" ? context.capture(frm) : null;
+        if (!repo || !api || !documentToken) return Promise.resolve(null);
+        const identity = {
+            ...api.recoveryIdentity("discovery"),
+            site: String(api.siteIdentity() || ""),
+            user: String(api.userIdentity() || ""),
+            target_name: String(frm.doc && frm.doc.name || ""),
+        };
+        if (!identity.site || !identity.user || !identity.target_name) return Promise.resolve(null);
+
+        const active = discoveries.get(frm);
+        if (active && discoveryContextIsCurrent(frm, active)) {
+            if (active.open && active.dialog && dialogs.get(frm) === active.dialog) return active.promise;
+            if (active.promise) return active.promise;
         }
-        const token = documentContext() && documentContext().capture(frm);
-        const discovery = { open: false, record, isCurrent: () => {
-            const context = documentContext();
-            return !context || context.isCurrent(frm, token);
-        } };
+
+        if (active) releaseDiscovery(frm, active);
+        const discovery = {
+            actionInFlight: null,
+            dialog: null,
+            documentToken,
+            identity,
+            open: false,
+            promise: null,
+            record: null,
+        };
         discoveries.set(frm, discovery);
-        if (!discovery.isCurrent()) return null;
-        return showDialog(frm, record, summary);
+        if (typeof context.registerCleanup === "function") {
+            context.registerCleanup(frm, DISCOVERY_CLEANUP_EFFECT, () => {
+                if (discoveries.get(frm) === discovery) releaseDiscovery(frm, discovery);
+            });
+        }
+        const guard = () => requireDiscoveryContext(frm, discovery);
+        discovery.promise = (async () => {
+            try {
+                guard();
+                const result = await app().discover(repo, identity);
+                guard();
+                if (!result || result.ok !== true || !result.value.records.length) return null;
+                const record = result.value.records[0];
+                discovery.record = record;
+                const cost = app().validateRecord(record, { ...identity, draft_id: record.draft_id });
+                guard();
+                const official = await officialContext(frm, repo, guard);
+                guard();
+                const conflict = app().assessRestore(cost, official).ok !== true;
+                const counts = app().summarize(cost);
+                const summary = {
+                    ...counts,
+                    draft_id: record.draft_id,
+                    captured_at: record.captured_at,
+                    conflict,
+                };
+                guard();
+                return showDialog(frm, discovery, record, summary);
+            } catch (error) {
+                if (error && error.code !== "recovery_context_changed") {
+                    console.debug("DCO cost recovery discovery skipped an unreadable draft", error && error.code);
+                }
+                return null;
+            } finally {
+                if (!discovery.open && discoveries.get(frm) === discovery) {
+                    discoveries.delete(frm);
+                }
+            }
+        })();
+        return discovery.promise;
     }
 
     async function blockUntilDecision(frm) {
-        if (applying) return false;
+        const active = discoveries.get(frm);
+        if (active && applying.get(frm) === active) return false;
         if (hasPendingDecision(frm)) return true;
         await initialize(frm);
         return hasPendingDecision(frm);
     }
 
     async function suspend(frm) {
-        closeDialog(frm, true);
+        const discovery = discoveries.get(frm);
+        if (discovery) releaseDiscovery(frm, discovery);
         const state = currentState(frm);
         if (!state) return { ok: true, value: null };
         const result = await flush(frm, state);
@@ -680,7 +908,8 @@
         window.addEventListener("almdina:permissions-updated", () => {
             const frm = window.cur_frm;
             if (!frm || viewCosts(frm)) return;
-            closeDialog(frm, true);
+            const discovery = discoveries.get(frm);
+            if (discovery) releaseDiscovery(frm, discovery);
         });
     }
     if (typeof document !== "undefined" && document.addEventListener) {
