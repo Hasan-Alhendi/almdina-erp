@@ -78,12 +78,14 @@ class TestOrderEditSaveIntentUx(unittest.TestCase):
         self.assertIn("if (captureEditSessionPresence(frm)) {", explicit)
         self.assertIn("lockEditSession(frm, { silent: true });", explicit)
         self.assertNotIn("return frm.save();", explicit)
-        self.assertIn("function saveDocument(frm, saveAction)", source)
+        self.assertIn("function saveDocument(frm, saveAction, confirmResponse", source)
         self.assertIn("on_error", source)
         self.assertIn("flushPendingMeasurements(frm);", checkpoint)
         self.assertIn("markEditSessionSticky(frm);", checkpoint)
         self.assertIn("frm.__almdina_preserve_edit_session_after_save = true;", checkpoint)
-        self.assertIn("await saveDocument(frm);", checkpoint)
+        self.assertIn('await saveDocument(frm, "Save", response =>', checkpoint)
+        self.assertIn("acknowledgedSaveVersion(frm, visit, response)", checkpoint)
+        self.assertIn("response?.docs?.find", source)
         self.assertNotIn("await frm.save();", checkpoint)
 
     def test_save_intent_guard_loads_after_revision_owner_before_page_actions(self) -> None:

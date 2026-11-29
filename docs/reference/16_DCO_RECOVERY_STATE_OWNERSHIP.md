@@ -271,6 +271,10 @@ official Save.
 
 ## 5. EDIT lifecycle contract: session ownership and deferred recovery
 
+For the current ALMADINA-131 implementation, see
+[17 — Local Recovery Infrastructure](17_DCO_LOCAL_RECOVERY_INFRASTRUCTURE.md#8-edit-dco-recovery).
+The ALMADINA-127 baseline and ownership rules below continue to define the boundaries.
+
 This section records current EDIT session ownership and version-token constraints
 for future recovery work. ALMADINA-127 does not implement EDIT checkpointing,
 restoration, or conflict UX; those behaviors belong to ALMADINA-131.
@@ -292,6 +296,16 @@ restoration, or conflict UX; those behaviors belong to ALMADINA-131.
    `expected_server_modified`; `session_origin_modified` remains immutable.
 7. Cancel discards the current form edit according to existing behavior. It must
    not implicitly publish or apply a recovery projection.
+8. An unresolved EDIT draft on the open order requires restore or delete.
+   Temporary dismissal is not an EDIT decision. Conflict review and copy remain
+   available, and neither conflict nor a missing permission may apply the draft.
+9. Leaving the order flushes the current EDIT checkpoint before the in-memory
+   session is released. The IndexedDB draft stays. The preserve-after-save flag
+   does not keep that session alive after the form page is actually left.
+10. Returning to the same DCO after that departure, even on the same Form
+    object, starts a new Document Context generation, opens the official
+    document in read mode, and discovers EDIT drafts again. An in-form refresh,
+    tab change, plan calculation, or internal pre-plan save does not.
 
 ## 6. Version-token semantics
 

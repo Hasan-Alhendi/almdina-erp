@@ -104,7 +104,10 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             / "infrastructure"
             / "door_cutting_order_recovery_api.js"
         ).read_text(encoding="utf-8")
-        self.assertEqual(api.count("frappe.call("), 1)
+        self.assertEqual(api.count("frappe.call("), 3)
+        self.assertEqual(api.count('type: "GET"'), 2)
+        self.assertIn("get_order_lifecycle_context", api)
+        self.assertIn("frappe.client.get", api)
         self.assertIn("reconcile_new_order_creation", api)
 
     def test_workspace_recovery_observes_the_existing_store_owner(self) -> None:
@@ -358,7 +361,11 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             repository,
         )
         self.assertIn(
-            "Recovery checkpoint cannot advance while official Save is pending",
+            "official_save_attempt_revision",
+            repository,
+        )
+        self.assertIn(
+            "Newer local input may advance under a pending attempt",
             repository,
         )
         self.assertIn(
@@ -405,9 +412,19 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             '["stale_revision", "revision_conflict", "save_attempt_conflict"].includes(code)',
             presentation,
         )
-        self.assertIn("expectedRevision: operation.attemptedRevision", presentation)
+        self.assertIn("expectedRevision: attemptRevision", presentation)
         self.assertIn("expectedAttemptedAt: operation.cleanupAttemptedAt", presentation)
-        self.assertIn("expectedRevision: reconciledSnapshot.recovery_revision", presentation)
+        self.assertIn("provesAcknowledgedOfficialInsert", presentation)
+        self.assertIn("markObservedSaveAcknowledged", presentation)
+        self.assertIn("retainUnconfirmedOfficialSave", presentation)
+        self.assertIn(
+            "Order data was saved locally. Please check your internet connection and try again.",
+            presentation,
+        )
+        self.assertIn("allCurrentInputsSavedLocally", presentation)
+        self.assertIn("operation.recoveryFeedbackShown", presentation)
+        self.assertIn("officialSaveAttemptRevision(", presentation)
+        self.assertIn("operation.acknowledgedInsert === true", presentation)
         self.assertIn(
             "saveOperation.cleanupAttemptedAt = preAttempt.official_save_attempted_at",
             presentation,

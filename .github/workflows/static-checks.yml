@@ -352,9 +352,13 @@ jobs:
           node almdina_erp/tests/js/dco_recovery_projection.test.js
           node almdina_erp/tests/js/dco_local_recovery_repository.test.js
           node almdina_erp/tests/js/dco_local_checkpoint.test.js
+          node almdina_erp/tests/js/dco_edit_recovery.test.js
+          node almdina_erp/tests/js/dco_edit_recovery_ui.test.js
           node almdina_erp/tests/js/dco_new_recovery.test.js
           node almdina_erp/tests/js/dco_new_recovery_save.test.js
+          node almdina_erp/tests/js/dco_new_recovery_offline_save.test.js
           node almdina_erp/tests/js/dco_workspace_mutation_impact.test.js
+          node almdina_erp/tests/js/dco_edit_recovery_restored_inputs.test.js
           node almdina_erp/tests/js/plan_recalculation_job.test.js
           node almdina_erp/tests/js/cost_workspace_document_version.test.js
           node almdina_erp/tests/js/offcut_cost_preview_projection.test.js
@@ -382,6 +386,7 @@ jobs:
           node almdina_erp/tests/js/dxf_physical_edge_rotation.test.js
           node almdina_erp/tests/js/dxf_extra_region_rotation.test.js
           node almdina_erp/tests/js/document_context.test.js
+          node almdina_erp/tests/js/dco_same_order_revisit.test.js
           node almdina_erp/tests/js/document_context_async.test.js
           node almdina_erp/tests/js/approved_plan_navigation.test.js
           node almdina_erp/tests/js/offcut_visible_plan_binding.test.js

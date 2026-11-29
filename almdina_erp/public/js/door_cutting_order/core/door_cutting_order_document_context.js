@@ -744,18 +744,26 @@
         });
     }
 
+    function markVisitDeparted(frm) {
+        if (!frm || !frm.doc) return false;
+        frm._almdinaDocumentVisitDeparted = true;
+        return true;
+    }
+
     function synchronize(frm) {
         const identity = formIdentity(frm);
-        if (!identity || frm._almdinaDocumentContextIdentity === identity) {
+        const departed = Boolean(frm && frm._almdinaDocumentVisitDeparted);
+        if (!identity || (frm._almdinaDocumentContextIdentity === identity && !departed)) {
             return false;
         }
 
-        if (promotePendingInsert(frm, identity)) return false;
+        if (!departed && promotePendingInsert(frm, identity)) return false;
 
         frm._almdinaDocumentContextIdentity = identity;
         frm._almdinaDocumentContextGeneration = (
             Number(frm._almdinaDocumentContextGeneration || 0) + 1
         );
+        frm._almdinaDocumentVisitDeparted = false;
         frm[IDENTITY_ALIASES_FIELD] = new Set([identity]);
         frm[PENDING_INSERT_FIELD] = null;
         resetDocumentState(frm);
@@ -849,6 +857,7 @@
         isCurrent,
         isSameDocument,
         synchronize,
+        markVisitDeparted,
         ensureStageContext,
         refreshStageContext,
         afterStageContext,
