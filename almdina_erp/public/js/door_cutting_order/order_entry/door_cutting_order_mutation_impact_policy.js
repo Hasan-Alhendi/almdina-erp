@@ -183,7 +183,7 @@
         const resources = [...(planChanged ? ["plan"] : []), ...(costChanged ? ["cost"] : [])];
         if (resources.length) recordImpact(
             frm, resources, specialPriceChanged ? "special_price_basis_changed" : "order_inputs_changed",
-            { specialPriceBasisChanged }
+            { specialPriceBasisChanged: specialPriceChanged }
         );
     }
 
