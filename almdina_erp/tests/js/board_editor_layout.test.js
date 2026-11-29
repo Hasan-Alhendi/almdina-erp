@@ -360,7 +360,8 @@ function sidebarHtml(visibility) {
         projection: {
             layers: [
                 { match_key: "A", original_name: "GEOMETRY", content_state: "empty", aci_color: 1 },
-                { match_key: "B", original_name: "CUT_PATH", content_state: "unavailable", aci_color: 3 },
+                { match_key: "CUT_PATH", original_name: "CUT_PATH", content_state: "unavailable", aci_color: 1 },
+                { match_key: "B", original_name: "NOTES", content_state: "unavailable", aci_color: 3 },
                 { match_key: "C", original_name: "TEXT", content_state: "present", aci_color: 5 },
             ],
             sheets: [
@@ -375,20 +376,25 @@ function sidebarHtml(visibility) {
     }, {});
     return host.innerHTML;
 }
-const allVisible = sidebarHtml({ A: true, B: true, C: true });
+const allVisible = sidebarHtml({ A: true, CUT_PATH: true, B: true, C: true });
 assert.match(allVisible, /data-abe-layer-action="hide-all"/);
 assert.match(allVisible, /data-abe-layer-state="all-visible"/);
 assert.match(allVisible, /#icon-eye-off/);
 assert.match(allVisible, /All layers are visible\. Hide all\./);
-const allHidden = sidebarHtml({ A: false, B: false, C: false });
+assert.doesNotMatch(allVisible, /data-layer-key="CUT_PATH"/);
+const allHidden = sidebarHtml({ A: false, CUT_PATH: true, B: false, C: false });
 assert.match(allHidden, /data-abe-layer-action="show-all"/);
 assert.match(allHidden, /data-abe-layer-state="all-hidden"/);
 assert.match(allHidden, /#icon-eye"/);
 assert.match(allHidden, /All layers are hidden\. Show all\./);
-const mixed = sidebarHtml({ A: true, B: false, C: true });
+const mixed = sidebarHtml({ A: true, CUT_PATH: false, B: false, C: true });
 assert.match(mixed, /data-abe-layer-state="mixed"/);
 assert.match(mixed, /Some layers are hidden\. Show all\./);
-[allVisible, allHidden, mixed].forEach((html) => {
+// CUT_PATH visibility alone must not change the show/hide-all button state.
+const cutPathOnlyHidden = sidebarHtml({ A: true, CUT_PATH: false, B: true, C: true });
+assert.match(cutPathOnlyHidden, /data-abe-layer-state="all-visible"/);
+assert.doesNotMatch(cutPathOnlyHidden, /data-layer-key="CUT_PATH"/);
+[allVisible, allHidden, mixed, cutPathOnlyHidden].forEach((html) => {
     assert.equal(html.includes("abe-layer-solo"), false);
     assert.equal(html.includes("abe-show-all"), false);
     assert.equal(html.includes("abe-hide-all"), false);
@@ -397,6 +403,7 @@ assert.match(mixed, /Some layers are hidden\. Show all\./);
     assert.equal(html.includes(">Empty<"), false);
     assert.equal(html.includes(">Unavailable<"), false);
     assert.equal(html.includes(">FULL_BOARD<"), false);
+    assert.doesNotMatch(html, /data-layer-key="CUT_PATH"/);
     assert.match(html, /data-resource-kind="FULL_BOARD"/);
     assert.match(html, />OFFCUT</);
     assert.match(html, /No content on this layer/);

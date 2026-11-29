@@ -287,7 +287,8 @@ assert.ok(store.snapshot().session.pieces[keyB]);
     assert.equal(bandCount(host.innerHTML), 0);
     assert.ok(doubleMarkCount(host.innerHTML) > 0, "double-edge marks must remain visible");
     assert.match(host.innerHTML, /abe-piece/);
-    assert.match(host.innerHTML, /CUT_PATH|GEOMETRY|abe-piece/);
+    assert.match(host.innerHTML, /GEOMETRY|abe-piece/);
+    assert.doesNotMatch(host.innerHTML, /data-element-id="[^"]*cut_path/i);
 }
 
 // Global show reveals red/blue bands without dirtying draft/history.
@@ -374,15 +375,19 @@ assert.ok(store.snapshot().session.pieces[keyB]);
 // DXF layer toggles stay independent of edge-band preference.
 {
     store.setShowEdgeBands(true);
-    store.setLayerVisible("CUT_PATH", false);
-    assert.equal(store.snapshot().layerVisibility.CUT_PATH, false);
-    assert.equal(store.snapshot().layerVisibility.GEOMETRY, true);
+    store.setLayerVisible("GEOMETRY", false);
+    assert.equal(store.snapshot().layerVisibility.GEOMETRY, false);
     assert.equal(store.snapshot().showEdgeBands, true);
     store.setAllLayersVisible(true);
+    assert.equal(store.snapshot().layerVisibility.GEOMETRY, true);
     assert.equal(store.snapshot().showEdgeBands, true);
+    // CUT_PATH remains in projection/store keys but is not a presentable toggle.
+    assert.equal(Object.prototype.hasOwnProperty.call(store.snapshot().layerVisibility, "CUT_PATH"), true);
+    store.setLayerVisible("CUT_PATH", false);
+    assert.equal(store.snapshot().layerVisibility.CUT_PATH, true);
 }
 
-// Left sidebar shows display option before DXF layers; not a fake layer key.
+// Left sidebar shows display option before DXF layers; CUT_PATH is omitted.
 {
     store.setShowEdgeBands(false);
     const host = makeHost();
@@ -400,11 +405,12 @@ assert.ok(store.snapshot().session.pieces[keyB]);
     assert.match(host.innerHTML, /data-abe-display-options/);
     assert.match(host.innerHTML, /data-abe-show-edge-bands/);
     assert.match(host.innerHTML, /Show edge banding/);
-    assert.match(host.innerHTML, /data-layer-key="CUT_PATH"/);
+    assert.match(host.innerHTML, /data-layer-key="GEOMETRY"/);
+    assert.doesNotMatch(host.innerHTML, /data-layer-key="CUT_PATH"/);
     assert.doesNotMatch(host.innerHTML, /data-layer-key="[^"]*edge/i);
     const displayIdx = host.innerHTML.indexOf("data-abe-display-options");
-    const cutIdx = host.innerHTML.indexOf('data-layer-key="CUT_PATH"');
-    assert.ok(displayIdx >= 0 && cutIdx > displayIdx);
+    const geometryIdx = host.innerHTML.indexOf('data-layer-key="GEOMETRY"');
+    assert.ok(displayIdx >= 0 && geometryIdx > displayIdx);
 }
 
 // Right sidebar: single selection only.
@@ -436,12 +442,12 @@ assert.ok(store.snapshot().session.pieces[keyB]);
 const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/board_editor.js"), "utf8");
 const arCsv = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 const storeSource = fs.readFileSync(path.join(root, "public/js/board_editor/store.js"), "utf8");
-assert.match(page, /store\.js\?v=24/);
-assert.match(page, /canvas_renderer\.js\?v=58/);
-assert.match(page, /sidebar_renderer\.js\?v=21/);
+assert.match(page, /store\.js\?v=25/);
+assert.match(page, /canvas_renderer\.js\?v=59/);
+assert.match(page, /sidebar_renderer\.js\?v=22/);
 assert.match(page, /right_sidebar_renderer\.js\?v=5/);
-assert.match(page, /controller\.js\?v=57/);
-assert.match(page, /board_editor\.css\?v=53/);
+assert.match(page, /controller\.js\?v=59/);
+assert.match(page, /board_editor\.css\?v=55/);
 assert.match(storeSource, /showEdgeBands:\s*false/);
 assert.match(storeSource, /pieceEdgeBandOverrides/);
 assert.match(

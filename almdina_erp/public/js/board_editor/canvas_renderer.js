@@ -164,6 +164,19 @@
         return aciToCss(row && row.aci_color, "var(--alm-text, #172033)");
     }
 
+    function isCutPathPresentationElement(element) {
+        // Presentation-only filter. Manufacturing CUT_PATH data stays in the
+        // projection/session; the editor canvas never paints or hit-tests it.
+        if (!element || typeof element !== "object") return false;
+        if (String(element.kind || "").trim().toLowerCase() === "cut_path") return true;
+        const role = String(element.layer_role || "").trim().toUpperCase();
+        if (role === "CUT_PATH") return true;
+        const matchKey = String(element.layer_match_key || "").trim().toUpperCase();
+        if (matchKey === "CUT_PATH") return true;
+        const original = String(element.layer_original_name || "").trim().toUpperCase();
+        return original === "CUT_PATH";
+    }
+
     function clickTargetKeepsSelection(target) {
         if (!target || typeof target.closest !== "function") return false;
         return Boolean(target.closest(
@@ -2124,7 +2137,6 @@
 
         const selectedKeys = new Set(selectedPieceKeys(storeView, session));
         const multiSelection = selectedKeys.size > 1;
-        const staleCut = new Set((session && session.stale_cut_path_sheets) || []);
         const staleText = new Set((session && session.stale_unbound_text_sheets) || []);
         const body = [];
         const sheetGroups = {};
@@ -2142,6 +2154,7 @@
         sheetGroups.__outside = [];
 
         elements.forEach((element) => {
+            if (isCutPathPresentationElement(element)) return;
             const matchKey = String(element.layer_match_key || "");
             const visible = storeView.layerVisibility[matchKey] !== false;
             const sessionPiece = sessionPieceForElement(session, element);
@@ -2292,15 +2305,6 @@
                 if (frameBucket) frameBucket.unshift(html);
                 else body.push(html);
                 return;
-            }
-
-            if (element.kind === "cut_path" || String(element.layer_role || "").toUpperCase() === "CUT_PATH") {
-                const sheetForStale = String(element.sheet_no == null ? "" : element.sheet_no);
-                if (staleCut.has(sheetForStale)) {
-                    // Shared cut paths are not moved with a single piece; hide
-                    // stale uploaded paths from the experimental layout preview.
-                    return;
-                }
             }
 
             const boards = (session && session.boards) || {};

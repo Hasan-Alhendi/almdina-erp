@@ -35,10 +35,10 @@
         `${ASSET_ROOT}/drawing_compile.js?v=4`,
         `${ASSET_ROOT}/drawing_snap.js?v=1`,
         `${ASSET_ROOT}/drawing_reference.js?v=1`,
-        `${ASSET_ROOT}/store.js?v=24`,
-        `${ASSET_ROOT}/canvas_renderer.js?v=58`,
+        `${ASSET_ROOT}/store.js?v=25`,
+        `${ASSET_ROOT}/canvas_renderer.js?v=59`,
         `${ASSET_ROOT}/drawing_properties_panel.js?v=4`,
-        `${ASSET_ROOT}/sidebar_renderer.js?v=21`,
+        `${ASSET_ROOT}/sidebar_renderer.js?v=22`,
         `${ASSET_ROOT}/right_sidebar_renderer.js?v=5`,
         `${ASSET_ROOT}/controller.js?v=59`,
     ]);

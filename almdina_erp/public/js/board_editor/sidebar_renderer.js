@@ -33,6 +33,22 @@
         return layer.original_name || key;
     }
 
+    function isCutPathPresentationLayer(layer) {
+        // Presentation-only: keep CUT_PATH in projection data, omit it from the
+        // DXF layers checklist and show/hide-all accounting.
+        if (!layer || typeof layer !== "object") return false;
+        const matchKey = String(layer.match_key || "").trim().toUpperCase();
+        if (matchKey === "CUT_PATH") return true;
+        const role = String(layer.layer_role || layer.role || "").trim().toUpperCase();
+        if (role === "CUT_PATH") return true;
+        const original = String(layer.original_name || "").trim().toUpperCase();
+        return original === "CUT_PATH";
+    }
+
+    function presentableLayers(layers) {
+        return (Array.isArray(layers) ? layers : []).filter((layer) => !isCutPathPresentationLayer(layer));
+    }
+
     function layerVisibilityAction(layers, visibility) {
         if (!layers.length) return null;
         let visible = 0;
@@ -86,7 +102,7 @@
     function render(host, storeView, handlers) {
         const projection = storeView.projection || {};
         const session = storeView.session;
-        const layers = projection.layers || [];
+        const layers = presentableLayers(projection.layers || []);
         const sheets = projection.sheets || [];
         const unplaced = projection.unplaced || [];
         const SessionDocument = window.AlmdinaBoardEditor.SessionDocument;
