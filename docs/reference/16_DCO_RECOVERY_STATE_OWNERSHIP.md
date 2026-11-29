@@ -166,7 +166,7 @@ maps those allowlists to their current owner and restore boundary:
 | Side selection and bulk edge toggles: `edge_long_right`, `edge_long_left`, `edge_width_top`, `edge_width_bottom`, `edge_break`, `edge_break_only`; profile overrides `edge_long_right_type_override`, `edge_long_left_type_override`, `edge_width_top_type_override`, `edge_width_bottom_type_override` | Existing Fast Entry edge controls, “apply to all four” bulk action, multi-edge editor, and clipped-corner editor mutate the existing child rows. Mutation events and downstream invalidation observe the form model; DOM toggle classes are presentation only. | Capture the resulting selected-side flags and four per-side overrides from `frm.doc.pieces`. Do not capture aggregate `edge_type`, rates, meters, costs, or stale DOM state. Restore runs through the same form/context owner and leaves derived Plan/Cost refresh to the established Save/checkpoint lifecycle. |
 | Shape requirement and documentation reference: `special_shape_geometry_json`, `special_shape_drawing_json` | Manufacturing geometry is DCO child input owned by the shape editor. Drawing reference/metadata is owned by the bounded Special Shape Documentation workspace; the DCO child value is only its last saved reference. | Capture geometry as DCO requirement. In the DCO projection, include only the last saved drawing JSON; capture an independently dirty drawing only through its workspace projection. Restore must not overwrite a newer workspace-saved drawing or persist transient file bytes/URLs. |
 | Plan/Cost working fields: Plan `packing_mode`, `cutting_machine_type`, `optimization_time_limit_sec`, `kerf_mm`, `deduct_edge_thickness`, `liner_tool_diameter_mm`, `handle_recess_tool_diameter_mm`, `rear_groove_tool_diameter_mm`, `trim_margin_mm`; Cost `board_rate_usd`, `cutting_cost_per_board_usd` | Existing Plan and Cost `WorkspaceStore` / Edit Session own each mutable draft; current form values are not their owner. | Capture only when that exact workspace is dirty. Cost projection is filtered by current `view_costs` capability and actor/document scope; restore after canonical workspace load and baseline checks. Never copy Plan or Cost drafts into `frm.doc`. |
-| Protected manual prices and calculated finance: `special_shape_custom_unit_price_usd`, `clipped_corner_edge_price_usd` and pricing status/notes/set-by/set-on fields; `extra_*_unit_price_usd`, `extra_*_total_usd`, estimates/final prices, rates, costs, quote totals/status | Focused authorized pricing commands and server `Document`/Cost services own protected manual price decisions; server calculations and canonical plan/cost snapshots own computed fields. | Excluded from every recovery projection, including the permission-filtered Cost settings draft. Preserve acknowledged server values; pending price commands require their existing command reconciliation and must not be replayed by recovery. No price or cost data may cross actor/document scope. |
+| Unsaved Cost manual inputs: changed `board_rate_usd`, `cutting_cost_per_board_usd`, `offcut_price_usd`; pending special and clipped-corner raw prices keyed by piece name; changed offcut classifications keyed by `piece_instance_id` | Cost `WorkspaceStore`, `AlmdinaCostPermissionsUX`, and `AlmdinaCostOffcutAssignmentUX` remain the live owners. Recovery stores only their unsaved raw inputs in the COST projection. | Capture while the cost session is dirty, including a price-only edit that does not change board settings. Restore only through those owners after `view_costs`, the relevant edit capability, order version, piece identity, pricing basis, cutting plan, and offcut identity match. Empty, zero, and uncleared values stay distinct. Do not autosave. Calculated totals, invoices, approval state, and server-derived prices stay excluded. |
 
 The field sets above must stay aligned with `HEADER_FIELDS`, `PIECE_FIELDS`,
 `PLAN_DRAFT_FIELDS`, and `COST_DRAFT_FIELDS` in the recovery projection module.
@@ -197,20 +197,27 @@ loads the current Plan workspace and requires the baseline plan identity/version
 and settings hash to match. A missing/replaced/changed plan is a workspace
 conflict even if the DCO `modified` token still matches.
 
-`CostWorkspaceDraftProjection v1` contains:
+`CostWorkspaceDraftProjection v1` contains the original settings draft and, when
+present, the unsaved cost inputs added for local cost recovery:
 
 ```text
-baseline: cutting_plan|null, normalized_settings_hash
-draft: board_rate_usd, cutting_cost_per_board_usd
+baseline: cutting_plan|null, normalized_settings_hash,
+          order_modified|null, offcut_price_usd|null,
+          piece_baselines[], offcut_baseline_hash|null
+draft: board_rate_usd, cutting_cost_per_board_usd, offcut_price_usd
+manual_prices[]: piece_key, kind=special|clipped, input_state=modified|cleared, raw_value
+offcut_assignments[]: piece_instance_id, business_state
 ```
 
-It is captured/restored only for an actor with the existing cost capability and
-only while the Cost `WorkspaceStore` is editing/dirty. A fresh Cost workspace
-load must still resolve the same plan and settings hash before draft hydration.
-Focused pending special,
-clipped-corner, or extra-price commands remain owned by their current cost UX/API
-and require their existing authorization and reconciliation; recovery must not
-turn unacknowledged confidential command data into DCO fields.
+Records written before manual prices and offcut rows existed remain valid:
+missing optional sections mean those inputs were not captured. A price-only edit
+is recoverable without a dirty board-rate draft. Capture and restore require the
+current `view_costs` capability and the specific edit capability for each input.
+A fresh Cost workspace load must still resolve the same plan, settings hash,
+piece identity, and pricing basis before draft hydration. Recovery must not copy
+these inputs into `frm.doc` when their owner is the Cost workspace or price
+owner, must not call the official price APIs during hydration, and must not
+treat calculated totals, invoices, or approval state as recoverable inputs.
 
 ### Capture and restore rules
 

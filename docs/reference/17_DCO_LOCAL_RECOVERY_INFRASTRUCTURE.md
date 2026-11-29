@@ -117,9 +117,15 @@ The current integration checkpoints:
   `editing && dirty`;
 - a dirty Cost `WorkspaceStore` draft under the same rule.
 
-Plan and Cost capture reads those existing stores and persists only their current
-editable draft fields plus a normalized baseline-settings hash. It does not load,
-restore, or reconcile a workspace. The standalone Special Shape workspace does
+Plan capture reads the Plan store and persists only its editable draft fields
+plus a normalized baseline-settings hash. Cost capture reads the Cost store and
+the separate pending-price and offcut owners. A special-door price is
+checkpointed when that owner records it, even if board rate and cutting cost are
+unchanged. Older COST records that contain only the two settings fields stay
+readable. Cost discovery, conflict review, and restore are a COST-scoped use of
+the same repository and checkpoint session; they do not merge a DCO or PLAN
+draft. Official cost cleanup deletes a revision only after every input in that
+revision has a proven save result. The standalone Special Shape workspace does
 not read the DCO local store. Its projection and asset repository remain seams.
 
 Unsaved piece identities use recovery-local UUIDs held outside the DocType. Existing

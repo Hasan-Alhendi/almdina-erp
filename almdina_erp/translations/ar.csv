@@ -4488,3 +4488,24 @@ A recovery copy is saved on this device.,نُسخة الاستعادة محفو�
 This order is no longer an editable draft. Its local draft was kept.,لم يعد الطلب مسودة قابلة للتعديل. احتُفظ بمسودته المحلية.
 Copy the local draft data manually,انسخ بيانات المسودة المحلية يدويًا
 The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?,تعذر حفظ أحدث التغييرات محليًا. هل تريد تجاهل تغييرات النموذج الحالية والإبقاء على أي مسودة محلية سابقة؟
+Restore cost edits,استعادة تعديلات التكلفة
+Local cost draft,مسودة تكلفة محلية
+Doors with edited prices,الدرف التي عُدّلت أسعارها
+Edited special prices,الأسعار الخاصة المعدلة
+Edited clipped-corner prices,أسعار قص الزوايا المعدلة
+Edited offcut inputs,مدخلات الفضلة المعدلة
+The server cost changed after this draft was saved. It will not be applied automatically.,تغيرت التكلفة الرسمية بعد حفظ هذه المسودة. لن تُطبَّق تلقائيًا.
+"This local cost draft is not saved officially. Allowed inputs will be restored after the current cost is verified, and you must press Save to persist them.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد المدخلات المسموحة بعد التحقق من التكلفة الحالية، ويجب الضغط على حفظ لتثبيتها.
+Delete this local cost draft permanently?,هل تريد حذف مسودة التكلفة المحلية نهائيًا؟
+Cost inputs were saved on this device. Check the connection and press Save again.,حُفظت مدخلات التكلفة على هذا الجهاز. تحقق من الاتصال ثم اضغط حفظ مرة أخرى.
+"The cost was not saved, and the latest inputs could not be confirmed on this device. Keep this page open and try again.",لم تُحفظ التكلفة، ولم يُؤكَّد حفظ أحدث المدخلات على هذا الجهاز. أبقِ هذه الصفحة مفتوحة ثم أعد المحاولة.
+Restore or delete the local cost draft before editing the cost.,استعد مسودة التكلفة أو احذفها قبل بدء تعديل جديد.
+A priced door is no longer on the order.,درفة مرتبطة بسعر محلي لم تعد موجودة في الطلب.
+The pricing basis of door {0} changed.,تغير أساس تسعير الدرفة {0}.
+The cutting plan used by this cost changed.,تغيرت خطة القص المرتبطة بهذه التكلفة.
+The offcut pieces changed.,تغيرت قطع الفضلة.
+The official cost settings changed.,تغيرت إعدادات التكلفة الرسمية.
+The official order version changed.,تغير إصدار الطلب الرسمي.
+Copied the local cost inputs.,تم نسخ مدخلات التكلفة المحلية.
+Could not copy the local cost inputs.,تعذر نسخ مدخلات التكلفة المحلية.
+Review cost differences,مراجعة فروقات التكلفة

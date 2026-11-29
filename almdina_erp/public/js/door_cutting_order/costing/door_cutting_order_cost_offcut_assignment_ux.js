@@ -200,6 +200,31 @@
         return wrapper && wrapper.length ? wrapper.find(`.${ROOT_CLASS}`).first() : null;
     }
 
+    function savedAssignments(frm) {
+        const offcut = projection(frm);
+        return offcut && Array.isArray(offcut.assignments) ? offcut.assignments : [];
+    }
+
+    function pendingAssignments(frm) {
+        const map = frm && frm.__almdina_offcut_pending_assignments || {};
+        return savedAssignments(frm).flatMap((item) => {
+            const id = String(item && item.piece_instance_id || "");
+            if (!id || !Object.prototype.hasOwnProperty.call(map, id)) return [];
+            if (String(map[id]) === String(item.business_state || "")) return [];
+            return [{ piece_instance_id: id, business_state: String(map[id]) }];
+        });
+    }
+
+    function restorePending(frm, rows) {
+        const map = pendingMap(frm);
+        (rows || []).forEach((row) => {
+            if (!row || !row.piece_instance_id || !row.business_state) return;
+            map[row.piece_instance_id] = row.business_state;
+        });
+        render(frm);
+        return true;
+    }
+
     function hasPending(frm) {
         const root = rootFor(frm);
         const offcut = projection(frm);
@@ -257,6 +282,8 @@
             const map = pendingMap(frm);
             assignments(root).forEach(item => { map[item.piece_instance_id] = item.business_state; });
             syncPriceVisibility(frm, root);
+            const recovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
+            if (recovery && typeof recovery.noteInputs === "function") recovery.noteInputs(frm);
         });
         syncPriceVisibility(frm, root);
     }
@@ -296,6 +323,9 @@
         render,
         hasPending,
         hasFactorySelection,
+        pendingAssignments,
+        savedAssignments,
+        restorePending,
         savePending,
         formatMeasureNumber,
         formatMeasureText,
