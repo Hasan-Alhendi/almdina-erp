@@ -415,6 +415,9 @@
                     (stores, request) => request(stores[indexed.DRAFT_STORE].get(key))
                 );
                 if (!record) return succeed(null);
+                if (identity.target_name !== undefined && record.target_name !== identity.target_name) {
+                    return succeed(null);
+                }
                 return succeed(recordEnvelope(await verifyRecord(record, namespace.namespace_key)));
             } catch (error) {
                 return fail(error);
@@ -424,11 +427,15 @@
         async function discover(identity = {}) {
             try {
                 const namespace = namespaceOf(identity);
+                const target = identity.mode === "EDIT" && identity.target_name
+                    ? `${namespace.namespace_key}::EDIT::${segment(identity.target_name)}`
+                    : null;
                 const records = await gateway.transaction(
                     [indexed.DRAFT_STORE],
                     "readonly",
                     (stores, request) => request(
-                        stores[indexed.DRAFT_STORE].index("namespace_key").getAll(namespace.namespace_key)
+                        stores[indexed.DRAFT_STORE].index(target ? "target_key" : "namespace_key")
+                            .getAll(target || namespace.namespace_key)
                     )
                 );
                 const accepted = [];
@@ -578,6 +585,9 @@
                         const assets = stores[indexed.ASSET_STORE];
                         const current = await request(drafts.get(key));
                         if (!current) return false;
+                        if (identity.target_name !== undefined && current.target_name !== identity.target_name) {
+                            throw new LocalDraftRepositoryError("invalid_identity", "Recovery draft target changed");
+                        }
                         if (
                             expectedRevision !== null
                             && Number(current.recovery_revision) !== Number(expectedRevision)

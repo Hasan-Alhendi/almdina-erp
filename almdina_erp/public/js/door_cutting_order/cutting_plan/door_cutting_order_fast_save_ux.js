@@ -107,6 +107,7 @@
 
     function markOrderInputPlanStale(frm) {
         if (!editable(frm)) return;
+        if (window.AlmdinaDcoRecovery?.LocalCheckpoint?.isHydratingEdit?.(frm)) return;
         // Recalculation receives optimizer values explicitly, while piece rows and
         // board inputs are loaded by the server from the persisted order. Track
         // only the latter so plan-only users never inherit order-edit requirements.

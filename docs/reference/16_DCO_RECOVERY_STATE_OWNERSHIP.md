@@ -271,6 +271,10 @@ official Save.
 
 ## 5. EDIT lifecycle contract: session ownership and deferred recovery
 
+For the current ALMADINA-131 implementation, see
+[17 — Local Recovery Infrastructure](17_DCO_LOCAL_RECOVERY_INFRASTRUCTURE.md#8-edit-dco-recovery).
+The ALMADINA-127 baseline and ownership rules below continue to define the boundaries.
+
 This section records current EDIT session ownership and version-token constraints
 for future recovery work. ALMADINA-127 does not implement EDIT checkpointing,
 restoration, or conflict UX; those behaviors belong to ALMADINA-131.

@@ -43,6 +43,9 @@
     const states = new WeakMap();
     const unownedErrorStatuses = new WeakMap();
     const initializations = new WeakMap();
+    const editInitializations = new WeakMap();
+    const editDismissed = new WeakMap();
+    const editRestoreInProgress = new WeakMap();
     const dialogs = new WeakMap();
     const observedSaves = new WeakMap();
     const observedSaveOperations = new WeakMap();
@@ -140,6 +143,11 @@
         const token = context && typeof context.capture === "function"
             ? context.capture(frm)
             : null;
+        return documentTokenGuard(frm, token);
+    }
+
+    function documentTokenGuard(frm, token) {
+        const context = documentContext();
         return () => {
             if (context && typeof context.isCurrent === "function") {
                 return context.isCurrent(frm, token);
@@ -151,6 +159,15 @@
             ) return false;
             return !window.cur_frm || window.cur_frm === frm;
         };
+    }
+
+    function editRestoreOwnsDocument(frm) {
+        return Boolean(editRestoreInProgress.get(frm)?.isCurrent());
+    }
+
+    function isHydratingEdit(frm) {
+        return editRestoreOwnsDocument(frm)
+            && currentState(frm)?.session.snapshot().state === root.CheckpointSession.STATES.RESTORING;
     }
 
     function abortInactiveSave() {
@@ -262,7 +279,7 @@
         if (!hasDocument) return false;
         if (["PLAN", "COST", "SPECIAL_SHAPE"].includes(scope)) return !isNew(frm);
         return Boolean(
-            isNew(frm) || isEditSessionActive(frm)
+            isNew(frm) || (isEditSessionActive(frm) && (!root.EditRecovery || editRecoveryPermission(frm)))
         );
     }
 
@@ -296,6 +313,9 @@
     }
 
     function checkpointStatusText(snapshot) {
+        if (snapshot?.mode === "EDIT" && snapshot.state === "LOCAL_SAVED") {
+            return translate("A recovery copy is saved on this device.");
+        }
         const messages = {
             DIRTY: "Changes have not been saved locally yet.",
             LOCAL_SAVING: "Saving a local recovery copy…",
@@ -372,6 +392,14 @@
         const projection = root.Projection;
         const repo = repository();
         if (!projection || !repo) throw new Error("Recovery projection infrastructure is unavailable");
+        if (currentState(frm) !== state
+            || state.session.identity().site !== siteIdentity()
+            || state.session.identity().user !== userIdentity()) {
+            throw new Error("The source document or actor for the checkpoint changed");
+        }
+        if (state.mode === "EDIT" && dirtyScope === "DCO" && root.EditRecovery && !editRecoveryPermission(frm)) {
+            throw new Error("Current edit permission is required to capture order edits");
+        }
         const dco = projection.createDcoInput(frm.doc, {
             pieceKey: (row) => pieceKey(state, row),
         });
@@ -429,7 +457,7 @@
         const token = context.capture(frm);
         if (!token) return null;
         const recovered = options.record || null;
-        const mode = recovered ? "NEW" : (isNew(frm) ? "NEW" : "EDIT");
+        const mode = recovered ? String(recovered.mode || "NEW") : (isNew(frm) ? "NEW" : "EDIT");
         const modified = mode === "EDIT" ? String(frm.doc.modified || "").trim() : null;
         if (mode === "EDIT" && !modified) return null;
         const state = {
@@ -451,8 +479,12 @@
                 draftId,
                 tabSessionId: uuid(),
                 targetName: mode === "EDIT" ? String(frm.doc.name || "").trim() : null,
-                sessionOriginModified: modified,
-                expectedServerModified: modified,
+                sessionOriginModified: mode === "EDIT"
+                    ? String(recovered && recovered.session_origin_modified || modified)
+                    : null,
+                expectedServerModified: mode === "EDIT"
+                    ? String(recovered && recovered.expected_server_modified || modified)
+                    : null,
                 recoveryRevision: recovered ? Number(recovered.recovery_revision) : 0,
                 savedRevision: recovered ? Number(recovered.recovery_revision) : 0,
                 dirtyScope: recovered ? recovered.dirty_scope : null,
@@ -490,17 +522,20 @@
         if (typeof context.registerCleanup === "function") {
             context.registerCleanup(frm, CLEANUP_EFFECT, () => {
                 const active = states.get(frm);
-                if (active === state) states.delete(frm);
                 if (state.statusElement) state.statusElement.remove();
-                const dialog = dialogs.get(frm);
-                if (dialog && typeof dialog.hide === "function") dialog.hide();
-                dialogs.delete(frm);
-                initializations.delete(frm);
-                restoreSaveObserver(frm);
                 state.session.dispose();
+                if (active !== state) return;
+                states.delete(frm);
+                if (state.mode === "NEW") {
+                    const dialog = dialogs.get(frm);
+                    if (dialog && typeof dialog.hide === "function") dialog.hide();
+                    dialogs.delete(frm);
+                    initializations.delete(frm);
+                }
+                restoreSaveObserver(frm);
             });
         }
-        if (mode === "NEW") installSaveObserver(frm);
+        if (mode === "NEW" || root.EditRecovery) installSaveObserver(frm);
         return state;
     }
 
@@ -510,6 +545,33 @@
         if (!isEligible(frm, dirtyScope)) return null;
         if (isNew(frm) && initializations.has(frm)) return null;
         return createState(frm);
+    }
+
+    function releaseEditState(frm, state) {
+        if (states.get(frm) !== state) return;
+        states.delete(frm);
+        state.statusElement?.remove();
+        restoreSaveObserver(frm);
+        state.session.dispose();
+    }
+
+    async function beforeEditCancel(frm) {
+        const state = currentState(frm);
+        if (state?.mode !== "EDIT") return true;
+        if (editRestoreOwnsDocument(frm)) return false;
+        const isCurrent = activeDocumentGuard(frm);
+        const result = await flushState(frm, state);
+        if (!isCurrent() || states.get(frm) !== state) return false;
+        if (!result?.ok) {
+            const discard = await new Promise(resolve => {
+                if (!frappe.confirm) return resolve(false);
+                frappe.confirm(translate("The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?"),
+                    () => resolve(true), () => resolve(false));
+            });
+            if (!discard || !isCurrent() || states.get(frm) !== state) return false;
+        }
+        releaseEditState(frm, state);
+        return true;
     }
 
     function escapeHtml(value) {
@@ -534,7 +596,8 @@
         if (frappe.datetime && typeof frappe.datetime.str_to_user === "function") {
             return frappe.datetime.str_to_user(value);
         }
-        try { return new Date(value).toLocaleString("ar"); } catch (error) { return String(value || ""); }
+        const language = window.AlmdinaLocale?.currentLanguage?.() || (uiDirection() === "rtl" ? "ar" : "en");
+        try { return new Date(value).toLocaleString(language); } catch (error) { return String(value || ""); }
     }
 
     function showRecoveryError(message) {
@@ -544,6 +607,27 @@
             message: String(message || translate("The local draft could not be read safely. You can start a new order.")),
             indicator: "red",
         });
+    }
+
+    function translateEditRecoveryError(error) {
+        const messages = {
+            invalid_edit_draft: "The selected local edit draft is invalid.",
+            dependency_unavailable: "Local recovery is unavailable.",
+            version_conflict: "The server order changed. The local draft was retained and was not applied.",
+            row_identity_conflict: "The local draft contains conflicting piece identities.",
+            invalid_edit_document: "The current order rows are unavailable for recovery.",
+            version_check_unavailable: "The current server order version could not be verified.",
+            storage_unavailable: "The selected local draft could not be verified.",
+            stale_document: "The order changed before the local draft could be restored.",
+            dirty_document: "Save or cancel the current form changes before restoring the draft.",
+            stale_revision: "The local draft changed in another tab. Reopen the order before restoring it.",
+            stale_session: "The order edit session changed before the local draft could be restored.",
+            permission_denied: "Current order edit permission is required to restore this draft.",
+            production_locked: "This order is no longer an editable draft. Its local draft was kept.",
+            session_unavailable: "The current order edit session could not be started.",
+            restore_unavailable: "Local edit recovery is unavailable.",
+        };
+        return translate(messages[String(error && error.code || "")] || "Could not restore the local edit draft.");
     }
 
     async function rebuildDerivedUi(frm) {
@@ -829,14 +913,6 @@
             </article>
         `).join("");
         return `
-            <style>
-                .dco-recovery-intro{padding:12px;border-radius:10px;background:var(--bg-light-gray);margin-bottom:12px;line-height:1.8}
-                .dco-recovery-list{display:grid;gap:12px;max-height:55vh;overflow:auto}
-                .dco-recovery-card{border:1px solid var(--border-color);border-radius:12px;padding:14px;display:grid;gap:6px}
-                .dco-recovery-card__title{font-weight:700;color:var(--orange-700)}
-                .dco-recovery-card__actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-                .dco-recovery-new{margin-top:14px;width:100%}
-            </style>
             <div class="dco-recovery-intro">
                 ${translate("This data is an unofficial local draft. A formal order is created only when you press Save after continuing.")}
             </div>
@@ -1094,7 +1170,797 @@
         return initialization.promise;
     }
 
+    function editRecoveryPermission(frm) {
+        const permissions = window.AlmdinaPermissions;
+        const revision = window.AlmdinaOrderRevisionUX;
+        return Boolean(
+            frm
+            && frm.doctype === "Door Cutting Order"
+            && !isNew(frm)
+            && Number(frm.doc && frm.doc.docstatus || 0) === 0
+            && String(frm.doc && frm.doc.status || "Draft") === "Draft"
+            && !String(frm.doc && frm.doc.current_production_stage || "").trim()
+            && permissions
+            && typeof permissions.canDocument === "function"
+            && permissions.canDocument(frm, "edit_order") === true
+            && revision
+            && typeof revision.canOfferEditSession === "function"
+            && revision.canOfferEditSession(frm) === true
+        );
+    }
+
+    function permittedDraftInput(dco, context, docName) {
+        function allowed(field, doctype) {
+            const df = frappe.meta?.get_docfield?.(doctype, field, docName);
+            const group = doctype === "Door Cutting Order" ? "header" : "piece";
+            return df && !Number(df.mask) && context.edit_recovery_read_fields?.[group]?.includes(field);
+        }
+        const headers = Object.fromEntries(root.Projection.HEADER_FIELDS
+            .filter(field => Object.hasOwn(dco, field) && allowed(field, "Door Cutting Order"))
+            .map(field => [field, dco[field]]));
+        const pieces = dco.pieces.map(row => Object.fromEntries(Object.entries(row).filter(([field]) =>
+            field === "piece_key" || (field !== "special_shape_drawing_json" && allowed(field, "Door Cutting Order Detail")))));
+        return { projection_version: dco.projection_version, ...headers, pieces };
+    }
+
+    function cleanLoadedDocument(frm) {
+        if (!frm || !frm.doc || frm.doc.__unsaved) return false;
+        return typeof frm.is_dirty === "function" && frm.is_dirty() === false;
+    }
+
+    function editDiscoveryHtml(frm, summaries, official) {
+        const cards = summaries.map((summary) => `
+            <article class="dco-recovery-card" data-draft-id="${escapeHtml(summary.draft_id)}">
+                <div class="dco-recovery-card__title">${escapeHtml(translate("Local edit draft"))}</div>
+                <div><strong>${escapeHtml(translate("Last local save"))}:</strong> <bdi>${escapeHtml(userTimestamp(summary.captured_at))}</bdi></div>
+                <div><strong>${escapeHtml(translate("Customer"))}:</strong> ${escapeHtml(summary.customer || translate("Not specified"))}</div>
+                <div><strong>${escapeHtml(translate("Draft piece count"))}:</strong> ${summary.piece_count}</div>
+                ${summary.versionConflict
+                    ? `<div class="text-warning">${escapeHtml(translate("The server order changed after this draft was saved. It will not be applied automatically."))}</div>`
+                    : ""}
+                <div class="dco-recovery-card__actions almdina-ui">
+                    ${uiButton({
+                        label: translate(summary.versionConflict ? "Review draft differences" : "Restore edits"),
+                        variant: "primary",
+                        size: "btn-sm",
+                        attrs: {
+                            "data-edit-recovery-action": "continue",
+                            disabled: !cleanLoadedDocument(frm),
+                        },
+                    })}
+                    ${uiButton({
+                        label: translate("Delete draft"),
+                        variant: "danger",
+                        size: "btn-sm",
+                        attrs: { "data-edit-recovery-action": "delete" },
+                    })}
+                </div>
+            </article>
+        `).join("");
+        return `
+            <div class="almdina-ui" dir="${uiDirection()}">
+            <div class="dco-recovery-intro">
+                <div>${escapeHtml(translate("Order number"))}: <bdi dir="ltr">${escapeHtml(official.name)}</bdi></div>
+                <div>${escapeHtml(translate("Official piece count"))}: ${official.pieces?.length || 0}</div>
+                ${escapeHtml(translate("This local draft is not saved officially. Its allowed inputs will be restored after the server version is verified, and you must press Save to persist them officially."))}
+            </div>
+            </div>
+            <div class="dco-recovery-list">${cards}</div>
+            <div class="almdina-ui dco-recovery-dismiss">
+                ${uiButton({
+                    label: translate("Not now"),
+                    variant: "secondary",
+                    attrs: { "data-edit-recovery-action": "dismiss" },
+                })}
+            </div>
+        `;
+    }
+
+    function dismissEditRecoveryDialog(frm, initialization = null, markDismissed = true) {
+        if (initialization && editInitializations.get(frm) !== initialization) return false;
+        const dialog = dialogs.get(frm);
+        if (dialog && dialogs.get(frm) === dialog) dialogs.delete(frm);
+        if (dialog && typeof dialog.hide === "function") dialog.hide();
+        if (markDismissed) editDismissed.set(frm, activeDocumentGuard(frm));
+        return true;
+    }
+
+    function displayConflictValue(value) {
+        if (value === null || value === undefined || value === "") return "—";
+        const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+        return text.length > 240 ? `${text.slice(0, 237)}…` : text;
+    }
+
+    function renderEditConflict(card, details) {
+        if (!card || !details || !document || typeof document.createElement !== "function") return false;
+        const oldPanel = card.querySelector("[data-edit-recovery-conflict]");
+        if (oldPanel) oldPanel.remove();
+        const panel = document.createElement("section");
+        panel.setAttribute("data-edit-recovery-conflict", "true");
+        const differences = details.differences || [];
+        const rows = differences.slice(0, 40).map((difference) => {
+            const fieldLabel = (doctype, field) => translate(frappe.meta?.get_docfield?.(
+                doctype, field, details.source.target_name
+            )?.label || field);
+            const rawIdentity = difference.identity === "persisted_row_order"
+                ? translate("Persisted piece order")
+                : difference.identity;
+            const label = difference.section === "header"
+                ? fieldLabel("Door Cutting Order", rawIdentity)
+                : `${rawIdentity}${difference.fieldname ? ` / ${fieldLabel("Door Cutting Order Detail", difference.fieldname)}` : ""}`;
+            const description = difference.kind === "local_addition"
+                ? translate("Local addition")
+                : (difference.kind === "server_row_omitted"
+                    ? translate("Server row removed in the local draft")
+                    : (difference.kind === "order"
+                        ? translate("Server order: {0}; local draft: {1}", [displayConflictValue(difference.server_value), displayConflictValue(difference.draft_value)])
+                        : `${displayConflictValue(difference.server_value)} ← ${displayConflictValue(difference.draft_value)}`));
+            return `<li><strong>${escapeHtml(label)}</strong>: ${escapeHtml(description)}</li>`;
+        }).join("");
+        const more = differences.length > 40
+            ? `<li>${escapeHtml(translate("{0} more differences", [differences.length - 40]))}</li>`
+            : "";
+        panel.innerHTML = `
+            <div class="text-warning"><strong>${escapeHtml(translate("Server version conflict"))}</strong></div>
+            <div>${escapeHtml(translate("Source"))}: ${escapeHtml(details.source.target_doctype)} / ${escapeHtml(details.source.target_name)}</div>
+            <div>${escapeHtml(translate("Draft saved at"))}: ${escapeHtml(details.source.captured_at || translate("Not specified"))}</div>
+            <div>${escapeHtml(translate("Expected server version"))}: ${escapeHtml(details.versions.draft_expected)}</div>
+            <div>${escapeHtml(translate("Loaded form version"))}: ${escapeHtml(details.versions.loaded_form)}</div>
+            <div>${escapeHtml(translate("Current server version"))}: ${escapeHtml(details.versions.current_server)}</div>
+            <div>${escapeHtml(translate("Reviewable allowed-input differences"))}:</div>
+            <ul>${rows || `<li>${escapeHtml(translate("No differences were found in the allowed DCO input fields."))}</li>`}${more}</ul>
+            <div>${escapeHtml(translate("The draft was not applied. Copy its data or delete it after review."))}</div>
+            <div class="almdina-ui">${uiButton({
+                label: translate("Copy draft data"),
+                variant: "secondary",
+                size: "btn-sm",
+                attrs: { "data-edit-recovery-action": "copy" },
+            })}</div>
+        `;
+        card.appendChild(panel);
+        const continueButton = card.querySelector('[data-edit-recovery-action="continue"]');
+        if (continueButton) continueButton.disabled = true;
+        return true;
+    }
+
+    async function copyEditDraft(card, contents, isCurrent) {
+        try {
+            if (!window.navigator?.clipboard?.writeText) throw new Error("Clipboard is not available");
+            await window.navigator.clipboard.writeText(contents);
+            if (isCurrent()) frappe.show_alert?.({
+                message: translate("Local draft data was copied."),
+                indicator: "green",
+            });
+        } catch (error) {
+            if (!isCurrent()) return;
+            const panel = card.querySelector("[data-edit-recovery-conflict]");
+            if (!panel) throw error;
+            const label = translate("Copy the local draft data manually");
+            let textarea = panel.querySelector(".dco-recovery-copy");
+            if (!textarea) {
+                textarea = document.createElement("textarea");
+                textarea.className = "form-control dco-recovery-copy";
+                textarea.rows = 8;
+                textarea.readOnly = true;
+                textarea.setAttribute("aria-label", label);
+                textarea.setAttribute("dir", "ltr");
+                panel.appendChild(textarea);
+            }
+            textarea.value = contents;
+            textarea.select();
+            frappe.show_alert?.({ message: label, indicator: "orange" });
+        }
+    }
+
+    function writableRecoveryField(frm, row, fieldname, writeFields, grid = null) {
+        const control = grid
+            ? grid.grid_rows_by_docname?.[row.name]?.get_field?.(fieldname)
+            : (frm.get_field?.(fieldname) || frm.fields_dict?.[fieldname]);
+        const df = control?.df || frappe.meta?.get_docfield?.(
+            grid ? "Door Cutting Order Detail" : "Door Cutting Order", fieldname, frm.doc.name
+        );
+        const levels = grid?.perm || frm.perm;
+        if (!df || !levels || df.get_status || Number(frm.read_only) || Number(df.mask)
+            || !writeFields?.[grid ? "piece" : "header"]?.includes(fieldname)
+            || frm.state_fieldname === fieldname
+            || frm.states?.update_fields?.includes(fieldname)) return false;
+        // Custom DCO editors own the hidden measurement inputs in the allowlist.
+        // Remove only static visibility on a copy; native restrictions still apply.
+        const field = grid ? { ...df, hidden: 0 } : { ...df };
+        return frappe.perm?.get_field_display_status?.(field, row, levels) === "Write";
+    }
+
+    function captureEditRestoreSnapshot(frm) {
+        const doc = frm.doc;
+        const pieces = Array.isArray(doc.pieces) ? doc.pieces : [];
+        const localStore = window.locals || (frappe.model && frappe.model.locals) || null;
+        const localRegistrations = localStore ? pieces.map((row) => {
+            const doctype = String(row.doctype || "");
+            const name = String(row.name || "");
+            const table = doctype && localStore[doctype];
+            return {
+                doctype,
+                name,
+                row,
+                table,
+                exists: Boolean(table && Object.prototype.hasOwnProperty.call(table, name)),
+                value: table && table[name],
+            };
+        }) : [];
+        return {
+            doc,
+            piecesRef: doc.pieces,
+            pieces: [...pieces],
+            rows: pieces.map((row) => ({ row, values: Object.entries(row) })),
+            headers: root.Projection.HEADER_FIELDS.map((fieldname) => ({
+                fieldname,
+                exists: Object.prototype.hasOwnProperty.call(doc, fieldname),
+                value: doc[fieldname],
+            })),
+            unsavedExists: Object.prototype.hasOwnProperty.call(doc, "__unsaved"),
+            unsaved: doc.__unsaved,
+            frmDirtyExists: Object.prototype.hasOwnProperty.call(frm, "dirtyState"),
+            frmDirty: frm.dirtyState,
+            localStore,
+            localRegistrations,
+        };
+    }
+
+    function restoreEditRestoreSnapshot(frm, snapshot, addedRows = [], canRefresh = () => true) {
+        if (!snapshot || frm.doc !== snapshot.doc) return false;
+        snapshot.rows.forEach(({ row, values }) => {
+            Object.keys(row).forEach((key) => { delete row[key]; });
+            values.forEach(([key, value]) => { row[key] = value; });
+        });
+        if (Array.isArray(snapshot.piecesRef)) {
+            snapshot.piecesRef.splice(0, snapshot.piecesRef.length, ...snapshot.pieces);
+        }
+        frm.doc.pieces = snapshot.piecesRef;
+        snapshot.headers.forEach(({ fieldname, exists, value }) => {
+            if (exists) frm.doc[fieldname] = value;
+            else delete frm.doc[fieldname];
+        });
+        if (snapshot.unsavedExists) frm.doc.__unsaved = snapshot.unsaved;
+        else delete frm.doc.__unsaved;
+        if (snapshot.frmDirtyExists) frm.dirtyState = snapshot.frmDirty;
+        else delete frm.dirtyState;
+        if (snapshot.localStore) {
+            snapshot.localRegistrations.forEach((saved) => {
+                if (!saved.doctype || !saved.name) return;
+                let table = snapshot.localStore[saved.doctype];
+                if (!table && saved.table) {
+                    table = saved.table;
+                    snapshot.localStore[saved.doctype] = table;
+                }
+                if (!table) return;
+                if (saved.exists) table[saved.name] = saved.value;
+                else if (table[saved.name] === saved.row) delete table[saved.name];
+            });
+            addedRows.forEach((row) => {
+                const doctype = String(row && row.doctype || "");
+                const name = String(row && row.name || "");
+                const table = doctype && snapshot.localStore[doctype];
+                if (table && name && table[name] === row) delete table[name];
+            });
+        }
+        try {
+            if (canRefresh() && typeof frm.refresh_fields === "function") {
+                frm.refresh_fields(root.Projection.HEADER_FIELDS);
+            }
+            if (canRefresh() && typeof frm.refresh_field === "function") frm.refresh_field("pieces");
+            const grid = frm.fields_dict && frm.fields_dict.pieces && frm.fields_dict.pieces.grid;
+            if (canRefresh() && grid && typeof grid.refresh === "function") grid.refresh();
+        } catch (error) {
+            console.debug("DCO form controls could not refresh after recovery rollback", error);
+        }
+        return true;
+    }
+
+    async function applyEditProjection(frm, selected, patch, guards) {
+        const forbidden = () => new root.EditRecovery.EditRecoveryError(
+            "permission_denied", "Current edit authority could not be verified"
+        );
+        const current = () => guards.isCurrent() && guards.isSessionCurrent() && editRecoveryPermission(frm);
+        const checkCurrent = () => {
+            if (!current()) throw forbidden();
+        };
+        let writeFields = guards.writeFields;
+        const checkServer = async () => {
+            checkCurrent();
+            const eligibility = await root.EditRecoveryApi.readEditContext(frm.doc.name);
+            checkCurrent();
+            if (eligibility.edit_recovery_pre_dispatch !== true) {
+                throw new root.EditRecovery.EditRecoveryError("production_locked", "The order left pre-dispatch Draft");
+            }
+            if (eligibility.edit_recovery_eligible !== true || eligibility.modified !== selected.expected_server_modified) {
+                throw forbidden();
+            }
+            writeFields = eligibility.edit_recovery_write_fields;
+        };
+        const grid = frm.fields_dict?.pieces?.grid;
+        if (grid?.df?.options !== "Door Cutting Order Detail" || currentState(frm)) throw forbidden();
+
+        const app = root.EditRecovery;
+        const originalRows = [...frm.doc.pieces];
+        const rowsByName = new Map(originalRows.map(row => [row.name, row]));
+        const retainedNames = new Set(patch.pieces.map(item => item.existing_name));
+        const removedRows = originalRows.filter(row => !retainedNames.has(row.name));
+        const addsRows = patch.pieces.some(item => !item.existing_name);
+        const structuralChange = addsRows || removedRows.length
+            || originalRows.some((row, index) => row.name !== patch.pieces[index]?.existing_name);
+        const tableWritable = () => writeFields?.header?.includes("pieces") && frappe.perm?.get_field_display_status?.(
+            { ...grid.df, hidden: 0 }, frm.doc, grid.perm || frm.perm
+        ) === "Write";
+        const checkFields = (hydrated = false) => {
+            if (structuralChange && !tableWritable()) throw forbidden();
+            for (const [field, value] of Object.entries(patch.headers)) {
+                if (!app.valuesMatch(value, rollback.docValues[field]) && !writableRecoveryField(frm, frm.doc, field, writeFields)) {
+                    throw forbidden();
+                }
+            }
+            for (const [index, item] of patch.pieces.entries()) {
+                const row = hydrated ? frm.doc.pieces[index] : rowsByName.get(item.existing_name);
+                const baseline = rollback.rowValues.get(item.existing_name) || {};
+                const prospective = row || { doctype: grid.df.options, parent: frm.doc.name, docstatus: 0, __islocal: 1 };
+                for (const [field, value] of Object.entries(item.values)) {
+                    if (!app.valuesMatch(value, baseline[field]) && !writableRecoveryField(frm, prospective, field, writeFields, grid)) {
+                        throw forbidden();
+                    }
+                }
+            }
+        };
+        if ((structuralChange && !tableWritable())
+            || (addsRows && (grid.cannot_add_rows || grid.df.cannot_add_rows || !frm.add_child))
+            || (removedRows.length && (grid.cannot_delete_rows || grid.df.cannot_delete_rows || !frappe.model?.clear_doc))
+            || ((addsRows || removedRows.length) && !frm.script_manager?.trigger)) throw forbidden();
+
+        const rollback = captureEditRestoreSnapshot(frm);
+        rollback.docValues = Object.fromEntries(rollback.headers.map(({ fieldname, value }) => [fieldname, value]));
+        rollback.rowValues = new Map(rollback.rows.map(({ row, values }) => [row.name, Object.fromEntries(values)]));
+        const state = createState(frm, { record: selected });
+        if (!state?.session.beginRestore()) throw forbidden();
+        const addedRows = [];
+        const restoreOwnership = { doc: frm.doc, isCurrent: guards.rollbackCurrent };
+        editRestoreInProgress.set(frm, restoreOwnership);
+        try {
+            checkFields();
+            for (const row of removedRows) {
+                await frm.script_manager.trigger("before_pieces_remove", row.doctype, row.name);
+                checkCurrent();
+            }
+            await checkServer();
+            // Check the exact displayed checkpoint once more before touching the model.
+            await app.readSelected(repository(), { ...recoveryIdentity(selected.draft_id), target_name: frm.doc.name }, selected);
+            checkCurrent();
+            checkFields();
+
+            for (const row of removedRows) frappe.model.clear_doc(row.doctype, row.name);
+            const restoredRows = [];
+            for (const item of patch.pieces) {
+                let row = rowsByName.get(item.existing_name);
+                if (!row) {
+                    row = frm.add_child("pieces");
+                    if (!row?.name || !frm.doc.pieces.includes(row)) throw forbidden();
+                    row.__unedited = true;
+                    addedRows.push(row);
+                    state.pieceKeys.set(row, item.piece_key);
+                    await frm.script_manager.trigger("pieces_add", row.doctype, row.name);
+                    checkCurrent();
+                } else {
+                    const canonicalRow = guards.serverRows.get(row.name);
+                    if (canonicalRow && Object.hasOwn(canonicalRow, "special_shape_drawing_json")) {
+                        row.special_shape_drawing_json = canonicalRow.special_shape_drawing_json;
+                    }
+                }
+                for (const [field, value] of Object.entries(item.values)) {
+                    if (!app.valuesMatch(value, row[field])) row[field] = cloneHydrationValue(value);
+                }
+                restoredRows.push(row);
+            }
+            frm.doc.pieces.splice(0, frm.doc.pieces.length, ...restoredRows);
+            restoredRows.forEach((row, index) => { row.idx = index + 1; });
+            for (const [field, value] of Object.entries(patch.headers)) {
+                if (!app.valuesMatch(value, frm.doc[field])) frm.doc[field] = cloneHydrationValue(value);
+            }
+            for (const row of removedRows) {
+                await frm.script_manager.trigger("pieces_remove", row.doctype, row.name);
+                checkCurrent();
+            }
+            frm.refresh_fields?.(Object.keys(patch.headers));
+            frm.refresh_field?.("pieces");
+            await rebuildDerivedUi(frm);
+            checkCurrent();
+            if (!app.inputsMatch(frm.doc, patch)) throw new Error("Recovered order inputs changed during hydration");
+            await checkServer();
+            await app.readSelected(repository(), { ...recoveryIdentity(selected.draft_id), target_name: frm.doc.name }, selected);
+            checkCurrent();
+            checkFields(true);
+            state.session.completeRestore();
+            frm.dirty();
+            window.AlmdinaOrderMutationImpactPolicy?.recordRestoredInputs?.(frm, {
+                structuralChange: Boolean(structuralChange),
+                headerFields: Object.keys(patch.headers).filter(field =>
+                    !app.valuesMatch(patch.headers[field], rollback.docValues[field], field)),
+                pieceChanges: patch.pieces.map((item, index) => ({
+                    row: restoredRows[index],
+                    fieldnames: Object.keys(item.values).filter(field =>
+                        !app.valuesMatch(item.values[field], rollback.rowValues.get(item.existing_name)?.[field], field)),
+                })),
+            });
+            state.session.markDirty("DCO");
+            scheduleFlush(frm, state);
+            return true;
+        } catch (error) {
+            if (guards.rollbackCurrent()) {
+                restoreEditRestoreSnapshot(frm, rollback, addedRows, guards.rollbackCurrent);
+                if (states.get(frm) === state) {
+                    states.delete(frm);
+                    if (state.statusElement) state.statusElement.remove();
+                    restoreSaveObserver(frm);
+                    state.session.dispose();
+                }
+            }
+            throw error;
+        } finally {
+            if (editRestoreInProgress.get(frm) === restoreOwnership) editRestoreInProgress.delete(frm);
+        }
+    }
+
+    function showEditRecoveryDialog(frm, records, initialization, eligibility, official) {
+        const app = root.EditRecovery;
+        const identity = initialization.identity;
+        const summaries = [];
+        const accepted = new Map();
+        records.forEach((record) => {
+            try {
+                const dco = permittedDraftInput(app.validateRecord(
+                    record,
+                    { ...identity, draft_id: record.draft_id },
+                    record.expected_server_modified
+                ), eligibility, identity.target_name);
+                const summary = Object.freeze({
+                    draft_id: String(record.draft_id),
+                    captured_at: String(record.captured_at),
+                    customer: String(dco.customer || "").trim(),
+                    piece_count: dco.pieces.length,
+                    versionConflict: String(record.expected_server_modified || "")
+                        !== official.modified || official.modified !== frm.doc.modified,
+                });
+                summaries.push(summary);
+                accepted.set(summary.draft_id, record);
+            } catch (error) {
+                console.debug("Ignoring invalid DCO edit recovery record", error && error.code);
+            }
+        });
+        if (!summaries.length) {
+            editInitializations.delete(frm);
+            return null;
+        }
+        const dialog = new frappe.ui.Dialog({
+            title: translate("Restore order edits"),
+            static: true,
+            fields: [{ fieldtype: "HTML", fieldname: "edit_recovery_drafts", options: editDiscoveryHtml(frm, summaries, official) }],
+        });
+        dialogs.set(frm, dialog);
+        dialog.onhide = () => {
+            if (dialogs.get(frm) !== dialog || editInitializations.get(frm) !== initialization) return;
+            dialogs.delete(frm);
+            if (initialization.isCurrent()) editDismissed.set(frm, initialization.isCurrent);
+        };
+        dialog.show();
+        const wrapper = dialog.$wrapper && typeof dialog.$wrapper.get === "function"
+            ? dialog.$wrapper.get(0)
+            : dialog.$wrapper;
+        if (!wrapper || typeof wrapper.addEventListener !== "function") return dialog;
+        const ownsDiscovery = () => Boolean(
+            editInitializations.get(frm) === initialization
+            && dialogs.get(frm) === dialog
+            && initialization.isCurrent()
+        );
+        let actionInFlight = false;
+        const buttons = () => typeof wrapper.querySelectorAll === "function"
+            ? [...wrapper.querySelectorAll("[data-edit-recovery-action]")]
+            : [];
+        const reviewed = new Set();
+        const lockButtons = (locked) => buttons().forEach((button) => {
+            const card = button.closest("[data-draft-id]");
+            button.disabled = locked || (button.dataset.editRecoveryAction === "continue"
+                && (reviewed.has(card?.dataset.draftId) || !cleanLoadedDocument(frm)));
+        });
+        wrapper.addEventListener("click", async (event) => {
+            const button = event.target.closest("[data-edit-recovery-action]");
+            if (!button || button.disabled || actionInFlight || !ownsDiscovery()) return;
+            const action = button.dataset.editRecoveryAction;
+            if (action === "dismiss") {
+                dismissEditRecoveryDialog(frm, initialization);
+                return;
+            }
+            const card = button.closest("[data-draft-id]");
+            const selected = card && accepted.get(card.dataset.draftId);
+            if (!selected) return;
+            const scopedIdentity = { ...identity, draft_id: selected.draft_id };
+            if (action === "copy") {
+                actionInFlight = true;
+                lockButtons(true);
+                try {
+                    const local = await app.readSelected(repository(), scopedIdentity, selected);
+                    const fresh = await root.EditRecoveryApi.readEditContext(identity.target_name);
+                    if (!ownsDiscovery() || !fresh.edit_recovery_eligible) return;
+                    const contents = JSON.stringify(permittedDraftInput(
+                        app.validateRecord(local, scopedIdentity, local.expected_server_modified),
+                        fresh, identity.target_name
+                    ), null, 2);
+                    await copyEditDraft(card, contents, ownsDiscovery);
+                } catch (error) {
+                    if (ownsDiscovery()) showRecoveryError(translate("Could not copy the local draft data."));
+                } finally {
+                    actionInFlight = false;
+                    if (ownsDiscovery()) lockButtons(false);
+                }
+                return;
+            }
+            actionInFlight = true;
+            lockButtons(true);
+            if (action === "continue") {
+                let started = false;
+                const guard = ownsDiscovery;
+                const token = initialization.documentToken;
+                const coordinator = window.AlmdinaDcoEditSessionCoordinator;
+                let restoreGeneration = initialization.activeOrderSession
+                    ? Number(initialization.sessionGeneration)
+                    : null;
+                const capability = () => editRecoveryPermission(frm);
+                const isSessionCurrent = () => {
+                    return restoreGeneration !== null
+                        && coordinator
+                        && typeof coordinator.isSessionCurrent === "function"
+                        && coordinator.isSessionCurrent(frm, {
+                            kind: "order",
+                            document: token,
+                            sessionGeneration: restoreGeneration,
+                        });
+                };
+                let freshContext;
+                let freshDoc;
+                const isSessionGenerationCurrent = () => {
+                    if (!coordinator || typeof coordinator.snapshot !== "function") return false;
+                    const snapshot = coordinator.snapshot(frm);
+                    return Number(snapshot.sessionGeneration) === Number(
+                        restoreGeneration === null ? initialization.sessionGeneration : restoreGeneration,
+                    )
+                        && snapshot.phase === (restoreGeneration === null ? "idle" : "editing")
+                        && snapshot.activeKind === (restoreGeneration === null ? null : "order");
+                };
+                const operation = root.EditRecovery.restore(selected, {
+                    repository: repository(),
+                    identity: scopedIdentity,
+                    modified: String(frm.doc.modified || ""),
+                    currentModified: () => String(frm.doc.modified || ""),
+                    doc: frm.doc,
+                    isCurrent: guard,
+                    isClean: () => cleanLoadedDocument(frm),
+                    isSessionGenerationCurrent,
+                    fetchServerDocument: async () => {
+                        freshContext = await root.EditRecoveryApi.readEditContext(identity.target_name);
+                        if (freshContext.edit_recovery_pre_dispatch !== true) {
+                            throw new app.EditRecoveryError("production_locked", "The order left pre-dispatch Draft");
+                        }
+                        if (!guard() || !freshContext.edit_recovery_eligible) {
+                            throw new app.EditRecoveryError("permission_denied", "Edit recovery denied");
+                        }
+                        freshDoc = await root.EditRecoveryApi.readOrder(identity.target_name);
+                        if (freshDoc.modified !== freshContext.modified) throw new Error("Server order changed during verification");
+                        return freshDoc;
+                    },
+                    projectConflict: dco => permittedDraftInput(dco, freshContext, identity.target_name),
+                    canEdit: capability,
+                    reuseSession: () => Boolean(
+                        initialization.activeOrderSession
+                        && isSessionGenerationCurrent()
+                        && isSessionCurrent()
+                    ),
+                    canStart: () => Boolean(
+                        coordinator
+                        && typeof coordinator.canStart === "function"
+                        && coordinator.canStart(frm, "order")
+                    ),
+                    startEdit: async () => {
+                        if (initialization.activeOrderSession) return isSessionCurrent();
+                        const result = await coordinator.start(frm, "order");
+                        if (result !== true) return false;
+                        const snapshot = coordinator.snapshot(frm);
+                        if (!snapshot
+                            || snapshot.phase !== "editing"
+                            || snapshot.activeKind !== "order"
+                            || Number(snapshot.sessionGeneration) !== Number(initialization.sessionGeneration) + 1) return false;
+                        // Bind once, immediately after this restore successfully starts its session.
+                        restoreGeneration = Number(snapshot.sessionGeneration);
+                        started = true;
+                        return isSessionCurrent();
+                    },
+                    isSessionCurrent,
+                    apply: (patch, exactRecord) => {
+                        if (!guard() || !isSessionCurrent() || !capability()) {
+                            throw new Error("DCO edit permission or form ownership changed before restore");
+                        }
+                        const active = currentState(frm) || null;
+                        if (active && active.session.snapshot().mode !== "EDIT") {
+                            throw new Error("The active recovery session does not own this DCO edit");
+                        }
+                        return applyEditProjection(frm, exactRecord, patch, {
+                            isCurrent: guard,
+                            rollbackCurrent: initialization.isCurrent,
+                            isSessionCurrent,
+                            writeFields: freshContext.edit_recovery_write_fields,
+                            serverRows: new Map((freshDoc.pieces || []).map(row => [row.name, row])),
+                        });
+                    },
+                });
+                Promise.resolve(operation)
+                    .then((result) => {
+                        if (!ownsDiscovery()) return;
+                        dismissEditRecoveryDialog(frm, initialization);
+                        frappe.show_alert({
+                            message: translate("The draft was restored to edit mode. Press Save to persist it officially."),
+                            indicator: "blue",
+                        }, 6);
+                        return result;
+                    })
+                    .catch(async (error) => {
+                        if (started && initialization.isCurrent() && isSessionCurrent()) {
+                            try {
+                                await coordinator.cancel(frm, "order", { rollbackStart: true });
+                            } catch (cancelError) { /* recovery draft remains */ }
+                        }
+                        if (!ownsDiscovery()) return;
+                        actionInFlight = false;
+                        lockButtons(false);
+                        if (error?.code === "version_conflict" && error.details) {
+                            reviewed.add(selected.draft_id);
+                            renderEditConflict(card, error.details);
+                        }
+                        const message = error && error.code === "dirty_document"
+                            ? translate("Save or cancel the current form changes before restoring the draft.")
+                            : (error && error.code === "version_conflict"
+                                ? translate("The server order changed. The local draft was retained and was not applied.")
+                                : translateEditRecoveryError(error));
+                        showRecoveryError(message);
+                    });
+                return;
+            }
+            if (action === "delete") {
+                const discard = async () => {
+                    if (!ownsDiscovery()) return;
+                    let result;
+                    try {
+                        result = await repository().delete(
+                            { ...identity, draft_id: selected.draft_id },
+                            selected.recovery_revision,
+                            selected.official_save_attempted_at
+                        );
+                    } catch (error) {
+                        if (!ownsDiscovery()) return;
+                        actionInFlight = false;
+                        lockButtons(false);
+                        showRecoveryError(translate("Could not confirm local draft deletion. The draft was retained for later verification."));
+                        return;
+                    }
+                    if (!ownsDiscovery()) return;
+                    if (!result || result.ok !== true) {
+                        actionInFlight = false;
+                        lockButtons(false);
+                        showRecoveryError(translate("The local draft changed or could not be deleted. It was retained for later verification."));
+                        return;
+                    }
+                    accepted.delete(selected.draft_id);
+                    card.remove();
+                    if (!accepted.size) {
+                        initialization.available = false;
+                        frm.remove_custom_button?.(translate("Restore order edits"));
+                        dismissEditRecoveryDialog(frm, initialization);
+                    }
+                    else {
+                        actionInFlight = false;
+                        lockButtons(false);
+                    }
+                };
+                if (typeof frappe.confirm === "function") {
+                    frappe.confirm(translate("Delete this local edit draft permanently?"), discard, () => {
+                        if (!ownsDiscovery()) return;
+                        actionInFlight = false;
+                        lockButtons(false);
+                    });
+                } else {
+                    actionInFlight = false;
+                    lockButtons(false);
+                }
+            }
+        });
+        return dialog;
+    }
+
+    function initializeEditForm(frm, reopen = false) {
+        if (!frm?.doc || isNew(frm) || !root.EditRecovery || !root.EditRecoveryApi || editRestoreOwnsDocument(frm)) {
+            return Promise.resolve(null);
+        }
+        const active = editInitializations.get(frm);
+        if (active?.isCurrent() && (dialogs.has(frm) || (!reopen && active.loadedModified === frm.doc.modified))) {
+            offerEditRecoveryButton(frm, active);
+            return active.promise;
+        }
+        const context = documentContext();
+        const coordinator = window.AlmdinaDcoEditSessionCoordinator;
+        const documentToken = context?.capture(frm);
+        if (!documentToken || !coordinator) return Promise.resolve(null);
+        const identity = { ...recoveryIdentity("discovery"), target_name: frm.doc.name };
+        const visit = documentTokenGuard(frm, documentToken);
+        const isCurrent = () => visit() && siteIdentity() === identity.site && userIdentity() === identity.user;
+        if (!isCurrent() || !identity.target_name || !identity.site || !identity.user) return Promise.resolve(null);
+        const initialization = {
+            documentToken, isCurrent, identity, available: false, promise: null,
+            loadedModified: frm.doc.modified,
+        };
+        context.registerCleanup(frm, `${DISCOVERY_CLEANUP_EFFECT}-edit`, () => {
+            if (editInitializations.get(frm) !== initialization) return;
+            dismissEditRecoveryDialog(frm, initialization, false);
+            editInitializations.delete(frm);
+        });
+        editInitializations.set(frm, initialization);
+        if (reopen) frm.remove_custom_button?.(translate("Restore order edits"));
+        initialization.promise = (async () => {
+            try {
+                const result = await root.EditRecovery.discover(repository(), identity);
+                if (!isCurrent() || editInitializations.get(frm) !== initialization) return null;
+                if (!result?.ok) {
+                    renderCheckpointStatus(frm, null, { state: "ERROR" });
+                    return null;
+                }
+                const records = result.value.records.filter(record => record.dirty_scope === "DCO");
+                if (!records.length) return null;
+                const eligibility = await root.EditRecoveryApi.readEditContext(identity.target_name);
+                if (!isCurrent() || editInitializations.get(frm) !== initialization) return null;
+                if (!eligibility.edit_recovery_pre_dispatch) {
+                    frappe.show_alert?.({
+                        message: translate("A local edit draft is retained, but it cannot be restored after production starts. Use Return to draft with the required permission."),
+                        indicator: "orange",
+                    }, 8);
+                }
+                if (!eligibility.edit_recovery_eligible) return null;
+                const official = await root.EditRecoveryApi.readOrder(identity.target_name);
+                if (!isCurrent() || editInitializations.get(frm) !== initialization
+                    || eligibility.modified !== official.modified) return null;
+                initialization.available = true;
+                offerEditRecoveryButton(frm, initialization);
+                const snapshot = coordinator.snapshot(frm);
+                const mayOpen = !currentState(frm) && cleanLoadedDocument(frm)
+                    && (snapshot.phase === "idle" || (snapshot.phase === "editing" && snapshot.activeKind === "order"));
+                if (!mayOpen) {
+                    if (reopen) showRecoveryError(translate("Save or cancel the current form changes before restoring the draft."));
+                    return null;
+                }
+                if (!reopen && editDismissed.get(frm)?.()) return null;
+                initialization.sessionGeneration = snapshot.sessionGeneration;
+                initialization.activeOrderSession = snapshot.activeKind === "order";
+                return showEditRecoveryDialog(frm, records, initialization, eligibility, official);
+            } catch (error) {
+                console.debug("DCO EDIT recovery discovery failed safely", error);
+                return null;
+            }
+        })();
+        return initialization.promise;
+    }
+
+    function offerEditRecoveryButton(frm, initialization) {
+        if (!initialization.available || !initialization.isCurrent() || !frm.add_custom_button
+            || !editRecoveryPermission(frm)) return;
+        const label = translate("Restore order edits");
+        frm.remove_custom_button?.(label);
+        frm.add_custom_button(label, () => initializeEditForm(frm, true));
+    }
+
+
     function flushState(frm, state = currentState(frm)) {
+        if (editRestoreOwnsDocument(frm)) return Promise.resolve({ ok: true, value: null });
         if (!state) return Promise.resolve({ ok: true, value: null });
         return state.session.flush()
             .catch((error) => ({
@@ -1120,6 +1986,7 @@
     }
 
     function markDirty(frm, dirtyScope = "DCO") {
+        if (editRestoreOwnsDocument(frm)) return false;
         if (!isEligible(frm, dirtyScope)) return false;
         let state = currentState(frm);
         if (!state && isNew(frm)) {
@@ -1416,6 +2283,19 @@
             };
             let result;
             try {
+                if (state?.mode === "EDIT" && (!args[0] || args[0] === "Save")) {
+                    const callback = args[1];
+                    args[1] = function onObservedEditSave(response) {
+                        const attempt = operation.editAttempt;
+                        if (attempt && response?.exc) operation.editServerError = true;
+                        if (attempt && !response?.exc) {
+                            operation.editAcknowledgment = response?.docs?.find?.(doc =>
+                                doc.doctype === "Door Cutting Order" && doc.name === attempt.name
+                                && doc.modified && doc.modified !== attempt.modified && !doc.__islocal);
+                        }
+                        return callback?.apply(this, arguments);
+                    };
+                }
                 result = original.apply(this, args);
             } catch (error) {
                 return Promise.resolve(handleOfficialSaveFailure(operation, error))
@@ -1424,10 +2304,12 @@
             }
             return Promise.resolve(result).then(
                 async (value) => {
-                    await handleOfficialSaveSuccess(frm, operation);
+                    if (operation.editAttempt) await finishEditSave(frm, operation);
+                    else await handleOfficialSaveSuccess(frm, operation);
                     return value;
                 },
                 async (error) => {
+                    if (operation.editAttempt) reportUnconfirmedEditSave(operation);
                     await handleOfficialSaveFailure(operation, error);
                     throw error;
                 }
@@ -1437,6 +2319,94 @@
         observedSaves.set(frm, entry);
         frm.save = observed;
         return true;
+    }
+
+    async function prepareEditSave(frm, state, operation, isCurrent) {
+        if (!operation || !root.EditRecovery || !isEditSessionActive(frm)) return;
+        if (!isCurrent()) abortInactiveSave();
+        const snapshot = state.session.snapshot();
+        if (snapshot.dirty_scope && snapshot.dirty_scope !== "DCO") return;
+        if (frm.doc.modified !== snapshot.expected_server_modified) {
+            frappe.validated = false;
+            showRecoveryError(translate("The server order changed. The local draft was retained and was not applied."));
+            return;
+        }
+        state.session.markDirty("DCO");
+        const flushed = await flushState(frm, state);
+        if (!isCurrent()) abortInactiveSave();
+        if (state.externalRevisionConflict) {
+            frappe.validated = false;
+            showRecoveryError(translate("A newer copy of this draft exists in another tab. Reopen the order before saving."));
+            return;
+        }
+        const record = flushed?.ok && flushed.value;
+        const current = state.session.snapshot();
+        let patch = null;
+        try {
+            if (record?.recovery_revision === current.recovery_revision) {
+                patch = root.EditRecovery.buildAllowlistedPatch(frm.doc, record.payload.dco);
+                if (!root.EditRecovery.inputsMatch(frm.doc, patch)) patch = null;
+            }
+        } catch (error) {
+            // Native Save remains available when local payload proof is unavailable.
+            console.debug("DCO EDIT Save has no exact local checkpoint proof", error);
+        }
+        operation.editAttempt = {
+            name: frm.doc.name,
+            modified: snapshot.expected_server_modified,
+            internal: Boolean(frm.__almdina_preserve_edit_session_after_save),
+            isCurrent,
+            revision: current.recovery_revision,
+            record: record && record.recovery_revision === current.recovery_revision ? record : null,
+            patch,
+        };
+    }
+
+    async function finishEditSave(frm, operation) {
+        const { state, editAttempt: attempt, editAcknowledgment: saved } = operation;
+        const session = state.session;
+        const current = () => attempt.isCurrent() && states.get(frm) === state
+            && session.snapshot().recovery_revision === attempt.revision
+            && !state.externalRevisionConflict;
+        if (!saved) {
+            reportUnconfirmedEditSave(operation);
+            return;
+        }
+        const matches = Boolean(attempt.patch && root.EditRecovery.inputsMatch(saved, attempt.patch, { saved: true }));
+        if (attempt.internal) {
+            // Only request-bound acknowledgement is authority to advance this token.
+            // A newer local revision belongs to its own payload and is retained.
+            if (current() && frm.doc.modified === saved.modified && !frm.is_dirty?.()
+                && matches) {
+                session.advanceExpectedServerModified(saved.modified);
+                await flushState(frm, state);
+            }
+            return;
+        }
+        if (session.snapshot().recovery_revision > attempt.revision) return;
+        if (!matches) {
+            if (current() && !frm.is_dirty?.()) releaseEditState(frm, state);
+            return;
+        }
+        const result = await repository().delete(
+            { ...session.identity(), target_name: attempt.name },
+            attempt.record.recovery_revision,
+            attempt.record.official_save_attempted_at
+        );
+        if (current() && !frm.is_dirty?.()) releaseEditState(frm, state);
+        if (!result?.ok) console.debug("Confirmed EDIT checkpoint was retained", result?.error);
+    }
+
+    function reportUnconfirmedEditSave(operation) {
+        if (operation.editServerError || !operation.editAttempt.isCurrent() || operation.recoveryFeedbackShown) return;
+        operation.recoveryFeedbackShown = true;
+        const protectedLocally = allCurrentInputsSavedLocally(operation.state);
+        frappe.show_alert?.({
+            message: protectedLocally
+                ? translate("Official save could not be confirmed. The latest changes are saved locally.")
+                : translate("Official save could not be confirmed. Keep the order open because local protection is incomplete."),
+            indicator: protectedLocally ? "orange" : "red",
+        });
     }
 
     function restoreSaveObserver(frm) {
@@ -1502,6 +2472,13 @@
     }
 
     async function beforeSave(frm) {
+        const hydration = editRestoreInProgress.get(frm);
+        if (hydration?.doc === frm.doc) {
+            if (!hydration.isCurrent()) abortInactiveSave();
+            frappe.validated = false;
+            frappe.show_alert?.({ message: translate("Wait for local recovery to finish before saving."), indicator: "orange" });
+            return;
+        }
         let state = currentState(frm);
         if (!state && isNew(frm) && !initializations.has(frm)) initializeNewForm(frm);
         const initialization = !state && isNew(frm) ? initializations.get(frm) : null;
@@ -1537,7 +2514,7 @@
             saveOperation.attemptedRevision = null;
             saveOperation.nativeInsertAllowed = false;
         }
-        if (!state.saveWasNew) return;
+        if (!state.saveWasNew) return prepareEditSave(frm, state, saveOperation, isCurrent);
 
         if (state.session.snapshot().recovery_revision === 0) {
             state.session.markDirty("DCO");
@@ -1657,20 +2634,21 @@
             }
             return;
         }
-        if (state.mode !== "EDIT") return;
-        const modified = String(frm.doc && frm.doc.modified || "").trim();
-        if (!modified) return;
-        // Both ordinary acknowledged Save and the characterized internal pre-plan
-        // checkpoint may advance only expected_server_modified. The immutable
-        // session-origin token remains owned by CheckpointSession.
-        if (state.session.advanceExpectedServerModified(modified)) {
-            scheduleFlush(frm, state);
-        }
     }
 
     const orderHandlers = {
-        onload(frm) { return isNew(frm) ? initializeNewForm(frm) : ensureState(frm); },
-        refresh(frm) { return isNew(frm) ? initializeNewForm(frm) : ensureState(frm); },
+        onload(frm) {
+            if (isNew(frm)) return initializeNewForm(frm);
+            if (!root.EditRecovery) return ensureState(frm);
+        },
+        onload_post_render(frm) {
+            if (!isNew(frm)) initializeEditForm(frm);
+        },
+        refresh(frm) {
+            if (isNew(frm)) return initializeNewForm(frm);
+            if (!root.EditRecovery) return ensureState(frm);
+            if (!frm.cscript?.is_onload) initializeEditForm(frm);
+        },
         almdina_edit_session_changed(frm) {
             ensureWorkspaceSubscriptions(frm);
             captureDirtyWorkspace(frm);
@@ -1686,6 +2664,7 @@
     const pieceHandlers = {
         pieces_add: (frm) => markDirty(frm, "DCO"),
         pieces_remove: (frm) => markDirty(frm, "DCO"),
+        pieces_move: (frm) => markDirty(frm, "DCO"),
     };
     root.Projection.PIECE_FIELDS.forEach((fieldname) => {
         pieceHandlers[fieldname] = (frm) => markDirty(frm, "DCO");
@@ -1695,6 +2674,14 @@
     if (typeof window.addEventListener === "function") {
         window.addEventListener("almdina:plan-workspace-updated", (event) => workspaceChanged(event, "PLAN"));
         window.addEventListener("almdina:cost-workspace-updated", (event) => workspaceChanged(event, "COST"));
+        window.addEventListener("almdina:permissions-updated", () => {
+            const frm = window.cur_frm;
+            if (!frm || frm.doctype !== "Door Cutting Order" || isNew(frm)) return;
+            if (!editRecoveryPermission(frm)) {
+                dismissEditRecoveryDialog(frm, null, false);
+                frm.remove_custom_button?.(translate("Restore order edits"));
+            }
+        });
         window.addEventListener("pagehide", () => { flushState(window.cur_frm); });
     }
     if (typeof document !== "undefined" && document.addEventListener) {
@@ -1707,6 +2694,9 @@
         ensureState,
         initializeNewForm,
         continueDraft,
+        initializeEditForm,
+        beforeEditCancel,
+        isHydratingEdit,
         markDirty,
         shouldPaintRecoveryStatus,
         flush: flushState,

@@ -112,6 +112,13 @@ persisted `saved_revision` fences, which are replaced only when a new pending ma
 is durably returned. The retained timestamp is cleanup evidence only; pending-state
 failure ownership begins only after this operation durably creates its own marker.
 
+ALMADINA-131 uses the same checkpoint and DocumentContext for saved orders. The
+edit-session coordinator opens the existing Order editor. A fresh lifecycle read
+authorizes only pre-dispatch Draft restore. Exact local revision and hash checks
+fence hydration. The native Save callback binds a confirmed server version to the
+source visit and its checkpoint. Native optimistic concurrency owns official
+writes. See [the EDIT recovery contract](../../../../docs/reference/17_DCO_LOCAL_RECOVERY_INFRASTRUCTURE.md#8-edit-dco-recovery).
+
 ### Special-shape manufacturing boundary
 
 The editable drawing and the manufacturing payload have deliberately different

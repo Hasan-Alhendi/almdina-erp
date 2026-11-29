@@ -457,19 +457,27 @@
             : null;
         if (button && button.prop) button.prop("disabled", true);
 
-        return frappe.call({
+        const context = window.AlmdinaDocumentContext;
+        const token = context?.capture(frm);
+        const expectedModified = frm.doc.modified;
+        return Promise.resolve(frappe.call({
             method: EDGE_PROFILE_SAVE_METHOD,
             args: {
                 order_name: frm.doc.name,
                 piece_name: row.name,
                 side,
                 edge_type: nextType,
+                expected_modified: expectedModified,
             },
             freeze: true,
             freeze_message: __("Saving edge profile..."),
-        }).then(response => {
+        })).then(response => {
             const message = (response && response.message) || {};
+            if (context && !context.isCurrent(frm, token)) return message;
             applySavedPiece(row, message.piece || {});
+            if (frm.doc.modified === expectedModified && message.order_name === frm.doc.name) {
+                window.AlmdinaWorkspaceSyncCoordinator?.syncDocumentModified(frm, message.order_modified);
+            }
             if (dialog) dialog.hide();
             schedule(frm);
             frappe.show_alert({

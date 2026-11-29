@@ -8,8 +8,8 @@ from frappe import _
 from almdina_erp.almdina_erp.domain.orders.editability import (
     DRAFT_LIKE_STATUSES,
     LOCKED_ORDER_STATUSES,
-    can_edit_order,
     can_recalculate_drawing_system_plan,
+    is_pre_dispatch_draft,
     is_draft_like as domain_is_draft_like,
     is_drawing_stage,
     is_locked_status as domain_is_locked_status,
@@ -88,6 +88,7 @@ def user_can_edit_order(
     user: str | None = None,
     *,
     revision_state: str | None = None,
+    current_production_stage: str | None = None,
 ) -> bool:
     """In-place edits are allowed only while the order is still a Draft.
 
@@ -98,12 +99,19 @@ def user_can_edit_order(
     del user
     if str(revision_state or "Current") == "Superseded":
         return False
-    return can_edit_order(status)
+    return is_pre_dispatch_draft(
+        status=status,
+        current_production_stage=current_production_stage,
+    )
 
 
 def assert_order_editable(order: Any) -> None:
     status = order_status(order)
-    if user_can_edit_order(status, revision_state=_revision_state(order)):
+    if user_can_edit_order(
+        status,
+        revision_state=_revision_state(order),
+        current_production_stage=_value(order, "current_production_stage"),
+    ):
         return
     frappe.throw(
         _(
@@ -118,7 +126,11 @@ def enforce_order_immutability_on_save(order: Any, old: Any) -> None:
     if not old:
         return
 
-    if user_can_edit_order(order_status(old), revision_state=_revision_state(old)):
+    if user_can_edit_order(
+        order_status(old),
+        revision_state=_revision_state(old),
+        current_production_stage=_value(old, "current_production_stage"),
+    ):
         return
 
     if order.flags.get("force_cutting_plan_recalculation") and user_can_recalculate_drawing_system_plan(order):

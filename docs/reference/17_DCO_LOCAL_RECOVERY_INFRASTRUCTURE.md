@@ -11,8 +11,9 @@
 ALMADINA-128 adds browser-local checkpoint infrastructure for Door Cutting Order.
 Its ALMADINA-129 consumer now adds bounded NEW discovery/hydration and first-insert
 reconciliation as specified by
-[18 — NEW DCO Recovery](18_DCO_NEW_RECOVERY.md). It still does not add EDIT
-recovery, remote recovery, or cross-device synchronization. A local
+[18 — NEW DCO Recovery](18_DCO_NEW_RECOVERY.md). ALMADINA-131 adds
+[local EDIT recovery](#8-edit-dco-recovery). Remote recovery and
+cross-device synchronization remain future work. A local
 checkpoint is temporary recovery state; it is not an official DCO Save and is not
 a new business source of truth.
 
@@ -118,8 +119,8 @@ The current integration checkpoints:
 
 Plan and Cost capture reads those existing stores and persists only their current
 editable draft fields plus a normalized baseline-settings hash. It does not load,
-restore, or reconcile a workspace. Special Shape projection and asset repositories
-are seams only in this story; the standalone workspace runtime is unchanged.
+restore, or reconcile a workspace. The standalone Special Shape workspace does
+not read the DCO local store. Its projection and asset repository remain seams.
 
 Unsaved piece identities use recovery-local UUIDs held outside the DocType. Existing
 EDIT child rows retain their permanent child names. NEW `draft_id` and
@@ -131,13 +132,12 @@ The recovery-only status contract is:
 
 `READY_CLEAN -> DIRTY -> LOCAL_SAVING -> LOCAL_SAVED`
 
-ALMADINA-129 activates the NEW-only extensions `RESTORING`, `OFFICIAL_SAVING`,
-`PENDING_RECONCILIATION`, and `COMPLETED`. While `RESTORING`, user-mutation
-checkpoint effects are suppressed; it is not a second form lifecycle.
+NEW and EDIT both use `RESTORING`, during which mutation checkpoint effects
+are suppressed. The first-insert states `OFFICIAL_SAVING`,
+`PENDING_RECONCILIATION` and `COMPLETED` belong to NEW.
 
 Failure transitions to `ERROR` without throwing into Frappe editing or Save.
-ALMADINA-128 itself did not enter `RESTORING`; only the explicit ALMADINA-129 NEW
-continuation action may enter it.
+Only an explicit NEW continuation or EDIT restore may enter `RESTORING`.
 Document navigation disposes the session through `AlmdinaDocumentContext` cleanup.
 
 Every accepted mutation increments the recovery revision. Multiple mutations in
@@ -161,14 +161,14 @@ affect correctness or DCO availability.
 For EDIT, the session captures the current server `modified` into both tokens:
 
 - `session_origin_modified` is immutable for the lifetime of the session;
-- `expected_server_modified` advances only after an acknowledged DCO Save exposes
-  a new `frm.doc.modified`.
+- `expected_server_modified` advances after the internal pre-plan Save when the
+  response positively acknowledges the captured inputs and returns the new
+  version for the same document.
 
 This includes the existing internal pre-plan checkpoint. That checkpoint remains a
 real, explicit canonical Save initiated by the current Plan/Edit Session path; local
-recovery neither calls it nor creates a cadence around it. The presentation adapter
-only observes its acknowledged `after_save` result and records the advanced expected
-token.
+recovery observes the response bound to that request. A standalone `after_save`
+hook or a resolved Promise cannot advance either token.
 
 For a first insert, ALMADINA-129 flushes the latest checkpoint and marks the local
 record pending before the existing explicit Frappe Save proceeds. A hidden unique
@@ -240,14 +240,61 @@ checkpointing its stable `asset_id` reference.
 
 The following remain explicitly deferred to later stories:
 
-- EDIT restore/conflict UX and external edit resolution;
+- applying or merging conflicting local edits;
 - activation of local assets in Special Shape recovery;
 - invoice, canonical Cutting Plan, lost calculation, and remote recovery behavior;
 - BroadcastChannel/soft-lease multi-tab hints.
 
 Server authorization and optimistic concurrency remain authoritative in every tab.
 
-## 8. ALMADINA-128 target-version certification
+## 8. EDIT DCO recovery
+
+After a saved order renders, the local repository discovers DCO drafts by site,
+authenticated user, DocType, order identity and EDIT mode. Supported legacy
+envelopes are still readable. The native lifecycle context checks current
+document scope and the Draft-before-dispatch rule. A selected Production Path
+does not establish dispatch. Recovery never opens production inputs, even if an
+actor holds `edit_order`.
+
+The user chooses which draft to restore. Opening a draft rechecks its local
+revision and hash, the current server version and authority, and the current
+document and edit-session generations. Restore enters the existing Order edit
+session, preserves existing child identities, and rebuilds row order including
+additions and removals. It writes only current authorized DCO inputs. Metadata
+visibility in a native table does not by itself determine whether an allowlisted,
+custom-owned measurement input is writable. A denied changed field aborts the
+restore and retains the entire checkpoint. Save and capture are held during
+hydration, and existing measurement and freshness owners rebuild the form.
+
+Special Shape Documentation remains owned by its separate workspace. EDIT
+hydration uses the current official drawing reference for existing rows and
+does not replay the cached drawing. A changed workspace drawing advances the
+parent order version under its lock so an already opened native form cannot
+overwrite it. Recovery excludes Plan, Cost, invoice, NC, approval and workflow
+state. Browser-local assets still have no active DCO producer.
+
+A server version conflict offers an allowed-field comparison and an explicit
+copy action. Clipboard export rechecks document authorization and the selected
+local revision. Ignoring or closing discovery retains the draft and keeps a
+reopen button on the current order. Subsequent edits use a new draft identity.
+Delete uses confirmation and the displayed revision and attempt fences. Cancel
+uses the existing edit owner and retains the last local checkpoint.
+
+Explicit Save uses Frappe's native permission and timestamp checks. A matching
+document in the native Save response and matching saved inputs are required
+before compare-and-delete of the acknowledged local revision. Newer or
+unconfirmed records remain available. The existing internal pre-plan Save
+keeps the edit session, acknowledges the version from its own native response,
+and advances the expected token when the acknowledged inputs match the sent
+checkpoint. The original version remains immutable. A missing response preserves
+the draft and original expected token. Reopening compares against official
+state and presents a conflict if the outcome cannot safely be proven.
+
+The pinned Frappe v16 Integration suite `al131_edit` exercises actual Desk
+recovery including offline local capture, ignore, explicit restore, native
+Save and timestamp rejection after an external write.
+
+## 9. ALMADINA-128 target-version certification
 
 The `Frappe v16 Integration` workflow has a manual `al128_desk` suite that reuses
 its isolated MariaDB/Redis services, Bench, and site setup. Dispatch it with the

@@ -13,7 +13,8 @@ NEW recovery is a continuity overlay on the existing Frappe NEW Door Cutting
 Order form. It discovers site/user-scoped local `DCO` projections, requires an
 explicit choice, and returns those inputs to the current form model. It never
 creates an official DCO, canonical Cutting Plan, invoice, or remote recovery
-record. EDIT recovery remains deferred.
+record. See [17 — EDIT DCO recovery](17_DCO_LOCAL_RECOVERY_INFRASTRUCTURE.md#8-edit-dco-recovery)
+for continuity on saved orders.
 
 ## 2. Discovery and identity
 

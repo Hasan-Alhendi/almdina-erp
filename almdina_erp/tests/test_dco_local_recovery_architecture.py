@@ -104,7 +104,10 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             / "infrastructure"
             / "door_cutting_order_recovery_api.js"
         ).read_text(encoding="utf-8")
-        self.assertEqual(api.count("frappe.call("), 1)
+        self.assertEqual(api.count("frappe.call("), 3)
+        self.assertEqual(api.count('type: "GET"'), 2)
+        self.assertIn("get_order_lifecycle_context", api)
+        self.assertIn("frappe.client.get", api)
         self.assertIn("reconcile_new_order_creation", api)
 
     def test_workspace_recovery_observes_the_existing_store_owner(self) -> None:

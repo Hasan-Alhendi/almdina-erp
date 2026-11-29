@@ -110,6 +110,7 @@
 
     function recordImpact(frm, resources, reason, options = {}) {
         if (!frm || frm.doctype !== "Door Cutting Order") return false;
+        if (window.AlmdinaDcoRecovery?.LocalCheckpoint?.isHydratingEdit?.(frm)) return false;
         const impact = pendingImpact(frm);
         impact.resources = normalizeResources([...(impact.resources || []), ...(resources || [])]);
         if (reason && !impact.reasons.includes(reason)) impact.reasons.push(reason);
@@ -160,6 +161,30 @@
 
     function onPieceCostInputChanged(fieldname, frm) {
         recordImpact(frm, ["cost"], `extra_addon_changed:${fieldname}`);
+    }
+
+    function recordRestoredInputs(frm, { headerFields, pieceChanges, structuralChange }) {
+        let planChanged = structuralChange || headerFields.includes("allow_piece_mirroring");
+        let costChanged = structuralChange || headerFields.some(field => ORDER_PLAN_COST_FIELDS.includes(field));
+        planChanged ||= costChanged;
+        let specialPriceChanged = false;
+        for (const { row, fieldnames } of pieceChanges) {
+            for (const field of fieldnames) {
+                if (PIECE_PLAN_COST_FIELDS.includes(field)) {
+                    planChanged = true;
+                    costChanged = true;
+                    if (markSpecialPriceBasisStale(row, field)) specialPriceChanged = true;
+                } else if (PIECE_COST_ONLY_FIELDS.includes(field)) {
+                    costChanged = true;
+                }
+            }
+        }
+        if (planChanged) window.AlmdinaFastSaveUX?.markOrderInputPlanStale?.(frm);
+        const resources = [...(planChanged ? ["plan"] : []), ...(costChanged ? ["cost"] : [])];
+        if (resources.length) recordImpact(
+            frm, resources, specialPriceChanged ? "special_price_basis_changed" : "order_inputs_changed",
+            { specialPriceBasisChanged }
+        );
     }
 
     function planNeedsRecalculation(frm) {
@@ -282,6 +307,7 @@
         PIECE_PLAN_COST_FIELDS,
         PIECE_COST_ONLY_FIELDS,
         recordImpact,
+        recordRestoredInputs,
         reconcileAfterSave,
         reconcileOffcutMutation,
         offcutDependencyEffects,

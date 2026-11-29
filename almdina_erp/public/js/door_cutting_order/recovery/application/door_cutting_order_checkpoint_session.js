@@ -174,7 +174,7 @@
         }
 
         function beginRestore() {
-            if (disposed || mode !== "NEW") return false;
+            if (disposed || (mode === "EDIT" && (dirtyScope !== "DCO" || savedRevision !== revision || !savedRevision))) return false;
             if (officialSaveState === OFFICIAL_SAVE_STATES.COMPLETED) return false;
             transition(STATES.RESTORING);
             return true;
