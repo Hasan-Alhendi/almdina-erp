@@ -691,6 +691,23 @@ Approved by,اعتمدها
 Cancelled by,ألغى الاعتماد
 This plan is no longer the approved production plan.,لم تعد هذه الخطة هي خطة الإنتاج المعتمدة.
 Approval was cleared automatically because order inputs no longer match this plan.,أُبطل الاعتماد تلقائياً لأن بيانات الطلب لم تعد تطابق هذه الخطة.
+All activity,الكل
+Doors,الدرف
+Edge banding and add-ons,القشاط والإضافات
+Calculation and cost,الحساب والتكلفة
+Cutting plans,خطط القص
+Comments and messages,التعليقات والمراسلات
+Activity filters,تصفية سجل النشاط
+Show more events,عرض المزيد من الأحداث
+Loading…,جارٍ التحميل…
+Retry loading older events,إعادة محاولة تحميل الأحداث الأقدم
+Older door, edge banding, and calculation history can be loaded with Show more events.,يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».
+Looking for older matching events…,جارٍ البحث عن أحداث أقدم مطابقة…
+No records for this category.,لا توجد سجلات لهذا التصنيف.
+No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج.
+Show {0} more details,عرض {0} تفاصيل إضافية
+Show less details,عرض تفاصيل أقل
+Comments and messages use Frappe's own timeline loading, including Load More Communications.,تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».
 Order was sent to production,تم إرسال الطلب إلى الإنتاج
 Production route,مسار الإنتاج
 First stage,أول مرحلة

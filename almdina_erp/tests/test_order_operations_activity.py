@@ -80,6 +80,10 @@ class TestOrderOperationsActivityContracts(FrappeTestCase):
         self.assertIn("ensureOperationsActivity", adapter)
         self.assertIn("buildOperationsTimelineItems", adapter)
         self.assertIn("dco-version-operations-activity", adapter)
+        self.assertIn("before_event_id", service)
+        self.assertIn("next_before_event_id", service)
+        self.assertIn("ACTIVITY_FILTERS", adapter)
+        self.assertIn("Show more events", adapter)
         self.assertIn(
             "Order was sent to production,تم إرسال الطلب إلى الإنتاج",
             catalog,
@@ -378,3 +382,47 @@ class TestOrderOperationsActivityIntegration(FrappeTestCase):
         payload = build_order_operations_activity(order, user="Administrator")
         ids = [row["event_id"] for row in payload["events"]]
         self.assertEqual(len(ids), len(set(ids)))
+
+    def test_composite_cursor_does_not_drop_same_timestamp_events(self) -> None:
+        stage = self._stage(self.order_name)
+        stamp = "2026-11-30 15:00:00"
+        for kind, details in (
+            ("Created", {"shop_floor_dispatch": True, "path": "P"}),
+            ("Start", {"shop_floor": True}),
+            ("Finish", {"handoff": True}),
+        ):
+            log_event(stage, kind, details)
+        names = frappe.get_all(
+            "Production Stage Event",
+            filters={"door_cutting_order": self.order_name},
+            pluck="name",
+            order_by="name asc",
+        )
+        self.assertEqual(len(names), 3)
+        for name in names:
+            frappe.db.set_value(
+                "Production Stage Event",
+                name,
+                "event_time",
+                stamp,
+                update_modified=False,
+            )
+
+        order = frappe.get_doc("Door Cutting Order", self.order_name)
+        first = build_order_operations_activity(order, user="Administrator", limit=1)
+        self.assertEqual(len(first["events"]), 1)
+        self.assertTrue(first["has_more"])
+        self.assertTrue(first["next_before_event_id"])
+        second = build_order_operations_activity(
+            order,
+            user="Administrator",
+            limit=2,
+            before=first["next_before"],
+            before_event_id=first["next_before_event_id"],
+        )
+        ids = {row["event_id"] for row in first["events"]} | {
+            row["event_id"] for row in second["events"]
+        }
+        self.assertEqual(len(ids), 3)
+        for row in first["events"] + second["events"]:
+            self.assertEqual(row["event_categories"], ["production"])

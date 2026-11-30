@@ -142,6 +142,7 @@ def _load_version_rows(
     *,
     before: str | None,
     scan_limit: int,
+    inclusive: bool = False,
 ) -> list[dict[str, Any]]:
     if not plan_names:
         return []
@@ -150,12 +151,12 @@ def _load_version_rows(
         "docname": ["in", plan_names],
     }
     if before:
-        filters["creation"] = ["<", get_datetime(before)]
+        filters["creation"] = ["<=" if inclusive else "<", get_datetime(before)]
     return frappe.get_all(
         "Version",
         filters=filters,
         fields=["name", "owner", "creation", "docname", "data"],
-        order_by="creation desc",
+        order_by="creation desc, name desc",
         limit=scan_limit,
     )
 
@@ -258,11 +259,14 @@ def build_order_plan_settings_activity(
     user: str | None = None,
     limit: int = _DEFAULT_LIMIT,
     before: str | None = None,
+    before_event_id: str | None = None,
 ) -> dict[str, Any]:
     """Assemble sanitized Cutting Plan activity events for one Door Cutting Order.
 
     Includes settings edits and approval lifecycle transitions. Events are
-    ordered by Version ``creation`` descending. Pagination uses ``before``.
+    ordered by Version ``creation`` descending. Pagination uses ``before`` plus
+    optional ``before_event_id`` so same-timestamp / multi-event Versions are not
+    dropped between pages.
     """
 
     resolved_user = str(user or frappe.session.user or "")
@@ -287,6 +291,7 @@ def build_order_plan_settings_activity(
             "events": [],
             "has_more": False,
             "next_before": None,
+            "next_before_event_id": None,
             "limit": page_limit,
         }
 
@@ -295,13 +300,21 @@ def build_order_plan_settings_activity(
 
     events: list[dict[str, Any]] = []
     scanned = 0
-    cursor = before
+    cursor = str(before or "").strip() or None
+    cursor_event_id = str(before_event_id or "").strip() or None
     has_more = False
     seen_event_ids: set[str] = set()
+    past_cursor = not cursor_event_id
+    inclusive = bool(cursor_event_id)
 
     while len(events) < page_limit and scanned < _VERSION_SCAN_CAP:
         batch_size = min(_VERSION_BATCH, _VERSION_SCAN_CAP - scanned)
-        rows = _load_version_rows(plan_names, before=cursor, scan_limit=batch_size)
+        rows = _load_version_rows(
+            plan_names,
+            before=cursor,
+            scan_limit=batch_size,
+            inclusive=inclusive and scanned == 0,
+        )
         if not rows:
             break
         scanned += len(rows)
@@ -319,7 +332,13 @@ def build_order_plan_settings_activity(
                 event_id = str(event.get("event_id") or "")
                 if not event_id or event_id in seen_event_ids:
                     continue
+                if not past_cursor:
+                    if event_id == cursor_event_id:
+                        past_cursor = True
+                    continue
                 seen_event_ids.add(event_id)
+                event = dict(event)
+                event["event_categories"] = ["plans"]
                 events.append(event)
                 if len(events) >= page_limit:
                     has_more = (idx + 1) < len(rows) or len(rows) >= batch_size
@@ -327,6 +346,7 @@ def build_order_plan_settings_activity(
             if len(events) >= page_limit:
                 break
         cursor = str(rows[-1].get("creation") or "") or cursor
+        inclusive = False
         if len(rows) < batch_size:
             break
         if len(events) >= page_limit:
@@ -336,12 +356,14 @@ def build_order_plan_settings_activity(
             break
 
     next_before = events[-1]["creation"] if events and has_more else None
+    next_before_event_id = events[-1]["event_id"] if events and has_more else None
 
     return {
         "order_name": order.name,
         "events": events,
         "has_more": bool(has_more),
         "next_before": next_before,
+        "next_before_event_id": next_before_event_id,
         "limit": page_limit,
     }
 
@@ -351,6 +373,7 @@ def get_order_plan_settings_activity(
     order_name: str,
     limit: int | str | None = None,
     before: str | None = None,
+    before_event_id: str | None = None,
 ) -> dict[str, Any]:
     """Whitelist RPC: sanitized Cutting Plan activity Versions for one order."""
 
@@ -367,6 +390,7 @@ def get_order_plan_settings_activity(
         user=frappe.session.user,
         limit=_normalize_limit(limit),
         before=str(before).strip() if before else None,
+        before_event_id=str(before_event_id).strip() if before_event_id else None,
     )
 
 

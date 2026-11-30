@@ -65,6 +65,7 @@ def build_order_operations_activity(
     user: str | None = None,
     limit: int = _DEFAULT_LIMIT,
     before: str | None = None,
+    before_event_id: str | None = None,
 ) -> dict[str, Any]:
     resolved_user = str(user or frappe.session.user or "")
     if not resolved_user or resolved_user == "Guest":
@@ -81,13 +82,19 @@ def build_order_operations_activity(
             "events": [],
             "has_more": False,
             "next_before": None,
+            "next_before_event_id": None,
             "limit": _normalize_limit(limit),
         }
 
     page_limit = _normalize_limit(limit)
+    before_value = str(before or "").strip() or None
+    before_event_id = str(before_event_id or "").strip() or None
     filters: dict[str, Any] = {"door_cutting_order": order.name}
-    if before:
-        filters["event_time"] = ["<", get_datetime(before)]
+    if before_value:
+        # Inclusive upper bound when an event_id cursor is present so same-timestamp
+        # rows after the previous page boundary are not dropped.
+        op = "<=" if before_event_id else "<"
+        filters["event_time"] = [op, get_datetime(before_value)]
 
     rows = frappe.get_all(
         "Production Stage Event",
@@ -102,12 +109,10 @@ def build_order_operations_activity(
             "details_json",
             "creation",
         ],
-        order_by="event_time desc, creation desc",
-        # Fetch one extra row to detect has_more without a second count query.
-        limit=page_limit + 1,
+        order_by="event_time desc, name desc",
+        # Extra rows: detect has_more and absorb same-timestamp cursor skips.
+        limit=page_limit + 20,
     )
-    has_more = len(rows) > page_limit
-    rows = rows[:page_limit]
 
     stage_map = _stage_labels(
         [str(row.production_stage) for row in rows if row.production_stage]
@@ -116,9 +121,15 @@ def build_order_operations_activity(
 
     events: list[dict[str, Any]] = []
     seen: set[str] = set()
+    past_cursor = not before_event_id
     for row in rows:
         event_name = str(row.name or "")
         if not event_name or event_name in seen:
+            continue
+        event_id = f"pse:{event_name}"
+        if not past_cursor:
+            if event_id == before_event_id:
+                past_cursor = True
             continue
         details = parse_stage_event_details(row.details_json)
         classified = classify_production_stage_event(
@@ -147,8 +158,9 @@ def build_order_operations_activity(
 
         events.append(
             {
-                "event_id": f"pse:{event_name}",
+                "event_id": event_id,
                 "event_type": classified["event_type"],
+                "event_categories": ["production"],
                 "source": "production_stage_event",
                 "source_name": event_name,
                 "creation": str(row.event_time or row.creation or ""),
@@ -160,13 +172,19 @@ def build_order_operations_activity(
                 "can_open_source": False,
             }
         )
+        if len(events) > page_limit:
+            break
 
+    has_more = len(events) > page_limit
+    events = events[:page_limit]
     next_before = events[-1]["creation"] if events and has_more else None
+    next_before_event_id = events[-1]["event_id"] if events and has_more else None
     return {
         "order_name": order.name,
         "events": events,
         "has_more": bool(has_more),
         "next_before": next_before,
+        "next_before_event_id": next_before_event_id,
         "limit": page_limit,
     }
 
@@ -176,6 +194,7 @@ def get_order_operations_activity(
     order_name: str,
     limit: int | str | None = None,
     before: str | None = None,
+    before_event_id: str | None = None,
 ) -> dict[str, Any]:
     name = str(order_name or "").strip()
     if not name:
@@ -189,6 +208,7 @@ def get_order_operations_activity(
         user=frappe.session.user,
         limit=_normalize_limit(limit),
         before=str(before).strip() if before else None,
+        before_event_id=str(before_event_id).strip() if before_event_id else None,
     )
 
 

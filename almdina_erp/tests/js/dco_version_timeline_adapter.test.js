@@ -57,7 +57,47 @@ assert.match(source, /buildOperationsTimelineItems/);
 assert.match(source, /order_operations_activity_service\.get_order_operations_activity/);
 assert.match(source, /department_status/);
 assert.match(source, /sync_order_status/);
-assert.match(assets, /door_cutting_order_version_timeline\.css\?v=3/);
+assert.match(assets, /door_cutting_order_version_timeline\.css\?v=6/);
+assert.match(source, /ACTIVITY_FILTERS/);
+assert.match(source, /Show more events/);
+assert.match(source, /before_event_id/);
+assert.match(source, /bindActivityPrepareFilter/);
+assert.match(source, /ORDER_VERSION_METHOD/);
+assert.match(source, /ensureOrderVersionActivity/);
+assert.match(source, /buildOrderVersionTimelineItems/);
+assert.match(source, /beginCategorySeek/);
+assert.match(source, /seekVersionCategoryPage/);
+assert.match(source, /collapseDetailBlocks/);
+assert.match(source, /frappeWindowVersionNames/);
+assert.match(
+    source,
+    /order_version_activity_service\.get_order_version_activity/
+);
+assert.ok(catalog.includes("All activity,الكل"));
+assert.ok(catalog.includes("Show more events,عرض المزيد من الأحداث"));
+assert.ok(catalog.includes("Cutting plans,خطط القص"));
+assert.ok(catalog.includes("Production,الإنتاج"));
+assert.ok(
+    catalog.includes(
+        "Older door, edge banding, and calculation history can be loaded with Show more events.,يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث»."
+    )
+);
+assert.ok(
+    catalog.includes("Looking for older matching events…,جارٍ البحث عن أحداث أقدم مطابقة…")
+);
+assert.ok(catalog.includes("No records for this category.,لا توجد سجلات لهذا التصنيف."));
+assert.ok(catalog.includes("Show {0} more details,عرض {0} تفاصيل إضافية"));
+assert.ok(catalog.includes("Show less details,عرض تفاصيل أقل"));
+assert.match(source, /reserveTimelineItemsHeight/);
+assert.match(source, /findActivityScrollParent/);
+assert.match(source, /shouldShowCategoryEmptyMessage/);
+assert.match(source, /No records for this category/);
+assert.doesNotMatch(source, /scrollIntoView/);
+assert.ok(
+    catalog.includes(
+        "No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج."
+    )
+);
 assert.ok(catalog.includes("m²,م²"));
 assert.match(source, /dco-version-activity--card/);
 assert.match(source, /relocateAdapterTimestamp/);
@@ -233,6 +273,21 @@ const AR = {
     "Stage {0} was resumed": "تم استئناف مرحلة {0}",
     "Production stage {0} was created": "تم إنشاء مرحلة الإنتاج {0}",
     "Production stage": "مرحلة الإنتاج",
+    "All activity": "الكل",
+    Doors: "الدرف",
+    "Edge banding and add-ons": "القشاط والإضافات",
+    "Calculation and cost": "الحساب والتكلفة",
+    "Cutting plans": "خطط القص",
+    Production: "الإنتاج",
+    "Comments and messages": "التعليقات والمراسلات",
+    "Activity filters": "تصفية سجل النشاط",
+    "Show more events": "عرض المزيد من الأحداث",
+    "Loading…": "جارٍ التحميل…",
+    "Retry loading older events": "إعادة محاولة تحميل الأحداث الأقدم",
+    "Older door, edge banding, and calculation history can be loaded with Show more events.":
+        "يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».",
+    "Comments and messages use Frappe's own timeline loading, including Load More Communications.":
+        "تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».",
 };
 
 function applyMessage(message, replace) {
@@ -369,7 +424,19 @@ function createSandbox(options = {}) {
 
     window.frappe = frappe;
     window.comment_when = comment_when;
-    const sandbox = { window, frappe, console, __, comment_when };
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    window.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+    const sandbox = {
+        window,
+        frappe,
+        console,
+        __,
+        comment_when,
+        setTimeout,
+        clearTimeout,
+        requestAnimationFrame: window.requestAnimationFrame,
+    };
     vm.createContext(sandbox);
     vm.runInContext(source, sandbox);
     return {
@@ -2039,4 +2106,505 @@ function pieceEditHtml(changes, frmPieces) {
     assert.ok(!frm._dcoPlanSettingsActivityCache);
 }
 
-console.log("dco_version_timeline_adapter tests passed");
+// Phase 4.1 — category matching + multi-category piece events + merge/load-more helpers
+{
+    const { api } = createSandbox();
+    assert.equal(api.itemMatchesActivityCategory({ dco_event_categories: ["pieces"] }, "pieces"), true);
+    assert.equal(
+        api.itemMatchesActivityCategory({ dco_event_categories: ["pieces", "edge_addons"] }, "edge_addons"),
+        true
+    );
+    assert.equal(
+        api.itemMatchesActivityCategory({ dco_event_categories: ["pieces"] }, "production"),
+        false
+    );
+    assert.equal(
+        api.itemMatchesActivityCategory({ doctype: "Comment" }, "comments"),
+        true
+    );
+    assert.equal(
+        api.itemMatchesActivityCategory({ name: "load-more" }, "comments"),
+        true
+    );
+    assert.equal(
+        api.itemMatchesActivityCategory({ content: "created this" }, "pieces"),
+        false
+    );
+    assert.equal(
+        api.itemMatchesActivityCategory({ content: "created this" }, "all"),
+        true
+    );
+
+    const merged = api.mergeActivityEvents(
+        [
+            { event_id: "pse:1", creation: "2026-11-30 10:00:00" },
+            { event_id: "pse:2", creation: "2026-11-30 09:00:00" },
+        ],
+        [
+            { event_id: "pse:2", creation: "2026-11-30 09:00:00" },
+            { event_id: "pse:3", creation: "2026-11-30 08:00:00" },
+        ]
+    );
+    assert.equal(merged.length, 3);
+    assert.equal(merged[0].event_id, "pse:1");
+    assert.equal(merged[2].event_id, "pse:3");
+
+    const opsHtml = api.buildOperationsActivityHtml({
+        event_id: "pse:x",
+        event_type: "stage_paused",
+        creation: "2026-11-30 09:00:00",
+        owner: "Administrator",
+        department_label: "القص",
+        details: {},
+    });
+    assert.match(opsHtml, /data-dco-event-category="production"/);
+    assert.match(opsHtml, /data-dco-event-id="pse:x"/);
+    assert.match(opsHtml, /تم إيقاف مرحلة/);
+
+    const planHtml = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_cancelled",
+        event_id: "v-n:plan_cancelled",
+        version_name: "v-n",
+        creation: "2026-11-30 14:00:00",
+        owner: "me@example.com",
+        plan_name: "CP-A",
+        source_type: "System",
+        neutral: true,
+        can_open_version: true,
+    });
+    assert.match(planHtml, /data-dco-event-category="plans"/);
+    assert.match(planHtml, /انتهى اعتماد خطة القص/);
+}
+
+// Phase 4.1 — load-more append uses before_event_id and keeps prior events
+{
+    let pending = null;
+    const { api } = createSandbox({
+        onCall(opts) {
+            if (String(opts.method || "").includes("order_operations_activity")) {
+                pending = opts;
+            }
+        },
+    });
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-PAGE" },
+        is_new() {
+            return false;
+        },
+        timeline: {
+            refresh() {},
+            timeline_wrapper: {
+                find() {
+                    return { length: 0, first() { return this; }, after() { return this; }, on() { return this; }, remove() { return this; }, replaceWith() { return this; } };
+                },
+                prepend() {},
+                append() {},
+            },
+        },
+        _dcoOperationsActivityCache: {
+            orderName: "DCO-PAGE",
+            events: [
+                {
+                    event_id: "pse:new",
+                    event_type: "order_dispatched",
+                    creation: "2026-11-30 12:00:00",
+                    department_label: "القص",
+                    details: {},
+                },
+            ],
+            has_more: true,
+            next_before: "2026-11-30 12:00:00",
+            next_before_event_id: "pse:new",
+            extended: false,
+            fetchedAt: Date.now(),
+        },
+    };
+    api.setActiveActivityCategory(frm, "production");
+    api.ensureOperationsActivity(frm, { append: true, force: true });
+    assert.ok(pending);
+    assert.equal(pending.args.before, "2026-11-30 12:00:00");
+    assert.equal(pending.args.before_event_id, "pse:new");
+    pending.callback({
+        message: {
+            events: [
+                {
+                    event_id: "pse:old",
+                    event_type: "stage_started",
+                    creation: "2026-11-30 11:00:00",
+                    department_label: "القص",
+                    details: {},
+                },
+            ],
+            has_more: false,
+            next_before: null,
+            next_before_event_id: null,
+        },
+    });
+    assert.equal(frm._dcoOperationsActivityCache.events.length, 2);
+    assert.equal(frm._dcoOperationsActivityCache.has_more, false);
+    assert.equal(api.activityHasMore(frm), false);
+}
+
+// Phase 4.1.1 — historical DCO Version load-more uses exclude_names + category
+{
+    let pending = null;
+    const { api } = createSandbox({
+        onCall(opts) {
+            if (String(opts.method || "").includes("order_version_activity")) {
+                pending = opts;
+            }
+        },
+    });
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-HIST" },
+        is_new() {
+            return false;
+        },
+        timeline: {
+            doc_info: {
+                versions: [
+                    { name: "v-new-1", creation: "2026-11-30 12:00:00", data: "{}" },
+                    { name: "v-new-2", creation: "2026-11-30 11:00:00", data: "{}" },
+                ],
+            },
+            refresh() {},
+            timeline_wrapper: {
+                find() {
+                    return {
+                        length: 0,
+                        first() {
+                            return this;
+                        },
+                        after() {
+                            return this;
+                        },
+                        on() {
+                            return this;
+                        },
+                        remove() {
+                            return this;
+                        },
+                        replaceWith() {
+                            return this;
+                        },
+                    };
+                },
+                prepend() {},
+                append() {},
+            },
+        },
+    };
+    api.setActiveActivityCategory(frm, "pieces");
+    assert.equal(api.activityHasMore(frm), true);
+    api.ensureOrderVersionActivity(frm, { force: true, probe: true });
+    assert.ok(pending);
+    assert.equal(pending.args.category, "all");
+    const excluded = JSON.parse(pending.args.exclude_names);
+    assert.ok(excluded.includes("v-new-1"));
+    assert.ok(excluded.includes("v-new-2"));
+    pending.callback({
+        message: {
+            events: [
+                {
+                    event_id: "dco-version:v-old",
+                    version_name: "v-old",
+                    creation: "2026-11-30 10:00:00",
+                    owner: "Administrator",
+                    can_open_version: true,
+                    event_categories: ["pieces"],
+                    data: {
+                        changed: [],
+                        row_changed: [
+                            ["pieces", 0, "r1", [["length_cm", "100", "120"]]],
+                        ],
+                        added: [],
+                        removed: [],
+                    },
+                },
+            ],
+            has_more: true,
+            next_before: "2026-11-30 10:00:00",
+            next_before_event_id: "dco-version:v-old",
+        },
+    });
+    assert.equal(frm._dcoOrderVersionActivityCache.events.length, 1);
+    assert.equal(frm._dcoOrderVersionActivityCache.has_more, true);
+    assert.equal(frm._dcoOrderVersionActivityCache.allStreamProbed, true);
+    const items = api.buildOrderVersionTimelineItems(frm);
+    assert.ok(items.length >= 1);
+    assert.match(String(items[0].content), /dco-version-piece-activity/);
+    assert.equal(JSON.stringify(items[0].dco_event_categories), JSON.stringify(["pieces"]));
+}
+
+// Phase 4.2 — exclude_names stays on Frappe window only; collapse long details; XSS escape
+{
+    const { api } = createSandbox();
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-SEEK" },
+        is_new() {
+            return false;
+        },
+        timeline: {
+            doc_info: {
+                versions: Array.from({ length: 10 }, (_, index) => ({
+                    name: `v-win-${index}`,
+                    creation: `2026-11-30 12:${String(index).padStart(2, "0")}:00`,
+                    data: "{}",
+                })),
+            },
+            refresh() {},
+        },
+        _dcoOrderVersionActivityCache: {
+            orderName: "DCO-SEEK",
+            events: Array.from({ length: 40 }, (_, index) => ({
+                event_id: `dco-version:hist-${index}`,
+                version_name: `hist-${index}`,
+                creation: `2026-11-29 10:${String(index % 60).padStart(2, "0")}:00`,
+                event_categories: ["calc_cost"],
+                data: { changed: [], row_changed: [], added: [], removed: [] },
+            })),
+            has_more: true,
+            next_before: "2026-11-29 10:00:00",
+            next_before_event_id: "dco-version:hist-39",
+            allStreamProbed: true,
+            extended: true,
+            fetchedAt: Date.now(),
+        },
+    };
+    const windowNames = api.frappeWindowVersionNames(frm);
+    assert.equal(windowNames.length, 10);
+    assert.ok(!windowNames.includes("hist-0"));
+    assert.equal(api.knownOrderVersionNames(frm).length >= 50, true);
+
+    const blocks = ["<div>a</div>", "<div>b</div>", "<div>c</div>", "<div>d</div>"];
+    const collapsed = api.collapseDetailBlocks(blocks);
+    assert.match(collapsed, /data-dco-expand-details/);
+    assert.match(collapsed, /dco-version-activity__extra/);
+    assert.equal(api.collapseDetailBlocks(blocks.slice(0, 2)).includes("data-dco-expand-details"), false);
+
+    assert.equal(api.escapeHtml(`<img src=x onerror=alert(1)>`), "&lt;img src=x onerror=alert(1)&gt;");
+    assert.equal(api.categoryHasLoadedMatch(frm, "edge_addons"), false);
+    assert.equal(api.categoryHasLoadedMatch(frm, "calc_cost"), true);
+}
+
+// Scroll stability + empty category message (height reserve, no premature empty)
+{
+    const { api, window: sandboxWindow } = createSandbox();
+    const doc = createMiniDocument();
+    doc.body = doc.createElement("body");
+    doc.documentElement = doc.createElement("html");
+    doc.scrollingElement = null;
+    doc.querySelector = () => null;
+    doc.defaultView = sandboxWindow;
+
+    const scrollRoot = doc.createElement("div");
+    scrollRoot.style = {};
+    scrollRoot.isConnected = true;
+    scrollRoot.scrollTop = 900;
+    Object.defineProperty(scrollRoot, "clientHeight", { value: 200, configurable: true });
+    Object.defineProperty(scrollRoot, "scrollHeight", { value: 2000, configurable: true });
+
+    const items = doc.createElement("div");
+    items.className = "timeline-items";
+    items.style = {};
+    items.parentElement = scrollRoot;
+    Object.defineProperty(items, "offsetHeight", {
+        configurable: true,
+        get() {
+            return Array.prototype.reduce.call(
+                items.children,
+                (sum, child) => sum + Number(child.offsetHeight || 0),
+                0
+            );
+        },
+    });
+
+    const tall = doc.createElement("div");
+    Object.defineProperty(tall, "offsetHeight", { value: 1200, configurable: true });
+    items.appendChild(tall);
+    scrollRoot.appendChild(items);
+    scrollRoot.parentElement = doc.body;
+    doc.body.parentElement = null;
+    doc.body.appendChild(scrollRoot);
+
+    sandboxWindow.getComputedStyle = (el) => ({
+        overflowY: el === scrollRoot ? "auto" : "visible",
+        paddingTop: "0",
+        paddingBottom: "0",
+    });
+
+    assert.equal(api.findActivityScrollParent(items), scrollRoot);
+
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-SCROLL" },
+        timeline: {
+            timeline_items: [],
+            timeline_items_wrapper: {
+                get() {
+                    return items;
+                },
+            },
+            timeline_wrapper: {
+                get() {
+                    return scrollRoot;
+                },
+            },
+        },
+    };
+    api.setActiveActivityCategory(frm, "production");
+    api.captureActivityScroll(frm);
+    assert.equal(api.getTimelineItemsElement(frm), items);
+    const reserved = api.reserveTimelineItemsHeight(frm);
+    assert.equal(reserved >= 1200, true);
+    assert.equal(items.style.minHeight, `${reserved}px`);
+
+    // Still exploring history → no final empty message while seeking/has_more.
+    frm._dcoActivityFilterState.seeking = true;
+    assert.equal(api.shouldShowCategoryEmptyMessage(frm), false);
+    frm._dcoActivityFilterState.seeking = false;
+    frm._dcoActivityFilterState.seekHasMore = false;
+    frm._dcoOperationsActivityCache = {
+        orderName: "DCO-SCROLL",
+        events: [],
+        has_more: false,
+        allStreamProbed: true,
+    };
+    assert.equal(api.shouldShowCategoryEmptyMessage(frm), true);
+
+    // Shrinking content must keep reserved min-height (root cause of jump).
+    items.removeChild(tall);
+    const short = doc.createElement("div");
+    Object.defineProperty(short, "offsetHeight", { value: 40, configurable: true });
+    items.appendChild(short);
+    api.fitReservedTimelineHeight(frm);
+    assert.equal(items.style.minHeight, `${reserved}px`);
+
+    api.restoreActivityScroll(frm);
+    assert.equal(scrollRoot.scrollTop, 900);
+
+    api.setActiveActivityCategory(frm, "all");
+    // Tall content again releases the reserve.
+    items.removeChild(short);
+    const again = doc.createElement("div");
+    Object.defineProperty(again, "offsetHeight", { value: reserved + 20, configurable: true });
+    items.appendChild(again);
+    api.fitReservedTimelineHeight(frm);
+    assert.equal(items.style.minHeight, "");
+}
+
+// Phase 4.2 — category seek uses filtered API without moving all-stream cursor
+const phase42Seek = (() => {
+    let pending = null;
+    let notifyPending = null;
+    const pendingReady = new Promise((resolve) => {
+        notifyPending = resolve;
+    });
+    const { api } = createSandbox({
+        onCall(opts) {
+            if (String(opts.method || "").includes("order_version_activity")) {
+                pending = opts;
+                if (notifyPending) notifyPending();
+            }
+        },
+    });
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-RARE" },
+        is_new() {
+            return false;
+        },
+        timeline: {
+            doc_info: { versions: [{ name: "v-top", creation: "2026-11-30 12:00:00", data: "{}" }] },
+            refresh() {},
+            timeline_wrapper: {
+                find() {
+                    return {
+                        length: 0,
+                        first() {
+                            return this;
+                        },
+                        after() {
+                            return this;
+                        },
+                        on() {
+                            return this;
+                        },
+                        remove() {
+                            return this;
+                        },
+                        replaceWith() {
+                            return this;
+                        },
+                    };
+                },
+                prepend() {},
+                append() {},
+            },
+        },
+        _dcoOrderVersionActivityCache: {
+            orderName: "DCO-RARE",
+            events: [],
+            has_more: true,
+            next_before: "2026-11-30 11:00:00",
+            next_before_event_id: "dco-version:keep-cursor",
+            allStreamProbed: true,
+            extended: true,
+            fetchedAt: Date.now(),
+        },
+    };
+    api.setActiveActivityCategory(frm, "edge_addons");
+    const seekPromise = api.beginCategorySeek(frm, "edge_addons");
+    return pendingReady
+        .then(() => {
+            assert.ok(pending);
+            assert.equal(pending.args.category, "edge_addons");
+            assert.equal(pending.args.before, undefined);
+            pending.callback({
+                message: {
+                    events: [
+                        {
+                            event_id: "dco-version:edge-old",
+                            version_name: "edge-old",
+                            creation: "2026-11-20 08:00:00",
+                            owner: "Administrator",
+                            can_open_version: true,
+                            event_categories: ["edge_addons"],
+                            data: {
+                                changed: [["default_edge_type", "A", "B"]],
+                                row_changed: [],
+                                added: [],
+                                removed: [],
+                            },
+                        },
+                    ],
+                    has_more: false,
+                    next_before: null,
+                    next_before_event_id: null,
+                },
+            });
+            return seekPromise;
+        })
+        .then(() => {
+            assert.equal(frm._dcoOrderVersionActivityCache.next_before, "2026-11-30 11:00:00");
+            assert.equal(
+                frm._dcoOrderVersionActivityCache.next_before_event_id,
+                "dco-version:keep-cursor"
+            );
+            assert.equal(frm._dcoOrderVersionActivityCache.has_more, true);
+            assert.equal(frm._dcoOrderVersionActivityCache.events.length, 1);
+            assert.equal(api.categoryHasLoadedMatch(frm, "edge_addons"), true);
+        });
+})();
+
+phase42Seek
+    .then(() => {
+        console.log("dco_version_timeline_adapter tests passed");
+    })
+    .catch((error) => {
+        console.error(error);
+        process.exitCode = 1;
+    });

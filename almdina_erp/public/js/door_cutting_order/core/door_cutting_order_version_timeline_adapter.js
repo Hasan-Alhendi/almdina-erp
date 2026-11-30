@@ -9,13 +9,15 @@
      * result fields inside the existing Form Timeline. Phases 3.2–3.4 merge
      * sanitized Cutting Plan settings/lifecycle Versions and Production Stage
      * Events (read-only RPCs) without writing Version rows on Door Cutting Order.
-     * Does not touch Frappe core or own comments / communications / assignments.
+     * Phase 4.1 adds category filters + historical load-more for plan/ops sources
+     * without replacing Frappe communications pagination.
      */
     const DOCTYPE = "Door Cutting Order";
     const CHILD_DOCTYPE = "Door Cutting Order Detail";
     const PIECES_TABLE = "pieces";
     const BIND_FLAG = "_dcoPieceVersionAdapterBound";
     const ITEM_BIND_FLAG = "_dcoPieceVersionAdapterItemBound";
+    const PREPARE_BIND_FLAG = "_dcoActivityPrepareBound";
     const REFRESH_GUARD = "_dcoPieceVersionAdapterRefreshing";
     const PLAN_SETTINGS_CACHE = "_dcoPlanSettingsActivityCache";
     const PLAN_SETTINGS_INFLIGHT = "_dcoPlanSettingsActivityInflight";
@@ -29,6 +31,34 @@
     const OPS_METHOD =
         "almdina_erp.almdina_erp.services.order_operations_activity_service.get_order_operations_activity";
     const OPS_LIMIT = 50;
+    const ORDER_VERSION_CACHE = "_dcoOrderVersionActivityCache";
+    const ORDER_VERSION_INFLIGHT = "_dcoOrderVersionActivityInflight";
+    const ORDER_VERSION_REQ = "_dcoOrderVersionActivityReqId";
+    const ORDER_VERSION_METHOD =
+        "almdina_erp.almdina_erp.services.order_version_activity_service.get_order_version_activity";
+    const ORDER_VERSION_LIMIT = 25;
+    const ACTIVITY_FILTER_STATE = "_dcoActivityFilterState";
+    const ACTIVITY_UI_FLAG = "_dcoActivityFilterUiBound";
+    const CATEGORY_SEEK_MAX_ROUNDS = 4;
+    const DETAILS_COLLAPSE_THRESHOLD = 3;
+
+    const CAT_ALL = "all";
+    const CAT_PIECES = "pieces";
+    const CAT_EDGE_ADDONS = "edge_addons";
+    const CAT_CALC_COST = "calc_cost";
+    const CAT_PLANS = "plans";
+    const CAT_PRODUCTION = "production";
+    const CAT_COMMENTS = "comments";
+
+    const ACTIVITY_FILTERS = Object.freeze([
+        { id: CAT_ALL, label: "All activity" },
+        { id: CAT_PIECES, label: "Doors" },
+        { id: CAT_EDGE_ADDONS, label: "Edge banding and add-ons" },
+        { id: CAT_CALC_COST, label: "Calculation and cost" },
+        { id: CAT_PLANS, label: "Cutting plans" },
+        { id: CAT_PRODUCTION, label: "Production" },
+        { id: CAT_COMMENTS, label: "Comments and messages" },
+    ]);
 
     const USER_DIMENSION_FIELDS = Object.freeze(["width_cm", "length_cm"]);
     const USER_DATA_FIELDS = Object.freeze(["qty", "piece_type", "allow_rotation", "notes"]);
@@ -517,7 +547,7 @@
         return { rows, claimed };
     }
 
-    function buildGroupedResultHtml(versionDoc, headingText, rows, icon, extraClass) {
+    function buildGroupedResultHtml(versionDoc, headingText, rows, icon, extraClass, meta) {
         if (!rows.length) return null;
         return wrapActivityCard({
             versionDoc,
@@ -525,6 +555,8 @@
             bodyHtml: renderDetailRows(rows),
             icon,
             extraClass: extraClass || "dco-version-result-activity",
+            categories: (meta && meta.categories) || [CAT_CALC_COST],
+            eventId: (meta && meta.eventId) || "",
         });
     }
 
@@ -535,15 +567,19 @@
         if (!collected.rows.length) {
             return { html: null, claimed: [] };
         }
+        const eventId = `dco-version:${cstr(versionDoc.name)}:calc`;
         return {
             html: buildGroupedResultHtml(
                 versionDoc,
                 translate("Order calculation results were updated"),
                 collected.rows,
                 "calculator",
-                "dco-version-result-activity"
+                "dco-version-result-activity",
+                { categories: [CAT_CALC_COST], eventId }
             ),
             claimed: collected.claimed,
+            categories: [CAT_CALC_COST],
+            event_id: eventId,
         };
     }
 
@@ -554,15 +590,19 @@
         if (!collected.rows.length) {
             return { html: null, claimed: [] };
         }
+        const eventId = `dco-version:${cstr(versionDoc.name)}:cost`;
         return {
             html: buildGroupedResultHtml(
                 versionDoc,
                 translate("Order cost results were updated"),
                 collected.rows,
                 "receipt",
-                "dco-version-result-activity"
+                "dco-version-result-activity",
+                { categories: [CAT_CALC_COST], eventId }
             ),
             claimed: collected.claimed,
+            categories: [CAT_CALC_COST],
+            event_id: eventId,
         };
     }
 
@@ -585,14 +625,21 @@
             ),
         ];
         return {
-            html: buildGroupedResultHtml(
+            html: wrapActivityCard({
                 versionDoc,
-                translate("Order default edge banding was changed"),
-                rows,
-                "pencil",
-                "dco-version-edge-default-activity"
-            ),
+                headingText: translate("Order default edge banding was changed"),
+                bodyHtml: `<div class="dco-version-activity__details">${rows
+                    .map((row) => `<div class="dco-version-activity__row">${row}</div>`)
+                    .join("")}</div>`,
+                icon: "pencil",
+                extraClass: "dco-version-edge-default-activity",
+                categories: [CAT_EDGE_ADDONS],
+                eventId: `dco-version:${cstr(versionDoc.name)}:default_edge`,
+                linkVersion: true,
+            }),
             claimed: ["default_edge_type"],
+            categories: [CAT_EDGE_ADDONS],
+            event_id: `dco-version:${cstr(versionDoc.name)}:default_edge`,
         };
     }
 
@@ -1773,9 +1820,11 @@
             .filter(Boolean);
         if (!rows.length) return null;
 
-        const bodyHtml = `${planMetaSubtitle(event)}<div class="dco-version-activity__details">${rows.join(
-            ""
-        )}</div>`;
+        const detailsHtml =
+            rows.length <= DETAILS_COLLAPSE_THRESHOLD
+                ? `<div class="dco-version-activity__details">${rows.join("")}</div>`
+                : `<div class="dco-version-activity__details">${collapseDetailBlocks(rows)}</div>`;
+        const bodyHtml = `${planMetaSubtitle(event)}${detailsHtml}`;
 
         return wrapActivityCard({
             versionDoc: { name: event.version_name, owner: event.owner },
@@ -1784,6 +1833,8 @@
             icon: "setting",
             extraClass: "dco-version-plan-settings-activity",
             linkVersion: event.can_open_version !== false,
+            categories: [CAT_PLANS],
+            eventId: cstr(event.event_id || `${event.version_name}:plan_settings`),
         });
     }
 
@@ -1859,6 +1910,8 @@
             icon,
             extraClass,
             linkVersion: event.can_open_version !== false,
+            categories: [CAT_PLANS],
+            eventId: cstr(event.event_id || `${event.version_name}:${eventType}`),
         });
     }
 
@@ -1887,10 +1940,12 @@
             seen[eventId] = true;
             const content = buildPlanActivityHtml(event);
             if (!content) return;
-            items.push({
-                creation: event.creation,
-                content,
-            });
+            items.push(
+                makeTimelineItem(event.creation, content, {
+                    event_id: eventId,
+                    categories: [CAT_PLANS],
+                })
+            );
         });
         return items;
     }
@@ -2110,6 +2165,8 @@
             icon,
             extraClass,
             linkVersion: false,
+            categories: [CAT_PRODUCTION],
+            eventId: cstr(event.event_id),
         });
     }
 
@@ -2124,85 +2181,753 @@
             seen[eventId] = true;
             const content = buildOperationsActivityHtml(event);
             if (!content) return;
-            items.push({
-                creation: event.creation,
-                content,
-            });
+            items.push(
+                makeTimelineItem(event.creation, content, {
+                    event_id: eventId,
+                    categories: [CAT_PRODUCTION],
+                })
+            );
         });
         return items;
     }
 
-    function ensureOperationsActivity(frm, options) {
+    function mergeActivityEvents(existing, incoming) {
+        const byId = Object.create(null);
+        const ordered = [];
+        function push(event) {
+            const eventId = cstr(event && event.event_id);
+            if (!eventId) return;
+            if (byId[eventId]) {
+                const index = ordered.indexOf(byId[eventId]);
+                if (index !== -1) ordered[index] = event;
+                byId[eventId] = event;
+                return;
+            }
+            byId[eventId] = event;
+            ordered.push(event);
+        }
+        (existing || []).forEach(push);
+        (incoming || []).forEach(push);
+        ordered.sort((left, right) => {
+            const leftCreation = cstr(left && left.creation);
+            const rightCreation = cstr(right && right.creation);
+            if (leftCreation === rightCreation) {
+                return cstr(right && right.event_id).localeCompare(
+                    cstr(left && left.event_id)
+                );
+            }
+            return leftCreation < rightCreation ? 1 : -1;
+        });
+        return ordered;
+    }
+
+    function sourceNeedsLoad(frm, source) {
+        const category = getActiveActivityCategory(frm);
+        if (category === CAT_ALL) return true;
+        if (source === "plans") return category === CAT_PLANS;
+        if (source === "ops") return category === CAT_PRODUCTION;
+        if (source === "order_versions") {
+            return (
+                category === CAT_PIECES
+                || category === CAT_EDGE_ADDONS
+                || category === CAT_CALC_COST
+            );
+        }
+        return false;
+    }
+
+    function activityHasMore(frm) {
+        const category = getActiveActivityCategory(frm);
+        const orderName = frm && frm.doc ? cstr(frm.doc.name) : "";
+        const plan = frm && frm[PLAN_SETTINGS_CACHE];
+        const ops = frm && frm[OPS_CACHE];
+        const versions = frm && frm[ORDER_VERSION_CACHE];
+        const planMore = Boolean(plan && plan.orderName === orderName && plan.has_more);
+        const opsMore = Boolean(ops && ops.orderName === orderName && ops.has_more);
+        const versionProbed = Boolean(versions && versions.orderName === orderName);
+        const allStreamProbed = Boolean(versionProbed && versions.allStreamProbed);
+        const versionMore = Boolean(versionProbed && versions.has_more);
+        const state = getActivityFilterState(frm);
+        // Seek may fill matching cards without probing the all-stream cursor.
+        const seekOffer =
+            Boolean(state && state.seeking)
+            || (versionProbed && !allStreamProbed && state && state.seekHasMore !== false);
+        const versionOffer = !versionProbed || versionMore || seekOffer;
+        if (category === CAT_PLANS) return planMore;
+        if (category === CAT_PRODUCTION) return opsMore;
+        if (
+            category === CAT_PIECES
+            || category === CAT_EDGE_ADDONS
+            || category === CAT_CALC_COST
+        ) {
+            if (allStreamProbed) return versionMore;
+            if (versionProbed && state && state.seekHasMore === false && !versionMore) {
+                return false;
+            }
+            return versionOffer;
+        }
+        if (category === CAT_ALL) return planMore || opsMore || versionOffer;
+        // Comments remain on Frappe's native communications loader.
+        return false;
+    }
+
+    function frappeWindowVersionNames(frm) {
+        // Only the FormTimeline window (≤10). Historical pages use the composite
+        // cursor; sending every loaded name would bloat exclude_names.
+        const docInfo = frm && frm.timeline && frm.timeline.doc_info;
+        const names = [];
+        const seen = Object.create(null);
+        ((docInfo && docInfo.versions) || []).forEach((version) => {
+            const name = cstr(version && version.name);
+            if (!name || seen[name]) return;
+            seen[name] = true;
+            names.push(name);
+        });
+        return names;
+    }
+
+    function knownOrderVersionNames(frm) {
+        // Compatibility helper for tests / callers: Frappe window + historical cache.
+        const names = Object.create(null);
+        frappeWindowVersionNames(frm).forEach((name) => {
+            names[name] = true;
+        });
+        const cache = frm && frm[ORDER_VERSION_CACHE];
+        if (cache && frm.doc && cache.orderName === frm.doc.name) {
+            (cache.events || []).forEach((event) => {
+                const name = cstr(event && event.version_name);
+                if (name) names[name] = true;
+            });
+        }
+        return Object.keys(names);
+    }
+
+    function versionDocHasCategory(frm, versionDoc, category) {
+        const data = parseVersionData(versionDoc);
+        if (!data) return false;
+        if (category === CAT_PIECES || category === CAT_EDGE_ADDONS) {
+            const pieceCats = derivePieceEventCategories(frm, data);
+            if (pieceCats.indexOf(category) !== -1) return true;
+        }
+        if (category === CAT_EDGE_ADDONS) {
+            const edge = buildDefaultEdgeTypeMessage(versionDoc, frm, data);
+            if (edge && edge.html) return true;
+        }
+        if (category === CAT_CALC_COST) {
+            const operational = buildOperationalResultMessage(versionDoc, frm, data);
+            const financial = buildFinancialResultMessage(versionDoc, frm, data);
+            if ((operational && operational.html) || (financial && financial.html)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function categoryHasLoadedMatch(frm, category) {
+        const active = cstr(category || CAT_ALL) || CAT_ALL;
+        if (active === CAT_ALL || active === CAT_COMMENTS) return true;
+        if (active === CAT_PLANS) {
+            return getCachedPlanSettingsEvents(frm).length > 0;
+        }
+        if (active === CAT_PRODUCTION) {
+            return getCachedOperationsEvents(frm).length > 0;
+        }
+        const docInfo = frm && frm.timeline && frm.timeline.doc_info;
+        const windowVersions = (docInfo && docInfo.versions) || [];
+        for (let i = 0; i < windowVersions.length; i += 1) {
+            if (versionDocHasCategory(frm, windowVersions[i], active)) return true;
+        }
+        const historical = getCachedOrderVersionEvents(frm);
+        for (let i = 0; i < historical.length; i += 1) {
+            const cats = normalizeCategories(
+                (historical[i] && historical[i].event_categories) || []
+            );
+            if (cats.indexOf(active) !== -1) return true;
+        }
+        return false;
+    }
+
+    function orderVersionEventsFingerprint(events) {
+        return (events || [])
+            .map((event) => cstr(event && event.event_id))
+            .filter(Boolean)
+            .join("|");
+    }
+
+    function getCachedOrderVersionEvents(frm) {
+        const cache = frm && frm[ORDER_VERSION_CACHE];
+        if (!cache || !frm.doc || cache.orderName !== frm.doc.name) {
+            return [];
+        }
+        return Array.isArray(cache.events) ? cache.events : [];
+    }
+
+    function buildOrderVersionTimelineItems(frm) {
+        const events = getCachedOrderVersionEvents(frm);
+        if (!events.length) return [];
+        const known = Object.create(null);
+        const docInfo = frm && frm.timeline && frm.timeline.doc_info;
+        ((docInfo && docInfo.versions) || []).forEach((version) => {
+            const name = cstr(version && version.name);
+            if (name) known[name] = true;
+        });
+        const items = [];
+        const seenCards = Object.create(null);
+        events.forEach((event) => {
+            const versionName = cstr(event && event.version_name);
+            if (!versionName || known[versionName]) return;
+            const versionDoc = {
+                name: versionName,
+                owner: event.owner,
+                creation: event.creation,
+                data: JSON.stringify(event.data || {}),
+            };
+            const data = event.data || parseVersionData(versionDoc);
+            if (!data) return;
+            const pieceContents = buildPieceContentsForVersion(versionDoc, frm);
+            const defaultEdge = buildDefaultEdgeTypeMessage(versionDoc, frm, data);
+            const operational = buildOperationalResultMessage(versionDoc, frm, data);
+            const financial = buildFinancialResultMessage(versionDoc, frm, data);
+
+            pieceContents.forEach((content) => {
+                const eventId = `dco-version:${versionName}:pieces`;
+                if (seenCards[eventId]) return;
+                seenCards[eventId] = true;
+                items.push(
+                    makeTimelineItem(event.creation, content, {
+                        event_id: eventId,
+                        categories: derivePieceEventCategories(frm, data),
+                    })
+                );
+            });
+            if (defaultEdge.html) {
+                const eventId = defaultEdge.event_id || `dco-version:${versionName}:default_edge`;
+                if (!seenCards[eventId]) {
+                    seenCards[eventId] = true;
+                    items.push(
+                        makeTimelineItem(event.creation, defaultEdge.html, {
+                            event_id: eventId,
+                            categories: defaultEdge.categories || [CAT_EDGE_ADDONS],
+                        })
+                    );
+                }
+            }
+            if (operational.html) {
+                const eventId = operational.event_id || `dco-version:${versionName}:calc`;
+                if (!seenCards[eventId]) {
+                    seenCards[eventId] = true;
+                    items.push(
+                        makeTimelineItem(event.creation, operational.html, {
+                            event_id: eventId,
+                            categories: operational.categories || [CAT_CALC_COST],
+                        })
+                    );
+                }
+            }
+            if (financial.html) {
+                const eventId = financial.event_id || `dco-version:${versionName}:cost`;
+                if (!seenCards[eventId]) {
+                    seenCards[eventId] = true;
+                    items.push(
+                        makeTimelineItem(event.creation, financial.html, {
+                            event_id: eventId,
+                            categories: financial.categories || [CAT_CALC_COST],
+                        })
+                    );
+                }
+            }
+        });
+        return items;
+    }
+
+    function fetchActivitySource(frm, config) {
         const isNew =
             frm && typeof frm.is_new === "function" ? Boolean(frm.is_new()) : false;
         if (!frm || frm.doctype !== DOCTYPE || !frm.doc || isNew) {
-            return;
+            return Promise.resolve(null);
         }
         const orderName = cstr(frm.doc.name);
-        if (!orderName) return;
+        if (!orderName) return Promise.resolve(null);
 
-        const force = Boolean(options && options.force);
-        const cache = frm[OPS_CACHE];
+        const force = Boolean(config.force);
+        const append = Boolean(config.append);
+        const cacheKey = config.cacheKey;
+        const inflightKey = config.inflightKey;
+        const reqKey = config.reqKey;
+        const cache = frm[cacheKey];
         if (
             !force
+            && !append
             && cache
             && cache.orderName === orderName
             && Array.isArray(cache.events)
             && Date.now() - (cache.fetchedAt || 0) < 15000
         ) {
-            return;
+            return Promise.resolve(cache);
         }
 
-        const inflight = frm[OPS_INFLIGHT];
-        if (inflight && inflight.orderName === orderName) {
-            return;
+        const inflight = frm[inflightKey];
+        if (inflight && inflight.orderName === orderName && !append) {
+            return inflight.promise || Promise.resolve(null);
         }
 
         const frappe = window.frappe;
         if (!(frappe && typeof frappe.call === "function")) {
-            return;
+            return Promise.resolve(null);
         }
 
-        const requestId = (frm[OPS_REQ] = (frm[OPS_REQ] || 0) + 1);
-        frm[OPS_INFLIGHT] = { orderName, requestId };
+        const requestId = (frm[reqKey] = (frm[reqKey] || 0) + 1);
+        const args = {
+            order_name: orderName,
+            limit: config.limit,
+        };
+        if (typeof config.buildArgs === "function") {
+            Object.assign(args, config.buildArgs(frm, { append, cache, orderName }) || {});
+        } else if (append && cache && cache.orderName === orderName && cache.next_before) {
+            args.before = cache.next_before;
+            if (cache.next_before_event_id) {
+                args.before_event_id = cache.next_before_event_id;
+            }
+        }
 
-        frappe.call({
+        const promise = new Promise((resolve) => {
+            frappe.call({
+                method: config.method,
+                args,
+                freeze: false,
+                callback(response) {
+                    if (frm[reqKey] !== requestId) {
+                        resolve(null);
+                        return;
+                    }
+                    if (!frm.doc || cstr(frm.doc.name) !== orderName) {
+                        resolve(null);
+                        return;
+                    }
+                    frm[inflightKey] = null;
+                    const payload = (response && response.message) || {};
+                    const incoming = Array.isArray(payload.events) ? payload.events : [];
+                    const previous = cache && cache.orderName === orderName
+                        ? cache.events || []
+                        : [];
+                    let events;
+                    let hasMore = Boolean(payload.has_more);
+                    let nextBefore = payload.next_before || null;
+                    let nextBeforeEventId = payload.next_before_event_id || null;
+                    let extended = Boolean(cache && cache.extended);
+                    if (append) {
+                        events = mergeActivityEvents(previous, incoming);
+                        extended = true;
+                    } else if (cache && cache.extended && force) {
+                        // Soft refresh: merge newest page without dropping older pages.
+                        events = mergeActivityEvents(previous, incoming);
+                        hasMore = Boolean(cache.has_more);
+                        nextBefore = cache.next_before || null;
+                        nextBeforeEventId = cache.next_before_event_id || null;
+                        extended = true;
+                    } else {
+                        events = incoming;
+                        extended = false;
+                    }
+                    const previousFingerprint = config.fingerprint(previous);
+                    const nextFingerprint = config.fingerprint(events);
+                    const allStreamProbed =
+                        cacheKey === ORDER_VERSION_CACHE
+                            ? true
+                            : Boolean(cache && cache.allStreamProbed);
+                    frm[cacheKey] = {
+                        orderName,
+                        events,
+                        has_more: hasMore,
+                        next_before: nextBefore,
+                        next_before_event_id: nextBeforeEventId,
+                        extended,
+                        allStreamProbed,
+                        fetchedAt: Date.now(),
+                        loadError: null,
+                    };
+                    if (
+                        nextFingerprint !== previousFingerprint
+                        || (!previous.length && events.length)
+                        || append
+                    ) {
+                        refreshTimelineOnce(frm);
+                    }
+                    updateActivityChrome(frm);
+                    resolve(frm[cacheKey]);
+                },
+                error() {
+                    if (frm[reqKey] === requestId) {
+                        frm[inflightKey] = null;
+                        if (frm[cacheKey] && frm[cacheKey].orderName === orderName) {
+                            frm[cacheKey].loadError = true;
+                        }
+                        updateActivityChrome(frm);
+                    }
+                    resolve(null);
+                },
+            });
+        });
+        frm[inflightKey] = { orderName, requestId, promise };
+        return promise;
+    }
+
+    function shouldFetchSource(frm, source, options) {
+        const category = getActiveActivityCategory(frm);
+        if (options && options.append) {
+            return sourceNeedsLoad(frm, source);
+        }
+        if (category === CAT_ALL) return true;
+        return sourceNeedsLoad(frm, source);
+    }
+
+    function ensureOperationsActivity(frm, options) {
+        if (!shouldFetchSource(frm, "ops", options)) {
+            return Promise.resolve(frm[OPS_CACHE] || null);
+        }
+        return fetchActivitySource(frm, {
+            force: Boolean(options && options.force),
+            append: Boolean(options && options.append),
+            cacheKey: OPS_CACHE,
+            inflightKey: OPS_INFLIGHT,
+            reqKey: OPS_REQ,
             method: OPS_METHOD,
-            args: {
-                order_name: orderName,
-                limit: OPS_LIMIT,
-            },
-            freeze: false,
-            callback(response) {
-                if (frm[OPS_REQ] !== requestId) {
-                    return;
-                }
-                if (!frm.doc || cstr(frm.doc.name) !== orderName) {
-                    return;
-                }
-                frm[OPS_INFLIGHT] = null;
-                const payload = (response && response.message) || {};
-                const events = Array.isArray(payload.events) ? payload.events : [];
-                const previous = getCachedOperationsEvents(frm);
-                const nextFingerprint = operationsEventsFingerprint(events);
-                const prevFingerprint = operationsEventsFingerprint(previous);
-                frm[OPS_CACHE] = {
-                    orderName,
-                    events,
-                    fetchedAt: Date.now(),
+            limit: OPS_LIMIT,
+            fingerprint: operationsEventsFingerprint,
+        });
+    }
+
+    function ensurePlanSettingsActivity(frm, options) {
+        if (!shouldFetchSource(frm, "plans", options)) {
+            return Promise.resolve(frm[PLAN_SETTINGS_CACHE] || null);
+        }
+        return fetchActivitySource(frm, {
+            force: Boolean(options && options.force),
+            append: Boolean(options && options.append),
+            cacheKey: PLAN_SETTINGS_CACHE,
+            inflightKey: PLAN_SETTINGS_INFLIGHT,
+            reqKey: PLAN_SETTINGS_REQ,
+            method: PLAN_SETTINGS_METHOD,
+            limit: PLAN_SETTINGS_LIMIT,
+            fingerprint: planSettingsEventsFingerprint,
+        });
+    }
+
+    function ensureOrderVersionActivity(frm, options) {
+        const category = getActiveActivityCategory(frm);
+        const wants =
+            category === CAT_ALL
+            || category === CAT_PIECES
+            || category === CAT_EDGE_ADDONS
+            || category === CAT_CALC_COST;
+        if (!wants) {
+            return Promise.resolve(frm[ORDER_VERSION_CACHE] || null);
+        }
+        // Historical DCO Versions are opt-in via Show more / explicit probe — do not
+        // auto-fetch on every mount (Frappe already provides the newest 10).
+        if (!(options && (options.append || options.probe || options.force))) {
+            return Promise.resolve(frm[ORDER_VERSION_CACHE] || null);
+        }
+        // Always fetch the unfiltered historical stream and let the timeline
+        // category filter hide cards. This preserves one shared cache across
+        // pieces / edge / calc / all without dropping sibling categories.
+        return fetchActivitySource(frm, {
+            force: true,
+            append: Boolean(options && options.append),
+            cacheKey: ORDER_VERSION_CACHE,
+            inflightKey: ORDER_VERSION_INFLIGHT,
+            reqKey: ORDER_VERSION_REQ,
+            method: ORDER_VERSION_METHOD,
+            limit: ORDER_VERSION_LIMIT,
+            fingerprint: orderVersionEventsFingerprint,
+            buildArgs(currentFrm, meta) {
+                const args = {
+                    category: CAT_ALL,
+                    // Frappe's newest window only — cursor covers historical pages.
+                    exclude_names: JSON.stringify(frappeWindowVersionNames(currentFrm)),
                 };
-                if (nextFingerprint !== prevFingerprint) {
-                    refreshTimelineOnce(frm);
-                } else if (!previous.length && events.length) {
-                    refreshTimelineOnce(frm);
+                if (
+                    meta.append
+                    && meta.cache
+                    && meta.cache.orderName === meta.orderName
+                    && meta.cache.next_before
+                ) {
+                    args.before = meta.cache.next_before;
+                    if (meta.cache.next_before_event_id) {
+                        args.before_event_id = meta.cache.next_before_event_id;
+                    }
                 }
-            },
-            error() {
-                if (frm[OPS_REQ] === requestId) {
-                    frm[OPS_INFLIGHT] = null;
-                }
+                return args;
             },
         });
+    }
+
+    function getTimelineItemsElement(frm) {
+        const timeline = frm && frm.timeline;
+        if (!timeline) return null;
+        if (timeline.timeline_items_wrapper && timeline.timeline_items_wrapper.get) {
+            const direct = timeline.timeline_items_wrapper.get(0);
+            if (direct) return direct;
+        }
+        const wrap =
+            timeline.timeline_wrapper && timeline.timeline_wrapper.get
+                ? timeline.timeline_wrapper.get(0)
+                : null;
+        if (!wrap || typeof wrap.querySelectorAll !== "function") return null;
+        const nodes = wrap.querySelectorAll(".timeline-items");
+        for (let i = nodes.length - 1; i >= 0; i -= 1) {
+            const node = nodes[i];
+            if (node && node.classList && !node.classList.contains("timeline-actions")) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    function findActivityScrollParent(startEl) {
+        const doc = (startEl && startEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+        if (!doc) return null;
+        let node = startEl && startEl.parentElement;
+        while (node && node !== doc.body && node !== doc.documentElement) {
+            if (node.nodeType === 1) {
+                let style = null;
+                try {
+                    style = (node.ownerDocument.defaultView || window).getComputedStyle(node);
+                } catch (error) {
+                    style = null;
+                }
+                const overflowY = style ? String(style.overflowY || "") : "";
+                const canScroll =
+                    overflowY === "auto"
+                    || overflowY === "scroll"
+                    || overflowY === "overlay";
+                if (canScroll && node.scrollHeight > node.clientHeight + 1) {
+                    return node;
+                }
+            }
+            node = node.parentElement;
+        }
+        const candidates = [
+            doc.querySelector(".main-section"),
+            doc.querySelector(".layout-main-section-wrapper"),
+            doc.querySelector(".page-container"),
+            doc.scrollingElement,
+            doc.documentElement,
+            doc.body,
+        ];
+        for (let i = 0; i < candidates.length; i += 1) {
+            const candidate = candidates[i];
+            if (candidate && candidate.scrollHeight > candidate.clientHeight + 1) {
+                return candidate;
+            }
+        }
+        return doc.scrollingElement || doc.documentElement || doc.body;
+    }
+
+    function readScrollTop(scrollRoot) {
+        const doc = typeof document !== "undefined" ? document : null;
+        if (!scrollRoot) {
+            return typeof window !== "undefined" ? Number(window.scrollY || window.pageYOffset || 0) : 0;
+        }
+        if (
+            doc
+            && (scrollRoot === doc.body
+                || scrollRoot === doc.documentElement
+                || scrollRoot === doc.scrollingElement)
+        ) {
+            return Number(
+                (typeof window !== "undefined" && (window.scrollY || window.pageYOffset))
+                || (doc.documentElement && doc.documentElement.scrollTop)
+                || (doc.body && doc.body.scrollTop)
+                || 0
+            );
+        }
+        return Number(scrollRoot.scrollTop || 0);
+    }
+
+    function writeScrollTop(scrollRoot, top) {
+        const value = Math.max(0, Number(top) || 0);
+        const doc = typeof document !== "undefined" ? document : null;
+        if (!scrollRoot) {
+            if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+                window.scrollTo(0, value);
+            }
+            return;
+        }
+        if (
+            doc
+            && (scrollRoot === doc.body
+                || scrollRoot === doc.documentElement
+                || scrollRoot === doc.scrollingElement)
+        ) {
+            if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+                window.scrollTo(0, value);
+            }
+            if (doc.documentElement) doc.documentElement.scrollTop = value;
+            if (doc.body) doc.body.scrollTop = value;
+            return;
+        }
+        scrollRoot.scrollTop = value;
+    }
+
+    function measureTimelineItemsContentHeight(itemsEl) {
+        if (!itemsEl) return 0;
+        let height = 0;
+        Array.prototype.forEach.call(itemsEl.children || [], (child) => {
+            if (!child || child.nodeType !== 1) return;
+            height += Number(child.offsetHeight || 0);
+        });
+        let padding = 0;
+        try {
+            const style = window.getComputedStyle(itemsEl);
+            padding =
+                (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+        } catch (error) {
+            padding = 0;
+        }
+        return height + padding;
+    }
+
+    function captureActivityScroll(frm) {
+        const state = getActivityFilterState(frm);
+        const itemsEl = getTimelineItemsElement(frm);
+        const scrollRoot = findActivityScrollParent(itemsEl);
+        state.scrollLock = {
+            scrollRoot,
+            scrollTop: readScrollTop(scrollRoot),
+        };
+        return state.scrollLock;
+    }
+
+    function reserveTimelineItemsHeight(frm) {
+        const state = getActivityFilterState(frm);
+        const itemsEl = getTimelineItemsElement(frm);
+        if (!itemsEl) return 0;
+        const current = Number(itemsEl.offsetHeight || 0);
+        const reserved = Math.max(Number(state.reservedItemsHeight || 0), current);
+        state.reservedItemsHeight = reserved;
+        if (reserved > 0) {
+            itemsEl.style.minHeight = `${reserved}px`;
+        }
+        return reserved;
+    }
+
+    function fitReservedTimelineHeight(frm) {
+        const state = getActivityFilterState(frm);
+        const itemsEl = getTimelineItemsElement(frm);
+        if (!itemsEl) return;
+        const reserved = Number(state.reservedItemsHeight || 0);
+        const natural = measureTimelineItemsContentHeight(itemsEl);
+        if (natural >= reserved) {
+            state.reservedItemsHeight = natural;
+            itemsEl.style.minHeight = "";
+        } else if (reserved > 0) {
+            // Keep the prior activity footprint so the scroll parent cannot shrink.
+            itemsEl.style.minHeight = `${reserved}px`;
+        }
+    }
+
+    function restoreActivityScroll(frm) {
+        const state = getActivityFilterState(frm);
+        const lock = state.scrollLock;
+        if (!lock) return;
+        const apply = () => {
+            let root = lock.scrollRoot;
+            if (!(root && root.isConnected)) {
+                root = findActivityScrollParent(getTimelineItemsElement(frm));
+            }
+            writeScrollTop(root, lock.scrollTop);
+        };
+        apply();
+        const raf =
+            (typeof requestAnimationFrame === "function" && requestAnimationFrame)
+            || (typeof window !== "undefined"
+                && typeof window.requestAnimationFrame === "function"
+                && window.requestAnimationFrame);
+        if (raf) {
+            raf(apply);
+        }
+    }
+
+    function filteredActivityItemCount(frm) {
+        const items = (frm && frm.timeline && frm.timeline.timeline_items) || [];
+        let count = 0;
+        items.forEach((item) => {
+            if (!item) return;
+            if (cstr(item.name) === "load-more") return;
+            count += 1;
+        });
+        return count;
+    }
+
+    function categoryHistoryStillOpen(frm, category) {
+        const active = cstr(category || CAT_ALL) || CAT_ALL;
+        if (active === CAT_ALL || active === CAT_COMMENTS) return false;
+        const state = getActivityFilterState(frm);
+        if (state.seeking || state.loadingMore) return true;
+        if (categoryHasLoadedMatch(frm, active)) return false;
+        // Prefer coverage / seek UX over a final empty message while older
+        // pages (all-stream or category seek cursor) remain unexplored.
+        return Boolean(activityHasMore(frm) || state.seekHasMore === true);
+    }
+
+    function shouldShowCategoryEmptyMessage(frm) {
+        const category = getActiveActivityCategory(frm);
+        if (!category || category === CAT_ALL) return false;
+        const state = getActivityFilterState(frm);
+        if (state.seeking || state.loadingMore) return false;
+        if (categoryHistoryStillOpen(frm, category)) return false;
+        return filteredActivityItemCount(frm) === 0;
+    }
+
+    function syncActivityEmptyState(frm) {
+        const itemsEl = getTimelineItemsElement(frm);
+        if (!itemsEl) return;
+        const existing = itemsEl.querySelector("[data-dco-activity-empty]");
+        if (!shouldShowCategoryEmptyMessage(frm)) {
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+            return;
+        }
+        if (existing) return;
+        const doc = itemsEl.ownerDocument || document;
+        const empty = doc.createElement("div");
+        empty.className = "dco-activity-empty";
+        empty.setAttribute("data-dco-activity-empty", "1");
+        empty.setAttribute("role", "status");
+        empty.textContent = translate("No records for this category.");
+        itemsEl.appendChild(empty);
+    }
+
+    function scheduleActivityLayoutStabilize(frm) {
+        const state = getActivityFilterState(frm);
+        const token = (state.layoutToken = (state.layoutToken || 0) + 1);
+        const run = () => {
+            if (getActivityFilterState(frm).layoutToken !== token) return;
+            if (!frm || !frm.doc || cstr(frm.doc.name) !== state.orderName) return;
+            syncActivityEmptyState(frm);
+            updateActivityChrome(frm);
+            fitReservedTimelineHeight(frm);
+            restoreActivityScroll(frm);
+        };
+        const raf =
+            (typeof requestAnimationFrame === "function" && requestAnimationFrame)
+            || (typeof window !== "undefined"
+                && typeof window.requestAnimationFrame === "function"
+                && window.requestAnimationFrame);
+        if (raf) {
+            raf(run);
+            return;
+        }
+        const delay =
+            (typeof setTimeout === "function" && setTimeout)
+            || (typeof window !== "undefined"
+                && typeof window.setTimeout === "function"
+                && window.setTimeout);
+        if (delay) {
+            delay(run, 0);
+            return;
+        }
+        run();
     }
 
     function refreshTimelineOnce(frm) {
@@ -2210,85 +2935,439 @@
             return;
         }
         if (frm[REFRESH_GUARD]) return;
+        // Root cause of jump: refresh() empties .timeline-items and filtered
+        // categories collapse page height, so the scroll parent clamps scrollTop.
+        // Reserve height first; restore the real scroll parent after layout.
+        captureActivityScroll(frm);
+        reserveTimelineItemsHeight(frm);
         frm[REFRESH_GUARD] = true;
         try {
             frm.timeline.refresh();
         } finally {
             frm[REFRESH_GUARD] = false;
         }
+        updateActivityChrome(frm);
+        scheduleActivityLayoutStabilize(frm);
     }
 
-    function ensurePlanSettingsActivity(frm, options) {
-        const isNew =
-            frm && typeof frm.is_new === "function" ? Boolean(frm.is_new()) : false;
-        if (!frm || frm.doctype !== DOCTYPE || !frm.doc || isNew) {
-            return;
-        }
+    function loadMoreActivityEvents(frm) {
+        if (!frm || !frm.doc) return Promise.resolve();
+        const category = getActiveActivityCategory(frm);
+        const tasks = [];
+        const plan = frm[PLAN_SETTINGS_CACHE];
+        const ops = frm[OPS_CACHE];
+        const versions = frm[ORDER_VERSION_CACHE];
         const orderName = cstr(frm.doc.name);
-        if (!orderName) return;
-
-        const force = Boolean(options && options.force);
-        const cache = frm[PLAN_SETTINGS_CACHE];
         if (
-            !force
-            && cache
-            && cache.orderName === orderName
-            && Array.isArray(cache.events)
-            && Date.now() - (cache.fetchedAt || 0) < 15000
+            (category === CAT_ALL || category === CAT_PLANS)
+            && plan
+            && plan.orderName === orderName
+            && plan.has_more
         ) {
-            return;
+            tasks.push(ensurePlanSettingsActivity(frm, { append: true, force: true }));
+        } else if (
+            (category === CAT_ALL || category === CAT_PLANS)
+            && !(plan && plan.orderName === orderName)
+        ) {
+            tasks.push(ensurePlanSettingsActivity(frm, { force: true }));
         }
-
-        const inflight = frm[PLAN_SETTINGS_INFLIGHT];
-        if (inflight && inflight.orderName === orderName) {
-            return;
+        if (
+            (category === CAT_ALL || category === CAT_PRODUCTION)
+            && ops
+            && ops.orderName === orderName
+            && ops.has_more
+        ) {
+            tasks.push(ensureOperationsActivity(frm, { append: true, force: true }));
+        } else if (
+            (category === CAT_ALL || category === CAT_PRODUCTION)
+            && !(ops && ops.orderName === orderName)
+        ) {
+            tasks.push(ensureOperationsActivity(frm, { force: true }));
         }
+        const wantsVersions =
+            category === CAT_ALL
+            || category === CAT_PIECES
+            || category === CAT_EDGE_ADDONS
+            || category === CAT_CALC_COST;
+        if (wantsVersions) {
+            const versionHasMore = Boolean(
+                versions && versions.orderName === orderName && versions.has_more
+            );
+            const neverProbed = !(versions && versions.orderName === orderName);
+            if (versionHasMore || neverProbed) {
+                tasks.push(
+                    ensureOrderVersionActivity(frm, {
+                        append: !neverProbed,
+                        force: true,
+                        probe: neverProbed,
+                    })
+                );
+            }
+        }
+        if (!tasks.length) {
+            updateActivityChrome(frm);
+            return Promise.resolve();
+        }
+        setLoadMoreBusy(frm, true);
+        return Promise.all(tasks).finally(() => {
+            setLoadMoreBusy(frm, false);
+            updateActivityChrome(frm);
+        });
+    }
 
+    function setLoadMoreBusy(frm, busy) {
+        const state = getActivityFilterState(frm);
+        state.loadingMore = Boolean(busy);
+        updateActivityChrome(frm);
+    }
+
+    function seekVersionCategoryPage(frm, category) {
+        // Category-filtered historical page for rare-filter seek. Merges matching
+        // events into the shared cache but never advances the all-stream cursor
+        // (next_before / has_more), so later "All activity" load-more stays gap-free.
+        const orderName = frm && frm.doc ? cstr(frm.doc.name) : "";
+        if (!orderName) return Promise.resolve(null);
         const frappe = window.frappe;
         if (!(frappe && typeof frappe.call === "function")) {
-            return;
+            return Promise.resolve(null);
+        }
+        const state = getActivityFilterState(frm);
+        const cache = frm[ORDER_VERSION_CACHE];
+        const requestId = (frm[ORDER_VERSION_REQ] = (frm[ORDER_VERSION_REQ] || 0) + 1);
+        const args = {
+            order_name: orderName,
+            limit: ORDER_VERSION_LIMIT,
+            category: category,
+            exclude_names: JSON.stringify(frappeWindowVersionNames(frm)),
+        };
+        if (state.seekBefore) {
+            args.before = state.seekBefore;
+            if (state.seekBeforeEventId) {
+                args.before_event_id = state.seekBeforeEventId;
+            }
+        }
+        setLoadMoreBusy(frm, true);
+        return new Promise((resolve) => {
+            frappe.call({
+                method: ORDER_VERSION_METHOD,
+                args,
+                freeze: false,
+                callback(response) {
+                    if (frm[ORDER_VERSION_REQ] !== requestId) {
+                        resolve(null);
+                        return;
+                    }
+                    if (!frm.doc || cstr(frm.doc.name) !== orderName) {
+                        resolve(null);
+                        return;
+                    }
+                    const payload = (response && response.message) || {};
+                    const incoming = Array.isArray(payload.events) ? payload.events : [];
+                    const previous =
+                        cache && cache.orderName === orderName ? cache.events || [] : [];
+                    const events = mergeActivityEvents(previous, incoming);
+                    const prior = cache && cache.orderName === orderName ? cache : null;
+                    frm[ORDER_VERSION_CACHE] = {
+                        orderName,
+                        events,
+                        // Preserve all-stream pagination; seek uses state.seek*.
+                        has_more: prior ? Boolean(prior.has_more) : true,
+                        next_before: prior ? prior.next_before || null : null,
+                        next_before_event_id: prior
+                            ? prior.next_before_event_id || null
+                            : null,
+                        extended: true,
+                        allStreamProbed: Boolean(prior && prior.allStreamProbed),
+                        fetchedAt: Date.now(),
+                        loadError: null,
+                    };
+                    state.seekBefore = payload.next_before || null;
+                    state.seekBeforeEventId = payload.next_before_event_id || null;
+                    state.seekHasMore = Boolean(payload.has_more);
+                    setLoadMoreBusy(frm, false);
+                    refreshTimelineOnce(frm);
+                    resolve(frm[ORDER_VERSION_CACHE]);
+                },
+                error() {
+                    if (frm[ORDER_VERSION_REQ] === requestId) {
+                        if (frm[ORDER_VERSION_CACHE] && frm[ORDER_VERSION_CACHE].orderName === orderName) {
+                            frm[ORDER_VERSION_CACHE].loadError = true;
+                        }
+                        setLoadMoreBusy(frm, false);
+                        updateActivityChrome(frm);
+                    }
+                    resolve(null);
+                },
+            });
+        });
+    }
+
+    function beginCategorySeek(frm, category) {
+        const state = getActivityFilterState(frm);
+        const token = (state.seekToken = (state.seekToken || 0) + 1);
+        const active = cstr(category || CAT_ALL) || CAT_ALL;
+        state.seekBefore = null;
+        state.seekBeforeEventId = null;
+        state.seekHasMore = true;
+        if (active === CAT_ALL || active === CAT_COMMENTS) {
+            state.seeking = false;
+            updateActivityChrome(frm);
+            return Promise.resolve();
+        }
+        state.seeking = true;
+        updateActivityChrome(frm);
+
+        const isVersionCategory =
+            active === CAT_PIECES
+            || active === CAT_EDGE_ADDONS
+            || active === CAT_CALC_COST;
+
+        const warm = [];
+        if (active === CAT_PLANS) {
+            warm.push(ensurePlanSettingsActivity(frm, { force: false }));
+        } else if (active === CAT_PRODUCTION) {
+            warm.push(ensureOperationsActivity(frm, { force: false }));
         }
 
-        const requestId = (frm[PLAN_SETTINGS_REQ] = (frm[PLAN_SETTINGS_REQ] || 0) + 1);
-        frm[PLAN_SETTINGS_INFLIGHT] = { orderName, requestId };
+        function runSeek(round) {
+            if (getActivityFilterState(frm).seekToken !== token) {
+                return Promise.resolve(null);
+            }
+            if (cstr(frm.doc && frm.doc.name) !== state.orderName) {
+                return Promise.resolve(null);
+            }
+            if (categoryHasLoadedMatch(frm, active)) {
+                state.seeking = false;
+                refreshTimelineOnce(frm);
+                return Promise.resolve(null);
+            }
+            const canContinue = isVersionCategory
+                ? state.seekHasMore !== false && round < CATEGORY_SEEK_MAX_ROUNDS
+                : activityHasMore(frm) && round < CATEGORY_SEEK_MAX_ROUNDS;
+            if (!canContinue) {
+                state.seeking = false;
+                refreshTimelineOnce(frm);
+                return Promise.resolve(null);
+            }
+            const step = isVersionCategory
+                ? seekVersionCategoryPage(frm, active)
+                : loadMoreActivityEvents(frm);
+            return step.then(() => {
+                if (getActivityFilterState(frm).seekToken !== token) {
+                    return null;
+                }
+                return runSeek(round + 1);
+            });
+        }
 
-        frappe.call({
-            method: PLAN_SETTINGS_METHOD,
-            args: {
-                order_name: orderName,
-                limit: PLAN_SETTINGS_LIMIT,
-            },
-            freeze: false,
-            callback(response) {
-                if (frm[PLAN_SETTINGS_REQ] !== requestId) {
-                    return;
-                }
-                if (!frm.doc || cstr(frm.doc.name) !== orderName) {
-                    return;
-                }
-                frm[PLAN_SETTINGS_INFLIGHT] = null;
-                const payload = (response && response.message) || {};
-                const events = Array.isArray(payload.events) ? payload.events : [];
-                const previous = getCachedPlanSettingsEvents(frm);
-                const nextFingerprint = planSettingsEventsFingerprint(events);
-                const prevFingerprint = planSettingsEventsFingerprint(previous);
-                frm[PLAN_SETTINGS_CACHE] = {
-                    orderName,
-                    events,
-                    fetchedAt: Date.now(),
-                };
-                if (nextFingerprint !== prevFingerprint) {
-                    refreshTimelineOnce(frm);
-                } else if (!previous.length && events.length) {
-                    refreshTimelineOnce(frm);
-                }
-            },
-            error() {
-                if (frm[PLAN_SETTINGS_REQ] === requestId) {
-                    frm[PLAN_SETTINGS_INFLIGHT] = null;
-                }
-            },
+        return Promise.all(warm).then(() => runSeek(0));
+    }
+
+    function buildFilterBarHtml(activeCategory) {
+        const chips = ACTIVITY_FILTERS.map((filter) => {
+            const isActive = filter.id === activeCategory;
+            return `<button type="button" class="dco-activity-filter__chip${
+                isActive ? " is-active" : ""
+            }" data-dco-activity-filter="${escapeHtml(filter.id)}" aria-pressed="${
+                isActive ? "true" : "false"
+            }">${escapeHtml(translate(filter.label))}</button>`;
+        }).join("");
+        return `<div class="dco-activity-filter" data-dco-activity-filter-bar="1"><div class="dco-activity-filter__scroll" role="toolbar" aria-label="${escapeHtml(
+            translate("Activity filters")
+        )}">${chips}</div></div>`;
+    }
+
+    function buildLoadMoreHtml(frm) {
+        const state = getActivityFilterState(frm);
+        const busy = Boolean(state.loadingMore || state.seeking);
+        if (!activityHasMore(frm) && !busy) return "";
+        const errored = Boolean(
+            (frm[PLAN_SETTINGS_CACHE] && frm[PLAN_SETTINGS_CACHE].loadError)
+            || (frm[OPS_CACHE] && frm[OPS_CACHE].loadError)
+            || (frm[ORDER_VERSION_CACHE] && frm[ORDER_VERSION_CACHE].loadError)
+        );
+        const label = state.seeking
+            ? translate("Looking for older matching events…")
+            : busy
+                ? translate("Loading…")
+                : errored
+                    ? translate("Retry loading older events")
+                    : translate("Show more events");
+        return `<div class="dco-activity-load-more" data-dco-activity-load-more="1"><button type="button" class="btn btn-default btn-sm dco-activity-load-more__btn" ${
+            busy ? "disabled" : ""
+        }>${escapeHtml(label)}</button></div>`;
+    }
+
+    function coverageNoteForCategory(frm, category) {
+        const state = getActivityFilterState(frm);
+        if (state.seeking) {
+            return translate("Looking for older matching events…");
+        }
+        if (category === CAT_COMMENTS) {
+            return translate(
+                "Comments and messages use Frappe's own timeline loading, including Load More Communications."
+            );
+        }
+        if (
+            category === CAT_PIECES
+            || category === CAT_EDGE_ADDONS
+            || category === CAT_CALC_COST
+            || category === CAT_PLANS
+            || category === CAT_PRODUCTION
+        ) {
+            if (!categoryHasLoadedMatch(frm, category) && activityHasMore(frm)) {
+                return translate(
+                    "No matching events in the loaded history yet. Older pages may still contain results."
+                );
+            }
+        }
+        if (
+            category === CAT_PIECES
+            || category === CAT_EDGE_ADDONS
+            || category === CAT_CALC_COST
+            || category === CAT_ALL
+        ) {
+            const cache = frm && frm[ORDER_VERSION_CACHE];
+            const probed = Boolean(cache && frm.doc && cache.orderName === frm.doc.name);
+            if (!probed) {
+                return translate(
+                    "Older door, edge banding, and calculation history can be loaded with Show more events."
+                );
+            }
+        }
+        return "";
+    }
+
+    function updateActivityChrome(frm) {
+        const timeline = frm && frm.timeline;
+        if (!timeline || !timeline.timeline_wrapper) return;
+        const $ = window.jQuery || (window.frappe && window.frappe.$);
+        if (!$ ) return;
+        const wrapper = $(timeline.timeline_wrapper);
+        const active = getActiveActivityCategory(frm);
+
+        let filterHost = wrapper.find("[data-dco-activity-filter-bar]").first();
+        if (!filterHost.length) {
+            const title = wrapper.find(".timeline-item.activity-title").first();
+            if (title.length) {
+                title.after(buildFilterBarHtml(active));
+            } else {
+                wrapper.prepend(buildFilterBarHtml(active));
+            }
+            filterHost = wrapper.find("[data-dco-activity-filter-bar]").first();
+            filterHost.on("click", "[data-dco-activity-filter]", function onFilterClick(event) {
+                event.preventDefault();
+                const next = cstr($(this).attr("data-dco-activity-filter"));
+                if (!next || next === getActiveActivityCategory(frm)) return;
+                setActiveActivityCategory(frm, next);
+                refreshTimelineOnce(frm);
+                beginCategorySeek(frm, next);
+            });
+        } else {
+            filterHost.replaceWith(buildFilterBarHtml(active));
+            filterHost = wrapper.find("[data-dco-activity-filter-bar]").first();
+            filterHost.on("click", "[data-dco-activity-filter]", function onFilterClick(event) {
+                event.preventDefault();
+                const next = cstr($(this).attr("data-dco-activity-filter"));
+                if (!next || next === getActiveActivityCategory(frm)) return;
+                setActiveActivityCategory(frm, next);
+                refreshTimelineOnce(frm);
+                beginCategorySeek(frm, next);
+            });
+        }
+
+        wrapper.find("[data-dco-activity-coverage]").remove();
+        const note = coverageNoteForCategory(frm, active);
+        if (note) {
+            filterHost.after(
+                `<div class="dco-activity-coverage" data-dco-activity-coverage="1">${escapeHtml(
+                    note
+                )}</div>`
+            );
+        }
+
+        syncActivityEmptyState(frm);
+
+        wrapper.find("[data-dco-activity-load-more]").remove();
+        const loadMoreHtml = buildLoadMoreHtml(frm);
+        if (loadMoreHtml) {
+            const items = wrapper.find(".timeline-items").not(".timeline-actions").last();
+            if (items.length) {
+                items.after(loadMoreHtml);
+            } else {
+                wrapper.append(loadMoreHtml);
+            }
+            wrapper
+                .find("[data-dco-activity-load-more] .dco-activity-load-more__btn")
+                .on("click", function onLoadMore(event) {
+                    event.preventDefault();
+                    loadMoreActivityEvents(frm);
+                });
+        }
+    }
+
+    function bindActivityPrepareFilter(timeline) {
+        if (!timeline || typeof timeline.prepare_timeline_contents !== "function") {
+            return false;
+        }
+        if (timeline[PREPARE_BIND_FLAG]) return true;
+        const original = timeline.prepare_timeline_contents.bind(timeline);
+        timeline.prepare_timeline_contents = function dcoPrepareTimelineContents() {
+            const result = original();
+            const applyFilter = () => {
+                const frm = this.frm;
+                const category = getActiveActivityCategory(frm);
+                const items = Array.isArray(this.timeline_items) ? this.timeline_items : [];
+                items.forEach((item) => {
+                    if (!item) return;
+                    if (!item.dco_event_categories || !item.dco_event_categories.length) {
+                        const inferred = categoriesFromContent(item.content).concat(
+                            inferNativeCategories(item)
+                        );
+                        if (inferred.length) {
+                            item.dco_event_categories = normalizeCategories(inferred);
+                        }
+                    }
+                });
+                this.timeline_items = items.filter((item) =>
+                    itemMatchesActivityCategory(item, category)
+                );
+            };
+            if (result && typeof result.then === "function") {
+                return result.then(() => {
+                    applyFilter();
+                });
+            }
+            applyFilter();
+            return result;
+        };
+        timeline[PREPARE_BIND_FLAG] = true;
+        return true;
+    }
+
+    function normalizeCategories(categories) {
+        const out = [];
+        const seen = Object.create(null);
+        (categories || []).forEach((value) => {
+            const id = cstr(value);
+            if (!id || seen[id]) return;
+            seen[id] = true;
+            out.push(id);
         });
+        return out;
+    }
+
+    function collapseDetailBlocks(blocks) {
+        const items = (blocks || []).filter(Boolean);
+        if (items.length <= DETAILS_COLLAPSE_THRESHOLD) {
+            return items.join("");
+        }
+        const preview = items.slice(0, 1).join("");
+        const rest = items.slice(1).join("");
+        const hiddenCount = items.length - 1;
+        return `${preview}<div class="dco-version-activity__extra" hidden>${rest}</div><button type="button" class="dco-version-activity__toggle" data-dco-expand-details="1" aria-expanded="false">${escapeHtml(
+            translate("Show {0} more details", [String(hiddenCount)])
+        )}</button>`;
     }
 
     function wrapActivityCard(options) {
@@ -2298,9 +3377,156 @@
             options.linkVersion
         );
         const iconHtml = activityIcon(options.icon);
+        const categories = normalizeCategories(options.categories);
+        const eventId = cstr(options.eventId || "");
+        const categoryAttr = categories.length
+            ? ` data-dco-event-category="${escapeHtml(categories.join(","))}"`
+            : "";
+        const eventAttr = eventId
+            ? ` data-dco-event-id="${escapeHtml(eventId)}"`
+            : "";
         // Timestamp is owned by Frappe's get_timeline_item(); relocateAdapterTimestamp
         // moves that real DOM node into the card footer (keeps .frappe-timestamp live).
-        return `<div class="dco-version-activity dco-version-activity--card ${options.extraClass || ""}" data-dco-activity-card="1"><div class="dco-version-activity__heading"><span class="dco-version-activity__icon" aria-hidden="true">${iconHtml}</span><span class="dco-version-activity__title">${heading}</span></div>${options.bodyHtml || ""}</div>`;
+        return `<div class="dco-version-activity dco-version-activity--card ${options.extraClass || ""}" data-dco-activity-card="1"${categoryAttr}${eventAttr}><div class="dco-version-activity__heading"><span class="dco-version-activity__icon" aria-hidden="true">${iconHtml}</span><span class="dco-version-activity__title">${heading}</span></div>${options.bodyHtml || ""}</div>`;
+    }
+
+    function getActivityFilterState(frm) {
+        if (!frm) return { category: CAT_ALL };
+        if (!frm[ACTIVITY_FILTER_STATE] || frm[ACTIVITY_FILTER_STATE].orderName !== cstr(frm.doc && frm.doc.name)) {
+            frm[ACTIVITY_FILTER_STATE] = {
+                orderName: cstr(frm.doc && frm.doc.name),
+                category: CAT_ALL,
+                seeking: false,
+                seekToken: 0,
+                seekBefore: null,
+                seekBeforeEventId: null,
+                seekHasMore: true,
+                loadingMore: false,
+                reservedItemsHeight: 0,
+                scrollLock: null,
+                layoutToken: 0,
+            };
+        }
+        return frm[ACTIVITY_FILTER_STATE];
+    }
+
+    function getActiveActivityCategory(frm) {
+        return cstr(getActivityFilterState(frm).category || CAT_ALL) || CAT_ALL;
+    }
+
+    function setActiveActivityCategory(frm, category) {
+        const state = getActivityFilterState(frm);
+        const next = cstr(category || CAT_ALL) || CAT_ALL;
+        const allowed = ACTIVITY_FILTERS.some((row) => row.id === next);
+        state.category = allowed ? next : CAT_ALL;
+        return state.category;
+    }
+
+    function categoriesFromContent(content) {
+        if (content && typeof content === "object" && content.jquery) {
+            const node = content.get && content.get(0);
+            if (node && node.getAttribute) {
+                const raw = node.getAttribute("data-dco-event-category") || "";
+                return normalizeCategories(raw.split(","));
+            }
+        }
+        const html = cstr(content);
+        const match = html.match(/data-dco-event-category="([^"]*)"/);
+        if (match && match[1]) {
+            return normalizeCategories(
+                match[1]
+                    .replace(/&quot;/g, '"')
+                    .split(",")
+            );
+        }
+        if (html.includes("dco-version-operations-activity")) return [CAT_PRODUCTION];
+        if (
+            html.includes("dco-version-plan-settings-activity")
+            || html.includes("dco-version-plan-lifecycle-activity")
+        ) {
+            return [CAT_PLANS];
+        }
+        if (html.includes("dco-version-result-activity")) return [CAT_CALC_COST];
+        if (html.includes("dco-version-edge-default-activity")) return [CAT_EDGE_ADDONS];
+        if (html.includes("dco-version-piece-activity")) return [CAT_PIECES];
+        return [];
+    }
+
+    function inferNativeCategories(item) {
+        if (!item) return [];
+        if (item.name === "load-more") return [CAT_COMMENTS];
+        if (item.doctype === "Comment" || item.doctype === "Communication") {
+            return [CAT_COMMENTS];
+        }
+        return [];
+    }
+
+    function itemMatchesActivityCategory(item, category) {
+        const active = cstr(category || CAT_ALL) || CAT_ALL;
+        if (active === CAT_ALL) return true;
+        const tagged = normalizeCategories(
+            item && item.dco_event_categories
+                ? item.dco_event_categories
+                : categoriesFromContent(item && item.content).concat(
+                    inferNativeCategories(item)
+                )
+        );
+        if (!tagged.length) {
+            // Creation/modified/assignment/attachment and other untagged Frappe
+            // chrome stay available only under "All".
+            return false;
+        }
+        return tagged.indexOf(active) !== -1;
+    }
+
+    function makeTimelineItem(creation, content, meta) {
+        const categories = normalizeCategories(
+            (meta && meta.categories) || categoriesFromContent(content)
+        );
+        return {
+            creation,
+            content: content && content.html ? content.html : content,
+            dco_event_id: cstr((meta && meta.event_id) || (content && content.event_id) || ""),
+            dco_event_categories: categories,
+        };
+    }
+
+    function derivePieceEventCategories(frm, data) {
+        const cats = Object.create(null);
+        let sawPieceIdentity = false;
+        (data.row_changed || []).forEach((entry) => {
+            if (!entry || entry[0] !== PIECES_TABLE) return;
+            const parts = partitionChanges(frm, entry[3] || []);
+            const addonCount = countAddonSections(parts.addons);
+            if (parts.user.length || parts.derived.length || parts.other.length) {
+                cats[CAT_PIECES] = true;
+            }
+            if (parts.edgeRows.length || addonCount) {
+                cats[CAT_EDGE_ADDONS] = true;
+            }
+            if (
+                parts.user.length
+                || parts.derived.length
+                || parts.other.length
+                || parts.edgeRows.length
+                || addonCount
+            ) {
+                sawPieceIdentity = true;
+            }
+        });
+        if ((data.added || []).some((entry) => entry && entry[0] === PIECES_TABLE)) {
+            cats[CAT_PIECES] = true;
+            cats[CAT_EDGE_ADDONS] = true;
+            sawPieceIdentity = true;
+        }
+        if ((data.removed || []).some((entry) => entry && entry[0] === PIECES_TABLE)) {
+            cats[CAT_PIECES] = true;
+            sawPieceIdentity = true;
+        }
+        if (sawPieceIdentity && !cats[CAT_PIECES] && !cats[CAT_EDGE_ADDONS]) {
+            cats[CAT_PIECES] = true;
+        }
+        return normalizeCategories(Object.keys(cats));
     }
 
     function directChildByClass(parent, className) {
@@ -2380,6 +3606,38 @@
         return true;
     }
 
+    function bindExpandDetailsHandler(timelineItem) {
+        const root = timelineItem && timelineItem.jquery ? timelineItem.get(0) : timelineItem;
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        const buttons = root.querySelectorAll("[data-dco-expand-details]");
+        Array.prototype.forEach.call(buttons, (button) => {
+            if (!button || button.getAttribute("data-dco-expand-bound") === "1") return;
+            button.setAttribute("data-dco-expand-bound", "1");
+            button.addEventListener("click", (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const extra = button.previousElementSibling;
+                if (!extra || !extra.classList || !extra.classList.contains("dco-version-activity__extra")) {
+                    return;
+                }
+                const expanded = extra.hasAttribute("hidden") === false;
+                if (expanded) {
+                    extra.setAttribute("hidden", "hidden");
+                    button.setAttribute("aria-expanded", "false");
+                    button.textContent = button.getAttribute("data-dco-expand-label")
+                        || button.textContent;
+                } else {
+                    if (!button.getAttribute("data-dco-expand-label")) {
+                        button.setAttribute("data-dco-expand-label", button.textContent || "");
+                    }
+                    extra.removeAttribute("hidden");
+                    button.setAttribute("aria-expanded", "true");
+                    button.textContent = translate("Show less details");
+                }
+            });
+        });
+    }
+
     function bindTimelineItemEnhancer(timeline) {
         if (!timeline || typeof timeline.get_timeline_item !== "function") return false;
         if (timeline[ITEM_BIND_FLAG]) return true;
@@ -2388,6 +3646,7 @@
             const timelineItem = original(item);
             try {
                 relocateAdapterTimestamp(timelineItem);
+                bindExpandDetailsHandler(timelineItem);
             } catch (error) {
                 // Presentation only — never break Frappe timeline rendering.
             }
@@ -2459,12 +3718,15 @@
             icon = "pencil";
         }
 
+        const categories = derivePieceEventCategories(frm, data);
         return wrapActivityCard({
             versionDoc,
             headingText,
-            bodyHtml: bodyBlocks.join(""),
+            bodyHtml: collapseDetailBlocks(bodyBlocks),
             icon,
             extraClass: "dco-version-piece-activity",
+            categories: categories.length ? categories : [CAT_PIECES],
+            eventId: `dco-version:${cstr(versionDoc.name)}:pieces`,
         });
     }
 
@@ -2489,7 +3751,8 @@
         if (!versions.length) {
             return (originalFn() || [])
                 .concat(buildPlanSettingsTimelineItems(frm))
-                .concat(buildOperationsTimelineItems(frm));
+                .concat(buildOperationsTimelineItems(frm))
+                .concat(buildOrderVersionTimelineItems(frm));
         }
 
         const adapterItems = [];
@@ -2506,28 +3769,36 @@
             // comment_when / absolute datetime). relocateAdapterTimestamp moves
             // that real node into the card footer — do not hide_timestamp here.
             pieceContents.forEach((content) => {
-                adapterItems.push({
-                    creation: version.creation,
-                    content,
-                });
+                adapterItems.push(
+                    makeTimelineItem(version.creation, content, {
+                        event_id: `dco-version:${cstr(version.name)}:pieces`,
+                        categories: derivePieceEventCategories(frm, data),
+                    })
+                );
             });
             if (defaultEdge.html) {
-                adapterItems.push({
-                    creation: version.creation,
-                    content: defaultEdge.html,
-                });
+                adapterItems.push(
+                    makeTimelineItem(version.creation, defaultEdge.html, {
+                        event_id: defaultEdge.event_id,
+                        categories: defaultEdge.categories || [CAT_EDGE_ADDONS],
+                    })
+                );
             }
             if (operational.html) {
-                adapterItems.push({
-                    creation: version.creation,
-                    content: operational.html,
-                });
+                adapterItems.push(
+                    makeTimelineItem(version.creation, operational.html, {
+                        event_id: operational.event_id,
+                        categories: operational.categories || [CAT_CALC_COST],
+                    })
+                );
             }
             if (financial.html) {
-                adapterItems.push({
-                    creation: version.creation,
-                    content: financial.html,
-                });
+                adapterItems.push(
+                    makeTimelineItem(version.creation, financial.html, {
+                        event_id: financial.event_id,
+                        categories: financial.categories || [CAT_CALC_COST],
+                    })
+                );
             }
 
             // Plan approval pointer + factory tracking fields are presented from
@@ -2579,7 +3850,12 @@
         // Operations events use Production Stage Event.event_time.
         const planItems = buildPlanSettingsTimelineItems(frm);
         const opsItems = buildOperationsTimelineItems(frm);
-        return baseItems.concat(adapterItems).concat(planItems).concat(opsItems);
+        const orderVersionItems = buildOrderVersionTimelineItems(frm);
+        return baseItems
+            .concat(adapterItems)
+            .concat(planItems)
+            .concat(opsItems)
+            .concat(orderVersionItems);
     }
 
     function mount(frm) {
@@ -2590,8 +3866,10 @@
         }
         if (timeline[BIND_FLAG]) {
             bindTimelineItemEnhancer(timeline);
+            bindActivityPrepareFilter(timeline);
             ensurePlanSettingsActivity(frm);
             ensureOperationsActivity(frm);
+            updateActivityChrome(frm);
             return true;
         }
 
@@ -2600,6 +3878,7 @@
             return augmentVersionTimeline(this, original);
         };
         bindTimelineItemEnhancer(timeline);
+        bindActivityPrepareFilter(timeline);
         timeline[BIND_FLAG] = true;
 
         if (typeof timeline.refresh === "function" && !frm[REFRESH_GUARD]) {
@@ -2612,6 +3891,7 @@
         }
         ensurePlanSettingsActivity(frm);
         ensureOperationsActivity(frm);
+        updateActivityChrome(frm);
         return true;
     }
 
@@ -2633,6 +3913,15 @@
         PLAN_SETTINGS_ACTIVITY_FIELDS,
         PLAN_SETTINGS_METHOD,
         OPS_METHOD,
+        ORDER_VERSION_METHOD,
+        ACTIVITY_FILTERS,
+        CAT_ALL,
+        CAT_PIECES,
+        CAT_EDGE_ADDONS,
+        CAT_CALC_COST,
+        CAT_PLANS,
+        CAT_PRODUCTION,
+        CAT_COMMENTS,
         parseVersionData,
         stripPiecesFromData,
         stripClaimedParentChanges,
@@ -2651,9 +3940,32 @@
         buildOperationsActivityHtml,
         buildOperationsTimelineItems,
         ensureOperationsActivity,
+        ensureOrderVersionActivity,
+        buildOrderVersionTimelineItems,
+        knownOrderVersionNames,
+        frappeWindowVersionNames,
+        categoryHasLoadedMatch,
+        beginCategorySeek,
+        collapseDetailBlocks,
+        itemMatchesActivityCategory,
+        getActiveActivityCategory,
+        setActiveActivityCategory,
+        activityHasMore,
+        loadMoreActivityEvents,
+        mergeActivityEvents,
+        updateActivityChrome,
+        shouldShowCategoryEmptyMessage,
+        categoryHistoryStillOpen,
+        findActivityScrollParent,
+        getTimelineItemsElement,
+        reserveTimelineItemsHeight,
+        fitReservedTimelineHeight,
+        captureActivityScroll,
+        restoreActivityScroll,
         wrapActivityCard,
         relocateAdapterTimestamp,
         bindTimelineItemEnhancer,
+        bindActivityPrepareFilter,
         augmentVersionTimeline,
         mount,
         isMounted,
@@ -2683,6 +3995,11 @@
                 frm[OPS_CACHE] = null;
                 frm[OPS_INFLIGHT] = null;
             }
+            const versionCache = frm && frm[ORDER_VERSION_CACHE];
+            if (versionCache && frm.doc && versionCache.orderName !== frm.doc.name) {
+                frm[ORDER_VERSION_CACHE] = null;
+                frm[ORDER_VERSION_INFLIGHT] = null;
+            }
             mount(frm);
         },
         timeline_refresh(frm) {
@@ -2692,6 +4009,7 @@
             } else {
                 // Soft force: pick up new Cutting Plan Versions / PSE rows after
                 // saves without clearing comments; fingerprint guards block loops.
+                // Historical DCO Versions stay opt-in via Show more events.
                 ensurePlanSettingsActivity(frm, { force: true });
                 ensureOperationsActivity(frm, { force: true });
             }
