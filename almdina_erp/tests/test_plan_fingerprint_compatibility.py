@@ -302,6 +302,8 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         from almdina_erp.almdina_erp.services import cutting_plan_workspace_query_service as query
         fixture, order, plan = golden_case()
         plan.status, plan.validation_status = 'Draft', 'Valid'
+        # Explicitly persist the trim already encoded in the historical hash.
+        plan.trim_margin_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['trim_margin_mm']
         plan.cost_snapshot_version = command.COST_SNAPSHOT_VERSION
         plan.dxf_file, plan.dxf_status, plan.saw_center_status = '/private/files/golden.dxf', 'Validated', 'Absent'
         plan.input_fingerprint = fixture['contracts']['v2_pre_oct22']['sha256']
@@ -309,17 +311,17 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         # This test verifies historical fingerprint decisions, not DXF validation.
         # Add-on cutter validation has its own manufacturing regression coverage.
         with patch('almdina_erp.almdina_erp.services.export_validation_service.validate_cutting_plan_issues', return_value=[]), \
-             patch.object(command, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=getattr(plan, 'trim_margin_mm', 0))):
+             patch.object(command, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             command._assert_plan_ready_for_approval(order, plan)
         with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
-             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=getattr(plan, 'trim_margin_mm', 0))):
+             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
         self.assertEqual('COMPATIBLE', payload['validation']['freshness_state'])
         self.assertFalse(payload['validation']['needs_recalculation'])
         self.assertEqual(before, (vars(order), vars(plan)))
         plan.plan_needs_recalculation = 1
         with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
-             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=getattr(plan, 'trim_margin_mm', 0))):
+             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
         self.assertTrue(payload['validation']['needs_recalculation'])
         self.assertEqual('PERSISTED_STALE', payload['validation']['freshness_state'])
@@ -333,9 +335,10 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         from almdina_erp.almdina_erp.services import cutting_plan_workspace_query_service as query
         fixture, order, plan = golden_case()
         plan.input_fingerprint = fixture['contracts']['v2_pre_oct22']['sha256']
+        plan.trim_margin_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['trim_margin_mm']
         order.pieces[0].cut_width_cm = None
         with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
-             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=getattr(plan, 'trim_margin_mm', 0))):
+             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
         self.assertTrue(payload['validation']['needs_recalculation'])
         self.assertEqual('REVIEW_REQUIRED', payload['validation']['freshness_state'])
