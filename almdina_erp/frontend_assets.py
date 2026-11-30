@@ -77,6 +77,9 @@ doctype_js = {
         # One owner reacquires the live Frappe form shell after each render and
         # delegates focused positioning/action reconciliation to their adapters.
         "public/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
+        # Presentation adapter for Door Cutting Order Version timeline messages
+        # about pieces. Mounts on the live FormTimeline instance only.
+        "public/js/door_cutting_order/core/door_cutting_order_version_timeline_adapter.js",
         # Sole authority for DCO edit-session ownership. Feature-local edit
         # state remains a temporary projection behind registered adapters.
         "public/js/door_cutting_order/core/door_cutting_order_edit_session_coordinator.js",

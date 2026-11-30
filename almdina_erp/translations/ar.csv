@@ -637,6 +637,42 @@ None,لا يوجد
 تقشيط,تقشيط
 تسليم,تسليم
 Piece Type,نوع الدرفة
+Finished Length (CM),الطول النهائي للدرفة (سم)
+Finished Width (CM),العرض النهائي للدرفة (سم)
+Cut Length (CM),طول القص (سم)
+Cut Width (CM),عرض القص (سم)
+Cut Size (CM),مقاس القص (سم)
+Board Length (CM),طول اللوح (سم)
+Board Width (CM),عرض اللوح (سم)
+door piece no. {0},الدرفة رقم {0}
+the piece in table row {0} (row order, not the original piece number),القطعة في الصف {0} (ترتيب الصف وليس رقم الدرفة الأصلي)
+a door piece,درفة
+Updated dimensions for {0},تم تعديل مقاسات {0}
+Updated data for {0},تم تعديل بيانات {0}
+You updated dimensions for {0},عدّلت مقاسات {0}
+You updated data for {0},عدّلت بيانات {0}
+{0} updated dimensions for {1},{0} عدّل مقاسات {1}
+{0} updated data for {1},{0} عدّل بيانات {1}
+Related calculated updates for {0},تحديثات حساب مرتبطة لـ {0}
+You saved related calculated updates for {0},حفظت تحديثات حساب مرتبطة لـ {0}
+{0} saved related calculated updates for {1},{0} حفظ تحديثات حساب مرتبطة لـ {1}
+Related calculated results,نتائج مرتبطة
+{0}: {1} ← {2} cm,{0}: {1} ← {2} سم
+{0}: {1} ← {2},{0}: {1} ← {2}
+{0} × {1} cm,{0} × {1} سم
+Size,المقاس
+Previous size,المقاس السابق
+Added {0},تمت إضافة {0}
+Removed {0},تم حذف {0}
+You updated data for {0} door pieces,عدّلت بيانات {0} درف
+{0} updated data for {1} door pieces,{0} عدّل بيانات {1} درف
+You added door piece(s),أضفت درفة/درف
+{0} added door piece(s),{0} أضاف درفة/درف
+You removed door piece(s),حذفت درفة/درف
+{0} removed door piece(s),{0} حذف درفة/درف
+You updated door pieces,حدّثت الدرف
+{0} updated door pieces,{0} حدّث الدرف
+L-Shaped Corner,زاوية على شكل L
 Regular,عادية
 Glass,درفة بلور
 Glass door,درفة بلور

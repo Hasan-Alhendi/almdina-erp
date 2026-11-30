@@ -136,6 +136,8 @@ def test_static_styles_load_with_manifest_and_are_not_injected_at_refresh():
     assert "style.textContent" not in header and "style.textContent" not in toolbar
     assert "node almdina_erp/tests/js/dco_form_presentation_owner.test.js" in text(STATIC_WORKFLOW)
     assert "node almdina_erp/tests/js/dco_form_presentation_owner.test.js" in text(DCO_WORKFLOW)
+    assert "node almdina_erp/tests/js/dco_version_timeline_adapter.test.js" in text(STATIC_WORKFLOW)
+    assert "node almdina_erp/tests/js/dco_version_timeline_adapter.test.js" in text(DCO_WORKFLOW)
 
 
 def test_every_presentation_css_selector_is_scoped_to_a_live_dco_shell():
