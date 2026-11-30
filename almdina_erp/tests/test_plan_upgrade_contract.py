@@ -110,6 +110,26 @@ class TestUpgradeContract(unittest.TestCase):
         plan.snapshot_json = json.dumps(valid)
         self.assertEqual('REVIEW_REQUIRED', workspace.plan_fingerprint_compatibility(order, plan, plan.input_fingerprint).state)
 
+    def test_calculated_smart_plan_uses_the_v4_physical_contract(self):
+        _, order, plan = golden_case()
+        plan.optimization_mode = "smart"
+        plan.source_type = "System"
+        baseline = workspace.manufacturing_baseline_v4(order, plan)
+        plan.input_fingerprint = workspace.fingerprint_payload(baseline)
+        sheets = [{"pieces": []}]
+        plan.snapshot_json = json.dumps({
+            "input_fingerprint_contract": 4,
+            "manufacturing_baseline": baseline,
+            "sheets": sheets,
+            "validation": {"is_valid": True},
+            "saved_layout_sha256": workspace.fingerprint_payload({"sheets": sheets}),
+        })
+        decision = workspace.plan_fingerprint_compatibility(
+            order, plan, plan.input_fingerprint,
+        )
+        self.assertEqual("MATCH", decision.state)
+        self.assertEqual("v4", decision.contract)
+
     def test_v4_runtime_gate_respects_approval_and_persisted_stale(self):
         from almdina_erp.almdina_erp.infrastructure.frappe import cutting_plan_runtime_repository as runtime
         _, order, plan = golden_case()

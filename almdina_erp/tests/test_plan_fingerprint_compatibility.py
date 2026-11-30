@@ -6,6 +6,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from almdina_erp.tests.frappe_test_stub import install_if_unavailable
 
@@ -28,6 +29,36 @@ def golden_case():
 
 
 class TestPlanFingerprintCompatibility(unittest.TestCase):
+    def test_uncomputed_smart_draft_never_enters_the_historical_reader(self):
+        _, order, plan = golden_case()
+        plan.status = "Draft"
+        plan.source_type = "System"
+        plan.optimization_mode = "smart"
+        plan.input_fingerprint = ""
+        plan.plan_needs_recalculation = 1
+        plan.required_boards = 0
+        plan.placed_pieces = []
+        plan.snapshot_json = ""
+        with patch.object(
+            workspace,
+            "historical_plan_settings",
+            side_effect=AssertionError("uncomputed draft reached historical reader"),
+        ):
+            decision = workspace.plan_fingerprint_compatibility(order, plan, "")
+        self.assertEqual("REVIEW_REQUIRED", decision.state)
+        self.assertEqual("uncomputed_draft", decision.reason)
+
+    def test_expected_historical_contract_error_fails_closed_but_other_errors_escape(self):
+        _, order, plan = golden_case()
+        plan.optimization_mode = "smart"
+        decision = workspace.plan_fingerprint_compatibility(order, plan, "unknown")
+        self.assertEqual("REVIEW_REQUIRED", decision.state)
+        self.assertEqual("unsupported_historical_plan_settings", decision.reason)
+
+        with patch.object(workspace, "plan_input_fingerprint", side_effect=RuntimeError("bug")):
+            with self.assertRaisesRegex(RuntimeError, "bug"):
+                workspace.plan_fingerprint_compatibility(order, plan, "unknown")
+
     def test_pre_oct22_hash_survives_an_unchanged_order(self):
         fixture, order, plan = golden_case()
         stored = fixture['contracts']['v2_pre_oct22']['sha256']
@@ -178,6 +209,26 @@ class TestPlanFingerprintCompatibility(unittest.TestCase):
 
 
 class TestPlanFingerprintServiceIntegration(unittest.TestCase):
+    def test_already_stale_uncomputed_smart_draft_is_not_reverified_or_rewritten(self):
+        from unittest.mock import patch, Mock
+        import frappe
+        from almdina_erp.almdina_erp.services import cutting_plan_invalidation_service as service
+        _, order, plan = golden_case()
+        plan.status = "Draft"
+        plan.source_type = "System"
+        plan.optimization_mode = "smart"
+        plan.input_fingerprint = ""
+        plan.snapshot_json = ""
+        plan.plan_needs_recalculation = 1
+        writes = Mock(side_effect=AssertionError("already-stale draft was rewritten"))
+        with patch.object(frappe, "get_all", side_effect=[[plan.name], []], create=True), \
+             patch.object(frappe, "get_doc", return_value=plan, create=True), \
+             patch.object(frappe.db, "set_value", writes, create=True), \
+             patch.object(service, "plan_fingerprint_compatibility",
+                          side_effect=AssertionError("already-stale draft was reverified")):
+            self.assertEqual((), service.invalidate_stale_draft_plans(order))
+        writes.assert_not_called()
+
     def test_compatible_approved_save_never_writes_or_cancels(self):
         from unittest.mock import patch, Mock
         import frappe

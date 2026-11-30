@@ -415,7 +415,14 @@
                 const banner = snapshot && Array.isArray(snapshot.addonCutterRejections)
                     ? snapshot.addonCutterRejections
                     : [];
-                if (!banner.length && snapshot && snapshot.error) frappe.msgprint(translate(snapshot.error));
+                const mounted = banner.length
+                    && window.AlmdinaPlanPreviewPresenter?.syncAddonCutterBanner?.(frm) === true;
+                if (banner.length && !mounted) {
+                    const details = window.AlmdinaCuttingPlanRender?.addonCutterMessage?.(banner);
+                    frappe.msgprint(details || translate(snapshot && snapshot.error));
+                } else if (!banner.length && snapshot && snapshot.error) {
+                    frappe.msgprint(translate(snapshot.error));
+                }
             }
             return Boolean(ok);
         } catch (error) {

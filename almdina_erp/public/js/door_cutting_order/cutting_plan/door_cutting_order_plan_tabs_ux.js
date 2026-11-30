@@ -654,6 +654,7 @@
 						<div class="dco-plan-context-actions-host" data-almdina-order="${escapedOrderName}"></div>
 					</div>
 				</div>
+				<div class="dco-addon-cutter-warning-host" data-almdina-order="${escapedOrderName}"></div>
 				<div class="dco-plan-tab-content" data-almdina-order="${escapedOrderName}" data-almdina-plan-paint-key="${escapedPaintKey}">${content}</div>
 			`);
 		renderContextActions(frm, wrapper);

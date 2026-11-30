@@ -496,18 +496,28 @@ def plan_fingerprint_compatibility(
                 or not isinstance(validation, dict) or validation.get("is_valid") is not True
                 or snapshot.get("saved_layout_sha256") != fingerprint_payload({"sheets": snapshot["sheets"]})):
             return FingerprintCompatibility("REVIEW_REQUIRED", "", "v4", "invalid_saved_layout")
-        historical = plan_input_fingerprint(
-            order, plan, version=MANUFACTURING_BASELINE_VERSION, historical=True,
-        )
+        try:
+            historical = plan_input_fingerprint(
+                order, plan, version=MANUFACTURING_BASELINE_VERSION, historical=True,
+            )
+        except PlanFingerprintContractError:
+            return FingerprintCompatibility(
+                "REVIEW_REQUIRED", "", "v4", "unsupported_manufacturing_inputs",
+            )
         if stored == historical:
             return FingerprintCompatibility("MATCH", stored, "v4", "manufacturing_baseline_proven")
         # A saved plan hashes the cut sizes that plan actually executed. Optional
         # edge deduction stores that overlay, while the historical reader keeps
         # the persisted order cuts. Recomputing the same plan against an
         # unchanged order still matches. An order edit moves this digest too.
-        recorded = plan_input_fingerprint(
-            order, plan, version=MANUFACTURING_BASELINE_VERSION, historical=False,
-        )
+        try:
+            recorded = plan_input_fingerprint(
+                order, plan, version=MANUFACTURING_BASELINE_VERSION, historical=False,
+            )
+        except PlanFingerprintContractError:
+            return FingerprintCompatibility(
+                "REVIEW_REQUIRED", "", "v4", "unsupported_manufacturing_inputs",
+            )
         if stored == recorded:
             return FingerprintCompatibility("MATCH", stored, "v4", "manufacturing_baseline_proven")
         return FingerprintCompatibility(
@@ -515,7 +525,25 @@ def plan_fingerprint_compatibility(
         )
     if declared is not None and (type(declared) is not int or declared != FINGERPRINT_CONTRACT_VERSION):
         return FingerprintCompatibility("REVIEW_REQUIRED", "", reason="unsupported_contract")
-    current = plan_input_fingerprint(order, plan, historical=True)
+    if not stored:
+        uncomputed_draft = (
+            str(_plan_attr(plan, "status") or "") == "Draft"
+            and str(_plan_attr(plan, "source_type") or "") == "System"
+            and not snapshot.get("sheets")
+            and not _plan_attr(plan, "dxf_file")
+            and not cint(_plan_attr(plan, "required_boards"))
+            and not (_plan_attr(plan, "placed_pieces") or [])
+        )
+        return FingerprintCompatibility(
+            "REVIEW_REQUIRED", "",
+            reason="uncomputed_draft" if uncomputed_draft else "missing_fingerprint",
+        )
+    try:
+        current = plan_input_fingerprint(order, plan, historical=True)
+    except PlanFingerprintContractError as exc:
+        return FingerprintCompatibility(
+            "REVIEW_REQUIRED", "", reason=str(exc) or "unsupported_fingerprint_contract",
+        )
     # Never recognize a V4 digest as a V3/legacy match without the recorded V4
     # manufacturing baseline and approved layout. An old declared V3 plan changed
     # its manufacturing requirements; an unversioned hash needs manual review.
@@ -529,9 +557,6 @@ def plan_fingerprint_compatibility(
         return FingerprintCompatibility("MATCH", stored, "v3", "current_contract")
     if declared is not None:
         return FingerprintCompatibility("MISMATCH", current, "v3", "order_requirements_changed")
-    if not stored:
-        return FingerprintCompatibility("REVIEW_REQUIRED", "", reason="missing_fingerprint")
-
     pieces = _geometry_piece_rows(order, historical=True)
     for contract, omitted in LEGACY_V2_SCHEMAS:
         candidate = plan_input_fingerprint(order, plan, version=2, omitted=omitted, historical=True)

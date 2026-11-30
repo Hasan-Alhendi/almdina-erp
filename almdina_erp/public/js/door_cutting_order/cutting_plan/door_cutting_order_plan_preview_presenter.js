@@ -430,12 +430,14 @@
         const owner = window.AlmdinaPlanPreviewSession;
         const renderer = window.AlmdinaCuttingPlanRender;
         const wrapper = planWrapper(frm);
-        if (!owner || !renderer || typeof renderer.mountAddonCutterBanner !== "function" || !wrapper) return;
+        if (!owner || !renderer || typeof renderer.mountAddonCutterBanner !== "function" || !wrapper) return false;
         const state = typeof owner.snapshot === "function" ? owner.snapshot(frm) : null;
         const findings = state && state.status === "error" ? state.addonCutterRejections || [] : [];
-        wrapper.find(".dco-cutting-plan").each((_, node) => {
-            renderer.mountAddonCutterBanner(node, findings);
-        });
+        const host = wrapper.find(".dco-addon-cutter-warning-host").first();
+        if (!host || !host.length) return false;
+        const node = host[0] || (typeof host.get === "function" ? host.get(0) : null);
+        if (!node) return false;
+        return renderer.mountAddonCutterBanner(node, findings) === true;
     }
 
     function renderPreviewPlan(frm, previewState, committable) {
@@ -621,5 +623,6 @@
         renderPersistedEditingState,
         renderPreviewPlan,
         restorePersistedPresentation,
+        syncAddonCutterBanner,
     });
 })();

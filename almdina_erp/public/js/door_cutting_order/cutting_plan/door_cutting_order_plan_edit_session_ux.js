@@ -221,10 +221,27 @@
         const owner = window.AlmdinaPlanWorkspaceState;
         const engine = window.AlmdinaMachiningOverlay;
         const row = owner && typeof owner.displayedPlan === "function" ? owner.displayedPlan(frm) : null;
-        if (!row || !engine || typeof engine.layersInPlan !== "function") {
+        if (!engine || typeof engine.layersInPlan !== "function") {
             return { readable: false };
         }
-        return engine.layersInPlan(row);
+        const visible = row
+            ? { ...engine.layersInPlan(row) }
+            : { readable: false };
+        const pieces = frm && frm.doc && frm.doc.pieces;
+        if (!Array.isArray(pieces) || typeof engine.requested !== "function") {
+            return visible;
+        }
+
+        // The order is authoritative for what the next System calculation must
+        // machine. Keep persisted-plan layers as a compatibility union so an
+        // older/uploaded drawing remains readable without hiding a newly added
+        // order requirement. An unloaded child table is not treated as empty.
+        visible.readable = true;
+        (engine.ADDONS || []).forEach((addon) => {
+            if (visible[addon.kind]) return;
+            visible[addon.kind] = pieces.some((piece) => engine.requested(piece, addon.kind));
+        });
+        return visible;
     }
 
     function planSettingSpecs(frm, values = {}) {

@@ -191,12 +191,6 @@
                         || (node && typeof node.attr === "function" && node.attr("data-almdina-plan-setting"))
                         || ""
                     );
-                    // A layer bit does not move doors. Leave the current nesting
-                    // preview valid so Save can persist the bit without a new layout.
-                    if (DIAMETER_FIELDS.includes(fieldname)) {
-                        syncSaveButton(frm);
-                        return;
-                    }
                     const owner = previewOwner();
                     const changed = Boolean(owner && owner.invalidate(frm));
                     if (changed) {
@@ -389,7 +383,11 @@
 
         // A bit-only edit must not commit a nesting preview. The settings command
         // writes the System Draft and leaves the saved layout untouched.
-        if (!nestingChanged && Object.keys(diameterUpdates).length) {
+        if (
+            !nestingChanged
+            && Object.keys(diameterUpdates).length
+            && !nestingCommitAllowed(frm)
+        ) {
             try {
                 await persistToolDiameters(frm, diameterUpdates);
             } catch (error) {
