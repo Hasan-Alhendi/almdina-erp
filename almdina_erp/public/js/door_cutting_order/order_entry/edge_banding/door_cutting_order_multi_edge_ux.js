@@ -177,7 +177,20 @@
         return unique.size === 1 ? active[0] : "";
     }
 
-    function calculate(frm, row) {
+    function cutDeductionEnabled(frm, options) {
+        const geometry = window.AlmdinaLinerGeometry;
+        if (options && Object.prototype.hasOwnProperty.call(options, "deductEdgeThickness")) {
+            return geometry && typeof geometry.deductEdgeThicknessEnabled === "function"
+                ? geometry.deductEdgeThicknessEnabled(options.deductEdgeThickness)
+                : !(options.deductEdgeThickness === false || options.deductEdgeThickness === 0);
+        }
+        if (geometry && typeof geometry.resolvedDeductEdgeThickness === "function") {
+            return geometry.resolvedDeductEdgeThickness(frm);
+        }
+        return true;
+    }
+
+    function calculate(frm, row, options) {
         const finalWidth = num(row && row.width_cm);
         const finalLength = num(row && row.length_cm);
         const qtyValue = Math.max(1, Math.trunc(num(row && row.qty) || 1));
@@ -212,8 +225,9 @@
         const selectedSides = SIDE_ORDER.map(side => sides[side]).filter(item => item.selected);
         const widthDeductionMm = round(longSides.reduce((sum, item) => sum + item.thickness, 0), 3);
         const lengthDeductionMm = round(widthSides.reduce((sum, item) => sum + item.thickness, 0), 3);
-        const cutWidth = round(finalWidth - widthDeductionMm / 10, 3);
-        const cutLength = round(finalLength - lengthDeductionMm / 10, 3);
+        const deduct = cutDeductionEnabled(frm, options);
+        const cutWidth = round(finalWidth - (deduct ? widthDeductionMm / 10 : 0), 3);
+        const cutLength = round(finalLength - (deduct ? lengthDeductionMm / 10 : 0), 3);
         const longMeters = round(longSides.reduce((sum, item) => sum + item.meters, 0), 3);
         const widthMeters = round(widthSides.reduce((sum, item) => sum + item.meters, 0), 3);
         const longCost = financialProfilesAvailable(frm)

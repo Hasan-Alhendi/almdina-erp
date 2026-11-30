@@ -34,6 +34,16 @@
         return field && field.$wrapper && field.$wrapper.length ? field.$wrapper : null;
     }
 
+    function invalidationRoot(frm) {
+        // The settings card is mounted in the workspace slot, outside
+        // plan_control_actions. Delegation has to see that actual field.
+        const surface = frm && frm.wrapper;
+        if (surface && (surface.jquery || typeof surface.on === "function")) return surface;
+        const node = surface && (surface.nodeType ? surface : surface[0]);
+        if (node && window.jQuery) return window.jQuery(node);
+        return actionWrapper(frm);
+    }
+
     function editing(frm) {
         return Boolean(legacy.isEditing && legacy.isEditing(frm));
     }
@@ -176,8 +186,8 @@
     }
 
     function bindDraftInvalidation(frm) {
-        const wrapper = actionWrapper(frm);
-        if (!wrapper) return;
+        const wrapper = invalidationRoot(frm);
+        if (!wrapper || typeof wrapper.on !== "function") return;
         wrapper
             .off("input.almdinaPreviewInvalidation change.almdinaPreviewInvalidation")
             .on(
@@ -191,12 +201,6 @@
                         || (node && typeof node.attr === "function" && node.attr("data-almdina-plan-setting"))
                         || ""
                     );
-                    // A layer bit does not move doors. Leave the current nesting
-                    // preview valid so Save can persist the bit without a new layout.
-                    if (DIAMETER_FIELDS.includes(fieldname)) {
-                        syncSaveButton(frm);
-                        return;
-                    }
                     const owner = previewOwner();
                     const changed = Boolean(owner && owner.invalidate(frm));
                     if (changed) {
@@ -389,7 +393,11 @@
 
         // A bit-only edit must not commit a nesting preview. The settings command
         // writes the System Draft and leaves the saved layout untouched.
-        if (!nestingChanged && Object.keys(diameterUpdates).length) {
+        if (
+            !nestingChanged
+            && Object.keys(diameterUpdates).length
+            && !nestingCommitAllowed(frm)
+        ) {
             try {
                 await persistToolDiameters(frm, diameterUpdates);
             } catch (error) {

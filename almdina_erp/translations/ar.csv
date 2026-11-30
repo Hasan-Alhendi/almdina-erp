@@ -1264,6 +1264,7 @@ Could not save the add-ons.,تعذر حفظ الإضافات.
 This door piece is no longer in the order.,هذه الدرفة لم تعد ضمن الطلب.
 Turn this add-on on to include it.,فعّل الإضافة لتظهر على الدرفة.
 Enter the piece width and length before editing add-ons.,أدخل عرض الدرفة وطولها قبل تعديل الإضافات.
+The factory edge-thickness deduction setting is not available yet. Open the add-ons again after it loads.,إعداد خصم سماكة القشاط غير متاح بعد. أعد فتح الإضافات بعد اكتمال تحميله.
 Order notes:,ملاحظات الطلب:
 Order number:,رقم الطلب:
 Printed on:,تاريخ الطباعة:
@@ -1683,7 +1684,7 @@ The cutting plan needs recalculation — press “Recalculate with the current s
 The cutting plan has not been calculated yet,لم تُحسب خطة القص بعد
 Start with “Calculate the cutting plan” using the current settings.,ابدأ بـ«حساب خطة القص» باستخدام الإعدادات الحالية.
 The cutting plan needs recalculation,خطة القص تحتاج إعادة حساب
-Finish your changes, then recalculate with the current settings.,أنهِ تعديلاتك ثم أعد الحساب بالإعدادات الحالية.
+"Finish your changes, then recalculate with the current settings.",أنهِ تعديلاتك ثم أعد الحساب بالإعدادات الحالية.
 Saving cutting plan settings...,جاري حفظ إعدادات خطة القص...
 Recalculating the cutting plan...,جاري إعادة حساب خطة القص...
 Creating the first cutting plan...,جاري إنشاء خطة القص الأولى...
@@ -3990,6 +3991,8 @@ Press “Edit” to try other settings. The saved plan will not change while you
 Smart Search,بحث ذكي
 "Default geometry, cutting machine, and search limits.",إعدادات الأبعاد الافتراضية ومكنة القص وحدود البحث.
 The cutting plan preview expired. Create a new preview.,انتهت صلاحية معاينة خطة القص. أنشئ معاينة جديدة.
+Could not save cutting plan settings,تعذر حفظ إعدادات خطة القص
+The cutter diameters changed after this preview. Recalculate before saving.,تغيّرت أقطار الريش بعد إنشاء هذه المعاينة. أعد الحساب قبل الحفظ.
 Invalid cutting plan candidate.,الخطة البديلة المحددة غير صالحة.
 No manufacturing-valid cutting plan was found.,لم يُعثر على خطة قص تجتاز فحوص التصنيع.
 "The corner door orientation could not be proven, so no manufacturing-valid cutting plan was found.",تعذر إثبات اتجاه درفة الزاوية، لذلك لم يُعثر على خطة قص تجتاز فحوص التصنيع.
@@ -4594,10 +4597,13 @@ New association,ربط جديد
 rear groove,فرزة الظهر
 plunge handle,مسكة الغطس
 "Door {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.","الدرفة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم. قطر الريشة أكبر من عرض الإضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها."
+"Affected doors {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.","الدرف المتأثرة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم. قطر الريشة أكبر من عرض الإضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها."
 "Choose a cutter whose diameter is less than or equal to the add-on width, or increase the add-on width, then calculate again. Values are not changed automatically.",اختر ريشة قطرها أصغر من عرض الإضافة أو يساويه، أو زِد عرض الإضافة، ثم أعد الحساب. لا تُغيَّر القيم تلقائيًا.
 "Door {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.","الدرفة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. تُقبل الريشة الأعرض فقط عندما تبدأ الفرزة من طرف الدرفة ويغطي القص هذا العرض دون قص بقية الدرفة."
+"Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.","الدرف المتأثرة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. تُقبل الريشة الأعرض فقط عندما تبدأ الفرزة من طرف الدرفة ويغطي القص هذا العرض دون قص بقية الدرفة."
 "Run the rear groove along the open door edge, or choose a cutter whose diameter is less than or equal to the groove width, then calculate again.",اجعل فرزة الظهر على طرف الدرفة المفتوح، أو اختر ريشة قطرها لا يتجاوز عرض الفرزة، ثم أعد الحساب.
 "Door {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.","الدرفة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. جسم الريشة يدخل الدرفة {3}. لا يمكن حساب خطة القص ولا اعتمادها."
+"Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.","الدرف المتأثرة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. جسم الريشة يدخل الدرفة {3}. لا يمكن حساب خطة القص ولا اعتمادها."
 "Separate the two doors along that edge, or turn the grooved door so the groove faces an open edge, then calculate again. The groove width and the cutter are not changed automatically.",أبعد الدرفتين عن تلك الحافة، أو أدر الدرفة ذات الفرزة بحيث تواجه الفرزة حافة فارغة، ثم أعد الحساب. لا يُغيَّر عرض الفرزة ولا قطر الريشة تلقائيًا.
 "The cutter is wider than this add-on, so the NC file was not created. Choose a cutter whose diameter is less than or equal to the add-on width.",قطر الريشة أكبر من عرض الإضافة، لذلك لم يُنشأ ملف NC. اختر ريشة قطرها لا يتجاوز عرض الإضافة.
 "This rear-groove cutter is wider than the groove and would cut the door outside the requested groove. Run the groove along the open door edge, or choose a narrower cutter.",ريشة فرزة الظهر أكبر من عرض الفرزة وستقص الدرفة خارج الفرزة المطلوبة. اجعل الفرزة على طرف الدرفة المفتوح، أو اختر ريشة أضيق.
@@ -4609,6 +4615,7 @@ The rear groove cutter would cut {0} outside the requested width,ريشة فرز
 "The {0} cutter is wider than the add-on, so this distribution cannot be saved. Choose a cutter whose diameter is less than or equal to the add-on width.","ريشة {0} أكبر من عرض الإضافة، لذلك لا يمكن حفظ هذا التوزيع. اختر ريشة قطرها لا يتجاوز عرض الإضافة."
 "The cutting plan was not calculated. Correct the cutter and the add-on, then calculate again.",لم تُحسب خطة القص. صحّح الريشة والإضافة ثم أعد الحساب.
 "Door {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.","الدرفة {0}: امتداد ريشة {1} يتداخل مع قطعة أخرى. لا يمكن حساب خطة القص ولا اعتمادها."
+"Affected doors {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.","الدرف المتأثرة {0}: امتداد ريشة {1} يتداخل مع قطعة أخرى. لا يمكن حساب خطة القص ولا اعتمادها."
 "Move the doors apart along that edge, or change the add-on so its cutter stays clear of the neighboring piece, then calculate again.","أبعد الدرفتين عن هذه الحافة، أو غيّر الإضافة بحيث تبقى الريشة بعيدة عن القطعة المجاورة، ثم أعد الحساب."
 "The rear-groove cutter body enters a neighbouring door, so this distribution cannot be saved. Separate those doors or turn the groove toward an open edge.",جسم ريشة فرزة الظهر يدخل درفة مجاورة، لذلك لا يمكن حفظ هذا التوزيع. أبعد الدرفتين أو وجّه الفرزة نحو حافة فارغة.
 تعذر حساب خطة القص,تعذر حساب خطة القص
@@ -4617,7 +4624,8 @@ Replace,استبدال
 Drawing guide,دليل الرسم
 Door add-ons,إضافات الدرف
 Manufacturing error,خطأ تصنيع
-A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.,ريشة القص أعرض من مسار إضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها.
+"A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.",ريشة القص أعرض من مسار إضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها.
+No new cutting plan was saved.,لم تُحفظ خطة قص جديدة.
 "View and prepare CNC operational files, download NC cutting files, and edit factory CNC defaults.",عرض وتجهيز الملفات التشغيلية لـ CNC، وتحميل ملفات القص NC، وتعديل إعدادات CNC الافتراضية للمعمل.
 "Open operational files for an order with a current approved cutting plan, and download the NC cutting file from the saved sheet settings.",فتح الملفات التشغيلية لطلب بخطّة قص معتمدة حالية، وتحميل ملف القص NC من إعدادات اللوح المحفوظة.
 "Edit sheet settings, associations, toolpaths, and path direction, then save them. Downloading NC still uses the view permission and the saved settings.",تعديل إعدادات اللوح والارتباطات ومسارات الأدوات واتجاه المسارات ثم حفظها. يبقى تحميل NC بصلاحية العرض والإعدادات المحفوظة.
@@ -4708,3 +4716,7 @@ Review cost differences,مراجعة فروقات التكلفة
 Back Groove,فرزة الظهر
 Recessed Handle Cutout,فرزة المقبض
 Sides,الجهات
+"{0}: reference side length is {1} cm, start is {2} cm, entered length is {3} cm; maximum allowed length is {4} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","{0}: طول الجهة المرجعية {1} سم، البداية {2} سم، الطول المدخل {3} سم؛ الحد الأقصى المسموح {4} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
+"Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
+"Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم حسب مقاس القص الحالي. قصّر الإضافة حتى تتسع."
+"Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size.","الدرفة رقم {0} — {1}: هذه الإضافة لا تتسع ضمن مقاس القص ({2}). صحّح موضعها أو مقاسها."

@@ -22,6 +22,9 @@ _SETTING_TO_PLAN_FIELD = {
     "trim_margin_mm": "trim_margin_mm",
     "optimization_time_limit_sec": "optimization_time_limit_sec",
     "deduct_edge_thickness": "deduct_edge_thickness",
+    "liner_tool_diameter_mm": "liner_tool_diameter_mm",
+    "handle_recess_tool_diameter_mm": "handle_recess_tool_diameter_mm",
+    "rear_groove_tool_diameter_mm": "rear_groove_tool_diameter_mm",
 }
 
 

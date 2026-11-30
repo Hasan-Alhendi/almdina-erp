@@ -5,8 +5,8 @@
     const STYLE = "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=23";
     const ASSETS = Object.freeze([
         "/assets/almdina_erp/js/almdina_ui.js",
-        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=3",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=1",
+        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
     ]);
 
     function translate(message, replacements) {
@@ -51,20 +51,14 @@
         if (frontend && typeof frontend.ensureStylesheet === "function") {
             return frontend.ensureStylesheet(STYLE, { id: "almdina-cnc-sheet-settings-css" });
         }
-        return frappe.require(STYLE);
-    }
-
-    function requireAsset(asset) {
-        const splitAt = asset.indexOf("?");
-        if (splitAt === -1) return frappe.require(asset);
-        // Frappe detects the extension from the first argument; pass the
-        // versioned URL separately so it fetches the current script.
-        const path = asset.slice(0, splitAt);
-        return frappe.assets.load_asset(path, new URL(asset, window.location.origin).toString());
+        return frappe.require(STYLE.split("?")[0]);
     }
 
     function loadAssets() {
-        return Promise.all(ASSETS.map(requireAsset));
+        const frontend = window.AlmdinaFrontend;
+        return frontend && typeof frontend.requireAssets === "function"
+            ? frontend.requireAssets(ASSETS)
+            : Promise.resolve(frappe.require(ASSETS));
     }
 
     function pageModule() {

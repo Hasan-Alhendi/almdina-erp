@@ -338,7 +338,7 @@ def _assert_board_editor_manufacturing_ready(plan: Any) -> None:
         )
 
 
-def _assert_addon_cutter_approval(plan: Any) -> None:
+def _assert_addon_cutter_approval(plan: Any, *, title: str | None = None) -> None:
     from almdina_erp.almdina_erp.domain.cutting.dxf_issue import ADDON_CUTTER_REJECTED
     from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
         render_error_cards_html,
@@ -355,7 +355,7 @@ def _assert_addon_cutter_approval(plan: Any) -> None:
     if issues:
         frappe.throw(
             render_error_cards_html(issues, context="save"),
-            title=_("تعذر اعتماد خطة القص"),
+            title=title or _("تعذر اعتماد خطة القص"),
         )
 
 
@@ -499,6 +499,9 @@ def plan_payload(plan: Any, order: Any | None = None) -> dict[str, Any]:
         "deduct_edge_thickness": 1 if coerce_deduct_edge_thickness(
             getattr(plan, "deduct_edge_thickness", None)
         ) else 0,
+        "liner_tool_diameter_mm": getattr(plan, "liner_tool_diameter_mm", None),
+        "handle_recess_tool_diameter_mm": getattr(plan, "handle_recess_tool_diameter_mm", None),
+        "rear_groove_tool_diameter_mm": getattr(plan, "rear_groove_tool_diameter_mm", None),
         "plan_needs_recalculation": int(plan.plan_needs_recalculation or 0),
         "cutting_plan_json": sanitize_plan_snapshot_json(snapshot_json),
         "system_plan_json": sanitize_plan_snapshot_json(snapshot_json),
@@ -784,6 +787,10 @@ def save_system_plan_settings(
     # nesting plan stale and without rewriting an approved snapshot.
     diameter_changed = _apply_tool_diameters(plan, updates)
     if diameter_changed:
+        _assert_addon_cutter_approval(
+            plan,
+            title=_("Could not save cutting plan settings"),
+        )
         repository.save_document(plan)
         plan = repository.get_document(plan.name)
     # Uploaded DXF fingerprints include the uploaded revision's own trim, so a

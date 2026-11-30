@@ -5,9 +5,10 @@ from typing import Any, Mapping
 
 from almdina_erp.almdina_erp.domain.orders.plan_fingerprint import fingerprint_payload
 from almdina_erp.almdina_erp.domain.cutting.plan_settings import EDGE_PROTECTION_FIELDS, EdgeProtectionPolicy
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import TOOL_DIAMETER_FIELDS
 
 
-PREVIEW_SESSION_VERSION = 2
+PREVIEW_SESSION_VERSION = 3
 
 
 def optimizer_settings_fingerprint(settings: Mapping[str, Any]) -> str:
@@ -44,6 +45,12 @@ def optimizer_settings_fingerprint(settings: Mapping[str, Any]) -> str:
     if any(key in settings for key in EDGE_PROTECTION_FIELDS):
         payload["version"] = 3
         payload["settings"].update(EdgeProtectionPolicy.from_settings(settings).field_values())
+    if any(key in settings for key in TOOL_DIAMETER_FIELDS):
+        payload["version"] = 4
+        payload["settings"].update({
+            fieldname: float(settings.get(fieldname) or 0)
+            for fieldname in TOOL_DIAMETER_FIELDS
+        })
     return fingerprint_payload(payload)
 
 

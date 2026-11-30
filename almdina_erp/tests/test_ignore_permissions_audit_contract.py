@@ -28,6 +28,7 @@ _REVIEWED_SITES: dict[str, str] = {
     "almdina_erp/infrastructure/frappe/cutting_plan_surface_metadata.py": "SAFE",
     "almdina_erp/infrastructure/frappe/final_price_approval_gateway.py": "SAFE",  # Authorized price commands and same-transaction basis invalidation; guarded history flags.
     "almdina_erp/infrastructure/frappe/master_data_audit.py": "SAFE",
+    "almdina_erp/infrastructure/frappe/native_app_navigation.py": "MIGRATION",  # Install/migrate only; deletes incomplete non-standard docks belonging to Almdina, not a user RPC.
     "almdina_erp/infrastructure/frappe/notes_repository.py": "SAFE",
     "almdina_erp/infrastructure/frappe/order_cost_surface_metadata.py": "SAFE",
     "almdina_erp/infrastructure/frappe/order_status_metadata.py": "SAFE",
@@ -76,6 +77,16 @@ class TestIgnorePermissionsAuditContract(unittest.TestCase):
             f"removed={sorted(set(_REVIEWED_SITES) - found)}",
         )
         self.assertTrue(set(_REVIEWED_SITES.values()) <= {"SAFE", "MIGRATION", "LEGACY_INACTIVE"})
+
+    def test_native_navigation_bypass_stays_migration_scoped(self) -> None:
+        source = (ROOT / "almdina_erp/infrastructure/frappe/native_app_navigation.py").read_text(encoding="utf-8")
+        lifecycle = (ROOT / "lifecycle.py").read_text(encoding="utf-8")
+        self.assertNotIn("@frappe.whitelist", source)
+        self.assertIn('filters={"app": ALMDINA_APP, "standard": 0}', source)
+        self.assertIn("if not dock_layer_has_primary_shell(name)", source)
+        self.assertIn('frappe.delete_doc("Dock", name, force=True, ignore_permissions=True)', source)
+        for hook in ("after_install", "after_migrate"):
+            self.assertIn("_sync_native_navigation_metadata()", lifecycle.split(f"def {hook}()", 1)[1].split("\n\ndef ", 1)[0])
 
     def test_final_price_approval_bypass_stays_command_scoped(self) -> None:
         gateway = (

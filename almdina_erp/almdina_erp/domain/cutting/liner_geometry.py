@@ -3521,6 +3521,146 @@ def compare_liner_set_paths(
     return LinerMeasurement(True)
 
 
+_SPAN_TITLES = {
+    "liner": "Liner",
+    "back_groove": "Back Groove",
+    "recessed_handle_cutout": "Recessed Handle Cutout",
+}
+
+
+def _host_centimetres(piece: Mapping[str, Any], keys: tuple[str, ...]) -> float:
+    for key in keys:
+        if key not in piece or piece.get(key) in (None, ""):
+            continue
+        try:
+            value = float(piece.get(key))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value):
+            return value
+    return 0.0
+
+
+def _policy_side_thickness_mm(piece: Mapping[str, Any]) -> dict[str, float]:
+    long_thickness = float(piece.get("edge_long_thickness_mm") or 0)
+    width_thickness = float(piece.get("edge_width_thickness_mm") or 0)
+    return {
+        "long_right": long_thickness if piece.get("edge_long_right") else 0.0,
+        "long_left": long_thickness if piece.get("edge_long_left") else 0.0,
+        "width_top": width_thickness if piece.get("edge_width_top") else 0.0,
+        "width_bottom": width_thickness if piece.get("edge_width_bottom") else 0.0,
+    }
+
+
+def manufacturing_host_piece(
+    piece: Mapping[str, Any],
+    *,
+    deduct_edge_thickness: bool,
+) -> LinerPiece:
+    """Host used to measure add-ons against one deduction policy.
+
+    ``width_cm`` / ``length_cm`` are the policy cut when the caller built the
+    row with that policy. A stored cut from an older policy is not preferred,
+    so toggling deduction cannot compound.
+    """
+
+    width = _host_centimetres(piece, ("width_cm", "original_w", "cut_width_cm", "w"))
+    length = _host_centimetres(piece, ("length_cm", "original_h", "cut_length_cm", "h"))
+    notch_width = float(piece.get("clipped_corner_width_cm") or 0)
+    notch_length = float(piece.get("clipped_corner_length_cm") or 0)
+    piece_type = str(piece.get("piece_type") or "Regular")
+    if piece_type == L_SHAPED_CORNER_TYPE:
+        notch_width, notch_length = contour_notch_cm(
+            piece_type=piece_type,
+            finished_width_cm=float(piece.get("final_width_cm") or piece.get("width_cm") or width),
+            finished_length_cm=float(piece.get("final_length_cm") or piece.get("length_cm") or length),
+            notch_width_cm=float(piece.get("clipped_corner_width_cm") or 0),
+            notch_length_cm=float(piece.get("clipped_corner_length_cm") or 0),
+            position=str(piece.get("clipped_corner_position") or ""),
+            side_thickness_mm=_policy_side_thickness_mm(piece),
+            edge_break=bool(piece.get("edge_break")),
+            edge_break_thickness_mm=piece.get("edge_break_thickness_mm"),
+            deduct_edge_thickness=bool(deduct_edge_thickness),
+        )
+    return LinerPiece(
+        piece_type,
+        width,
+        length,
+        str(piece.get("clipped_corner_position") or "Top Right"),
+        float(notch_width or 0),
+        float(notch_length or 0),
+    )
+
+
+def manufacturing_span_issues(
+    piece: Mapping[str, Any],
+    *,
+    deduct_edge_thickness: bool,
+) -> list[dict[str, Any]]:
+    """Reject stored manual spans that no longer fit the policy cut.
+
+    A stored length of zero stays automatic and is remeasured from the new
+    edge. Special doors keep their drawn geometry and are not resized here.
+    """
+
+    if str(piece.get("piece_type") or "") == "Special":
+        return []
+    from almdina_erp.almdina_erp.domain.cutting.machining_overlay import (
+        MACHINING_ADDONS,
+        machining_values,
+    )
+
+    host = manufacturing_host_piece(piece, deduct_edge_thickness=deduct_edge_thickness)
+    if host.width_cm <= 0 or host.length_cm <= 0:
+        return []
+    values = machining_values(piece)
+    door_no = piece.get("source_piece_no")
+    issues: list[dict[str, Any]] = []
+    for addon in MACHINING_ADDONS:
+        spec = values.get(addon.kind) or {}
+        if not spec.get("enabled"):
+            continue
+        rows = spec.get("liners") if addon.kind == "liner" and spec.get("liners") else [spec]
+        width_cm = float(spec.get("width_cm") or 0)
+        for row in rows:
+            side = str(row.get("side") or "")
+            if not side or width_cm <= 0:
+                continue
+            entered = row.get("length_cm")
+            start_mm, _span_mm, error = resolved_liner_span_mm(
+                host,
+                side,
+                row.get("start_cm"),
+                entered,
+            )
+            _edge_start, edge_mm, _edge_error = resolved_liner_span_mm(host, side, 0, None)
+            available_cm = edge_mm / 10
+            code = error or validation_code(
+                host,
+                side,
+                float(row.get("offset_cm") or 0),
+                width_cm,
+            )
+            if not code:
+                continue
+            try:
+                entered_cm = float(entered or 0)
+            except (TypeError, ValueError):
+                entered_cm = 0.0
+            issues.append(
+                {
+                    "source_piece_no": door_no,
+                    "kind": addon.kind,
+                    "title": _SPAN_TITLES.get(addon.kind, addon.kind),
+                    "code": code,
+                    "entered_cm": entered_cm,
+                    "available_cm": available_cm,
+                    "start_cm": start_mm / 10,
+                }
+            )
+    return issues
+
+
 __all__ = [
     "CM_TO_MM",
     "GEOMETRY_TOLERANCE_MM",
@@ -3574,4 +3714,6 @@ __all__ = [
     "sawn_liner_ends",
     "transform_point",
     "validation_code",
+    "manufacturing_host_piece",
+    "manufacturing_span_issues",
 ]

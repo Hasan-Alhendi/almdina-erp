@@ -18,7 +18,9 @@ function deferred() {
 
 function settings() {
     return { packing_mode: "smart", cutting_machine_type: "Auto", kerf_mm: 3,
-        trim_margin_mm: 5, optimization_time_limit_sec: 30 };
+        trim_margin_mm: 5, optimization_time_limit_sec: 30,
+        liner_tool_diameter_mm: 3, handle_recess_tool_diameter_mm: 6,
+        rear_groove_tool_diameter_mm: 5 };
 }
 
 function receipt(overrides = {}) {

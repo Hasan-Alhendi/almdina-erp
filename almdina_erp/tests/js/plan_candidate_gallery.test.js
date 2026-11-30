@@ -31,7 +31,7 @@ assert.ok(catalog.includes('Expand gallery,توسيع المعرض'));
 assert.ok(catalog.includes('Boards: {0},الألواح: {0}'));
 assert.ok(catalog.includes('Offcut: {0} m²,الفضلة: {0} م²'));
 
-const settings={packing_mode:'smart',cutting_machine_type:'CNC Router',kerf_mm:3,trim_margin_mm:0,optimization_time_limit_sec:10};
+const settings={packing_mode:'smart',cutting_machine_type:'CNC Router',kerf_mm:3,trim_margin_mm:0,optimization_time_limit_sec:10,liner_tool_diameter_mm:3,handle_recess_tool_diameter_mm:6,rear_groove_tool_diameter_mm:5};
 const candidates=['a','b'].map((id,index)=>({candidate_id:id,manufacturing_status:'Validated',summary:{settings,totals:{required_boards:index+1},quality:{largest_reusable_free_area_m2:.4+index},validation:{status:'Valid',needs_recalculation:false}}}));
 const plan=id=>({sheets:[{id}],preview_candidate_id:id});
 let previews=0, selects=0, commits=0, continuations=0, pendingSelect=null, receiptId='b';

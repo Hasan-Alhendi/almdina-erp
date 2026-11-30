@@ -4,8 +4,17 @@
     if (window.AlmdinaPlanPreviewSession) return;
 
     const STATE_KEY = "__almdinaPlanPreviewSession";
-    const SETTINGS = ["packing_mode", "cutting_machine_type", "kerf_mm", "trim_margin_mm", "optimization_time_limit_sec", "deduct_edge_thickness"];
-    const NUMERIC_SETTINGS = ["kerf_mm", "trim_margin_mm", "optimization_time_limit_sec"];
+    const SETTINGS = [
+        "packing_mode", "cutting_machine_type", "kerf_mm", "trim_margin_mm",
+        "optimization_time_limit_sec", "deduct_edge_thickness",
+        "liner_tool_diameter_mm", "handle_recess_tool_diameter_mm",
+        "rear_groove_tool_diameter_mm",
+    ];
+    const NUMERIC_SETTINGS = [
+        "kerf_mm", "trim_margin_mm", "optimization_time_limit_sec",
+        "liner_tool_diameter_mm", "handle_recess_tool_diameter_mm",
+        "rear_groove_tool_diameter_mm",
+    ];
 
     function deductEdgeThicknessOn(value) {
         if (value === undefined || value === null || value === "") return true;

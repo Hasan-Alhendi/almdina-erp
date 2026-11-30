@@ -39,6 +39,29 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_reposito
 )
 
 
+def initialize_plan_tool_diameters(
+    plan: Any,
+    *,
+    kerf_mm: float,
+    based_on_plan: str | None,
+) -> None:
+    """Apply the canonical lineage/factory defaults to a new plan document."""
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import initial_diameters
+
+    lineage = None
+    if based_on_plan and frappe.db.exists("Cutting Plan", based_on_plan):
+        lineage = frappe.get_doc("Cutting Plan", based_on_plan)
+    factory = None if lineage is not None else frappe.get_cached_doc("Almdina ERP Settings")
+    for fieldname, value in initial_diameters(
+        kerf_mm=kerf_mm,
+        lineage=lineage,
+        factory=factory,
+    ).items():
+        if value is not None:
+            setattr(plan, fieldname, value)
+
+
 class FrappeCuttingPlanCommandRepository:
     """Persistence adapter for command-owned Cutting Plan mutations.
 
@@ -163,19 +186,11 @@ class FrappeCuttingPlanCommandRepository:
         return self._record(plan)
 
     def _assign_tool_diameters(self, plan: Any, *, kerf_mm: float, based_on_plan: str | None) -> None:
-        from almdina_erp.almdina_erp.domain.cutting.tool_diameters import initial_diameters
-
-        lineage = None
-        if based_on_plan and frappe.db.exists("Cutting Plan", based_on_plan):
-            lineage = frappe.get_doc("Cutting Plan", based_on_plan)
-        factory = None if lineage is not None else frappe.get_cached_doc("Almdina ERP Settings")
-        for fieldname, value in initial_diameters(
+        initialize_plan_tool_diameters(
+            plan,
             kerf_mm=kerf_mm,
-            lineage=lineage,
-            factory=factory,
-        ).items():
-            if value is not None:
-                setattr(plan, fieldname, value)
+            based_on_plan=based_on_plan,
+        )
 
     def save_settings(self, plan_name: str, settings: PlanSettings) -> PlanRecord:
         plan = self.get_document(plan_name)

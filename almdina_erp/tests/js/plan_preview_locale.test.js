@@ -229,7 +229,9 @@ context.window.AlmdinaPlanWorkspaceAPI = {
             name, cutting_plan: "CP-1", plan_revision: 1,
             plan_source_type: "System", plan_status: "Draft",
             packing_mode: "smart", cutting_machine_type: "Panel Saw", kerf_mm: 0,
-            trim_margin_mm: 0, optimization_time_limit_sec: 0 };
+            trim_margin_mm: 0, optimization_time_limit_sec: 0,
+            liner_tool_diameter_mm: 3, handle_recess_tool_diameter_mm: 6,
+            rear_groove_tool_diameter_mm: 5 };
     },
 };
 context.window.addEventListener = function addEventListener() {};
@@ -327,6 +329,9 @@ const settings = {
     kerf_mm: 0,
     trim_margin_mm: 0,
     optimization_time_limit_sec: 0,
+    liner_tool_diameter_mm: 3,
+    handle_recess_tool_diameter_mm: 6,
+    rear_groove_tool_diameter_mm: 5,
 };
 const previewOk = await session.preview(order, settings);
 assert.equal(previewOk, true);

@@ -778,7 +778,7 @@ const grooveFrm = { doc: { name: "GROOVE-EXT", kerf_mm: 5, pieces: [] } };
 const grooveHtml = renderer.build(grooveFrm, groovePlan);
 const grooveBanner = grooveHtml.indexOf("dco-addon-cutter-warning");
 assert.ok(grooveBanner >= 0 && grooveBanner < grooveHtml.indexOf('class="dco-sheet-card"'));
-assert.match(grooveHtml, /Door 3:/);
+assert.match(grooveHtml, /Affected doors 3:/);
 assert.match(grooveHtml, /rear groove/);
 assert.match(grooveHtml, /cutter extension overlaps another piece/);
 assert.match(grooveHtml, /Move the doors apart along that edge/);
@@ -1397,14 +1397,19 @@ const wideHandle = {
     recessed_handle_reference_side: "edge_width_bottom",
     recessed_handle_width_cm: 0.4,
 };
-const bannerHtml = renderer.build(frm, addonPlan([wideLiner, wideHandle]));
+const bannerHtml = renderer.build(frm, addonPlan([
+    wideLiner,
+    { ...wideLiner, source_piece_no: 10, label: "10.1" },
+    wideHandle,
+]));
 const bannerAt = bannerHtml.indexOf("dco-addon-cutter-warning");
 const boardAt = bannerHtml.indexOf('class="dco-sheet-card"');
 assert.ok(bannerAt >= 0 && bannerAt < boardAt);
 assert.equal((bannerHtml.match(/class="dco-addon-cutter-warning"/g) || []).length, 1);
 assert.doesNotMatch(bannerHtml, /data-liner-toolpath-error="liner_narrower_than_cutter"/);
-assert.match(bannerHtml, /Door 4:/);
-assert.match(bannerHtml, /Door 9:/);
+assert.match(bannerHtml, /Affected doors 4, 10:/);
+assert.match(bannerHtml, /Affected doors 9:/);
+assert.equal((bannerHtml.match(/Affected doors 4, 10:/g) || []).length, 1);
 assert.match(bannerHtml, /5 mm/);
 assert.match(bannerHtml, /4 mm/);
 assert.match(bannerHtml, /8 mm/);
@@ -1422,7 +1427,7 @@ fakeWindow.AlmdinaLocale = {
             "A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.": "ريشة القص أعرض من مسار إضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها.",
             "liner": "لاينر",
             "plunge handle": "مسكة الغطس",
-            "Door {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.": "الدرفة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم.",
+            "Affected doors {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.": "الدرف المتأثرة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم.",
             "Choose a cutter whose diameter is less than or equal to the add-on width, or increase the add-on width, then calculate again. Values are not changed automatically.": "اختر ريشة لا تتجاوز عرض الإضافة.",
         };
         let text = arabic[message] || String(message);
@@ -1435,7 +1440,22 @@ fakeWindow.AlmdinaLocale = {
 const arabicBanner = renderer.build(frm, addonPlan([wideLiner]));
 assert.match(arabicBanner, /dir="rtl"/);
 assert.match(arabicBanner, /خطأ تصنيع/);
-assert.match(arabicBanner, /الدرفة 4: عرض لاينر 5 مم/);
+assert.match(arabicBanner, /الدرف المتأثرة 4: عرض لاينر 5 مم/);
+const escapedBanner = renderer.addonCutterBanner([{
+    door_no: "<img src=x onerror=alert(1)>",
+    kind: "liner",
+    width_mm: 5,
+    diameter_mm: 8,
+    code: "liner_narrower_than_cutter",
+}]);
+assert.doesNotMatch(escapedBanner, /<img/);
+assert.match(escapedBanner, /&lt;img/);
+const fallbackMessage = renderer.addonCutterMessage([
+    { door_no: 4, kind: "liner", width_mm: 5, diameter_mm: 8, code: "liner_narrower_than_cutter" },
+    { door_no: 10, kind: "liner", width_mm: 5, diameter_mm: 8, code: "liner_narrower_than_cutter" },
+]);
+assert.match(fallbackMessage, /الدرف المتأثرة 4, 10: عرض لاينر 5 مم/);
+assert.match(fallbackMessage, /No new cutting plan was saved\./);
 delete fakeWindow.AlmdinaLocale;
 const styles = fs.readFileSync(
     path.resolve(__dirname, "../../public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_content_styles.js"),

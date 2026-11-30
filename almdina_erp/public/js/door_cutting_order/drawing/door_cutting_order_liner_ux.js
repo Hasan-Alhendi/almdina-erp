@@ -47,6 +47,7 @@
         liner_length_invalid: "Liner length must be greater than zero.",
         liner_span_exceeds_edge: "Liner start plus length exceeds the reference side.",
         liner_span_exceeds_edge_detail: "{0}: reference side length is {1} cm, start is {2} cm, entered length is {3} cm; maximum allowed length is {4} cm.",
+        liner_span_exceeds_edge_after_deduction: "{0}: reference side length is {1} cm, start is {2} cm, entered length is {3} cm; maximum allowed length is {4} cm after deducting edge thickness. Shorten this add-on or turn deduction off.",
         liner_flat_end_unmachinable: "A flat end cannot be machined with this bit and length.",
         liner_span_on_corner: "The liner limit sits on a bend that has no single direction.",
     };
@@ -323,13 +324,19 @@
         }
         const spanToleranceCm = geometry().toleranceMm / 10;
         if (!draft.fullLength && draft.lengthCm > maximumLengthCm + spanToleranceCm) {
-            const issueText = __(MESSAGES.liner_span_exceeds_edge_detail, [
-                noun(draft.kind),
-                formatInput(availableLengthCm, 3),
-                formatInput(draft.startCm, 3),
-                formatInput(draft.lengthCm, 3),
-                formatInput(Math.max(0, maximumLengthCm), 3),
-            ]);
+            const policyOn = geometry().resolvedDeductEdgeThickness
+                ? geometry().resolvedDeductEdgeThickness(draft.frm)
+                : true;
+            const issueText = __(
+                policyOn ? MESSAGES.liner_span_exceeds_edge_after_deduction : MESSAGES.liner_span_exceeds_edge_detail,
+                [
+                    noun(draft.kind),
+                    formatInput(availableLengthCm, 3),
+                    formatInput(draft.startCm, 3),
+                    formatInput(draft.lengthCm, 3),
+                    formatInput(Math.max(0, maximumLengthCm), 3),
+                ]
+            );
             return {
                 code: "liner_span_exceeds_edge",
                 field: "length",
@@ -1058,8 +1065,21 @@
     function hostPiece(frm, row) {
         const api = geometry();
         const banding = window.AlmdinaMultiEdgeBanding;
+        const deduct = api && typeof api.resolvedDeductEdgeThickness === "function"
+            ? api.resolvedDeductEdgeThickness(frm)
+            : true;
+        if (deduct === null) {
+            const piece = api.pieceFromRow(Object.assign({}, row, {
+                cut_width_cm: 0,
+                cut_length_cm: 0,
+            }));
+            piece.widthCm = num(row && row.width_cm);
+            piece.lengthCm = num(row && row.length_cm);
+            piece.policyPending = true;
+            return piece;
+        }
         const calculated = banding && typeof banding.calculate === "function"
-            ? banding.calculate(frm, row)
+            ? banding.calculate(frm, row, { deductEdgeThickness: deduct })
             : null;
         const size = dimensions(row);
         const source = calculated ? {
@@ -1071,7 +1091,7 @@
         piece.widthCm = calculated ? calculated.cutWidth : size.width;
         piece.lengthCm = calculated ? calculated.cutLength : size.length;
         if (typeof api.contourNotchFromOrder === "function") {
-            const notch = api.contourNotchFromOrder(frm, source);
+            const notch = api.contourNotchFromOrder(frm, source, deduct);
             piece.cutWidthCm = notch.cutWidthCm;
             piece.cutLengthCm = notch.cutLengthCm;
         }
@@ -1235,6 +1255,15 @@
             });
             return false;
         }
+        const gate = geometry();
+        if (gate && typeof gate.resolvedDeductEdgeThickness === "function" && gate.resolvedDeductEdgeThickness(frm) === null) {
+            return gate.openWhenDeductEdgeThickness(frm, () => openPrepared(frm, row, kind));
+        }
+        return openPrepared(frm, row, kind);
+    }
+
+    function openPrepared(frm, row, kind) {
+        const api = geometry();
         const cornerEditor = window.AlmdinaClippedCornerEditor;
         if (cornerEditor && typeof cornerEditor.ensureStyles === "function") cornerEditor.ensureStyles();
         if (activeDialog) {

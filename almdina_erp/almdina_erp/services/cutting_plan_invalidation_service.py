@@ -249,6 +249,11 @@ def invalidate_stale_draft_plans(order: Any) -> tuple[str, ...]:
         if str(getattr(plan, "source_type", None) or "") == BOARD_EDITOR:
             continue
         already_stale = bool(cint(plan.plan_needs_recalculation))
+        # A persisted stale Draft is already barred from approval and runtime
+        # use. Re-verifying it cannot change that state and may incorrectly
+        # route an uncomputed settings-only Draft through historical readers.
+        if already_stale:
+            continue
         expected = _expected_fingerprint(order, plan)
         if expected is None:
             continue

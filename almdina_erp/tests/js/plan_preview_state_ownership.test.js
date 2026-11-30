@@ -15,6 +15,8 @@ const pending = () => {
 const settings = mode => ({
     packing_mode: mode, cutting_machine_type: "saw", kerf_mm: 3,
     trim_margin_mm: 5, optimization_time_limit_sec: 30,
+    liner_tool_diameter_mm: 3, handle_recess_tool_diameter_mm: 6,
+    rear_groove_tool_diameter_mm: 5,
 });
 const response = (id, requested) => ({
     preview_id: id, order_name: "DCO-1", source_plan_name: "CP-1", source_plan_revision: 1,
@@ -56,6 +58,8 @@ async function run() {
                 plan_source_type: "System", plan_status: "Draft",
                 packing_mode: "smart", cutting_machine_type: "saw", kerf_mm: 3,
                 trim_margin_mm: 5, optimization_time_limit_sec: 30,
+                liner_tool_diameter_mm: 3, handle_recess_tool_diameter_mm: 6,
+                rear_groove_tool_diameter_mm: 5,
             }); },
             load() { return Promise.resolve({ order_name: frm.doc.name, plans: { system_draft: { snapshot_json: frm.doc.system_plan_json } } }); },
         },

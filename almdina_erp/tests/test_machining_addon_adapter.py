@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -24,6 +25,17 @@ class FakeEdgeProfiles:
 
 
 class TestMachiningAddonAdapter(FrappeTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # These rows have no order name. Resolution now follows the factory
+        # default, and these cases were written for the historical on policy.
+        factory = patch(
+            "almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository.factory_default_plan_settings",
+            return_value=SimpleNamespace(deduct_edge_thickness=True),
+        )
+        factory.start()
+        self.addCleanup(factory.stop)
+
     def _adapter(self, **updates: object) -> tuple[FrappeOrderPiecePolicyAdapter, SimpleNamespace]:
         values = {
             "name": "PIECE-1",

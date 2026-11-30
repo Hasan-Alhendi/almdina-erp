@@ -346,6 +346,100 @@
         return token === "0" || token === "false" || token === "no" || token === "off";
     }
 
+    function deductEdgeThicknessEnabled(value) {
+        if (value === undefined || value === null || String(value).trim() === "") return true;
+        return !edgeDeductionDisabled(value);
+    }
+
+    function hasOwn(object, key) {
+        return Boolean(object) && Object.prototype.hasOwnProperty.call(object, key);
+    }
+
+    function workspaceState(frm) {
+        const owner = window.AlmdinaPlanWorkspaceState;
+        if (!owner) return null;
+        // The identity-scoped snapshot drops a plan that belongs to another order.
+        // Test doubles expose only the store snapshot.
+        if (typeof owner.snapshot === "function") return owner.snapshot(frm) || null;
+        const store = typeof owner.storeFor === "function" ? owner.storeFor(frm) : null;
+        return store && typeof store.snapshot === "function" ? store.snapshot() : null;
+    }
+
+    function activeDeductEdgeThickness(frm) {
+        const state = workspaceState(frm);
+        if (state && state.editing && hasOwn(state.draft, "deduct_edge_thickness")) {
+            return state.draft.deduct_edge_thickness;
+        }
+        const owner = window.AlmdinaPlanWorkspaceState;
+        const active = owner && typeof owner.activePlan === "function"
+            ? owner.activePlan(frm, "System")
+            : null;
+        if (hasOwn(active && active.settings, "deduct_edge_thickness")) {
+            return active.settings.deduct_edge_thickness;
+        }
+        // No manufacturing plan yet: the workspace calculation settings are the
+        // factory default the first plan will use. A plan merely shown on
+        // another tab is not this order's policy.
+        const calculation = state && state.data && state.data.calculation_settings;
+        if (hasOwn(calculation, "deduct_edge_thickness")) {
+            return calculation.deduct_edge_thickness;
+        }
+        if (hasOwn(frm, "_almdina_factory_deduct_edge_thickness")) {
+            return frm._almdina_factory_deduct_edge_thickness;
+        }
+        return undefined;
+    }
+
+    function factoryDeductUnresolved(frm) {
+        const status = frm && frm._almdina_factory_deduct_status;
+        return status === "loading" || status === "failed";
+    }
+
+    function resolvedDeductEdgeThickness(frm) {
+        const active = activeDeductEdgeThickness(frm);
+        if (active !== undefined) return deductEdgeThicknessEnabled(active);
+        // A load that has not finished is not the historical on default.
+        if (factoryDeductUnresolved(frm)) return null;
+        return deductEdgeThicknessEnabled(undefined);
+    }
+
+    function whenDeductEdgeThickness(frm) {
+        const current = resolvedDeductEdgeThickness(frm);
+        if (current !== null) return Promise.resolve(current);
+        const defaults = window.AlmdinaOrderDefaults;
+        const wait = defaults && typeof defaults.whenFactoryDeductReady === "function"
+            ? defaults.whenFactoryDeductReady(frm)
+            : Promise.resolve();
+        return Promise.resolve(wait).then(
+            () => resolvedDeductEdgeThickness(frm),
+            () => resolvedDeductEdgeThickness(frm),
+        );
+    }
+
+    function reportDeductEdgeThicknessUnavailable() {
+        const message = __("The factory edge-thickness deduction setting is not available yet. Open the add-ons again after it loads.");
+        if (typeof frappe !== "undefined" && frappe && typeof frappe.msgprint === "function") {
+            frappe.msgprint({
+                title: __("Door piece add-ons"),
+                message,
+                indicator: "orange",
+            });
+        }
+        return message;
+    }
+
+    function openWhenDeductEdgeThickness(frm, openNow) {
+        if (typeof openNow !== "function") return false;
+        if (resolvedDeductEdgeThickness(frm) !== null) return openNow();
+        return whenDeductEdgeThickness(frm).then((resolved) => {
+            if (resolved === null) {
+                reportDeductEdgeThicknessUnavailable();
+                return false;
+            }
+            return openNow();
+        });
+    }
+
     function contourNotchCm(input) {
         const source = input || {};
         const finished = {
@@ -1460,9 +1554,12 @@
 
     function contourNotchFromOrder(frm, row, deductEdgeThickness) {
         const source = row || {};
+        const deduct = arguments.length >= 3
+            ? deductEdgeThickness
+            : resolvedDeductEdgeThickness(frm);
         const banding = window.AlmdinaMultiEdgeBanding;
         const calculated = banding && typeof banding.calculate === "function"
-            ? banding.calculate(frm, source)
+            ? banding.calculate(frm, source, { deductEdgeThickness: deduct })
             : null;
         const sides = (calculated && calculated.sides) || {};
         const thickness = {};
@@ -1483,7 +1580,7 @@
             sideThicknessMm: thickness,
             edgeBreak: Boolean(Number(source.edge_break)),
             innerMm: inner,
-            deductEdgeThickness,
+            deductEdgeThickness: deduct,
         });
     }
 
@@ -2250,6 +2347,11 @@
         sheetObstaclesMm,
         contourNotchCm,
         contourNotchFromOrder,
+        deductEdgeThicknessEnabled,
+        resolvedDeductEdgeThickness,
+        whenDeductEdgeThickness,
+        openWhenDeductEdgeThickness,
+        reportDeductEdgeThicknessUnavailable,
         transformPoint,
         centerlineOverlay,
         visualCenterline,

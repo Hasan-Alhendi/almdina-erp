@@ -100,7 +100,7 @@ function environment() {
             },
             commitPreview(name, id, candidateId, tools) {
                 calls.push(["commit", id, tools ? { ...tools } : null]);
-                return Promise.resolve({ ...receipt(), kerf_mm: 4 });
+                return Promise.resolve({ ...receipt(), kerf_mm: 4, ...(tools || {}) });
             },
             preview(_name, requested) {
                 return Promise.resolve({
