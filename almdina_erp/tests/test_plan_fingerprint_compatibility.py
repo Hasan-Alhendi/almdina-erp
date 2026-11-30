@@ -207,7 +207,8 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         with patch.object(frappe, 'get_doc', return_value=plan, create=True), \
              patch.object(frappe.db, 'exists', return_value=True, create=True), \
              patch.object(frappe.db, 'set_value', writes, create=True), \
-             patch.object(frappe, 'clear_document_cache', create=True):
+             patch.object(frappe, 'clear_document_cache', create=True), \
+             patch.object(service, '_insert_auto_invalidate_plan_version', return_value='ver-auto'):
             self.assertEqual(plan.name, service.apply_stale_approved_plan_cancellation(order))
         self.assertIsNone(order.approved_plan)
         self.assertEqual('status', writes.call_args_list[0].args[2])
@@ -350,7 +351,8 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         with patch.object(frappe, 'get_doc', return_value=plan, create=True), \
              patch.object(frappe.db, 'exists', return_value=True, create=True), \
              patch.object(frappe.db, 'set_value', writes, create=True), \
-             patch.object(frappe, 'clear_document_cache', create=True):
+             patch.object(frappe, 'clear_document_cache', create=True), \
+             patch.object(service, '_insert_auto_invalidate_plan_version', return_value='ver-auto'):
             self.assertEqual(plan.name, service.apply_stale_approved_plan_cancellation(order))
         self.assertIsNone(order.approved_plan)
         self.assertEqual('Cancelled', writes.call_args_list[0].args[3])

@@ -682,6 +682,14 @@ Edge banding cost,تكلفة القشاط
 Total planned cost,التكلفة الإجمالية
 from {0} to {1}{2},من {0} إلى {1}{2}
 Cutting plan settings were updated,تم تعديل إعدادات خطة القص
+Cutting plan was approved,تم اعتماد خطة القص
+Cutting plan approval was cancelled,تم إلغاء اعتماد خطة القص
+Approved cutting plan was superseded,تم استبدال الخطة المعتمدة
+Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص
+Approved by,اعتمدها
+Cancelled by,ألغى الاعتماد
+This plan is no longer the approved production plan.,لم تعد هذه الخطة هي خطة الإنتاج المعتمدة.
+Approval was cleared automatically because order inputs no longer match this plan.,أُبطل الاعتماد تلقائياً لأن بيانات الطلب لم تعد تطابق هذه الخطة.
 System cutting plan,خطة النظام
 Uploaded cutting plan,الخطة المرفوعة
 Board editor cutting plan,خطة محرر الألواح

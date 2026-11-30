@@ -30,10 +30,23 @@ assert.ok(catalog.includes("from {0} to {1}{2},من {0} إلى {1}{2}"));
 assert.ok(
     catalog.includes("Cutting plan settings were updated,تم تعديل إعدادات خطة القص")
 );
+assert.ok(catalog.includes("Cutting plan was approved,تم اعتماد خطة القص"));
+assert.ok(
+    catalog.includes("Cutting plan approval was cancelled,تم إلغاء اعتماد خطة القص")
+);
+assert.ok(
+    catalog.includes("Approved cutting plan was superseded,تم استبدال الخطة المعتمدة")
+);
+assert.ok(
+    catalog.includes(
+        "Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص"
+    )
+);
 assert.ok(catalog.includes("Saw blade thickness,سماكة الشفرة"));
 assert.ok(catalog.includes("Not enabled,غير مفعّل"));
 assert.match(source, /ensurePlanSettingsActivity/);
 assert.match(source, /buildPlanSettingsTimelineItems/);
+assert.match(source, /buildPlanLifecycleActivityHtml/);
 assert.match(source, /plan_settings_activity_service\.get_order_plan_settings_activity/);
 assert.match(assets, /door_cutting_order_version_timeline\.css\?v=3/);
 assert.ok(catalog.includes("m²,م²"));
@@ -157,6 +170,16 @@ const AR = {
     Status: "الحالة",
     "Liner {0}": "لاينر {0}",
     "Cutting plan settings were updated": "تم تعديل إعدادات خطة القص",
+    "Cutting plan was approved": "تم اعتماد خطة القص",
+    "Cutting plan approval was cancelled": "تم إلغاء اعتماد خطة القص",
+    "Approved cutting plan was superseded": "تم استبدال الخطة المعتمدة",
+    "Cutting plan approval was invalidated": "تم إبطال اعتماد خطة القص",
+    "Approved by": "اعتمدها",
+    "Cancelled by": "ألغى الاعتماد",
+    "This plan is no longer the approved production plan.":
+        "لم تعد هذه الخطة هي خطة الإنتاج المعتمدة.",
+    "Approval was cleared automatically because order inputs no longer match this plan.":
+        "أُبطل الاعتماد تلقائياً لأن بيانات الطلب لم تعد تطابق هذه الخطة.",
     "System cutting plan": "خطة النظام",
     "Uploaded cutting plan": "الخطة المرفوعة",
     "Board editor cutting plan": "خطة محرر الألواح",
@@ -1556,6 +1579,8 @@ function pieceEditHtml(changes, frmPieces) {
 {
     const { api } = createSandbox();
     const html = api.buildPlanSettingsActivityHtml({
+        event_type: "plan_settings",
+        event_id: "ver-plan-1:plan_settings",
         version_name: "ver-plan-1",
         creation: "2026-11-30 10:00:00",
         owner: "Administrator",
@@ -1583,6 +1608,71 @@ function pieceEditHtml(changes, frmPieces) {
     assert.match(html, /\/app\/Version\/ver-plan-1/);
     assert.doesNotMatch(html, /board_rate_usd/);
     assert.doesNotMatch(html, /kerf_mm/);
+}
+
+// Phase 3.3 — approval / cancel / supersede / auto-invalidate cards
+{
+    const { api } = createSandbox();
+    const approved = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_approved",
+        event_id: "v-a:plan_approved",
+        version_name: "v-a",
+        creation: "2026-11-30 10:00:00",
+        owner: "Administrator",
+        approved_by: "Administrator",
+        plan_name: "CP-A",
+        plan_revision: 3,
+        source_type: "System",
+        can_open_version: true,
+    });
+    assert.match(approved, /تم اعتماد خطة القص/);
+    assert.match(approved, /خطة النظام/);
+    assert.match(approved, /اعتمدها/);
+    assert.match(approved, /data-icon="solid-success"/);
+
+    const cancelled = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_cancelled",
+        event_id: "v-c:plan_cancelled",
+        version_name: "v-c",
+        creation: "2026-11-30 11:00:00",
+        owner: "me@example.com",
+        plan_name: "CP-A",
+        source_type: "Uploaded DXF",
+        can_open_version: false,
+    });
+    assert.match(cancelled, /تم إلغاء اعتماد خطة القص/);
+    assert.match(cancelled, /الخطة المرفوعة/);
+    assert.match(cancelled, /ألغى الاعتماد/);
+    assert.doesNotMatch(cancelled, /\/app\/Version\/v-c/);
+
+    const superseded = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_superseded",
+        event_id: "v-s:plan_superseded",
+        version_name: "v-s",
+        creation: "2026-11-30 12:00:00",
+        owner: "Administrator",
+        plan_name: "CP-OLD",
+        source_type: "System",
+        can_open_version: true,
+    });
+    assert.match(superseded, /تم استبدال الخطة المعتمدة/);
+    assert.match(superseded, /لم تعد هذه الخطة هي خطة الإنتاج المعتمدة/);
+
+    const auto = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_auto_invalidated",
+        event_id: "v-i:plan_auto_invalidated",
+        version_name: "v-i",
+        creation: "2026-11-30 13:00:00",
+        owner: "Administrator",
+        plan_name: "CP-A",
+        source_type: "Board Editor",
+        auto: true,
+        can_open_version: true,
+    });
+    assert.match(auto, /تم إبطال اعتماد خطة القص/);
+    assert.match(auto, /خطة محرر الألواح/);
+    assert.match(auto, /أُبطل الاعتماد تلقائياً/);
+    assert.doesNotMatch(auto, /ألغى الاعتماد/);
 }
 
 // Phase 3.2 — no Version link when unauthorized
@@ -1637,6 +1727,8 @@ function pieceEditHtml(changes, frmPieces) {
             orderName: "DCO-1",
             events: [
                 {
+                    event_id: "v1:plan_settings",
+                    event_type: "plan_settings",
                     version_name: "v1",
                     creation: "2026-11-30 12:00:00",
                     owner: "Administrator",
@@ -1646,6 +1738,8 @@ function pieceEditHtml(changes, frmPieces) {
                     changes: [{ fieldname: "kerf_mm", old_value: "4", new_value: "5" }],
                 },
                 {
+                    event_id: "v1:plan_settings",
+                    event_type: "plan_settings",
                     version_name: "v1",
                     creation: "2026-11-30 12:00:00",
                     owner: "Administrator",
@@ -1655,13 +1749,16 @@ function pieceEditHtml(changes, frmPieces) {
                     changes: [{ fieldname: "kerf_mm", old_value: "4", new_value: "5" }],
                 },
                 {
+                    event_id: "v0:plan_approved",
+                    event_type: "plan_approved",
                     version_name: "v0",
                     creation: "2026-11-30 11:00:00",
                     owner: "Administrator",
+                    approved_by: "Administrator",
                     plan_name: "CP-1",
                     source_type: "System",
                     can_open_version: true,
-                    changes: [{ fieldname: "trim_margin_mm", old_value: "5", new_value: "6" }],
+                    changes: [],
                 },
             ],
             fetchedAt: Date.now(),
@@ -1669,6 +1766,7 @@ function pieceEditHtml(changes, frmPieces) {
     };
     const items = api.buildPlanSettingsTimelineItems(frm);
     assert.equal(items.length, 2);
+    assert.match(items[1].content, /تم اعتماد خطة القص/);
     assert.equal(items[0].creation, "2026-11-30 12:00:00");
     assert.equal(items[1].creation, "2026-11-30 11:00:00");
 
@@ -1688,7 +1786,12 @@ function pieceEditHtml(changes, frmPieces) {
     assert.equal(
         merged.filter((item) => String(item.content || "").includes("تم تعديل إعدادات خطة القص"))
             .length,
-        2
+        1
+    );
+    assert.equal(
+        merged.filter((item) => String(item.content || "").includes("تم اعتماد خطة القص"))
+            .length,
+        1
     );
 }
 

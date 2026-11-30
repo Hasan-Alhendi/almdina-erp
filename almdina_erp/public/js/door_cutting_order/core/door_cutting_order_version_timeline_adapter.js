@@ -6,10 +6,10 @@
      * (Phases 1–2 + 3.1 edge banding / door add-ons + 3.2 plan settings).
      *
      * Presentation only: rewrites piece diffs and groups selected parent computed
-     * result fields inside the existing Form Timeline. Phase 3.2 merges sanitized
-     * Cutting Plan settings Versions (read-only RPC) without writing Version rows
-     * on Door Cutting Order. Does not touch Frappe core or own comments /
-     * communications / assignments.
+     * result fields inside the existing Form Timeline. Phases 3.2–3.3 merge
+     * sanitized Cutting Plan settings and approval-lifecycle Versions (read-only
+     * RPC) without writing Version rows on Door Cutting Order. Does not touch
+     * Frappe core or own comments / communications / assignments.
      */
     const DOCTYPE = "Door Cutting Order";
     const CHILD_DOCTYPE = "Door Cutting Order Detail";
@@ -1710,7 +1710,7 @@
 
     function planSettingsEventsFingerprint(events) {
         return (events || [])
-            .map((event) => cstr(event && event.version_name))
+            .map((event) => cstr((event && event.event_id) || (event && event.version_name)))
             .filter(Boolean)
             .join("|");
     }
@@ -1721,6 +1721,29 @@
             return [];
         }
         return Array.isArray(cache.events) ? cache.events : [];
+    }
+
+    function planMetaSubtitle(event) {
+        const source = planSourceLabel(event && event.source_type);
+        const metaParts = [];
+        if (source) metaParts.push(escapeHtml(source));
+        if (event && event.plan_name) {
+            metaParts.push(
+                `<span class="dco-version-activity__num" dir="ltr">${escapeHtml(
+                    cstr(event.plan_name)
+                )}</span>`
+            );
+        }
+        if (event && event.plan_revision != null && event.plan_revision !== "") {
+            metaParts.push(
+                `${escapeHtml(translate("Revision"))} <span class="dco-version-activity__num" dir="ltr">${escapeHtml(
+                    cstr(event.plan_revision)
+                )}</span>`
+            );
+        }
+        return metaParts.length
+            ? `<div class="dco-version-activity__subtitle">${metaParts.join(" · ")}</div>`
+            : "";
     }
 
     function buildPlanSettingsChangeRow(change) {
@@ -1744,27 +1767,7 @@
             .filter(Boolean);
         if (!rows.length) return null;
 
-        const source = planSourceLabel(event.source_type);
-        const metaParts = [];
-        if (source) metaParts.push(escapeHtml(source));
-        if (event.plan_name) {
-            metaParts.push(
-                `<span class="dco-version-activity__num" dir="ltr">${escapeHtml(
-                    cstr(event.plan_name)
-                )}</span>`
-            );
-        }
-        if (event.plan_revision != null && event.plan_revision !== "") {
-            metaParts.push(
-                `${escapeHtml(translate("Revision"))} <span class="dco-version-activity__num" dir="ltr">${escapeHtml(
-                    cstr(event.plan_revision)
-                )}</span>`
-            );
-        }
-        const subtitle = metaParts.length
-            ? `<div class="dco-version-activity__subtitle">${metaParts.join(" · ")}</div>`
-            : "";
-        const bodyHtml = `${subtitle}<div class="dco-version-activity__details">${rows.join(
+        const bodyHtml = `${planMetaSubtitle(event)}<div class="dco-version-activity__details">${rows.join(
             ""
         )}</div>`;
 
@@ -1778,16 +1781,101 @@
         });
     }
 
+    function buildPlanLifecycleActivityHtml(event) {
+        if (!event || !event.event_type) return null;
+        const eventType = cstr(event.event_type);
+        let headingText = "";
+        let icon = "solid-success";
+        let extraClass = "dco-version-plan-lifecycle-activity";
+        const detailRows = [];
+
+        if (eventType === "plan_approved") {
+            headingText = translate("Cutting plan was approved");
+            icon = "solid-success";
+            extraClass += " dco-version-plan-approved-activity";
+            if (event.approved_by) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Approved by"),
+                        userLink(event.approved_by)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "plan_cancelled") {
+            headingText = translate("Cutting plan approval was cancelled");
+            icon = "close";
+            extraClass += " dco-version-plan-cancelled-activity";
+            if (event.owner) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Cancelled by"),
+                        userLink(event.owner)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "plan_superseded") {
+            headingText = translate("Approved cutting plan was superseded");
+            icon = "change";
+            extraClass += " dco-version-plan-superseded-activity";
+            detailRows.push(
+                `<div class="dco-version-activity__row"><span class="dco-version-activity__value">${escapeHtml(
+                    translate("This plan is no longer the approved production plan.")
+                )}</span></div>`
+            );
+        } else if (eventType === "plan_auto_invalidated") {
+            headingText = translate("Cutting plan approval was invalidated");
+            icon = "solid-warning";
+            extraClass += " dco-version-plan-auto-invalidated-activity";
+            detailRows.push(
+                `<div class="dco-version-activity__row"><span class="dco-version-activity__value">${escapeHtml(
+                    translate(
+                        "Approval was cleared automatically because order inputs no longer match this plan."
+                    )
+                )}</span></div>`
+            );
+        } else {
+            return null;
+        }
+
+        const details = detailRows.length
+            ? `<div class="dco-version-activity__details">${detailRows.join("")}</div>`
+            : "";
+        const bodyHtml = `${planMetaSubtitle(event)}${details}`;
+
+        return wrapActivityCard({
+            versionDoc: { name: event.version_name, owner: event.owner },
+            headingText,
+            bodyHtml,
+            icon,
+            extraClass,
+            linkVersion: event.can_open_version !== false,
+        });
+    }
+
+    function buildPlanActivityHtml(event) {
+        if (!event) return null;
+        const eventType = cstr(event.event_type || "plan_settings");
+        if (eventType === "plan_settings" || (!event.event_type && event.changes)) {
+            return buildPlanSettingsActivityHtml(event);
+        }
+        return buildPlanLifecycleActivityHtml(event);
+    }
+
     function buildPlanSettingsTimelineItems(frm) {
         const events = getCachedPlanSettingsEvents(frm);
         if (!events.length) return [];
         const items = [];
         const seen = Object.create(null);
         events.forEach((event) => {
-            const versionName = cstr(event && event.version_name);
-            if (!versionName || seen[versionName]) return;
-            seen[versionName] = true;
-            const content = buildPlanSettingsActivityHtml(event);
+            const eventId = cstr(
+                (event && event.event_id) ||
+                    `${cstr(event && event.version_name)}:${cstr(
+                        (event && event.event_type) || "plan_settings"
+                    )}`
+            );
+            if (!eventId || seen[eventId]) return;
+            seen[eventId] = true;
+            const content = buildPlanActivityHtml(event);
             if (!content) return;
             items.push({
                 creation: event.creation,
@@ -2120,10 +2208,14 @@
                 });
             }
 
+            // Plan approval pointer changes on the order are presented from the
+            // Cutting Plan Version stream (Phase 3.3). Strip them here to avoid
+            // a second, technical duplicate beside the plan lifecycle card.
             const claimedParentFields = []
                 .concat(defaultEdge.claimed || [])
                 .concat(operational.claimed || [])
-                .concat(financial.claimed || []);
+                .concat(financial.claimed || [])
+                .concat(["approved_plan", "drawing_dxf_status"]);
             const stripped = stripAdaptedPresentationFields(data, claimedParentFields);
             if (!dataHasVisibleDiff(stripped)) {
                 // Keep a stub version object so original builder can no-op safely.
@@ -2214,6 +2306,8 @@
         buildOperationalResultMessage,
         buildFinancialResultMessage,
         buildPlanSettingsActivityHtml,
+        buildPlanLifecycleActivityHtml,
+        buildPlanActivityHtml,
         buildPlanSettingsTimelineItems,
         ensurePlanSettingsActivity,
         wrapActivityCard,

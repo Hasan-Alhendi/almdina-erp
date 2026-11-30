@@ -228,6 +228,8 @@ class TestPlanSettingsActivityIntegration(FrappeTestCase):
         self.assertEqual(payload["order_name"], self.order_name)
         self.assertEqual(len(payload["events"]), 1)
         event = payload["events"][0]
+        self.assertEqual(event["event_type"], "plan_settings")
+        self.assertTrue(str(event.get("event_id") or "").endswith(":plan_settings"))
         self.assertEqual(event["plan_name"], self.plan.name)
         self.assertEqual(event["source_type"], SYSTEM)
         self.assertEqual(
