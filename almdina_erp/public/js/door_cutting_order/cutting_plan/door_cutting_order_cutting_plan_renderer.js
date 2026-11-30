@@ -1471,6 +1471,10 @@
     }
 
     function renderedDeductEdgeThickness(frm) {
+        const liner = window.AlmdinaLinerGeometry;
+        if (liner && typeof liner.resolvedDeductEdgeThickness === "function") {
+            return liner.resolvedDeductEdgeThickness(frm);
+        }
         const source = diameterSource(null, frm);
         if (!source || !Object.prototype.hasOwnProperty.call(source, "deduct_edge_thickness")) {
             return undefined;

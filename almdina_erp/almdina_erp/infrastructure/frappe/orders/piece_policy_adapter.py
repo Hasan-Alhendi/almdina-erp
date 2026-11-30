@@ -278,6 +278,21 @@ class FrappeOrderPiecePolicyAdapter:
         if addon.kind == "liner" and hasattr(row, LINER_SPECS_FIELD):
             setattr(row, LINER_SPECS_FIELD, "")
 
+    def _deduct_edge_thickness(self) -> bool:
+        # A row that is not on a saved order has no plan yet. Keep the
+        # historical deduction until the order name can identify that plan.
+        name = str(getattr(self.document, "name", "") or "").strip()
+        if not name:
+            return True
+        from almdina_erp.almdina_erp.infrastructure.frappe.orders.cut_dimension_adapter import (
+            FrappeOrderCutDimensionAdapter,
+        )
+
+        return FrappeOrderCutDimensionAdapter(
+            self.document,
+            self.edge_profiles,
+        )._resolved_deduct_edge_thickness()
+
     def _liner_notch_cm(self, row: Any) -> tuple[float, float]:
         edge_break = bool(cint(getattr(row, "edge_break", 0)))
         edge_break_thickness_mm = None
@@ -299,6 +314,7 @@ class FrappeOrderPiecePolicyAdapter:
             side_thickness_mm=self._liner_side_thickness_mm(row),
             edge_break=edge_break,
             edge_break_thickness_mm=edge_break_thickness_mm,
+            deduct_edge_thickness=self._deduct_edge_thickness(),
         )
 
     def _liner_side_thickness_mm(self, row: Any) -> dict[str, float]:

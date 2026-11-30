@@ -4531,3 +4531,7 @@ The official order version changed.,تغير إصدار الطلب الرسمي.
 Copied the local cost inputs.,تم نسخ مدخلات التكلفة المحلية.
 Could not copy the local cost inputs.,تعذر نسخ مدخلات التكلفة المحلية.
 Review cost differences,مراجعة فروقات التكلفة
+"{0}: reference side length is {1} cm, start is {2} cm, entered length is {3} cm; maximum allowed length is {4} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","{0}: طول الجهة المرجعية {1} سم، البداية {2} سم، الطول المدخل {3} سم؛ الحد الأقصى المسموح {4} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
+"Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
+"Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم حسب مقاس القص الحالي. قصّر الإضافة حتى تتسع."
+"Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size.","الدرفة رقم {0} — {1}: هذه الإضافة لا تتسع ضمن مقاس القص ({2}). صحّح موضعها أو مقاسها."

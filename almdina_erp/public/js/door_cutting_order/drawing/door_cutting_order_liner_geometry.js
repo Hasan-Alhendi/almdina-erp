@@ -346,6 +346,31 @@
         return token === "0" || token === "false" || token === "no" || token === "off";
     }
 
+    function deductEdgeThicknessEnabled(value) {
+        if (value === undefined || value === null || String(value).trim() === "") return true;
+        return !edgeDeductionDisabled(value);
+    }
+
+    function activeDeductEdgeThickness(frm) {
+        const owner = window.AlmdinaPlanWorkspaceState;
+        const store = owner && typeof owner.storeFor === "function" ? owner.storeFor(frm) : null;
+        const state = store && typeof store.snapshot === "function" ? store.snapshot() : null;
+        if (state && state.editing && state.draft) return state.draft.deduct_edge_thickness;
+        const displayed = owner && typeof owner.displayedPlan === "function" ? owner.displayedPlan(frm) : null;
+        if (displayed && displayed.settings && Object.prototype.hasOwnProperty.call(displayed.settings, "deduct_edge_thickness")) {
+            return displayed.settings.deduct_edge_thickness;
+        }
+        const active = owner && typeof owner.activePlan === "function" ? owner.activePlan(frm, "System") : null;
+        if (active && active.settings && Object.prototype.hasOwnProperty.call(active.settings, "deduct_edge_thickness")) {
+            return active.settings.deduct_edge_thickness;
+        }
+        return undefined;
+    }
+
+    function resolvedDeductEdgeThickness(frm) {
+        return deductEdgeThicknessEnabled(activeDeductEdgeThickness(frm));
+    }
+
     function contourNotchCm(input) {
         const source = input || {};
         const finished = {
@@ -1460,9 +1485,12 @@
 
     function contourNotchFromOrder(frm, row, deductEdgeThickness) {
         const source = row || {};
+        const deduct = arguments.length >= 3
+            ? deductEdgeThickness
+            : resolvedDeductEdgeThickness(frm);
         const banding = window.AlmdinaMultiEdgeBanding;
         const calculated = banding && typeof banding.calculate === "function"
-            ? banding.calculate(frm, source)
+            ? banding.calculate(frm, source, { deductEdgeThickness: deduct })
             : null;
         const sides = (calculated && calculated.sides) || {};
         const thickness = {};
@@ -1483,7 +1511,7 @@
             sideThicknessMm: thickness,
             edgeBreak: Boolean(Number(source.edge_break)),
             innerMm: inner,
-            deductEdgeThickness,
+            deductEdgeThickness: deduct,
         });
     }
 
@@ -2250,6 +2278,8 @@
         sheetObstaclesMm,
         contourNotchCm,
         contourNotchFromOrder,
+        deductEdgeThicknessEnabled,
+        resolvedDeductEdgeThickness,
         transformPoint,
         centerlineOverlay,
         visualCenterline,

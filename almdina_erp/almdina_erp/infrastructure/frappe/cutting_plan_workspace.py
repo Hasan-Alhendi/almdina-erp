@@ -612,6 +612,54 @@ def freshness_expected_fingerprint(order: Any, plan: Any, stored: str = "") -> s
     return plan_fingerprint_compatibility(order, plan, stored).expected_fingerprint
 
 
+def _format_cm(value: float) -> str:
+    return f"{float(value):.3f}".rstrip("0").rstrip(".") or "0"
+
+
+def _addon_span_message(issue: dict[str, Any], *, deduct: bool) -> str:
+    door = issue.get("source_piece_no") or ""
+    title = _(str(issue.get("title") or issue.get("kind") or ""))
+    entered = _format_cm(float(issue.get("entered_cm") or 0))
+    available = _format_cm(float(issue.get("available_cm") or 0))
+    if issue.get("code") == "liner_span_exceeds_edge" and deduct:
+        return _(
+            "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off."
+        ).format(door, title, entered, available)
+    if issue.get("code") == "liner_span_exceeds_edge":
+        return _(
+            "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits."
+        ).format(door, title, entered, available)
+    return _(
+        "Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size."
+    ).format(door, title, issue.get("code") or "")
+
+
+def _reject_addon_spans(order: Any, plan: Any) -> None:
+    """Stop a new system calculation when a manual add-on no longer fits.
+
+    Automatic lengths stay stored as zero and are measured from the policy
+    cut, so they are not rewritten here. Uploaded and approved snapshots are
+    left untouched because this runs only while calculating a system plan.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
+        manufacturing_span_issues,
+    )
+
+    deduct = coerce_deduct_edge_thickness(_plan_attr(plan, "deduct_edge_thickness", None))
+    messages: list[str] = []
+    for index, (source, row) in enumerate(
+        zip(getattr(order, "pieces", None) or [], _piece_rows(order, plan), strict=True),
+        start=1,
+    ):
+        piece = dict(row)
+        piece["source_piece_no"] = cint(getattr(source, "piece_no", 0)) or index
+        for issue in manufacturing_span_issues(piece, deduct_edge_thickness=deduct):
+            messages.append(_addon_span_message(issue, deduct=deduct))
+    if messages:
+        frappe.throw("\n".join(messages), frappe.ValidationError)
+
+
 def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=0) -> OptimizationOutcome:
     """Calculate one Draft System plan without mutating Door Cutting Order.
 
@@ -632,6 +680,7 @@ def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=
     from almdina_erp.almdina_erp.domain.cutting.tool_diameters import diameters_for_record
 
     diameters = diameters_for_record(plan)
+    _reject_addon_spans(order, plan)
     early_findings = []
     for index, row in enumerate(_piece_rows(order, plan), start=1):
         piece = dict(row)
