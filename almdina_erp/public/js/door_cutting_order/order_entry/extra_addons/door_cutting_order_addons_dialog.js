@@ -867,6 +867,15 @@
             });
             return false;
         }
+        const gate = window.AlmdinaLinerGeometry;
+        if (gate && typeof gate.resolvedDeductEdgeThickness === "function" && gate.resolvedDeductEdgeThickness(frm) === null) {
+            return gate.openWhenDeductEdgeThickness(frm, () => openPrepared(frm, row));
+        }
+        return openPrepared(frm, row);
+    }
+
+    function openPrepared(frm, row) {
+        const editor = editorApi();
         if (activeDialog) {
             try { activeDialog.hide(); } catch (error) { /* previous dialog */ }
             activeDialog = null;

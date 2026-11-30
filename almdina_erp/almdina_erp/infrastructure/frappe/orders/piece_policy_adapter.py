@@ -279,11 +279,9 @@ class FrappeOrderPiecePolicyAdapter:
             setattr(row, LINER_SPECS_FIELD, "")
 
     def _deduct_edge_thickness(self) -> bool:
-        # A row that is not on a saved order has no plan yet. Keep the
-        # historical deduction until the order name can identify that plan.
-        name = str(getattr(self.document, "name", "") or "").strip()
-        if not name:
-            return True
+        # Same resolution as cut dimensions: the saved manufacturing plan,
+        # otherwise the factory default. A nameless new order is not deducted
+        # merely because it has no name yet.
         from almdina_erp.almdina_erp.infrastructure.frappe.orders.cut_dimension_adapter import (
             FrappeOrderCutDimensionAdapter,
         )

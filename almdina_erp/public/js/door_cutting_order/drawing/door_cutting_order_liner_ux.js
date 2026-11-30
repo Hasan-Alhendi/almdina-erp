@@ -1068,6 +1068,16 @@
         const deduct = api && typeof api.resolvedDeductEdgeThickness === "function"
             ? api.resolvedDeductEdgeThickness(frm)
             : true;
+        if (deduct === null) {
+            const piece = api.pieceFromRow(Object.assign({}, row, {
+                cut_width_cm: 0,
+                cut_length_cm: 0,
+            }));
+            piece.widthCm = num(row && row.width_cm);
+            piece.lengthCm = num(row && row.length_cm);
+            piece.policyPending = true;
+            return piece;
+        }
         const calculated = banding && typeof banding.calculate === "function"
             ? banding.calculate(frm, row, { deductEdgeThickness: deduct })
             : null;
@@ -1245,6 +1255,15 @@
             });
             return false;
         }
+        const gate = geometry();
+        if (gate && typeof gate.resolvedDeductEdgeThickness === "function" && gate.resolvedDeductEdgeThickness(frm) === null) {
+            return gate.openWhenDeductEdgeThickness(frm, () => openPrepared(frm, row, kind));
+        }
+        return openPrepared(frm, row, kind);
+    }
+
+    function openPrepared(frm, row, kind) {
+        const api = geometry();
         const cornerEditor = window.AlmdinaClippedCornerEditor;
         if (cornerEditor && typeof cornerEditor.ensureStyles === "function") cornerEditor.ensureStyles();
         if (activeDialog) {

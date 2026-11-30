@@ -31,6 +31,8 @@ const context = vm.createContext({
     Math,
     Map,
     Set,
+    WeakMap,
+    Promise,
     JSON,
     console,
 });
@@ -46,15 +48,22 @@ const banding = fakeWindow.AlmdinaMultiEdgeBanding;
 const dialog = fakeWindow.AlmdinaDoorAddonsDialog;
 const geometry = fakeWindow.AlmdinaLinerGeometry;
 
-function policy(value, { editing = false } = {}) {
+function policy(value, { editing = false, displayed = undefined } = {}) {
     fakeWindow.AlmdinaPlanWorkspaceState = {
         storeFor() {
-            return { snapshot: () => ({ editing, draft: { deduct_edge_thickness: value } }) };
+            return {
+                snapshot: () => ({
+                    editing,
+                    draft: editing ? { deduct_edge_thickness: value } : {},
+                }),
+            };
         },
         displayedPlan() {
+            return displayed === undefined ? null : { settings: { deduct_edge_thickness: displayed } };
+        },
+        activePlan() {
             return editing ? null : { settings: { deduct_edge_thickness: value } };
         },
-        activePlan() { return null; },
     };
 }
 
@@ -328,4 +337,286 @@ test("an edit draft controls the preview and cancel returns to the saved policy"
         activePlan() { return { settings: { deduct_edge_thickness: 1 } }; },
     };
     assert.equal(editor.hostPiece(frm, row).widthCm, 48.8);
+});
+
+function fourSideRow(overrides = {}) {
+    return bandedRow({
+        edge_width_top: 1,
+        edge_width_bottom: 1,
+        cut_width_cm: 48.8,
+        cut_length_cm: 78.8,
+        ...overrides,
+    });
+}
+
+function factoryOrder(row, deduct) {
+    delete fakeWindow.AlmdinaPlanWorkspaceState;
+    const frm = order(row);
+    frm.is_new = () => true;
+    frm.doc.doctype = "Door Cutting Order";
+    frm.doc.name = "";
+    frm._almdina_factory_deduct_edge_thickness = deduct;
+    frm._almdina_factory_deduct_status = "ready";
+    return frm;
+}
+
+function linerOn(frm, row, side) {
+    const session = dialog.createSession(frm, { ...row, liner_reference_side: side }, "extra_liner");
+    return session.drafts.extra_liner.lengthCm;
+}
+
+test("a new unsaved order uses the factory deduction setting before any plan exists", () => {
+    const off = fourSideRow();
+    const offForm = factoryOrder(off, 0);
+    const offPiece = editor.hostPiece(offForm, off);
+    assert.equal(geometry.resolvedDeductEdgeThickness(offForm), false);
+    assert.equal(offPiece.widthCm, 50);
+    assert.equal(offPiece.lengthCm, 80);
+    assert.equal(linerOn(offForm, off, "edge_width_top"), 50);
+    assert.equal(linerOn(offForm, off, "edge_long_right"), 80);
+    assert.equal(dialog.validateOrder(offForm), null);
+
+    const on = fourSideRow();
+    const onForm = factoryOrder(on, 1);
+    const onPiece = editor.hostPiece(onForm, on);
+    assert.equal(onPiece.widthCm, 48.8);
+    assert.equal(onPiece.lengthCm, 78.8);
+    assert.equal(linerOn(onForm, on, "edge_width_top"), 48.8);
+    assert.equal(linerOn(onForm, on, "edge_long_right"), 78.8);
+
+    factoryOrder(fourSideRow(), "0");
+    assert.equal(editor.hostPiece(factoryOrder(fourSideRow(), "0"), fourSideRow()).widthCm, 50);
+    assert.equal(editor.hostPiece(factoryOrder(fourSideRow(), false), fourSideRow()).widthCm, 50);
+});
+
+test("opening add-ons before the first save matches the size kept after save", () => {
+    const row = fourSideRow({ liner_length_cm: 0, liner_start_cm: 0 });
+    const frm = factoryOrder(row, 0);
+    const before = editor.hostPiece(frm, row);
+    assert.equal(before.widthCm, 50);
+    assert.equal(before.lengthCm, 80);
+    frm.is_new = () => false;
+    frm.doc.name = "ORD-SAVED";
+    const after = editor.hostPiece(frm, row);
+    assert.equal(after.widthCm, before.widthCm);
+    assert.equal(after.lengthCm, before.lengthCm);
+    assert.equal(linerOn(frm, row, "edge_width_top"), 50);
+    assert.equal(linerOn(frm, row, "edge_long_right"), 80);
+    const session = dialog.createSession(frm, row, "extra_liner");
+    assert.equal(editor.valuesFor("liner", session.drafts.extra_liner, true).liner_length_cm, 0);
+});
+
+test("groove, handle, and several liners use the factory policy before the first save", () => {
+    const specs = JSON.stringify({
+        width_cm: 4,
+        liners: [
+            { id: "liner_1", side: "edge_width_top", offset_cm: 2, start_cm: 0, length_cm: 0 },
+            { id: "liner_2", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 0 },
+            { id: "liner_3", side: "edge_long_left", offset_cm: 1, start_cm: 0, length_cm: 30 },
+        ],
+    });
+    const row = fourSideRow({ liner_specs_json: specs });
+    const frm = factoryOrder(row, 0);
+    const liners = dialog.createSession(frm, row, "extra_liner").drafts.extra_liner.liners;
+    assert.equal(liners[0].lengthCm, 50);
+    assert.equal(liners[1].lengthCm, 80);
+    assert.equal(liners[2].lengthCm, 30);
+    assert.equal(liners[2].fullLength, false);
+
+    const groove = fourSideRow({
+        extra_liner: 0,
+        extra_back_groove: 1,
+        back_groove_reference_side: "edge_long_right",
+        back_groove_offset_cm: 0,
+        back_groove_width_cm: 1.2,
+        back_groove_start_cm: 0,
+        back_groove_length_cm: 0,
+    });
+    assert.equal(dialog.createSession(factoryOrder(groove, 0), groove, "extra_back_groove").drafts.extra_back_groove.lengthCm, 80);
+    groove.back_groove_length_cm = 20;
+    assert.equal(dialog.createSession(factoryOrder(groove, 1), groove, "extra_back_groove").drafts.extra_back_groove.lengthCm, 20);
+
+    const handle = fourSideRow({
+        extra_liner: 0,
+        extra_recessed_handle_cutout: 1,
+        recessed_handle_reference_side: "edge_width_top",
+        recessed_handle_offset_cm: 2,
+        recessed_handle_width_cm: 3.8,
+        recessed_handle_start_cm: 10,
+        recessed_handle_length_cm: 16,
+    });
+    const handleDraft = dialog.createSession(factoryOrder(handle, 0), handle, "extra_recessed_handle_cutout").drafts.extra_recessed_handle_cutout;
+    assert.equal(handleDraft.lengthCm, 16);
+    assert.equal(handleDraft.startCm, 10);
+    assert.equal(dialog.validateOrder(factoryOrder(handle, 0)), null);
+});
+
+test("uneven edge thicknesses and an L door follow the factory policy before save", () => {
+    const uneven = fourSideRow({
+        edge_long_right_type_override: "THICK",
+        edge_long_left_type_override: "THIN",
+        edge_width_top_type_override: "PVC",
+        edge_width_bottom_type_override: "THIN",
+    });
+    const deducted = editor.hostPiece(factoryOrder(uneven, 1), uneven);
+    assert.equal(deducted.widthCm, 48.8);
+    assert.equal(deducted.lengthCm, 79);
+    assert.equal(editor.hostPiece(factoryOrder(uneven, 0), uneven).widthCm, 50);
+    assert.equal(editor.hostPiece(factoryOrder(uneven, 0), uneven).lengthCm, 80);
+
+    const shaped = fourSideRow({
+        piece_type: "L-Shaped Corner",
+        clipped_corner_position: "Top Right",
+        clipped_corner_width_cm: 10,
+        clipped_corner_length_cm: 12,
+        edge_break: 0,
+    });
+    const openNotch = editor.hostPiece(factoryOrder(shaped, 0), shaped);
+    assert.equal(openNotch.widthCm, 50);
+    assert.equal(openNotch.lengthCm, 80);
+    assert.equal(openNotch.cutWidthCm, 10);
+    assert.equal(openNotch.cutLengthCm, 12);
+    const closedNotch = editor.hostPiece(factoryOrder(shaped, 1), shaped);
+    assert.equal(closedNotch.widthCm, 48.8);
+    assert.equal(closedNotch.lengthCm, 78.8);
+    assert.ok(closedNotch.cutWidthCm < 10);
+    assert.ok(closedNotch.cutLengthCm < 12);
+    assert.equal(shaped.clipped_corner_width_cm, 10);
+});
+
+test("a displayed or previous plan does not replace the factory policy or a saved plan", () => {
+    const row = fourSideRow();
+    const frm = factoryOrder(row, 0);
+    fakeWindow.AlmdinaPlanWorkspaceState = {
+        snapshot() { return null; },
+        storeFor() { return { snapshot: () => ({ editing: false, draft: { deduct_edge_thickness: 1 } }) }; },
+        displayedPlan() { return { settings: { deduct_edge_thickness: 1 } }; },
+        activePlan() { return null; },
+    };
+    assert.equal(editor.hostPiece(frm, row).widthCm, 50);
+    assert.equal(editor.hostPiece(frm, row).lengthCm, 80);
+
+    fakeWindow.AlmdinaPlanWorkspaceState = {
+        snapshot() { return null; },
+        displayedPlan() { return { settings: { deduct_edge_thickness: 0 } }; },
+        activePlan() { return { settings: { deduct_edge_thickness: 1 } }; },
+    };
+    frm._almdina_factory_deduct_edge_thickness = 0;
+    assert.equal(editor.hostPiece(frm, row).widthCm, 48.8);
+    assert.equal(editor.hostPiece(frm, row).lengthCm, 78.8);
+});
+
+test("workspace calculation settings supply the factory policy when no plan exists", () => {
+    const row = fourSideRow();
+    const frm = order(row);
+    frm.is_new = () => true;
+    fakeWindow.AlmdinaPlanWorkspaceState = {
+        storeFor() {
+            return {
+                snapshot: () => ({
+                    editing: false,
+                    data: { calculation_settings: { deduct_edge_thickness: 0 } },
+                }),
+            };
+        },
+        displayedPlan() { return { settings: { deduct_edge_thickness: 1 } }; },
+        activePlan() { return null; },
+    };
+    assert.equal(editor.hostPiece(frm, row).widthCm, 50);
+    assert.equal(editor.hostPiece(frm, row).lengthCm, 80);
+});
+
+test("add-on geometry waits for the factory setting and does not assume deduction", async () => {
+    const row = fourSideRow();
+    const frm = order(row);
+    frm.is_new = () => true;
+    frm._almdina_factory_deduct_status = "loading";
+    delete fakeWindow.AlmdinaPlanWorkspaceState;
+    let release;
+    fakeWindow.AlmdinaOrderDefaults = {
+        whenFactoryDeductReady() {
+            return new Promise((resolve) => { release = resolve; });
+        },
+    };
+    let built = 0;
+    const opening = geometry.openWhenDeductEdgeThickness(frm, () => {
+        built += 1;
+        return editor.hostPiece(frm, row);
+    });
+    assert.equal(built, 0);
+    assert.equal(geometry.resolvedDeductEdgeThickness(frm), null);
+    const pending = editor.hostPiece(frm, row);
+    assert.equal(pending.policyPending, true);
+    assert.notEqual(pending.widthCm, 48.8);
+    frm._almdina_factory_deduct_edge_thickness = 0;
+    frm._almdina_factory_deduct_status = "ready";
+    release();
+    const piece = await opening;
+    assert.equal(built, 1);
+    assert.equal(piece.widthCm, 50);
+    assert.equal(piece.lengthCm, 80);
+
+    frm._almdina_factory_deduct_status = "failed";
+    delete frm._almdina_factory_deduct_edge_thickness;
+    delete fakeWindow.AlmdinaOrderDefaults;
+    const refused = await geometry.openWhenDeductEdgeThickness(frm, () => {
+        throw new Error("built before the setting was known");
+    });
+    assert.equal(refused, false);
+});
+
+test("a new order does not inherit another order's deduction policy", async () => {
+    fakeWindow.clearTimeout = () => {};
+    load("../../public/js/door_cutting_order/core/door_cutting_order_document_context.js", context);
+    load("../../public/js/door_cutting_order/order_entry/door_cutting_order_defaults.js", context);
+    const contextApi = fakeWindow.AlmdinaDocumentContext;
+    const defaults = fakeWindow.AlmdinaOrderDefaults;
+    let respond = null;
+    context.frappe.call = () => new Promise((resolve) => { respond = resolve; });
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { doctype: "Door Cutting Order", name: "ORD-OLD", pieces: [] },
+        is_new: () => false,
+        set_value() {},
+        _almdina_factory_deduct_edge_thickness: 1,
+        _almdina_factory_deduct_status: "ready",
+    };
+    contextApi.synchronize(frm);
+    frm._almdina_factory_deduct_edge_thickness = 1;
+    frm._almdina_factory_deduct_status = "ready";
+    frm.doc.name = "";
+    frm.is_new = () => true;
+    contextApi.synchronize(frm);
+    assert.equal(Object.prototype.hasOwnProperty.call(frm, "_almdina_factory_deduct_edge_thickness"), false);
+    assert.equal(frm._almdina_factory_deduct_status, undefined);
+
+    const loading = defaults.apply(frm);
+    assert.equal(geometry.resolvedDeductEdgeThickness(frm), null);
+    fakeWindow.AlmdinaMultiEdgeBanding.schedule = () => {};
+    const row = fourSideRow();
+    frm.doc.pieces = [row];
+    frm._dco_side_edge_profiles = new Map([["PVC", { thickness_mm: 6, rate_usd_per_meter: 2.5 }]]);
+    frm._dco_side_edge_profiles_financial = true;
+    delete fakeWindow.AlmdinaPlanWorkspaceState;
+    assert.equal(editor.hostPiece(frm, row).policyPending, true);
+    respond({ message: { deduct_edge_thickness: 0, kerf_mm: 4 } });
+    await loading;
+    assert.equal(frm._almdina_factory_deduct_edge_thickness, 0);
+    assert.equal(editor.hostPiece(frm, row).widthCm, 50);
+    assert.equal(editor.hostPiece(frm, row).lengthCm, 80);
+
+    let stale = null;
+    context.frappe.call = () => new Promise((resolve) => { stale = resolve; });
+    delete frm._almdina_factory_defaults_promise;
+    delete frm._almdina_factory_defaults_loaded;
+    const first = defaults.apply(frm);
+    frm.doc.name = "ORD-NEXT";
+    contextApi.synchronize(frm);
+    stale({ message: { deduct_edge_thickness: 1, kerf_mm: 4 } });
+    await first;
+    assert.equal(Object.prototype.hasOwnProperty.call(frm, "_almdina_factory_deduct_edge_thickness"), false);
+    context.frappe.call = () => Promise.resolve({ message: { deduct_edge_thickness: "0" } });
+    await defaults.apply(frm);
+    assert.equal(geometry.resolvedDeductEdgeThickness(frm), false);
+    assert.equal(editor.hostPiece(frm, fourSideRow()).widthCm, 50);
 });
