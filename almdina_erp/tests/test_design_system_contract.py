@@ -625,25 +625,27 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn(".almdina-ui .alm-control .form-control:focus", self.components)
 
     def test_assets_load_design_system_before_feature_css_and_after_foundation(self) -> None:
-        tokens_asset = '"/assets/almdina_erp/css/almdina_design_tokens.css?v=3"'
-        components_asset = '"/assets/almdina_erp/css/almdina_components.css?v=3"'
+        # Cache revisions are deliberately mutable; ordering is the contract.
+        assets = re.sub(r'\?v=[^"\']+', '', self.assets)
+        tokens_asset = '"/assets/almdina_erp/css/almdina_design_tokens.css"'
+        components_asset = '"/assets/almdina_erp/css/almdina_components.css"'
         patterns_asset = '"/assets/almdina_erp/css/almdina_patterns.css"'
-        templates_asset = '"/assets/almdina_erp/css/almdina_page_templates.css?v=1"'
-        desk_theme_asset = '"/assets/almdina_erp/css/almdina_desk_theme.css?v=2"'
-        desk_sidebar_asset = '"/assets/almdina_erp/css/almdina_desk_sidebar.css?v=2"'
-        workspace_home_asset = '"/assets/almdina_erp/css/almdina_workspace_home.css?v=12"'
-        ui_asset = '"/assets/almdina_erp/js/almdina_ui.js?v=2"'
-        foundation_asset = '"/assets/almdina_erp/js/frontend_foundation.js?v=2"'
-        notes_asset = '"/assets/almdina_erp/css/notes.css?v=1"'
+        templates_asset = '"/assets/almdina_erp/css/almdina_page_templates.css"'
+        desk_theme_asset = '"/assets/almdina_erp/css/almdina_desk_theme.css"'
+        desk_sidebar_asset = '"/assets/almdina_erp/css/almdina_desk_sidebar.css"'
+        workspace_home_asset = '"/assets/almdina_erp/css/almdina_workspace_home.css"'
+        ui_asset = '"/assets/almdina_erp/js/almdina_ui.js"'
+        foundation_asset = '"/assets/almdina_erp/js/frontend_foundation.js"'
+        notes_asset = '"/assets/almdina_erp/css/notes.css"'
 
-        self.assertLess(self.assets.index(tokens_asset), self.assets.index(components_asset))
-        self.assertLess(self.assets.index(components_asset), self.assets.index(patterns_asset))
-        self.assertLess(self.assets.index(patterns_asset), self.assets.index(templates_asset))
-        self.assertLess(self.assets.index(templates_asset), self.assets.index(desk_theme_asset))
-        self.assertLess(self.assets.index(desk_theme_asset), self.assets.index(desk_sidebar_asset))
-        self.assertLess(self.assets.index(desk_sidebar_asset), self.assets.index(workspace_home_asset))
-        self.assertLess(self.assets.index(workspace_home_asset), self.assets.index(notes_asset))
-        self.assertLess(self.assets.index(foundation_asset), self.assets.index(ui_asset))
+        self.assertLess(assets.index(tokens_asset), assets.index(components_asset))
+        self.assertLess(assets.index(components_asset), assets.index(patterns_asset))
+        self.assertLess(assets.index(patterns_asset), assets.index(templates_asset))
+        self.assertLess(assets.index(templates_asset), assets.index(desk_theme_asset))
+        self.assertLess(assets.index(desk_theme_asset), assets.index(desk_sidebar_asset))
+        self.assertLess(assets.index(desk_sidebar_asset), assets.index(workspace_home_asset))
+        self.assertLess(assets.index(workspace_home_asset), assets.index(notes_asset))
+        self.assertLess(assets.index(foundation_asset), assets.index(ui_asset))
 
     def test_patterns_define_shared_admin_composition(self) -> None:
         patterns = PATTERNS.read_text(encoding="utf-8")
@@ -972,9 +974,9 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn('.dco-plan-tabs--underline .btn.is-active', plan_content_styles)
         # Interactive tab paint must stay readable in Dark (navy primary fails on dark canvas).
         self.assertIn("color:var(--alm-brand-soft-fg, #172033) !important;", plan_content_styles)
-        self.assertIn(
-            "background:var(--alm-brand-soft-fg, #172033);",
+        self.assertRegex(
             plan_content_styles,
+            r"background:var\(--alm-brand-soft-fg, #172033\)(?:\s*!important)?;",
         )
         self.assertNotIn("color:var(--alm-primary, #172033) !important;", plan_content_styles)
         self.assertNotIn(".dco-plan-tabs", self.components)

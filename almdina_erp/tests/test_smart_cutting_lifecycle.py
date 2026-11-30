@@ -73,6 +73,7 @@ def test_recalculation_mode_policy_never_grants_settings_permission(updates, nee
          patch.object(commands, "factory_execution_edge_cost"), \
          patch.object(commands, "refresh_order_commercial_totals"), \
          patch.object(commands, "plan_payload", return_value={}), \
+         patch.object(commands.frappe, "get_all", return_value=[], create=True), \
          patch("almdina_erp.almdina_erp.services.final_price_approval_service.maybe_invalidate_final_price_approval"):
         if needs_edit:
             with pytest.raises(PermissionError, match="edit denied"):

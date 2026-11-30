@@ -1480,9 +1480,12 @@ def test_native_aligned_plan_survives_persisted_projection_and_actual_dxf(monkey
     imported = _import(str(path), order, kerf_mm=5, trim_mm=0)
     # Import binds copies of equal-size pieces independently; assert exact
     # finished geometry per stable source family, not invented copy provenance.
-    def geometry_by_family(p):
-        return sorted((s["sheet_no"], v["source_piece_no"],
+    # DXF labels identify print slots, not the original optimizer fill-order
+    # sheet numbers. Verify every imported board against its exported slot.
+    def geometry_by_family(p, *, print_order=False):
+        return sorted((index if print_order else s["sheet_no"], v["source_piece_no"],
                        *(round(v[k], 5) for k in ("x", "y", "w", "h")))
-                      for s in p["sheets"] for v in s["pieces"])
+                      for index, s in enumerate(p["sheets"], start=1) for v in s["pieces"])
     assert imported["saw_center_status"] == "Present"
-    assert geometry_by_family(imported) == geometry_by_family(rebuilt)
+    assert [s["sheet_no"] for s in imported["sheets"]] == list(range(1, len(rebuilt["sheets"]) + 1))
+    assert geometry_by_family(imported) == geometry_by_family(rebuilt, print_order=True)
