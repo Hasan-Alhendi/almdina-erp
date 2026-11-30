@@ -34,6 +34,16 @@
         return field && field.$wrapper && field.$wrapper.length ? field.$wrapper : null;
     }
 
+    function invalidationRoot(frm) {
+        // The settings card is mounted in the workspace slot, outside
+        // plan_control_actions. Delegation has to see that actual field.
+        const surface = frm && frm.wrapper;
+        if (surface && (surface.jquery || typeof surface.on === "function")) return surface;
+        const node = surface && (surface.nodeType ? surface : surface[0]);
+        if (node && window.jQuery) return window.jQuery(node);
+        return actionWrapper(frm);
+    }
+
     function editing(frm) {
         return Boolean(legacy.isEditing && legacy.isEditing(frm));
     }
@@ -176,8 +186,8 @@
     }
 
     function bindDraftInvalidation(frm) {
-        const wrapper = actionWrapper(frm);
-        if (!wrapper) return;
+        const wrapper = invalidationRoot(frm);
+        if (!wrapper || typeof wrapper.on !== "function") return;
         wrapper
             .off("input.almdinaPreviewInvalidation change.almdinaPreviewInvalidation")
             .on(

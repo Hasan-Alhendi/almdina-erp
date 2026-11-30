@@ -595,6 +595,64 @@
 		return owner.render(frm, wrapper.find(".dco-plan-context-actions-host").first());
 	}
 
+	function rememberSettingsFocus() {
+		const active = typeof document !== "undefined" ? document.activeElement : null;
+		if (!active || !active.id || !String(active.id).startsWith("dco-plan-setting-")) return null;
+		return {
+			id: active.id,
+			start: active.selectionStart,
+			end: active.selectionEnd,
+		};
+	}
+
+	function restoreSettingsFocus(card, memory) {
+		if (!card || !memory || !memory.id || typeof card.find !== "function") return;
+		const control = card.find(`[id="${memory.id}"]`).first();
+		const node = control && control.length
+			? (control[0] || (typeof control.get === "function" ? control.get(0) : null))
+			: null;
+		if (!node || typeof node.focus !== "function") return;
+		node.focus();
+		if (
+			memory.start != null
+			&& memory.end != null
+			&& typeof node.setSelectionRange === "function"
+		) {
+			node.setSelectionRange(memory.start, memory.end);
+		}
+	}
+
+	function firstMatch(found) {
+		if (!found) return null;
+		return typeof found.first === "function" ? found.first() : found;
+	}
+
+	function detachEditingSettingsCard(frm, wrapper) {
+		// Preview paints replace cutting_plan_html. The settings card lives in
+		// that tree, but a failed or refreshed preview must not end the edit
+		// session or discard the values the operator just typed.
+		if (!isPlanEditing(frm) || !wrapper || typeof wrapper.find !== "function") return null;
+		const card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		if (!card || !card.length || typeof card.detach !== "function") return null;
+		const focus = rememberSettingsFocus();
+		const detached = card.detach();
+		detached.__almdinaSettingsFocus = focus;
+		return detached;
+	}
+
+	function reattachEditingSettingsCard(frm, wrapper, card) {
+		if (!card || !card.length || !wrapper || typeof wrapper.find !== "function") return false;
+		const slot = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot"));
+		if (!slot || !slot.length || typeof slot.prepend !== "function") return false;
+		slot.prepend(card);
+		restoreSettingsFocus(card, card.__almdinaSettingsFocus);
+		const controls = window.AlmdinaPlanControlsUX;
+		if (controls && typeof controls.syncRecalculateButton === "function") {
+			controls.syncRecalculateButton(frm);
+		}
+		return true;
+	}
+
 	function lockSourceTabs(frm, wrapper) {
 		const host = wrapper
 			|| (frm && frm.fields_dict && frm.fields_dict.cutting_plan_html && frm.fields_dict.cutting_plan_html.$wrapper);
@@ -636,6 +694,7 @@
 		if (previousPaintKey && previousPaintKey !== paintKey) {
 			frm.__almdina_plan_paint_generation = Number(frm.__almdina_plan_paint_generation || 0) + 1;
 		}
+		const retainedSettingsCard = detachEditingSettingsCard(frm, wrapper);
 		wrapper
 			.attr("data-almdina-order", orderName)
 			.attr("data-almdina-plan-paint-key", paintKey)
@@ -670,6 +729,7 @@
 			notifyPlanSelection(frm, nextTab);
 		});
 		lockSourceTabs(frm, wrapper);
+		reattachEditingSettingsCard(frm, wrapper, retainedSettingsCard);
 		return true;
 	}
 
