@@ -666,13 +666,102 @@ Added {0},تمت إضافة {0}
 Removed {0},تم حذف {0}
 You updated data for {0} door pieces,عدّلت بيانات {0} درف
 {0} updated data for {1} door pieces,{0} عدّل بيانات {1} درف
-You added door piece(s),أضفت درفة/درف
-{0} added door piece(s),{0} أضاف درفة/درف
-You removed door piece(s),حذفت درفة/درف
-{0} removed door piece(s),{0} حذف درفة/درف
-You updated door pieces,حدّثت الدرف
-{0} updated door pieces,{0} حدّث الدرف
+Added door pieces,تمت إضافة درف
+Removed door pieces,تم حذف درف
+Updated door pieces,تم تحديث الدرف
+Updated data for {0} door pieces,تم تعديل بيانات {0} درف
 L-Shaped Corner,زاوية على شكل L
+Order calculation results were updated,تم تحديث نتائج حساب الطلب
+Order cost results were updated,تم تحديث نتائج تكلفة الطلب
+Total door area,إجمالي مساحة الدرف
+Total edge meters,إجمالي أمتار القشاط
+Required boards,عدد الألواح المطلوبة
+Board material cost,تكلفة الألواح
+Cutting cost,تكلفة القص
+Edge banding cost,تكلفة القشاط
+Total planned cost,التكلفة الإجمالية
+from {0} to {1}{2},من {0} إلى {1}{2}
+Cutting plan settings were updated,تم تعديل إعدادات خطة القص
+System cutting plan,خطة النظام
+Uploaded cutting plan,الخطة المرفوعة
+Board editor cutting plan,خطة محرر الألواح
+Saw blade thickness,سماكة الشفرة
+Cutting margin,هامش القص
+Liner tool diameter,قطر ريشة اللاينر
+Handle recess tool diameter,قطر ريشة فرزة المقبض
+Rear groove tool diameter,قطر ريشة فرزة الظهر
+Deduct edge banding thickness,خصم سماكة القشاط
+Cutting machine type,نوع آلة القص
+Optimization time limit,المهلة الزمنية للحساب
+Board packing algorithm,خوارزمية توزيع الألواح
+Not enabled,غير مفعّل
+empty,فارغ
+sec,ث
+Updated edge banding for {0},تم تعديل قشاط {0}
+Order default edge banding was changed,تم تغيير القشاط الافتراضي للطلب
+Default edge banding,القشاط الافتراضي
+default edge banding,قشاط افتراضي
+selected edge banding {0},قشاط محدد {0}
+from default edge banding to {0},من قشاط افتراضي إلى {0}
+from selected edge banding {0} to default edge banding,من قشاط محدد {0} إلى قشاط افتراضي
+Edge banding enabled,تم تفعيل القشاط
+Edge banding disabled,تم إلغاء القشاط
+Right side,الجهة اليمنى
+Left side,الجهة اليسرى
+Top side,الجهة العلوية
+Bottom side,الجهة السفلية
+Edge banding,القشاط
+Add-ons,الإضافات
+Dimensions and piece data,المقاسات وبيانات الدرفة
+Updated add-ons for {0},تم تعديل إضافات {0}
+Added Double Edge to {0},تمت إضافة دبل ضلع لـ {0}
+Removed Double Edge from {0},تمت إزالة دبل ضلع من {0}
+Updated Double Edge sides for {0},تم تعديل جهات دبل ضلع لـ {0}
+Added Full Door Double to {0},تمت إضافة دبل كامل الدرفة لـ {0}
+Removed Full Door Double from {0},تمت إزالة دبل كامل الدرفة من {0}
+Updated Full Door Double for {0},تم تعديل دبل كامل الدرفة لـ {0}
+Added Liner to {0},تمت إضافة لاينر لـ {0}
+Removed Liner from {0},تمت إزالة اللاينر من {0}
+Updated Liner for {0},تم تعديل اللاينر لـ {0}
+Added Back Groove to {0},تمت إضافة فرزة الظهر لـ {0}
+Removed Back Groove from {0},تمت إزالة فرزة الظهر من {0}
+Updated Back Groove for {0},تم تعديل فرزة الظهر لـ {0}
+Added Recessed Handle Cutout to {0},تمت إضافة فرزة المقبض لـ {0}
+Removed Recessed Handle Cutout from {0},تمت إزالة فرزة المقبض من {0}
+Updated Recessed Handle Cutout for {0},تم تعديل فرزة المقبض لـ {0}
+Full Door Double,دبل كامل الدرفة
+Previous sides,الجهات السابقة
+Side,الجهة
+Offset,الإزاحة
+Start,البداية
+Face,الوجه
+front face,الوجه الأمامي
+back face,الوجه الخلفي
+face not specified,الوجه غير محدد
+all available sides,جميع الجهات المتاحة
+no sides listed,لا توجد جهات مدرجة
+sides could not be interpreted,تعذر تفسير الجهات
+Liner details could not be interpreted from the saved history,تعذر تفسير تفاصيل اللاينر من السجل المحفوظ
+Liner settings were updated,تم تحديث إعدادات اللاينر
+added on {0},أُضيف على {0}
+removed from {0},أُزيل من {0}
+side from {0} to {1}{2},الجهة من {0} إلى {1}{2}
+{0} liner path(s),{0} مسار/مسارات لاينر
+enabled,مفعّل
+disabled,ملغى
+Status,الحالة
+Break side,جهة الكسر
+Break-only side,جهة الكسر فقط
+Sides,الجهات
+Width,العرض
+Length,الطول
+Back Groove,فرزة الظهر
+Recessed Handle Cutout,فرزة المقبض
+m²,م²
+m,م
+board(s),لوح
+cm,سم
+USD,دولار
 Regular,عادية
 Glass,درفة بلور
 Glass door,درفة بلور
@@ -860,6 +949,7 @@ Unavailable profile,نوع غير متاح
 Choose this side edge profile,اختيار نوع القشاط لهذا الضلع
 Saving edge profile...,جارٍ حفظ نوع القشاط...
 Edge profile saved.,تم حفظ نوع القشاط.
+Edge profile unchanged.,نوع القشاط لم يتغير.
 No default edge profile selected.,لم يتم اختيار قشاط افتراضي للطلب.
 Loading or unavailable,جاري تحميل البيانات أو النوع غير متاح
 Default profile,القشاط الافتراضي
@@ -4560,3 +4650,6 @@ The official order version changed.,تغير إصدار الطلب الرسمي.
 Copied the local cost inputs.,تم نسخ مدخلات التكلفة المحلية.
 Could not copy the local cost inputs.,تعذر نسخ مدخلات التكلفة المحلية.
 Review cost differences,مراجعة فروقات التكلفة
+Back Groove,فرزة الظهر
+Recessed Handle Cutout,فرزة المقبض
+Sides,الجهات

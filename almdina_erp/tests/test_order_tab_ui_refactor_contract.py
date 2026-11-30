@@ -301,10 +301,21 @@ def test_form_tab_layout_css_centers_order_and_plan_surfaces() -> None:
     manifest = MANIFEST.read_text(encoding="utf-8")
 
     assert 'door_cutting_order_form_tab_layout.css' in manifest
+    assert 'door_cutting_order_form_tab_layout.css?v=10' in manifest
     assert "--dco-tab-shell-max: 1440px" in css
     assert "--dco-tab-content-gutter:" in css
     assert "--dco-section-stack-gap: 8px" in css
     assert "order_tab_layout_ux.js" in css
+    # Activity host: escape Frappe form-footer 900px on all DCO tabs (plan already wide).
+    assert "body:not(.full-width) .dco-operator-form .form-footer" in css
+    assert ".dco-operator-form .form-footer" in css
+    footer_block = css.split("body:not(.full-width) .dco-operator-form .form-footer,", 1)[1].split(
+        ".dco-operator-form .form-footer .after-save", 1
+    )[0]
+    assert "max-width: none" in footer_block
+    assert "width: 100%" in footer_block
+    assert "margin-inline: 0" in footer_block
+    assert "padding-inline: 16px" in footer_block
     assert "padding-inline: 16px !important" in visual
     assert ".dco-plan-section-card.dco-layout-card > .section-body" in visual
     assert "dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner=\"stable\"]" in visual

@@ -480,8 +480,18 @@
             }
             if (dialog) dialog.hide();
             schedule(frm);
+            // Reload docinfo/versions only — do not reload the whole form.
+            if (message && message.unchanged !== true) {
+                if (frm.sidebar && typeof frm.sidebar.reload_docinfo === "function") {
+                    frm.sidebar.reload_docinfo();
+                } else if (frm.timeline && typeof frm.timeline.refresh === "function") {
+                    frm.timeline.refresh();
+                }
+            }
             frappe.show_alert({
-                message: __("Edge profile saved."),
+                message: message && message.unchanged
+                    ? __("Edge profile unchanged.")
+                    : __("Edge profile saved."),
                 indicator: "green",
             });
             const root = rootFor(frm);

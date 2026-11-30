@@ -22,6 +22,25 @@ assert.ok(catalog.includes("Finished Width (CM),العرض النهائي للد
 assert.ok(catalog.includes("Cut Size (CM),مقاس القص (سم)"));
 assert.ok(catalog.includes("Board Length (CM),طول اللوح (سم)"));
 assert.ok(catalog.includes("door piece no. {0},الدرفة رقم {0}"));
+assert.ok(catalog.includes("Order calculation results were updated,تم تحديث نتائج حساب الطلب"));
+assert.ok(catalog.includes("Order cost results were updated,تم تحديث نتائج تكلفة الطلب"));
+assert.ok(catalog.includes("Total door area,إجمالي مساحة الدرف"));
+assert.ok(catalog.includes("Board material cost,تكلفة الألواح"));
+assert.ok(catalog.includes("from {0} to {1}{2},من {0} إلى {1}{2}"));
+assert.ok(
+    catalog.includes("Cutting plan settings were updated,تم تعديل إعدادات خطة القص")
+);
+assert.ok(catalog.includes("Saw blade thickness,سماكة الشفرة"));
+assert.ok(catalog.includes("Not enabled,غير مفعّل"));
+assert.match(source, /ensurePlanSettingsActivity/);
+assert.match(source, /buildPlanSettingsTimelineItems/);
+assert.match(source, /plan_settings_activity_service\.get_order_plan_settings_activity/);
+assert.match(assets, /door_cutting_order_version_timeline\.css\?v=3/);
+assert.ok(catalog.includes("m²,م²"));
+assert.match(source, /dco-version-activity--card/);
+assert.match(source, /relocateAdapterTimestamp/);
+assert.doesNotMatch(source, /hide_timestamp:\s*true/);
+assert.match(source, /get_timeline_item/);
 
 const AR = {
     "Finished Length (CM)": "الطول النهائي للدرفة (سم)",
@@ -53,6 +72,111 @@ const AR = {
     Version: "الإصدار",
     Yes: "نعم",
     No: "لا",
+    "Order calculation results were updated": "تم تحديث نتائج حساب الطلب",
+    "Order cost results were updated": "تم تحديث نتائج تكلفة الطلب",
+    "Total door area": "إجمالي مساحة الدرف",
+    "Total edge meters": "إجمالي أمتار القشاط",
+    "Required boards": "عدد الألواح المطلوبة",
+    "Waste area": "مساحة الهدر",
+    "Waste percent": "نسبة الهدر",
+    "Board material cost": "تكلفة الألواح",
+    "Cutting cost": "تكلفة القص",
+    "Edge banding cost": "تكلفة القشاط",
+    "Total planned cost": "التكلفة الإجمالية",
+    "from {0} to {1}{2}": "من {0} إلى {1}{2}",
+    "m²": "م²",
+    m: "م",
+    "board(s)": "لوح",
+    cm: "سم",
+    USD: "دولار",
+    "%": "%",
+    "Updated data for {0} door pieces": "تم تعديل بيانات {0} درف",
+    "Added door pieces": "تمت إضافة درف",
+    "Removed door pieces": "تم حذف درف",
+    "Updated door pieces": "تم تحديث الدرف",
+    "Updated edge banding for {0}": "تم تعديل قشاط {0}",
+    "Order default edge banding was changed": "تم تغيير القشاط الافتراضي للطلب",
+    "Default edge banding": "القشاط الافتراضي",
+    "default edge banding": "قشاط افتراضي",
+    "selected edge banding {0}": "قشاط محدد {0}",
+    "from default edge banding to {0}": "من قشاط افتراضي إلى {0}",
+    "from selected edge banding {0} to default edge banding":
+        "من قشاط محدد {0} إلى قشاط افتراضي",
+    "Edge banding enabled": "تم تفعيل القشاط",
+    "Edge banding disabled": "تم إلغاء القشاط",
+    "Right side": "الجهة اليمنى",
+    "Left side": "الجهة اليسرى",
+    "Top side": "الجهة العلوية",
+    "Bottom side": "الجهة السفلية",
+    "Edge banding": "القشاط",
+    "Add-ons": "الإضافات",
+    "Dimensions and piece data": "المقاسات وبيانات الدرفة",
+    "Updated add-ons for {0}": "تم تعديل إضافات {0}",
+    "Added Double Edge to {0}": "تمت إضافة دبل ضلع لـ {0}",
+    "Removed Double Edge from {0}": "تمت إزالة دبل ضلع من {0}",
+    "Updated Double Edge sides for {0}": "تم تعديل جهات دبل ضلع لـ {0}",
+    "Added Full Door Double to {0}": "تمت إضافة دبل كامل الدرفة لـ {0}",
+    "Removed Full Door Double from {0}": "تمت إزالة دبل كامل الدرفة من {0}",
+    "Added Liner to {0}": "تمت إضافة لاينر لـ {0}",
+    "Removed Liner from {0}": "تمت إزالة اللاينر من {0}",
+    "Updated Liner for {0}": "تم تعديل اللاينر لـ {0}",
+    "Added Back Groove to {0}": "تمت إضافة فرزة الظهر لـ {0}",
+    "Removed Back Groove from {0}": "تمت إزالة فرزة الظهر من {0}",
+    "Updated Back Groove for {0}": "تم تعديل فرزة الظهر لـ {0}",
+    "Added Recessed Handle Cutout to {0}": "تمت إضافة فرزة المقبض لـ {0}",
+    "Removed Recessed Handle Cutout from {0}": "تمت إزالة فرزة المقبض من {0}",
+    "Updated Recessed Handle Cutout for {0}": "تم تعديل فرزة المقبض لـ {0}",
+    "Double Edge": "دبل ضلع",
+    "Full Door Double": "دبل كامل الدرفة",
+    Liner: "لاينر",
+    "Back Groove": "فرزة الظهر",
+    "Recessed Handle Cutout": "فرزة المقبض",
+    Sides: "الجهات",
+    "Previous sides": "الجهات السابقة",
+    Side: "الجهة",
+    Width: "العرض",
+    Offset: "الإزاحة",
+    Start: "البداية",
+    Length: "الطول",
+    Face: "الوجه",
+    "front face": "الوجه الأمامي",
+    "back face": "الوجه الخلفي",
+    "face not specified": "الوجه غير محدد",
+    "all available sides": "جميع الجهات المتاحة",
+    "no sides listed": "لا توجد جهات مدرجة",
+    "sides could not be interpreted": "تعذر تفسير الجهات",
+    "Liner details could not be interpreted from the saved history":
+        "تعذر تفسير تفاصيل اللاينر من السجل المحفوظ",
+    "Liner settings were updated": "تم تحديث إعدادات اللاينر",
+    "added on {0}": "أُضيف على {0}",
+    "removed from {0}": "أُزيل من {0}",
+    "side from {0} to {1}{2}": "الجهة من {0} إلى {1}{2}",
+    "{0} liner path(s)": "{0} مسار/مسارات لاينر",
+    enabled: "مفعّل",
+    disabled: "ملغى",
+    Status: "الحالة",
+    "Liner {0}": "لاينر {0}",
+    "Cutting plan settings were updated": "تم تعديل إعدادات خطة القص",
+    "System cutting plan": "خطة النظام",
+    "Uploaded cutting plan": "الخطة المرفوعة",
+    "Board editor cutting plan": "خطة محرر الألواح",
+    "Saw blade thickness": "سماكة الشفرة",
+    "Cutting margin": "هامش القص",
+    "Liner tool diameter": "قطر ريشة اللاينر",
+    "Handle recess tool diameter": "قطر ريشة فرزة المقبض",
+    "Rear groove tool diameter": "قطر ريشة فرزة الظهر",
+    "Deduct edge banding thickness": "خصم سماكة القشاط",
+    "Cutting machine type": "نوع آلة القص",
+    "Optimization time limit": "المهلة الزمنية للحساب",
+    "Board packing algorithm": "خوارزمية توزيع الألواح",
+    Enabled: "مفعّل",
+    "Not enabled": "غير مفعّل",
+    empty: "فارغ",
+    sec: "ث",
+    mm: "مم",
+    "CNC Router": "راوتر CNC",
+    "Auto Pro": "تلقائي متقدم - الأفضل للاستخدام اليومي",
+    Revision: "رقم المراجعة",
 };
 
 function applyMessage(message, replace) {
@@ -136,14 +260,60 @@ function createSandbox(options = {}) {
             is_current_user(user) {
                 return user === "Administrator" || user === "me@example.com";
             },
+            icon(name) {
+                return `<svg data-icon="${name}"></svg>`;
+            },
+        },
+        datetime: {
+            str_to_user(value) {
+                return `ABS:${value}`;
+            },
+        },
+        boot: { user: {} },
+        defaults: {
+            is_enabled() {
+                return false;
+            },
         },
         user_info(user) {
             return { fullname: user === "me@example.com" ? "Me" : user };
         },
+        call(opts) {
+            if (typeof options.onCall === "function") {
+                return options.onCall(opts);
+            }
+            return null;
+        },
     };
 
+    if (options.viewCosts === false) {
+        window.AlmdinaPermissions = {
+            canDocument() {
+                return false;
+            },
+            can() {
+                return false;
+            },
+        };
+    } else if (options.viewCosts === true) {
+        window.AlmdinaPermissions = {
+            canDocument(_frm, capability) {
+                return capability === "view_costs";
+            },
+            can(capability) {
+                return capability === "view_costs";
+            },
+        };
+    }
+
+    // Mirror Frappe pretty_date.comment_when HTML (trusted helper output).
+    function comment_when(creation) {
+        return `<span class="frappe-timestamp" data-timestamp="${creation}" title="ABS:${creation}">قبل 30 دقيقة</span>`;
+    }
+
     window.frappe = frappe;
-    const sandbox = { window, frappe, console, __ };
+    window.comment_when = comment_when;
+    const sandbox = { window, frappe, console, __, comment_when };
     vm.createContext(sandbox);
     vm.runInContext(source, sandbox);
     return {
@@ -151,8 +321,126 @@ function createSandbox(options = {}) {
         formHandlers,
         frappe,
         window: sandbox.window,
+        comment_when,
         __,
     };
+}
+
+function assembleLikeFrappe(item, commentWhenFn) {
+    let html = `<div class="timeline-content">${item.content}`;
+    if (!item.hide_timestamp && !item.is_card) {
+        html += `<span> · ${commentWhenFn(item.creation)}</span>`;
+    }
+    return `${html}</div>`;
+}
+
+/** Minimal DOM enough to exercise relocateAdapterTimestamp without jsdom. */
+function createMiniDocument() {
+    class MiniNode {
+        constructor() {
+            this.childNodes = [];
+            this.parentNode = null;
+            this.ownerDocument = null;
+            this.nodeType = 1;
+        }
+        appendChild(child) {
+            if (child.parentNode) child.parentNode.removeChild(child);
+            child.parentNode = this;
+            child.ownerDocument = this.ownerDocument;
+            this.childNodes.push(child);
+            return child;
+        }
+        removeChild(child) {
+            const idx = this.childNodes.indexOf(child);
+            if (idx >= 0) {
+                this.childNodes.splice(idx, 1);
+                child.parentNode = null;
+            }
+            return child;
+        }
+        get children() {
+            return this.childNodes.filter((node) => node.nodeType === 1);
+        }
+        get textContent() {
+            if (this.nodeType === 3) return this.nodeValue || "";
+            return this.childNodes.map((node) => node.textContent).join("");
+        }
+        set textContent(value) {
+            this.childNodes = [];
+            const text = String(value ?? "");
+            if (text) this.appendChild(this.ownerDocument.createTextNode(text));
+        }
+    }
+
+    class MiniText extends MiniNode {
+        constructor(value) {
+            super();
+            this.nodeType = 3;
+            this.nodeValue = String(value ?? "");
+            this.tagName = undefined;
+        }
+        get textContent() {
+            return this.nodeValue;
+        }
+    }
+
+    class MiniEl extends MiniNode {
+        constructor(tag) {
+            super();
+            this.tagName = String(tag).toUpperCase();
+            this.className = "";
+            this.attrs = {};
+            const self = this;
+            this.classList = {
+                contains(name) {
+                    return String(self.className)
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .includes(name);
+                },
+            };
+        }
+        setAttribute(key, value) {
+            this.attrs[key] = String(value);
+        }
+        getAttribute(key) {
+            return Object.prototype.hasOwnProperty.call(this.attrs, key)
+                ? this.attrs[key]
+                : null;
+        }
+        querySelector(selector) {
+            if (selector !== ".frappe-timestamp") return null;
+            const stack = [...this.children];
+            while (stack.length) {
+                const node = stack.shift();
+                if (node.classList && node.classList.contains("frappe-timestamp")) {
+                    return node;
+                }
+                stack.push(...node.children);
+            }
+            return null;
+        }
+        set innerHTML(html) {
+            this.childNodes = [];
+            const marker = this.ownerDocument.createElement("span");
+            marker.setAttribute("data-inner-html", String(html ?? ""));
+            this.appendChild(marker);
+        }
+    }
+
+    const doc = {
+        createElement(tag) {
+            const el = new MiniEl(tag);
+            el.ownerDocument = doc;
+            return el;
+        },
+        createTextNode(value) {
+            const node = new MiniText(value);
+            node.ownerDocument = doc;
+            return node;
+        },
+    };
+    return doc;
 }
 
 function versionDoc(data, overrides = {}) {
@@ -190,9 +478,19 @@ const { api } = createSandbox();
         }),
         frm
     )[0];
-    assert.match(html, /عدّلت مقاسات الدرفة رقم 3/);
-    assert.match(html, /الطول النهائي للدرفة \(سم\): 111 ← 120 سم/);
+    assert.match(html, /تم تعديل مقاسات الدرفة رقم 3/);
+    assert.match(html, /الطول النهائي للدرفة \(سم\)/);
+    assert.match(html, /من .*111.* إلى .*120/);
+    assert.match(html, /سم/);
+    assert.doesNotMatch(html, /الإصدار/);
+    assert.doesNotMatch(html, /<ul|<li/i);
     assert.doesNotMatch(html, /الصف #/);
+    assert.match(html, /dco-version-activity--card/);
+    assert.match(html, /data-dco-activity-card="1"/);
+    assert.match(html, /data-icon="pencil"/);
+    assert.doesNotMatch(html, /dco-version-activity__footer/);
+    assert.doesNotMatch(html, /&lt;span class="frappe-timestamp/);
+    assert.doesNotMatch(html, /frappe-timestamp/);
 }
 
 // 2) Length + width same piece
@@ -215,8 +513,8 @@ const { api } = createSandbox();
         frm
     )[0];
     assert.match(html, /الدرفة رقم 3/);
-    assert.match(html, /111 ← 120/);
-    assert.match(html, /55 ← 60/);
+    assert.match(html, /من .*111.* إلى .*120/);
+    assert.match(html, /من .*55.* إلى .*60/);
 }
 
 // 3) Qty only => data title, not dimensions
@@ -228,8 +526,9 @@ const { api } = createSandbox();
         }),
         frm
     )[0];
-    assert.match(html, /عدّلت بيانات الدرفة رقم 2/);
-    assert.match(html, /العدد: 2 ← 3/);
+    assert.match(html, /تم تعديل بيانات الدرفة رقم 2/);
+    assert.match(html, /العدد/);
+    assert.match(html, /من .*2.* إلى .*3/);
     assert.doesNotMatch(html, /مقاسات/);
 }
 
@@ -250,7 +549,7 @@ const { api } = createSandbox();
         }),
         frm
     )[0];
-    assert.match(html, /عدّلت بيانات 3 درف/);
+    assert.match(html, /تم تعديل بيانات 3 درف/);
     assert.match(html, /الدرفة رقم 1/);
     assert.match(html, /الدرفة رقم 5/);
     assert.match(html, /الدرفة رقم 9/);
@@ -277,8 +576,11 @@ const { api } = createSandbox();
         frmWithPieces([])
     )[0];
     assert.match(html, /تمت إضافة الدرفة رقم 14/);
+    assert.doesNotMatch(html, /أضفت درفة/);
+    assert.doesNotMatch(html, /الإصدار/);
     assert.match(html, /100 × 55 سم/);
-    assert.match(html, /العدد: 2/);
+    assert.match(html, /العدد/);
+    assert.match(html, />2</);
     assert.match(html, /عادية/);
 }
 
@@ -296,7 +598,8 @@ const { api } = createSandbox();
         frmWithPieces([{ name: "other", piece_no: 99 }])
     )[0];
     assert.match(html, /تم حذف الدرفة رقم 14/);
-    assert.match(html, /المقاس السابق: 100 × 55 سم/);
+    assert.match(html, /المقاس السابق/);
+    assert.match(html, /100 × 55 سم/);
     assert.doesNotMatch(html, /الدرفة رقم 99/);
 }
 
@@ -348,9 +651,10 @@ const { api } = createSandbox();
         }),
         frm
     )[0];
-    assert.match(html, /عدّلت مقاسات الدرفة رقم 3/);
+    assert.match(html, /تم تعديل مقاسات الدرفة رقم 3/);
     assert.match(html, /نتائج مرتبطة/);
-    assert.match(html, /طول القص \(سم\): 110\.8 ← 119\.8 سم/);
+    assert.match(html, /طول القص \(سم\)/);
+    assert.match(html, /من .*110\.8.* إلى .*119\.8/);
 }
 
 // 10) Mixed version keeps parent changes via strip + original
@@ -374,10 +678,12 @@ const { api } = createSandbox();
     };
     const items = localApi.augmentVersionTimeline(timeline, original.bind(timeline));
     assert.equal(sawFiltered.row_changed.length, 0);
-    assert.deepEqual(sawFiltered.changed, [["customer", "Old Co", "New Co"]]);
+    assert.equal(JSON.stringify(sawFiltered.changed), JSON.stringify([["customer", "Old Co", "New Co"]]));
     assert.equal(items.length, 2);
     assert.equal(items[0].content, "PARENT_CHANGE_CUSTOMER");
     assert.match(items[1].content, /الدرفة رقم 3/);
+    assert.equal(items[1].hide_timestamp, undefined);
+    assert.doesNotMatch(items[1].content, /dco-version-activity__footer/);
 }
 
 // 11) Financial child fields hidden when permlevel blocked
@@ -509,6 +815,925 @@ const { api } = createSandbox();
     assert.equal(stripped.added.length, 1);
     assert.equal(stripped.removed.length, 0);
     assert.equal(JSON.stringify(stripped.changed[0]), JSON.stringify(["customer", "A", "B"]));
+}
+
+function operationalHtml(changed, sandboxOptions) {
+    const local = createSandbox(sandboxOptions || {});
+    const result = local.api.buildOperationalResultMessage(
+        versionDoc({ changed }),
+        frmWithPieces([]),
+        { changed }
+    );
+    return result;
+}
+
+function financialHtml(changed, sandboxOptions) {
+    const local = createSandbox(sandboxOptions || {});
+    const result = local.api.buildFinancialResultMessage(
+        versionDoc({ changed }),
+        frmWithPieces([]),
+        { changed }
+    );
+    return result;
+}
+
+// Phase 2 — operational results
+{
+    const onlyArea = operationalHtml([["total_area_m2", 31.35, 31.278]]);
+    assert.match(onlyArea.html, /تم تحديث نتائج حساب الطلب/);
+    assert.match(onlyArea.html, /إجمالي مساحة الدرف/);
+    assert.match(onlyArea.html, /من .*31\.35.* إلى .*31\.278/);
+    assert.doesNotMatch(onlyArea.html, /الإصدار/);
+    assert.doesNotMatch(onlyArea.html, /<ul|<li/i);
+    assert.equal(JSON.stringify(onlyArea.claimed), JSON.stringify(["total_area_m2"]));
+}
+
+{
+    const onlyEdge = operationalHtml([["total_edge_meters", 45.249, 45.289]]);
+    assert.match(onlyEdge.html, /إجمالي أمتار القشاط/);
+    assert.match(onlyEdge.html, /من .*45\.249.* إلى .*45\.289/);
+}
+
+{
+    const onlyBoards = operationalHtml([["required_boards", 12, 13]]);
+    assert.match(onlyBoards.html, /عدد الألواح المطلوبة/);
+    assert.match(onlyBoards.html, /من .*12.* إلى .*13/);
+}
+
+{
+    const onlyWaste = operationalHtml([["waste_area_m2", 3.738, 3.701]]);
+    assert.match(onlyWaste.html, /مساحة الهدر/);
+    assert.match(onlyWaste.html, /من .*3\.738.* إلى .*3\.701/);
+}
+
+{
+    const onlyPercent = operationalHtml([["waste_percent", 10.5, 11.2]]);
+    assert.match(onlyPercent.html, /نسبة الهدر/);
+    assert.match(onlyPercent.html, /من .*10\.5.* إلى .*11\.2/);
+}
+
+{
+    const allFive = operationalHtml([
+        ["waste_percent", 1, 2],
+        ["total_area_m2", 31.35, 31.278],
+        ["required_boards", 12, 13],
+        ["waste_area_m2", 3.738, 3.701],
+        ["total_edge_meters", 45.249, 45.289],
+    ]);
+    assert.match(allFive.html, /تم تحديث نتائج حساب الطلب/);
+    const areaAt = allFive.html.indexOf("إجمالي مساحة الدرف");
+    const edgeAt = allFive.html.indexOf("إجمالي أمتار القشاط");
+    const boardsAt = allFive.html.indexOf("عدد الألواح المطلوبة");
+    const wasteAt = allFive.html.indexOf("مساحة الهدر");
+    const percentAt = allFive.html.indexOf("نسبة الهدر");
+    assert.ok(areaAt < edgeAt && edgeAt < boardsAt && boardsAt < wasteAt && wasteAt < percentAt);
+    assert.equal(allFive.claimed.length, 5);
+    assert.equal(allFive.html.split("إجمالي مساحة الدرف").length - 1, 1);
+}
+
+{
+    const fromZero = operationalHtml([["required_boards", 0, 4]]);
+    assert.match(fromZero.html, /من .*0.* إلى .*4/);
+    const toZero = operationalHtml([["waste_area_m2", 1.5, 0]]);
+    assert.match(toZero.html, /من .*1\.5.* إلى .*0/);
+}
+
+{
+    const decimals = operationalHtml([
+        ["total_area_m2", 0.0001, 12345.6789],
+    ]);
+    assert.match(decimals.html, /من .*0\.0001.* إلى .*12345\.6789/);
+}
+
+// Phase 2 — financial results
+{
+    const boards = financialHtml([["mdf_cost_usd", 50, 55]], { viewCosts: true });
+    assert.match(boards.html, /تم تحديث نتائج تكلفة الطلب/);
+    assert.match(boards.html, /تكلفة الألواح/);
+    assert.match(boards.html, /من .*50.* إلى .*55/);
+}
+
+{
+    const total = financialHtml([["total_cost_usd", 85, 95]], { viewCosts: true });
+    assert.match(total.html, /التكلفة الإجمالية/);
+    assert.match(total.html, /من .*85.* إلى .*95/);
+}
+
+{
+    const many = financialHtml(
+        [
+            ["edge_cost_usd", 15, 17],
+            ["mdf_cost_usd", 50, 55],
+            ["total_cost_usd", 85, 95],
+            ["cutting_cost_usd", 20, 23],
+        ],
+        { viewCosts: true }
+    );
+    const mdfAt = many.html.indexOf("تكلفة الألواح");
+    const cutAt = many.html.indexOf("تكلفة القص");
+    const edgeAt = many.html.indexOf("تكلفة القشاط");
+    const totalAt = many.html.indexOf("التكلفة الإجمالية");
+    assert.ok(mdfAt < cutAt && cutAt < edgeAt && edgeAt < totalAt);
+    assert.equal(many.claimed.length, 4);
+}
+
+{
+    const allowed = financialHtml([["mdf_cost_usd", 1, 2]], { viewCosts: true });
+    assert.ok(allowed.html);
+    const denied = financialHtml([["mdf_cost_usd", 1, 2]], { viewCosts: false });
+    assert.equal(denied.html, null);
+    assert.equal(JSON.stringify(denied.claimed), JSON.stringify([]));
+    assert.doesNotMatch(String(denied.html), /تم تحديث نتائج تكلفة الطلب/);
+}
+
+{
+    const hidden = financialHtml([["mdf_cost_usd", 1, 2]], {
+        viewCosts: true,
+        hiddenFields: ["Door Cutting Order:mdf_cost_usd"],
+    });
+    assert.equal(hidden.html, null);
+}
+
+{
+    const blocked = financialHtml([["total_cost_usd", 1, 2]], {
+        viewCosts: true,
+        blockPermlevel: true,
+    });
+    assert.equal(blocked.html, null);
+}
+
+// Manual rates stay outside financial grouping and remain for the original builder.
+{
+    const { api: localApi } = createSandbox({ viewCosts: true });
+    const data = {
+        changed: [
+            ["board_rate_usd", 10, 12],
+            ["mdf_cost_usd", 50, 55],
+        ],
+    };
+    const financial = localApi.buildFinancialResultMessage(versionDoc(data), frmWithPieces([]), data);
+    assert.equal(JSON.stringify(financial.claimed), JSON.stringify(["mdf_cost_usd"]));
+    const stripped = localApi.stripAdaptedPresentationFields(data, financial.claimed);
+    assert.equal(stripped.changed.length, 1);
+    assert.equal(stripped.changed[0][0], "board_rate_usd");
+}
+
+// Phase 2 integration — piece + operational + financial + other parent
+{
+    const { api: localApi } = createSandbox({ viewCosts: true });
+    const timeline = {
+        frm: frmWithPieces([{ name: "row-a", piece_no: 3 }]),
+        doc_info: {
+            versions: [
+                versionDoc({
+                    changed: [
+                        ["customer", "Old Co", "New Co"],
+                        ["total_area_m2", 10, 11],
+                        ["mdf_cost_usd", 50, 55],
+                        ["board_rate_usd", 8, 9],
+                    ],
+                    row_changed: [["pieces", 0, "row-a", [["length_cm", 10, 11]]]],
+                }),
+            ],
+        },
+    };
+    let sawFiltered = null;
+    const original = function () {
+        sawFiltered = JSON.parse(this.doc_info.versions[0].data);
+        return [{ creation: "2026-01-01 10:00:00", content: "PARENT_LEFTOVER" }];
+    };
+    const items = localApi.augmentVersionTimeline(timeline, original.bind(timeline));
+    assert.equal(sawFiltered.row_changed.length, 0);
+    assert.equal(sawFiltered.changed.map((row) => row[0]).sort().join(","), "board_rate_usd,customer");
+    assert.equal(items.length, 4);
+    assert.equal(items[0].content, "PARENT_LEFTOVER");
+    assert.match(items[1].content, /الدرفة رقم 3/);
+    assert.match(items[2].content, /تم تحديث نتائج حساب الطلب/);
+    assert.match(items[3].content, /تم تحديث نتائج تكلفة الطلب/);
+    assert.equal(items.filter((item) => String(item.content).includes("total_area_m2")).length, 0);
+    assert.equal(items.filter((item) => String(item.content).includes("تم تحديث نتائج حساب الطلب")).length, 1);
+    assert.equal(items[1].hide_timestamp, undefined);
+    assert.equal(items[2].hide_timestamp, undefined);
+    assert.equal(items[3].hide_timestamp, undefined);
+    assert.match(items[2].content, /data-icon="calculator"/);
+    assert.match(items[3].content, /data-icon="receipt"/);
+    assert.equal(items.filter((item) => String(item.content).includes("dco-version-activity__footer")).length, 0);
+}
+
+// Frappe-like assembly must keep timestamp as real HTML (never escaped text)
+{
+    const { api: localApi, comment_when } = createSandbox();
+    const frm = frmWithPieces([{ name: "row-a", piece_no: 3 }]);
+    const content = localApi.buildPieceContentsForVersion(
+        versionDoc({
+            row_changed: [["pieces", 0, "row-a", [["length_cm", 10, 11]]]],
+        }),
+        frm
+    )[0];
+    const item = { creation: "2026-01-01 10:00:00", content };
+    const assembled = assembleLikeFrappe(item, comment_when);
+    assert.match(assembled, /<span class="frappe-timestamp"/);
+    assert.match(assembled, /data-timestamp="2026-01-01 10:00:00"/);
+    assert.match(assembled, /قبل 30 دقيقة/);
+    assert.doesNotMatch(assembled, /&lt;span class="frappe-timestamp/);
+    assert.doesNotMatch(assembled, /&lt;span class=&quot;frappe-timestamp/);
+    assert.match(assembled, /dco-version-activity--card/);
+}
+
+// DOM relocate moves the real .frappe-timestamp node into the card footer
+{
+    const { api: localApi } = createSandbox();
+    const doc = createMiniDocument();
+    const itemEl = doc.createElement("div");
+    itemEl.className = "timeline-item";
+    const contentEl = doc.createElement("div");
+    contentEl.className = "timeline-content";
+    itemEl.appendChild(contentEl);
+
+    const cardEl = doc.createElement("div");
+    cardEl.className = "dco-version-activity dco-version-activity--card";
+    contentEl.appendChild(cardEl);
+
+    const stampWrap = doc.createElement("span");
+    stampWrap.appendChild(doc.createTextNode(" · "));
+    const ts = doc.createElement("span");
+    ts.className = "frappe-timestamp";
+    ts.setAttribute("data-timestamp", "2026-01-01 10:00:00");
+    ts.setAttribute("title", "ABS:2026-01-01 10:00:00");
+    ts.textContent = "قبل 30 دقيقة";
+    stampWrap.appendChild(ts);
+    contentEl.appendChild(stampWrap);
+
+    assert.equal(localApi.relocateAdapterTimestamp(itemEl), true);
+    assert.equal(contentEl.children.length, 1);
+    assert.equal(contentEl.children[0], cardEl);
+    const footer = cardEl.children[cardEl.children.length - 1];
+    assert.ok(footer);
+    assert.equal(footer.className, "dco-version-activity__footer");
+    assert.equal(ts.parentNode, footer);
+    assert.equal(ts.getAttribute("data-timestamp"), "2026-01-01 10:00:00");
+    assert.equal(ts.textContent, "قبل 30 دقيقة");
+    assert.doesNotMatch(footer.textContent, /&lt;span/);
+    assert.equal(localApi.relocateAdapterTimestamp(itemEl), false);
+}
+
+// Absolute datetime path (no .frappe-timestamp) still becomes footer text once
+{
+    const { api: localApi } = createSandbox();
+    const doc = createMiniDocument();
+    const itemEl = doc.createElement("div");
+    itemEl.className = "timeline-item";
+    const contentEl = doc.createElement("div");
+    contentEl.className = "timeline-content";
+    itemEl.appendChild(contentEl);
+    const cardEl = doc.createElement("div");
+    cardEl.className = "dco-version-activity--card";
+    contentEl.appendChild(cardEl);
+    const stampWrap = doc.createElement("span");
+    stampWrap.textContent = " · 01-01-2026 10:00:00";
+    contentEl.appendChild(stampWrap);
+
+    assert.equal(localApi.relocateAdapterTimestamp(itemEl), true);
+    const footer = cardEl.children[cardEl.children.length - 1];
+    assert.equal(footer.className, "dco-version-activity__footer");
+    assert.match(footer.textContent, /01-01-2026 10:00:00/);
+    assert.doesNotMatch(footer.textContent, /·/);
+    assert.equal(contentEl.children.length, 1);
+}
+
+// XSS in operational values
+{
+    const xss = operationalHtml([["total_area_m2", '<img src=x onerror="alert(1)">', "2"]]);
+    assert.doesNotMatch(xss.html, /<img src=x/);
+    assert.match(xss.html, /&lt;img src=x onerror=/);
+}
+
+// Dirty state unchanged for result builders
+{
+    const frm = frmWithPieces([]);
+    frm.doc.__unsaved = 0;
+    const snapshot = JSON.stringify(frm.doc);
+    api.buildOperationalResultMessage(
+        versionDoc({ changed: [["required_boards", 1, 2]] }),
+        frm,
+        { changed: [["required_boards", 1, 2]] }
+    );
+    api.buildFinancialResultMessage(
+        versionDoc({ changed: [["total_cost_usd", 1, 2]] }),
+        frm,
+        { changed: [["total_cost_usd", 1, 2]] }
+    );
+    assert.equal(JSON.stringify(frm.doc), snapshot);
+    assert.equal(frm.doc.__unsaved, 0);
+}
+
+assert.match(source, /Order calculation results were updated/);
+assert.match(source, /Order cost results were updated/);
+assert.doesNotMatch(source, /تم تحديث نتائج حساب الطلب/);
+assert.doesNotMatch(source, /translate\(\"Version\"\)/);
+assert.match(source, /linkifyHeading/);
+assert.match(source, /from \{0\} to \{1\}\{2\}/);
+assert.match(source, /ACTIVITY_CHILD_ALLOWLIST/);
+assert.match(source, /buildDefaultEdgeTypeMessage/);
+assert.ok(catalog.includes("Updated edge banding for {0},تم تعديل قشاط {0}"));
+assert.ok(catalog.includes("Order default edge banding was changed,تم تغيير القشاط الافتراضي للطلب"));
+assert.ok(catalog.includes("Added Double Edge to {0},تمت إضافة دبل ضلع لـ {0}"));
+assert.ok(catalog.includes("Added Liner to {0},تمت إضافة لاينر لـ {0}"));
+
+function pieceEditHtml(changes, frmPieces) {
+    const frm = frmWithPieces(frmPieces || [{ name: "row-a", piece_no: 5 }]);
+    return api.buildPieceContentsForVersion(
+        versionDoc({
+            row_changed: [["pieces", 0, "row-a", changes]],
+        }),
+        frm
+    )[0];
+}
+
+// Phase 3.1 — enable edge on one side
+{
+    const html = pieceEditHtml([["edge_long_right", 0, 1]]);
+    assert.match(html, /تم تعديل قشاط الدرفة رقم 5/);
+    assert.match(html, /الجهة اليمنى/);
+    assert.match(html, /تم تفعيل القشاط/);
+}
+
+// Phase 3.1 — disable edge
+{
+    const html = pieceEditHtml([["edge_width_top", 1, 0]]);
+    assert.match(html, /الجهة العلوية/);
+    assert.match(html, /تم إلغاء القشاط/);
+}
+
+// Phase 3.1 — explicit override equals default name still counts as selection
+{
+    const html = pieceEditHtml([
+        ["edge_long_left_type_override", "", "قشاط 2 سم عادي"],
+    ]);
+    assert.match(html, /من قشاط افتراضي إلى قشاط 2 سم عادي/);
+    assert.doesNotMatch(html, /لا تغيير/);
+}
+
+// Phase 3.1 — clear override back to default
+{
+    const html = pieceEditHtml([
+        ["edge_long_left_type_override", "قشاط 2 سم عادي", ""],
+    ]);
+    assert.match(html, /من قشاط محدد قشاط 2 سم عادي إلى قشاط افتراضي/);
+}
+
+// Phase 3.1 — change override type
+{
+    const html = pieceEditHtml([
+        ["edge_width_bottom_type_override", "Type A", "Type B"],
+    ]);
+    assert.match(html, /الجهة السفلية/);
+    assert.match(html, /من Type A إلى Type B/);
+}
+
+// Phase 3.1 — order default edge type
+{
+    const msg = api.buildDefaultEdgeTypeMessage(
+        versionDoc({
+            changed: [["default_edge_type", "قشاط 2 سم عادي", "قشاط 2 سم مقاوم للرطوبة"]],
+        }),
+        frmWithPieces([]),
+        { changed: [["default_edge_type", "قشاط 2 سم عادي", "قشاط 2 سم مقاوم للرطوبة"]] }
+    );
+    assert.match(msg.html, /تم تغيير القشاط الافتراضي للطلب/);
+    assert.match(msg.html, /من قشاط 2 سم عادي إلى قشاط 2 سم مقاوم للرطوبة/);
+    assert.equal(JSON.stringify(msg.claimed), JSON.stringify(["default_edge_type"]));
+}
+
+// Phase 3.1 — add Double Edge with sides
+{
+    const html = pieceEditHtml([
+        ["extra_double", 0, 1],
+        ["extra_double_reference_sides", "", '["edge_long_right","edge_width_top"]'],
+    ]);
+    assert.match(html, /تمت إضافة دبل ضلع لـ الدرفة رقم 5/);
+    assert.match(html, /الجهة اليمنى/);
+    assert.match(html, /الجهة العلوية/);
+}
+
+// Phase 3.1 — change Double Edge sides (legacy empty = all available)
+{
+    const html = pieceEditHtml([
+        ["extra_double_reference_sides", "", '["edge_long_right"]'],
+    ]);
+    assert.match(html, /تم تعديل جهات دبل ضلع/);
+    assert.match(html, /جميع الجهات المتاحة/);
+    assert.match(html, /الجهة اليمنى/);
+}
+
+// Phase 3.1 — remove Double Edge
+{
+    const html = pieceEditHtml([["extra_double", 1, 0]]);
+    assert.match(html, /تمت إزالة دبل ضلع من الدرفة رقم 5/);
+}
+
+// Phase 3.1 — full door double toggle
+{
+    const onHtml = pieceEditHtml([["extra_full_door_double", 0, 1]]);
+    assert.match(onHtml, /تمت إضافة دبل كامل الدرفة/);
+    const offHtml = pieceEditHtml([["extra_full_door_double", 1, 0]]);
+    assert.match(offHtml, /تمت إزالة دبل كامل الدرفة/);
+}
+
+// Phase 3.1 — add single liner via JSON
+{
+    const html = pieceEditHtml([
+        ["extra_liner", 0, 1],
+        [
+            "liner_specs_json",
+            "",
+            JSON.stringify({
+                width_cm: 10,
+                face: "front",
+                liners: [{ id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 }],
+            }),
+        ],
+    ]);
+    assert.match(html, /تمت إضافة لاينر لـ الدرفة رقم 5/);
+    assert.match(html, /العرض/);
+    assert.match(html, /10/);
+    assert.match(html, /الوجه الأمامي/);
+    assert.doesNotMatch(html, /liner_specs_json/);
+    assert.doesNotMatch(html, /"liners"/);
+}
+
+// Phase 3.1 — add second liner path
+{
+    const before = JSON.stringify({
+        width_cm: 10,
+        face: "front",
+        liners: [{ id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 }],
+    });
+    const after = JSON.stringify({
+        width_cm: 10,
+        face: "front",
+        liners: [
+            { id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 },
+            { id: "liner_2", side: "edge_long_left", offset_cm: 2, start_cm: 0, length_cm: 80 },
+        ],
+    });
+    const html = pieceEditHtml([["liner_specs_json", before, after]]);
+    assert.match(html, /تم تعديل اللاينر/);
+    assert.match(html, /لاينر liner_2/);
+    assert.match(html, /أُضيف على الجهة اليسرى/);
+}
+
+// Phase 3.1 — change liner width + face
+{
+    const before = JSON.stringify({
+        width_cm: 10,
+        face: "front",
+        liners: [{ id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 }],
+    });
+    const after = JSON.stringify({
+        width_cm: 12,
+        face: "back",
+        liners: [{ id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 }],
+    });
+    const html = pieceEditHtml([["liner_specs_json", before, after]]);
+    assert.match(html, /من .*10.* إلى .*12/);
+    assert.match(html, /الوجه الخلفي/);
+}
+
+// Phase 3.1 — remove one liner path
+{
+    const before = JSON.stringify({
+        width_cm: 10,
+        liners: [
+            { id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 },
+            { id: "liner_2", side: "edge_long_left", offset_cm: 2, start_cm: 0, length_cm: 80 },
+        ],
+    });
+    const after = JSON.stringify({
+        width_cm: 10,
+        liners: [{ id: "liner_1", side: "edge_long_right", offset_cm: 1, start_cm: 0, length_cm: 100 }],
+    });
+    const html = pieceEditHtml([["liner_specs_json", before, after]]);
+    assert.match(html, /لاينر liner_2/);
+    assert.match(html, /أُزيل من الجهة اليسرى/);
+}
+
+// Phase 3.1 — legacy liner scalars without JSON
+{
+    const html = pieceEditHtml([
+        ["extra_liner", 0, 1],
+        ["liner_width_cm", 0, 8],
+        ["liner_reference_side", "", "edge_width_top"],
+    ]);
+    assert.match(html, /تمت إضافة لاينر/);
+    assert.match(html, /8/);
+}
+
+// Phase 3.1 — invalid liner JSON stays safe/general
+{
+    const html = pieceEditHtml([["liner_specs_json", "{bad", "{also-bad"]]);
+    assert.match(html, /تعذر تفسير تفاصيل اللاينر/);
+    assert.doesNotMatch(html, /\{bad/);
+}
+
+// Phase 3.1 — back groove update
+{
+    const html = pieceEditHtml([
+        ["extra_back_groove", 0, 1],
+        ["back_groove_width_cm", 0, 10],
+        ["back_groove_offset_cm", 0, 3],
+        ["back_groove_reference_side", "", "edge_long_left"],
+    ]);
+    assert.match(html, /تمت إضافة فرزة الظهر/);
+    assert.match(html, /العرض/);
+    assert.match(html, /الإزاحة/);
+    assert.match(html, /الجهة اليسرى/);
+    assert.doesNotMatch(html, /_usd/);
+}
+
+// Phase 3.1 — recessed handle update/remove
+{
+    const updated = pieceEditHtml([
+        ["recessed_handle_width_cm", 8, 10],
+        ["recessed_handle_reference_side", "edge_long_right", "edge_long_left"],
+    ]);
+    assert.match(updated, /تم تعديل فرزة المقبض/);
+    assert.match(updated, /من .*8.* إلى .*10/);
+    const removed = pieceEditHtml([["extra_recessed_handle_cutout", 1, 0]]);
+    assert.match(removed, /تمت إزالة فرزة المقبض/);
+}
+
+// Phase 3.1 — dimensions + edge banding together (one card, no duplicate fields)
+{
+    const html = pieceEditHtml([
+        ["length_cm", 100, 110],
+        ["edge_long_right", 0, 1],
+        ["edge_long_right_type_override", "", "Type-X"],
+    ]);
+    assert.match(html, /تم تعديل بيانات الدرفة رقم 5/);
+    assert.match(html, /المقاسات وبيانات الدرفة/);
+    assert.match(html, /القشاط/);
+    assert.equal((html.match(/edge_long_right/g) || []).length, 0);
+    assert.match(html, /تم تفعيل القشاط/);
+    assert.match(html, /من قشاط افتراضي إلى Type-X/);
+}
+
+// Phase 3.1 — multiple add-ons in one save
+{
+    const html = pieceEditHtml([
+        ["extra_double", 0, 1],
+        ["extra_full_door_double", 0, 1],
+        ["extra_back_groove", 0, 1],
+    ]);
+    assert.match(html, /تم تعديل إضافات الدرفة رقم 5/);
+    assert.match(html, /دبل ضلع/);
+    assert.match(html, /دبل كامل الدرفة/);
+    assert.match(html, /فرزة الظهر/);
+}
+
+// Phase 3.1 — added piece with edges/addons summarized once
+{
+    const html = api.buildPieceContentsForVersion(
+        versionDoc({
+            added: [
+                [
+                    "pieces",
+                    {
+                        name: "row-new",
+                        piece_no: 8,
+                        width_cm: 40,
+                        length_cm: 80,
+                        qty: 1,
+                        edge_long_right: 1,
+                        edge_long_right_type_override: "",
+                        extra_double: 1,
+                        extra_double_reference_sides: '["edge_long_right"]',
+                        extra_liner: 1,
+                        liner_width_cm: 10,
+                        liner_reference_side: "edge_long_left",
+                    },
+                ],
+            ],
+        }),
+        frmWithPieces([])
+    )[0];
+    assert.match(html, /تمت إضافة الدرفة رقم 8/);
+    assert.match(html, /القشاط/);
+    assert.match(html, /الإضافات/);
+    assert.match(html, /دبل ضلع/);
+    assert.match(html, /لاينر/);
+    assert.equal((html.match(/تمت إضافة دبل ضلع/g) || []).length, 0);
+}
+
+// Phase 3.1 — removed piece with addons does not invent follow-up events
+{
+    const html = api.buildPieceContentsForVersion(
+        versionDoc({
+            removed: [
+                [
+                    "pieces",
+                    {
+                        name: "row-gone",
+                        piece_no: 9,
+                        width_cm: 30,
+                        length_cm: 60,
+                        qty: 1,
+                        extra_liner: 1,
+                    },
+                ],
+            ],
+        }),
+        frmWithPieces([])
+    )[0];
+    assert.match(html, /تم حذف الدرفة رقم 9/);
+    assert.equal((html.match(/dco-version-activity--card/g) || []).length, 1);
+}
+
+// Phase 3.1 — mixed version: piece edge + default edge + operational + financial
+{
+    const { api: localApi } = createSandbox({ viewCosts: true });
+    const timeline = {
+        frm: frmWithPieces([{ name: "row-a", piece_no: 5 }]),
+        doc_info: {
+            versions: [
+                versionDoc({
+                    changed: [
+                        ["default_edge_type", "A", "B"],
+                        ["total_area_m2", 1, 2],
+                        ["mdf_cost_usd", 10, 11],
+                        ["customer", "Old", "New"],
+                    ],
+                    row_changed: [["pieces", 0, "row-a", [["edge_long_right", 0, 1]]]],
+                }),
+            ],
+        },
+    };
+    let sawFiltered = null;
+    const original = function () {
+        sawFiltered = JSON.parse(this.doc_info.versions[0].data);
+        return [{ creation: "2026-01-01 10:00:00", content: "PARENT_LEFTOVER" }];
+    };
+    const items = localApi.augmentVersionTimeline(timeline, original.bind(timeline));
+    assert.equal(sawFiltered.row_changed.length, 0);
+    assert.equal(
+        sawFiltered.changed.map((row) => row[0]).sort().join(","),
+        "customer"
+    );
+    assert.equal(items.length, 5);
+    assert.equal(items[0].content, "PARENT_LEFTOVER");
+    assert.match(items[1].content, /تم تعديل قشاط الدرفة رقم 5/);
+    assert.match(items[2].content, /تم تغيير القشاط الافتراضي للطلب/);
+    assert.match(items[3].content, /تم تحديث نتائج حساب الطلب/);
+    assert.match(items[4].content, /تم تحديث نتائج تكلفة الطلب/);
+}
+
+// Phase 3.1 — financial addon prices never appear
+{
+    const html = pieceEditHtml([
+        ["extra_double", 0, 1],
+        ["extra_double_total_usd", 1, 5],
+        ["extra_double_unit_price_usd", 1, 2],
+    ]);
+    assert.match(html, /دبل ضلع/);
+    assert.doesNotMatch(html, /usd/i);
+    assert.doesNotMatch(html, /extra_double_total/);
+    assert.doesNotMatch(html, /unit_price/);
+}
+
+// Phase 3.1 — XSS in edge type / liner side names
+{
+    const xssType = pieceEditHtml([
+        ["edge_long_right_type_override", "", '<img src=x onerror="alert(1)">'],
+    ]);
+    assert.doesNotMatch(xssType, /<img src=x/);
+    assert.match(xssType, /&lt;img src=x onerror=/);
+
+    const xssLiner = pieceEditHtml([
+        [
+            "liner_specs_json",
+            "",
+            JSON.stringify({
+                width_cm: 1,
+                liners: [{ id: "liner_1", side: '<script>alert(1)</script>', offset_cm: 0, start_cm: 0, length_cm: 1 }],
+            }),
+        ],
+    ]);
+    assert.doesNotMatch(xssLiner, /<script>/);
+}
+
+// Phase 3.1 — hidden override fields still visible via activity allowlist
+{
+    const { api: localApi } = createSandbox({
+        hiddenFields: ["Door Cutting Order Detail:edge_long_right_type_override"],
+    });
+    const html = localApi.buildPieceContentsForVersion(
+        versionDoc({
+            row_changed: [
+                ["pieces", 0, "row-a", [["edge_long_right_type_override", "", "Type-Z"]]],
+            ],
+        }),
+        frmWithPieces([{ name: "row-a", piece_no: 5 }])
+    )[0];
+    assert.match(html, /Type-Z/);
+}
+
+// Phase 3.1 — English path (no AR map)
+{
+    const { api: enApi, window: enWindow } = createSandbox();
+    enWindow.__ = (message, replace) => applyMessage(message, replace);
+    const html = enApi.buildPieceContentsForVersion(
+        versionDoc({
+            row_changed: [["pieces", 0, "row-a", [["edge_long_right", 0, 1]]]],
+        }),
+        frmWithPieces([{ name: "row-a", piece_no: 5 }])
+    )[0];
+    assert.match(html, /Updated edge banding for door piece no\. 5/);
+    assert.match(html, /Right side/);
+    assert.match(html, /Edge banding enabled/);
+}
+
+// Phase 3.2 — plan settings card (Arabic labels, units, check, no raw Version.data)
+{
+    const { api } = createSandbox();
+    const html = api.buildPlanSettingsActivityHtml({
+        version_name: "ver-plan-1",
+        creation: "2026-11-30 10:00:00",
+        owner: "Administrator",
+        plan_name: "CP-TEST-1",
+        plan_revision: 2,
+        source_type: "System",
+        can_open_version: true,
+        changes: [
+            { fieldname: "kerf_mm", old_value: "4", new_value: "5" },
+            { fieldname: "trim_margin_mm", old_value: "10", new_value: "5" },
+            { fieldname: "deduct_edge_thickness", old_value: 1, new_value: 0 },
+            { fieldname: "machine_type", old_value: "Auto", new_value: "CNC Router" },
+            { fieldname: "board_rate_usd", old_value: "1", new_value: "2" },
+        ],
+    });
+    assert.match(html, /تم تعديل إعدادات خطة القص/);
+    assert.match(html, /خطة النظام/);
+    assert.match(html, /سماكة الشفرة/);
+    assert.match(html, /هامش القص/);
+    assert.match(html, /خصم سماكة القشاط/);
+    assert.match(html, /من مفعّل إلى غير مفعّل/);
+    assert.match(html, /راوتر CNC/);
+    assert.match(html, /dco-version-plan-settings-activity/);
+    assert.match(html, /data-icon="setting"/);
+    assert.match(html, /\/app\/Version\/ver-plan-1/);
+    assert.doesNotMatch(html, /board_rate_usd/);
+    assert.doesNotMatch(html, /kerf_mm/);
+}
+
+// Phase 3.2 — no Version link when unauthorized
+{
+    const { api } = createSandbox();
+    const html = api.buildPlanSettingsActivityHtml({
+        version_name: "ver-hidden",
+        creation: "2026-11-30 10:00:00",
+        owner: "Administrator",
+        plan_name: "CP-TEST-2",
+        source_type: "Uploaded DXF",
+        can_open_version: false,
+        changes: [{ fieldname: "kerf_mm", old_value: "4", new_value: "5" }],
+    });
+    assert.match(html, /الخطة المرفوعة/);
+    assert.doesNotMatch(html, /\/app\/Version\/ver-hidden/);
+}
+
+// Phase 3.2 — XSS escaped in plan settings values
+{
+    const { api } = createSandbox();
+    const html = api.buildPlanSettingsActivityHtml({
+        version_name: "ver-xss",
+        creation: "2026-11-30 10:00:00",
+        owner: "Administrator",
+        plan_name: '<img src=x onerror=alert(1)>',
+        source_type: "System",
+        can_open_version: true,
+        changes: [
+            {
+                fieldname: "optimization_mode",
+                old_value: "auto",
+                new_value: '<script>alert(1)</script>',
+            },
+        ],
+    });
+    assert.doesNotMatch(html, /<script>/);
+    assert.match(html, /&lt;script&gt;/);
+    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+}
+
+// Phase 3.2 — merge into timeline by creation + dedupe by version name
+{
+    const { api } = createSandbox();
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-1" },
+        is_new() {
+            return false;
+        },
+        _dcoPlanSettingsActivityCache: {
+            orderName: "DCO-1",
+            events: [
+                {
+                    version_name: "v1",
+                    creation: "2026-11-30 12:00:00",
+                    owner: "Administrator",
+                    plan_name: "CP-1",
+                    source_type: "System",
+                    can_open_version: true,
+                    changes: [{ fieldname: "kerf_mm", old_value: "4", new_value: "5" }],
+                },
+                {
+                    version_name: "v1",
+                    creation: "2026-11-30 12:00:00",
+                    owner: "Administrator",
+                    plan_name: "CP-1",
+                    source_type: "System",
+                    can_open_version: true,
+                    changes: [{ fieldname: "kerf_mm", old_value: "4", new_value: "5" }],
+                },
+                {
+                    version_name: "v0",
+                    creation: "2026-11-30 11:00:00",
+                    owner: "Administrator",
+                    plan_name: "CP-1",
+                    source_type: "System",
+                    can_open_version: true,
+                    changes: [{ fieldname: "trim_margin_mm", old_value: "5", new_value: "6" }],
+                },
+            ],
+            fetchedAt: Date.now(),
+        },
+    };
+    const items = api.buildPlanSettingsTimelineItems(frm);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].creation, "2026-11-30 12:00:00");
+    assert.equal(items[1].creation, "2026-11-30 11:00:00");
+
+    const timeline = {
+        frm,
+        doc_info: { versions: [] },
+        get_version_timeline_contents() {
+            return [{ creation: "2026-11-30 10:00:00", content: "base" }];
+        },
+    };
+    const merged = api.augmentVersionTimeline(
+        timeline,
+        timeline.get_version_timeline_contents.bind(timeline)
+    );
+    assert.equal(merged.length, 3);
+    assert.ok(merged.some((item) => item.content === "base"));
+    assert.equal(
+        merged.filter((item) => String(item.content || "").includes("تم تعديل إعدادات خطة القص"))
+            .length,
+        2
+    );
+}
+
+// Phase 3.2 — stale async response ignored when order changes
+{
+    let calls = 0;
+    let pending = null;
+    const { api } = createSandbox({
+        onCall(opts) {
+            calls += 1;
+            pending = opts;
+        },
+    });
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-OLD" },
+        is_new() {
+            return false;
+        },
+        timeline: {
+            refresh() {},
+        },
+    };
+    api.ensurePlanSettingsActivity(frm, { force: true });
+    assert.equal(calls, 1);
+    assert.ok(pending);
+    // Navigate to another order before the response arrives.
+    frm.doc = { name: "DCO-NEW" };
+    pending.callback({
+        message: {
+            order_name: "DCO-OLD",
+            events: [
+                {
+                    version_name: "ver-old",
+                    creation: "2026-11-30 09:00:00",
+                    owner: "Administrator",
+                    plan_name: "CP-X",
+                    source_type: "System",
+                    can_open_version: true,
+                    changes: [{ fieldname: "kerf_mm", old_value: "1", new_value: "2" }],
+                },
+            ],
+        },
+    });
+    assert.ok(!frm._dcoPlanSettingsActivityCache);
 }
 
 console.log("dco_version_timeline_adapter tests passed");

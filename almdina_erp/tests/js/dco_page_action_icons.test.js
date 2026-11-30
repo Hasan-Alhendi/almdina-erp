@@ -22,8 +22,8 @@ const assets = fs.readFileSync(path.join(root, "frontend_assets.py"), "utf8");
 const catalog = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 
 assert.match(assets, /door_cutting_order_page_action_icons\.js/);
-assert.match(assets, /door_cutting_order_form_presentation\.css\?v=4/);
-assert.match(assets, /door_cutting_order_form_tab_layout\.css\?v=9/);
+assert.match(assets, /door_cutting_order_form_presentation\.css\?v=5/);
+assert.match(assets, /door_cutting_order_form_tab_layout\.css\?v=10/);
 assert.match(presentationCss, /--dco-nav-cluster-gap:\s*6px/);
 assert.match(presentationCss, /--dco-nav-end-inset/);
 assert.match(presentationCss, /\.page-icon-group/);
