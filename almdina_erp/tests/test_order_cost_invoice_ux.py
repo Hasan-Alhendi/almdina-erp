@@ -45,8 +45,9 @@ def test_primary_tab_bar_is_fixed_on_scroll_and_labels_are_arabic():
     assert 'results_tab: "Cutting Plan"' in src
     assert 'cost_tab: "Order Cost"' in src
     assert 'frm.set_df_property(fieldname, "label", label)' in src
-    assert "width: calc(100% - (2 * var(--dco-tab-content-gutter, 20px)))" in css
-    assert "max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 20px)))" in css
+    assert "width: 100%;" in css
+    assert "max-width: var(--dco-tab-shell-max, 1440px);" in css
+    assert "width: calc(100% - (2 * var(--dco-tab-content-gutter, 20px)))" not in css
     assert "margin: 0 auto var(--dco-section-stack-gap, 8px) !important" in css
     assert "z-index: 1020 !important" in css
     assert "body.modal-open .dco-operator-form .dco-sticky-tabs.dco-tabs-is-fixed" in css
@@ -62,6 +63,9 @@ def test_primary_tab_bar_is_fixed_on_scroll_and_labels_are_arabic():
     assert "border-radius: 0" not in fixed
     assert "box-shadow: none" not in fixed
     assert "border: 1px solid var(--alm-card-border, #e4e8ee) !important" in fixed
+    assert "var(--alm-canvas, #eef1f6)" in fixed
+    assert "calc(-1 * var(--alm-radius-card, 16px)) 0 0 0" in fixed
+    assert "var(--alm-radius-card, 16px) 0 0 0" in fixed
     # Outer non-sticky wrapper stays visually transparent around the sticky shell.
     assert "border-radius: 0 !important" in css
     assert "@media (min-width: 721px)" in css

@@ -36,7 +36,13 @@ body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-layout-section >
 body.dco-plan-settings-edit-active .dco-operator-form .std-form-layout .dco-plan-actions-section > .section-body,
 body.dco-plan-settings-edit-active .dco-operator-form .std-form-layout .dco-plan-layout-section > .section-body,
 body.dco-plan-settings-edit-active .dco-operator-form .std-form-layout .form-section:has([data-fieldname="plan_control_actions"]) > .section-body,
-body.dco-plan-settings-edit-active .dco-operator-form .std-form-layout .form-section:has([data-fieldname="cutting_plan_html"]) > .section-body {
+body.dco-plan-settings-edit-active .dco-operator-form .std-form-layout .form-section:has([data-fieldname="cutting_plan_html"]) > .section-body,
+body.dco-plan-results-tab-active .dco-operator-form .dco-plan-actions-section > .section-body,
+body.dco-plan-results-tab-active .dco-operator-form .dco-plan-layout-section > .section-body,
+body.dco-plan-results-tab-active .dco-operator-form .std-form-layout .dco-plan-actions-section > .section-body,
+body.dco-plan-results-tab-active .dco-operator-form .std-form-layout .dco-plan-layout-section > .section-body,
+body.dco-plan-results-tab-active .dco-operator-form .std-form-layout .form-section:has([data-fieldname="plan_control_actions"]) > .section-body,
+body.dco-plan-results-tab-active .dco-operator-form .std-form-layout .form-section:has([data-fieldname="cutting_plan_html"]) > .section-body {
     max-width: none !important;
     width: 100% !important;
     margin: 0 !important;
