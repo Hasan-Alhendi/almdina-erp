@@ -42,12 +42,21 @@ assert.ok(
         "Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص"
     )
 );
+assert.ok(catalog.includes("Cutting plan approval ended,انتهى اعتماد خطة القص"));
+assert.ok(catalog.includes("Order was sent to production,تم إرسال الطلب إلى الإنتاج"));
+assert.ok(catalog.includes("Work was handed to the next stage,تم تسليم العمل إلى المرحلة التالية"));
+assert.ok(catalog.includes("Responsible worker was changed,تم تغيير العامل المسؤول"));
 assert.ok(catalog.includes("Saw blade thickness,سماكة الشفرة"));
 assert.ok(catalog.includes("Not enabled,غير مفعّل"));
 assert.match(source, /ensurePlanSettingsActivity/);
 assert.match(source, /buildPlanSettingsTimelineItems/);
 assert.match(source, /buildPlanLifecycleActivityHtml/);
 assert.match(source, /plan_settings_activity_service\.get_order_plan_settings_activity/);
+assert.match(source, /ensureOperationsActivity/);
+assert.match(source, /buildOperationsTimelineItems/);
+assert.match(source, /order_operations_activity_service\.get_order_operations_activity/);
+assert.match(source, /department_status/);
+assert.match(source, /sync_order_status/);
 assert.match(assets, /door_cutting_order_version_timeline\.css\?v=3/);
 assert.ok(catalog.includes("m²,م²"));
 assert.match(source, /dco-version-activity--card/);
@@ -172,6 +181,7 @@ const AR = {
     "Cutting plan settings were updated": "تم تعديل إعدادات خطة القص",
     "Cutting plan was approved": "تم اعتماد خطة القص",
     "Cutting plan approval was cancelled": "تم إلغاء اعتماد خطة القص",
+    "Cutting plan approval ended": "انتهى اعتماد خطة القص",
     "Approved cutting plan was superseded": "تم استبدال الخطة المعتمدة",
     "Cutting plan approval was invalidated": "تم إبطال اعتماد خطة القص",
     "Approved by": "اعتمدها",
@@ -200,6 +210,29 @@ const AR = {
     "CNC Router": "راوتر CNC",
     "Auto Pro": "تلقائي متقدم - الأفضل للاستخدام اليومي",
     Revision: "رقم المراجعة",
+    "Order was sent to production": "تم إرسال الطلب إلى الإنتاج",
+    "Production route": "مسار الإنتاج",
+    "First stage": "أول مرحلة",
+    "Assigned worker": "العامل المسؤول",
+    "Work started on stage {0}": "بدأ العمل على مرحلة {0}",
+    "Responsible worker": "العامل المسؤول",
+    "Stage {0} was completed": "اكتملت مرحلة {0}",
+    "Next stage": "المرحلة التالية",
+    "Completed by": "أنهاها",
+    "Order became ready for delivery": "أصبح الطلب جاهزاً للتسليم",
+    "Completed stage": "المرحلة المكتملة",
+    "Work was handed to the next stage": "تم تسليم العمل إلى المرحلة التالية",
+    "Receiving stage": "المرحلة المستلمة",
+    "Receiving worker": "العامل المستلم",
+    "Responsible worker was changed": "تم تغيير العامل المسؤول",
+    Stage: "المرحلة",
+    "Work was returned to an earlier stage": "تمت إعادة العمل إلى مرحلة سابقة",
+    Reason: "السبب",
+    "Production stage was cancelled": "تم إلغاء مرحلة الإنتاج",
+    "Stage {0} was paused": "تم إيقاف مرحلة {0} مؤقتاً",
+    "Stage {0} was resumed": "تم استئناف مرحلة {0}",
+    "Production stage {0} was created": "تم إنشاء مرحلة الإنتاج {0}",
+    "Production stage": "مرحلة الإنتاج",
 };
 
 function applyMessage(message, replace) {
@@ -1673,6 +1706,173 @@ function pieceEditHtml(changes, frmPieces) {
     assert.match(auto, /خطة محرر الألواح/);
     assert.match(auto, /أُبطل الاعتماد تلقائياً/);
     assert.doesNotMatch(auto, /ألغى الاعتماد/);
+
+    const neutralCancel = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_cancelled",
+        event_id: "v-n:plan_cancelled",
+        version_name: "v-n",
+        creation: "2026-11-30 14:00:00",
+        owner: "me@example.com",
+        plan_name: "CP-A",
+        source_type: "System",
+        neutral: true,
+        can_open_version: true,
+    });
+    assert.match(neutralCancel, /انتهى اعتماد خطة القص/);
+    assert.doesNotMatch(neutralCancel, /تم إلغاء اعتماد خطة القص/);
+    assert.doesNotMatch(neutralCancel, /ألغى الاعتماد/);
+}
+
+// Phase 3.4 — production / operations activity cards + merge/dedupe
+{
+    const { api } = createSandbox();
+    const dispatched = api.buildOperationsActivityHtml({
+        event_id: "pse:1",
+        event_type: "order_dispatched",
+        creation: "2026-11-30 09:00:00",
+        owner: "Administrator",
+        department_label: "القص",
+        stage_type: "Cutting",
+        details: { path: "Cutting→Edge", assignee: "worker@example.com" },
+    });
+    assert.match(dispatched, /تم إرسال الطلب إلى الإنتاج/);
+    assert.match(dispatched, /مسار الإنتاج/);
+    assert.match(dispatched, /أول مرحلة/);
+    assert.match(dispatched, /القص/);
+    assert.match(dispatched, /dco-version-operations-activity/);
+    assert.match(dispatched, /data-icon="shipping"/);
+
+    const started = api.buildOperationsActivityHtml({
+        event_id: "pse:2",
+        event_type: "stage_started",
+        creation: "2026-11-30 09:05:00",
+        owner: "worker@example.com",
+        department_label: '<img src=x onerror=alert(1)>',
+        details: { assigned_to: "worker@example.com" },
+    });
+    assert.match(started, /بدأ العمل على مرحلة/);
+    assert.doesNotMatch(started, /<img src=x/);
+    assert.match(started, /&lt;img src=x onerror=alert\(1\)&gt;/);
+
+    const handed = api.buildOperationsActivityHtml({
+        event_id: "pse:3",
+        event_type: "stage_handed_off",
+        creation: "2026-11-30 09:10:00",
+        owner: "Administrator",
+        department_label: "تقشيط",
+        details: { assignee: "next@example.com" },
+    });
+    assert.match(handed, /تم تسليم العمل إلى المرحلة التالية/);
+    assert.match(handed, /العامل المستلم/);
+
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-OPS-1" },
+        is_new() {
+            return false;
+        },
+        _dcoOperationsActivityCache: {
+            orderName: "DCO-OPS-1",
+            events: [
+                {
+                    event_id: "pse:dup",
+                    event_type: "order_dispatched",
+                    creation: "2026-11-30 09:00:00",
+                    owner: "Administrator",
+                    department_label: "القص",
+                    details: { path: "P" },
+                },
+                {
+                    event_id: "pse:dup",
+                    event_type: "order_dispatched",
+                    creation: "2026-11-30 09:00:00",
+                    owner: "Administrator",
+                    department_label: "القص",
+                    details: { path: "P" },
+                },
+                {
+                    event_id: "pse:start",
+                    event_type: "stage_started",
+                    creation: "2026-11-30 09:05:00",
+                    owner: "Administrator",
+                    department_label: "القص",
+                    details: {},
+                },
+            ],
+            fetchedAt: Date.now(),
+        },
+    };
+    const opsItems = api.buildOperationsTimelineItems(frm);
+    assert.equal(opsItems.length, 2);
+
+    const timeline = {
+        frm,
+        doc_info: { versions: [] },
+        get_version_timeline_contents() {
+            return [{ creation: "2026-11-30 08:00:00", content: "base" }];
+        },
+    };
+    const merged = api.augmentVersionTimeline(
+        timeline,
+        timeline.get_version_timeline_contents.bind(timeline)
+    );
+    assert.ok(merged.some((item) => item.content === "base"));
+    assert.equal(
+        merged.filter((item) =>
+            String(item.content || "").includes("تم إرسال الطلب إلى الإنتاج")
+        ).length,
+        1
+    );
+    assert.equal(
+        merged.filter((item) =>
+            String(item.content || "").includes("بدأ العمل على مرحلة")
+        ).length,
+        1
+    );
+}
+
+// Phase 3.4 — stale ops response ignored when order changes
+{
+    let calls = 0;
+    let pending = null;
+    const { api } = createSandbox({
+        onCall(opts) {
+            if (String(opts.method || "").includes("order_operations_activity")) {
+                calls += 1;
+                pending = opts;
+            }
+        },
+    });
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-OPS-OLD" },
+        is_new() {
+            return false;
+        },
+        timeline: {
+            refresh() {},
+        },
+    };
+    api.ensureOperationsActivity(frm, { force: true });
+    assert.equal(calls, 1);
+    assert.ok(pending);
+    frm.doc = { name: "DCO-OPS-NEW" };
+    pending.callback({
+        message: {
+            order_name: "DCO-OPS-OLD",
+            events: [
+                {
+                    event_id: "pse:old",
+                    event_type: "order_dispatched",
+                    creation: "2026-11-30 09:00:00",
+                    owner: "Administrator",
+                    department_label: "القص",
+                    details: {},
+                },
+            ],
+        },
+    });
+    assert.ok(!frm._dcoOperationsActivityCache);
 }
 
 // Phase 3.2 — no Version link when unauthorized

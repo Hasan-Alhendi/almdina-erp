@@ -128,6 +128,10 @@ class TestPlanLifecycleActivityContracts(FrappeTestCase):
             "Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص",
             catalog,
         )
+        self.assertIn(
+            "Cutting plan approval ended,انتهى اعتماد خطة القص",
+            catalog,
+        )
 
     def test_normalize_and_extract_transitions(self) -> None:
         self.assertEqual(normalize_plan_status("مسودة"), DRAFT)
@@ -153,6 +157,9 @@ class TestPlanLifecycleActivityContracts(FrappeTestCase):
         )
         self.assertEqual(cancelled["event_type"], EVENT_PLAN_CANCELLED)
         self.assertFalse(cancelled["auto"])
+        # Without auto_invalidate provenance, stay neutral (order cancel /
+        # return-to-draft also write Approved→Cancelled).
+        self.assertTrue(cancelled.get("neutral"))
 
         superseded = extract_plan_lifecycle_event(
             {"changed": [["status", "معتمد", "تم استبدالها بنسخة أحدث"]]}

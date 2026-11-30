@@ -684,12 +684,42 @@ from {0} to {1}{2},من {0} إلى {1}{2}
 Cutting plan settings were updated,تم تعديل إعدادات خطة القص
 Cutting plan was approved,تم اعتماد خطة القص
 Cutting plan approval was cancelled,تم إلغاء اعتماد خطة القص
+Cutting plan approval ended,انتهى اعتماد خطة القص
 Approved cutting plan was superseded,تم استبدال الخطة المعتمدة
 Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص
 Approved by,اعتمدها
 Cancelled by,ألغى الاعتماد
 This plan is no longer the approved production plan.,لم تعد هذه الخطة هي خطة الإنتاج المعتمدة.
 Approval was cleared automatically because order inputs no longer match this plan.,أُبطل الاعتماد تلقائياً لأن بيانات الطلب لم تعد تطابق هذه الخطة.
+Order was sent to production,تم إرسال الطلب إلى الإنتاج
+Production route,مسار الإنتاج
+First stage,أول مرحلة
+Assigned worker,العامل المسؤول
+Work started on stage {0},بدأ العمل على مرحلة {0}
+Responsible worker,العامل المسؤول
+Stage {0} was completed,اكتملت مرحلة {0}
+Completed quantity,الكمية المنجزة
+Next stage,المرحلة التالية
+Completed by,أنهاها
+Order became ready for delivery,أصبح الطلب جاهزاً للتسليم
+Completed stage,المرحلة المكتملة
+Work was handed to the next stage,تم تسليم العمل إلى المرحلة التالية
+Receiving stage,المرحلة المستلمة
+Receiving worker,العامل المستلم
+Responsible worker was changed,تم تغيير العامل المسؤول
+Stage,المرحلة
+Work was returned to an earlier stage,تمت إعادة العمل إلى مرحلة سابقة
+Reason,السبب
+Production stage was cancelled,تم إلغاء مرحلة الإنتاج
+Stage {0} was paused,تم إيقاف مرحلة {0} مؤقتاً
+Stage {0} was resumed,تم استئناف مرحلة {0}
+Production stage {0} was created,تم إنشاء مرحلة الإنتاج {0}
+Production stage,مرحلة الإنتاج
+Order submitted for review by {0} on {1}.,أُرسل الطلب للمراجعة بواسطة {0} في {1}.
+Order cancelled by {0} on {1}. Reason: {2},أُلغي الطلب بواسطة {0} في {1}. السبب: {2}
+Order resumed by {0} on {1}.,استُؤنف الطلب بواسطة {0} في {1}.
+Order returned to draft by {0} on {1}. Reason: {2},أُعيد الطلب إلى المسودة بواسطة {0} في {1}. السبب: {2}
+Order marked as delivered by {0} on {1}.,سُجّل تسليم الطلب بواسطة {0} في {1}.
 System cutting plan,خطة النظام
 Uploaded cutting plan,الخطة المرفوعة
 Board editor cutting plan,خطة محرر الألواح

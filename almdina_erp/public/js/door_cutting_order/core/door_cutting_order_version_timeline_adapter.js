@@ -6,10 +6,10 @@
      * (Phases 1–2 + 3.1 edge banding / door add-ons + 3.2 plan settings).
      *
      * Presentation only: rewrites piece diffs and groups selected parent computed
-     * result fields inside the existing Form Timeline. Phases 3.2–3.3 merge
-     * sanitized Cutting Plan settings and approval-lifecycle Versions (read-only
-     * RPC) without writing Version rows on Door Cutting Order. Does not touch
-     * Frappe core or own comments / communications / assignments.
+     * result fields inside the existing Form Timeline. Phases 3.2–3.4 merge
+     * sanitized Cutting Plan settings/lifecycle Versions and Production Stage
+     * Events (read-only RPCs) without writing Version rows on Door Cutting Order.
+     * Does not touch Frappe core or own comments / communications / assignments.
      */
     const DOCTYPE = "Door Cutting Order";
     const CHILD_DOCTYPE = "Door Cutting Order Detail";
@@ -23,6 +23,12 @@
     const PLAN_SETTINGS_METHOD =
         "almdina_erp.almdina_erp.services.plan_settings_activity_service.get_order_plan_settings_activity";
     const PLAN_SETTINGS_LIMIT = 50;
+    const OPS_CACHE = "_dcoOperationsActivityCache";
+    const OPS_INFLIGHT = "_dcoOperationsActivityInflight";
+    const OPS_REQ = "_dcoOperationsActivityReqId";
+    const OPS_METHOD =
+        "almdina_erp.almdina_erp.services.order_operations_activity_service.get_order_operations_activity";
+    const OPS_LIMIT = 50;
 
     const USER_DIMENSION_FIELDS = Object.freeze(["width_cm", "length_cm"]);
     const USER_DATA_FIELDS = Object.freeze(["qty", "piece_type", "allow_rotation", "notes"]);
@@ -1802,10 +1808,14 @@
                 );
             }
         } else if (eventType === "plan_cancelled") {
-            headingText = translate("Cutting plan approval was cancelled");
+            // Neutral when provenance is unknown (order cancel / return-to-draft
+            // also write Approved→Cancelled without the auto_invalidate marker).
+            headingText = event.neutral
+                ? translate("Cutting plan approval ended")
+                : translate("Cutting plan approval was cancelled");
             icon = "close";
             extraClass += " dco-version-plan-cancelled-activity";
-            if (event.owner) {
+            if (!event.neutral && event.owner) {
                 detailRows.push(
                     `<div class="dco-version-activity__row">${renderLabeledValue(
                         translate("Cancelled by"),
@@ -1883,6 +1893,316 @@
             });
         });
         return items;
+    }
+
+    function getCachedOperationsEvents(frm) {
+        const cache = frm && frm[OPS_CACHE];
+        if (!cache || !frm.doc || cache.orderName !== frm.doc.name) {
+            return [];
+        }
+        return Array.isArray(cache.events) ? cache.events : [];
+    }
+
+    function operationsEventsFingerprint(events) {
+        return (events || [])
+            .map((event) => cstr(event && event.event_id))
+            .filter(Boolean)
+            .join("|");
+    }
+
+    function opsDetailValue(details, key) {
+        if (!details) return "";
+        const value = details[key];
+        if (value === null || value === undefined || value === "") return "";
+        return cstr(value);
+    }
+
+    function buildOperationsActivityHtml(event) {
+        if (!event || !event.event_type) return null;
+        const eventType = cstr(event.event_type);
+        const details = event.details || {};
+        const stageLabel =
+            cstr(event.department_label || event.stage_type || "").trim() ||
+            translate("Production stage");
+        const detailRows = [];
+        let headingText = "";
+        let icon = "organize";
+        let extraClass = "dco-version-operations-activity";
+
+        if (eventType === "order_dispatched") {
+            headingText = translate("Order was sent to production");
+            icon = "shipping";
+            const path = opsDetailValue(details, "path");
+            if (path) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Production route"),
+                        escapeHtml(path)
+                    )}</div>`
+                );
+            }
+            detailRows.push(
+                `<div class="dco-version-activity__row">${renderLabeledValue(
+                    translate("First stage"),
+                    escapeHtml(stageLabel)
+                )}</div>`
+            );
+            const assignee = opsDetailValue(details, "assignee");
+            if (assignee) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Assigned worker"),
+                        userLink(assignee)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "stage_started") {
+            headingText = translate("Work started on stage {0}", [escapeHtml(stageLabel)]);
+            icon = "play";
+            const worker =
+                opsDetailValue(details, "assigned_to") ||
+                opsDetailValue(details, "assignee");
+            if (worker) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Responsible worker"),
+                        userLink(worker)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "stage_finished") {
+            headingText = translate("Stage {0} was completed", [escapeHtml(stageLabel)]);
+            icon = "solid-success";
+            const completedQty = opsDetailValue(details, "completed_qty");
+            if (completedQty) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Completed quantity"),
+                        escapeHtml(completedQty)
+                    )}</div>`
+                );
+            }
+            const nextType = opsDetailValue(details, "next_stage_type");
+            if (nextType) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Next stage"),
+                        escapeHtml(nextType)
+                    )}</div>`
+                );
+            }
+            if (event.owner) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Completed by"),
+                        userLink(event.owner)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "stage_ready_for_delivery") {
+            headingText = translate("Order became ready for delivery");
+            icon = "solid-success";
+            detailRows.push(
+                `<div class="dco-version-activity__row">${renderLabeledValue(
+                    translate("Completed stage"),
+                    escapeHtml(stageLabel)
+                )}</div>`
+            );
+        } else if (eventType === "stage_handed_off") {
+            headingText = translate("Work was handed to the next stage");
+            icon = "change";
+            detailRows.push(
+                `<div class="dco-version-activity__row">${renderLabeledValue(
+                    translate("Receiving stage"),
+                    escapeHtml(stageLabel)
+                )}</div>`
+            );
+            const assignee = opsDetailValue(details, "assignee");
+            if (assignee) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Receiving worker"),
+                        userLink(assignee)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "worker_reassigned") {
+            headingText = translate("Responsible worker was changed");
+            icon = "assign";
+            detailRows.push(
+                `<div class="dco-version-activity__row">${renderLabeledValue(
+                    translate("Stage"),
+                    escapeHtml(stageLabel)
+                )}</div>`
+            );
+            const previous = opsDetailValue(details, "previous_assignee");
+            const next = opsDetailValue(details, "assignee");
+            if (previous || next) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row"><span class="dco-version-activity__value">${translate(
+                        "from {0} to {1}{2}",
+                        [
+                            previous ? userLink(previous) : escapeHtml(translate("empty")),
+                            next ? userLink(next) : escapeHtml(translate("empty")),
+                            "",
+                        ]
+                    )}</span></div>`
+                );
+            }
+        } else if (eventType === "stage_reverted") {
+            headingText = translate("Work was returned to an earlier stage");
+            icon = "reply";
+            detailRows.push(
+                `<div class="dco-version-activity__row">${renderLabeledValue(
+                    translate("Stage"),
+                    escapeHtml(stageLabel)
+                )}</div>`
+            );
+            const reason = opsDetailValue(details, "reason");
+            if (reason) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Reason"),
+                        escapeHtml(reason)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "stage_cancelled") {
+            headingText = translate("Production stage was cancelled");
+            icon = "close";
+            detailRows.push(
+                `<div class="dco-version-activity__row">${renderLabeledValue(
+                    translate("Stage"),
+                    escapeHtml(stageLabel)
+                )}</div>`
+            );
+            const reason = opsDetailValue(details, "reason");
+            if (reason) {
+                detailRows.push(
+                    `<div class="dco-version-activity__row">${renderLabeledValue(
+                        translate("Reason"),
+                        escapeHtml(reason)
+                    )}</div>`
+                );
+            }
+        } else if (eventType === "stage_paused") {
+            headingText = translate("Stage {0} was paused", [escapeHtml(stageLabel)]);
+            icon = "pause";
+        } else if (eventType === "stage_resumed") {
+            headingText = translate("Stage {0} was resumed", [escapeHtml(stageLabel)]);
+            icon = "play";
+        } else if (eventType === "stage_created") {
+            headingText = translate("Production stage {0} was created", [
+                escapeHtml(stageLabel),
+            ]);
+            icon = "add";
+        } else {
+            return null;
+        }
+
+        const detailsHtml = detailRows.length
+            ? `<div class="dco-version-activity__details">${detailRows.join("")}</div>`
+            : "";
+        return wrapActivityCard({
+            versionDoc: { name: null, owner: event.owner },
+            headingText,
+            bodyHtml: detailsHtml,
+            icon,
+            extraClass,
+            linkVersion: false,
+        });
+    }
+
+    function buildOperationsTimelineItems(frm) {
+        const events = getCachedOperationsEvents(frm);
+        if (!events.length) return [];
+        const items = [];
+        const seen = Object.create(null);
+        events.forEach((event) => {
+            const eventId = cstr(event && event.event_id);
+            if (!eventId || seen[eventId]) return;
+            seen[eventId] = true;
+            const content = buildOperationsActivityHtml(event);
+            if (!content) return;
+            items.push({
+                creation: event.creation,
+                content,
+            });
+        });
+        return items;
+    }
+
+    function ensureOperationsActivity(frm, options) {
+        const isNew =
+            frm && typeof frm.is_new === "function" ? Boolean(frm.is_new()) : false;
+        if (!frm || frm.doctype !== DOCTYPE || !frm.doc || isNew) {
+            return;
+        }
+        const orderName = cstr(frm.doc.name);
+        if (!orderName) return;
+
+        const force = Boolean(options && options.force);
+        const cache = frm[OPS_CACHE];
+        if (
+            !force
+            && cache
+            && cache.orderName === orderName
+            && Array.isArray(cache.events)
+            && Date.now() - (cache.fetchedAt || 0) < 15000
+        ) {
+            return;
+        }
+
+        const inflight = frm[OPS_INFLIGHT];
+        if (inflight && inflight.orderName === orderName) {
+            return;
+        }
+
+        const frappe = window.frappe;
+        if (!(frappe && typeof frappe.call === "function")) {
+            return;
+        }
+
+        const requestId = (frm[OPS_REQ] = (frm[OPS_REQ] || 0) + 1);
+        frm[OPS_INFLIGHT] = { orderName, requestId };
+
+        frappe.call({
+            method: OPS_METHOD,
+            args: {
+                order_name: orderName,
+                limit: OPS_LIMIT,
+            },
+            freeze: false,
+            callback(response) {
+                if (frm[OPS_REQ] !== requestId) {
+                    return;
+                }
+                if (!frm.doc || cstr(frm.doc.name) !== orderName) {
+                    return;
+                }
+                frm[OPS_INFLIGHT] = null;
+                const payload = (response && response.message) || {};
+                const events = Array.isArray(payload.events) ? payload.events : [];
+                const previous = getCachedOperationsEvents(frm);
+                const nextFingerprint = operationsEventsFingerprint(events);
+                const prevFingerprint = operationsEventsFingerprint(previous);
+                frm[OPS_CACHE] = {
+                    orderName,
+                    events,
+                    fetchedAt: Date.now(),
+                };
+                if (nextFingerprint !== prevFingerprint) {
+                    refreshTimelineOnce(frm);
+                } else if (!previous.length && events.length) {
+                    refreshTimelineOnce(frm);
+                }
+            },
+            error() {
+                if (frm[OPS_REQ] === requestId) {
+                    frm[OPS_INFLIGHT] = null;
+                }
+            },
+        });
     }
 
     function refreshTimelineOnce(frm) {
@@ -2164,10 +2484,12 @@
         if (!(frm && frm.doctype === DOCTYPE)) {
             return originalFn();
         }
-        // Plan-settings events can exist even when the order itself has no
-        // Version rows yet — still merge them after the base timeline.
+        // Plan-settings / operations events can exist even when the order itself
+        // has no Version rows yet — still merge them after the base timeline.
         if (!versions.length) {
-            return (originalFn() || []).concat(buildPlanSettingsTimelineItems(frm));
+            return (originalFn() || [])
+                .concat(buildPlanSettingsTimelineItems(frm))
+                .concat(buildOperationsTimelineItems(frm));
         }
 
         const adapterItems = [];
@@ -2208,14 +2530,25 @@
                 });
             }
 
-            // Plan approval pointer changes on the order are presented from the
-            // Cutting Plan Version stream (Phase 3.3). Strip them here to avoid
-            // a second, technical duplicate beside the plan lifecycle card.
+            // Plan approval pointer + factory tracking fields are presented from
+            // plan Versions / Production Stage Events / lifecycle Comments.
+            // Strip raw technical diffs so sync_order_status / set_order_tracking
+            // do not appear as manual user actions.
             const claimedParentFields = []
                 .concat(defaultEdge.claimed || [])
                 .concat(operational.claimed || [])
                 .concat(financial.claimed || [])
-                .concat(["approved_plan", "drawing_dxf_status"]);
+                .concat([
+                    "approved_plan",
+                    "drawing_dxf_status",
+                    "status",
+                    "department_status",
+                    "current_assignee",
+                    "current_department",
+                    "current_production_stage",
+                    "production_path",
+                    "cancellation_snapshot",
+                ]);
             const stripped = stripAdaptedPresentationFields(data, claimedParentFields);
             if (!dataHasVisibleDiff(stripped)) {
                 // Keep a stub version object so original builder can no-op safely.
@@ -2243,8 +2576,10 @@
 
         // Same-creation items stay distinct; FormTimeline sorts by creation.
         // Plan-settings events use original Cutting Plan Version.creation.
+        // Operations events use Production Stage Event.event_time.
         const planItems = buildPlanSettingsTimelineItems(frm);
-        return baseItems.concat(adapterItems).concat(planItems);
+        const opsItems = buildOperationsTimelineItems(frm);
+        return baseItems.concat(adapterItems).concat(planItems).concat(opsItems);
     }
 
     function mount(frm) {
@@ -2256,6 +2591,7 @@
         if (timeline[BIND_FLAG]) {
             bindTimelineItemEnhancer(timeline);
             ensurePlanSettingsActivity(frm);
+            ensureOperationsActivity(frm);
             return true;
         }
 
@@ -2275,6 +2611,7 @@
             }
         }
         ensurePlanSettingsActivity(frm);
+        ensureOperationsActivity(frm);
         return true;
     }
 
@@ -2295,6 +2632,7 @@
         FINANCIAL_RESULT_FIELDS,
         PLAN_SETTINGS_ACTIVITY_FIELDS,
         PLAN_SETTINGS_METHOD,
+        OPS_METHOD,
         parseVersionData,
         stripPiecesFromData,
         stripClaimedParentChanges,
@@ -2310,6 +2648,9 @@
         buildPlanActivityHtml,
         buildPlanSettingsTimelineItems,
         ensurePlanSettingsActivity,
+        buildOperationsActivityHtml,
+        buildOperationsTimelineItems,
+        ensureOperationsActivity,
         wrapActivityCard,
         relocateAdapterTimestamp,
         bindTimelineItemEnhancer,
@@ -2331,11 +2672,16 @@
             mount(frm);
         },
         refresh(frm) {
-            // Drop stale plan-settings cache when navigating to another order.
-            const cache = frm && frm[PLAN_SETTINGS_CACHE];
-            if (cache && frm.doc && cache.orderName !== frm.doc.name) {
+            // Drop stale plan-settings / operations caches when navigating orders.
+            const planCache = frm && frm[PLAN_SETTINGS_CACHE];
+            if (planCache && frm.doc && planCache.orderName !== frm.doc.name) {
                 frm[PLAN_SETTINGS_CACHE] = null;
                 frm[PLAN_SETTINGS_INFLIGHT] = null;
+            }
+            const opsCache = frm && frm[OPS_CACHE];
+            if (opsCache && frm.doc && opsCache.orderName !== frm.doc.name) {
+                frm[OPS_CACHE] = null;
+                frm[OPS_INFLIGHT] = null;
             }
             mount(frm);
         },
@@ -2344,9 +2690,10 @@
             if (frm && frm.timeline && !frm.timeline[BIND_FLAG]) {
                 mount(frm);
             } else {
-                // Soft force: pick up new Cutting Plan Versions after plan saves
-                // without clearing comments; fingerprint guard blocks refresh loops.
+                // Soft force: pick up new Cutting Plan Versions / PSE rows after
+                // saves without clearing comments; fingerprint guards block loops.
                 ensurePlanSettingsActivity(frm, { force: true });
+                ensureOperationsActivity(frm, { force: true });
             }
         },
     });

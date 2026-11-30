@@ -143,6 +143,9 @@ def extract_plan_lifecycle_event(
                 "auto": True,
                 "reason": auto_meta["reason"],
             }
+        # Phase 3.4: Approved→Cancelled also happens from order cancel /
+        # return-to-draft. Without an explicit provenance marker, stay neutral —
+        # do not claim the cutting-plan “cancel approval” button was used.
         return {
             "event_type": EVENT_PLAN_CANCELLED,
             "old_status": old_status,
@@ -150,6 +153,7 @@ def extract_plan_lifecycle_event(
             "approved_by": None,
             "auto": False,
             "reason": None,
+            "neutral": True,
         }
 
     if old_status == APPROVED and new_status == SUPERSEDED:

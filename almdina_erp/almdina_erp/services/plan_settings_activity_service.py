@@ -228,6 +228,7 @@ def _events_from_version_row(
                 "new_status": lifecycle.get("new_status"),
                 "approved_by": lifecycle.get("approved_by"),
                 "auto": bool(lifecycle.get("auto")),
+                "neutral": bool(lifecycle.get("neutral")),
                 "reason": lifecycle.get("reason"),
                 "changes": [],
             }

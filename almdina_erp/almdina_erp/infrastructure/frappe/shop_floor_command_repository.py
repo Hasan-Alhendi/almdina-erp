@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+import frappe
+
 from almdina_erp.almdina_erp.application.shop_floor.commands import (
     OrderState,
     ShopFloorCommandPort,
@@ -171,6 +173,9 @@ class FrappeShopFloorCommandRepository(ShopFloorCommandPort):
         )
 
     def track_order_delivered(self, order_name: str) -> None:
+        previous = str(
+            order_tracking_repository.get_order_status(order_name) or ""
+        ).strip()
         order_tracking_repository.set_order_tracking(
             order_name,
             status="Delivered",
@@ -179,6 +184,17 @@ class FrappeShopFloorCommandRepository(ShopFloorCommandPort):
             department_status="مكتمل",
             clear_stage=True,
         )
+        # set_value alone leaves no Version/Comment. Record a lifecycle Comment
+        # only when status actually moved to Delivered (same transaction).
+        if previous != "Delivered":
+            order = frappe.get_doc("Door Cutting Order", order_name)
+            order.add_comment(
+                "Comment",
+                text=frappe._("Order marked as delivered by {0} on {1}.").format(
+                    frappe.session.user,
+                    frappe.utils.now_datetime(),
+                ),
+            )
 
     def log_stage_event(
         self,
