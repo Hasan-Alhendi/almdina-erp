@@ -109,8 +109,9 @@ def test_toolbar_removes_legacy_edge_button_measurement_duplicate_and_dedupes_ac
     assert "طباعة جدول القياسات" in source
     assert "dedupeButtons(head)" in source
     assert ".dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions" in presentation
-    assert "max-height:none!important" in presentation
-    assert "overflow:visible!important" in presentation
+    compact = "".join(presentation.split())
+    assert "max-height:none!important" in compact
+    assert "overflow:visible!important" in compact
     assert "MutationObserver" in source
     assert "removeEmptyGroups" not in source
     assert '".custom-actions > button,.custom-actions > a"' in source

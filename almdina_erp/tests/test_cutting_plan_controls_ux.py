@@ -123,7 +123,10 @@ def test_recalculation_button_uses_preview_session_without_full_document_plan_sa
         not in controls
     )
     assert "__almdinaRecalculateDelegated" in controls
-    assert 'wrapper.on("click.almdinaRecalculate", ".dco-recalculate-plan"' in controls
+    assert 'target.on("click.almdinaRecalculate", ".dco-recalculate-plan"' in controls
+    assert "bindRecalculateDelegation(frm, wrapper)" in controls
+    assert "bindRecalculateDelegation(frm, scope)" in controls
+    assert "if (current !== window.cur_frm) return;" in controls
     assert "setTextIfChanged" in controls
     assert "preparePlanInputs" in controls
     assert "await preparePlanInputs(frm)" in controls
