@@ -35,6 +35,7 @@ from almdina_erp.almdina_erp.domain.cutting.extra_overlays import (
 )
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
     sanitize_plan_snapshot,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
     diameters_for_record,
@@ -661,6 +662,145 @@ def test_a_blank_layer_diameter_still_inherits_the_saw(monkeypatch):
             tool_radii_mm=radii,
         )
     assert rejected.value.issues[0].params["tool_diameter_mm"] == pytest.approx(SAW_MM)
+
+
+def test_uploaded_snapshot_survives_the_plan_save_hook_with_the_liner_radius(monkeypatch):
+    """The document hook re-sanitizes after import. It must use the plan bit.
+
+    Order 26-00370: saw 5 mm, liner 8 mm, centerline extension 4 mm. The
+    effective limit is 4.25 mm. The hook previously omitted the radii and
+    raised an unstructured geometry error, which the upload reported as
+    UNEXPECTED_ERROR.
+    """
+
+    import inspect
+    import json
+
+    from almdina_erp.almdina_erp.services import cost_service
+    from almdina_erp.almdina_erp.services.shop_floor_dxf_service import (
+        reject_known_snapshot_error,
+    )
+    from almdina_erp.almdina_erp.services.strict_dxf_import_service import (
+        parse_production_dxf as upload_parser,
+    )
+
+    signature = inspect.signature(upload_parser)
+    assert "settings" in signature.parameters
+    assert "tool_diameters" in signature.parameters
+    upload_source = (
+        Path(__file__).resolve().parents[1]
+        / "almdina_erp"
+        / "services"
+        / "shop_floor_dxf_service.py"
+    ).read_text(encoding="utf-8")
+    assert "strict_dxf_import_service import" in upload_source
+    assert "tool_diameters=manufacturing_tool_diameters(order.name)" in upload_source
+
+    def _plain(value):
+        if isinstance(value, tuple):
+            return [_plain(item) for item in value]
+        if isinstance(value, list):
+            return [_plain(item) for item in value]
+        if isinstance(value, dict):
+            return {key: _plain(item) for key, item in value.items()}
+        return value
+
+    outer = _rect(0, 0, 400, 600)
+    extension = LINER_MM / 2.0
+    radii = {"liner": extension, "back_groove": SAW_MM / 2.0, "recessed_handle_cutout": SAW_MM / 2.0}
+    accepted = sanitize_plan_snapshot(
+        _snapshot(_piece(2, outer, _lead_out(extension), label="2.1")),
+        tool_radii_mm=radii,
+    )
+    accepted["validation"] = {"is_valid": True}
+    plan = SimpleNamespace(
+        kerf_mm=SAW_MM,
+        liner_tool_diameter_mm=LINER_MM,
+        handle_recess_tool_diameter_mm=HANDLE_MM,
+        rear_groove_tool_diameter_mm=REAR_MM,
+        snapshot_json=json.dumps(_plain(accepted)),
+        plan_kind="Order",
+        status="Draft",
+        door_cutting_order="26-00370",
+    )
+    cost_service.on_order_plan_update(plan)
+    stored = json.loads(plan.snapshot_json)
+    assert stored["sheets"][0]["pieces"][0]["label"] == "2.1"
+
+    overflowing = _snapshot(_piece(2, outer, _lead_out(extension, extra=1.0), label="2.1"))
+    plan.snapshot_json = json.dumps(_plain(overflowing))
+    with pytest.raises(DxfGeometrySnapshotError) as rejected:
+        cost_service.on_order_plan_update(plan)
+    assert OVERLAY_OUTSIDE_ALLOWED_BOUNDARY in _codes(rejected.value)
+    assert rejected.value.issues[0].params["tool_diameter_mm"] == pytest.approx(LINER_MM)
+    assert rejected.value.issues[0].params["allowed_extension_mm"] == pytest.approx(extension)
+
+    import frappe
+    from almdina_erp.almdina_erp.services import shop_floor_dxf_service as uploads
+
+    class DistinctValidationError(Exception):
+        pass
+
+    response = {}
+
+    def _throw(message, title=None, exc=None, **_kwargs):
+        response["message"] = message
+        raise DistinctValidationError(message)
+
+    monkeypatch.setattr(uploads.frappe, "throw", _throw)
+    monkeypatch.setattr(uploads.frappe, "_", lambda message: message, raising=False)
+    monkeypatch.setattr(uploads.frappe, "local", SimpleNamespace(response=response), raising=False)
+    monkeypatch.setattr(frappe, "local", SimpleNamespace(response=response), raising=False)
+    with pytest.raises(DistinctValidationError):
+        reject_known_snapshot_error(rejected.value, order_name="26-00370")
+    payload = response["almdina_error"]
+    assert payload["issues"][0]["code"] == OVERLAY_OUTSIDE_ALLOWED_BOUNDARY
+    assert payload["outcome"] == "rejected"
+    assert payload["issues"][0]["code"] != "UNEXPECTED_ERROR"
+
+
+def test_workspace_read_accepts_the_saved_liner_lead_out_for_order_26_00370():
+    """Opening the order reads the stored snapshot. A 4 mm liner lead-out on an
+    8 mm bit must not be rejected by the retired 3 mm margin.
+    """
+
+    import json
+
+    outer = _rect(0, 0, 400, 600)
+    plan = {
+        "kerf_mm": SAW_MM,
+        "liner_tool_diameter_mm": LINER_MM,
+        "handle_recess_tool_diameter_mm": HANDLE_MM,
+        "rear_groove_tool_diameter_mm": REAR_MM,
+    }
+    raw = json.dumps(_plain_snapshot(_piece(2, outer, _lead_out(LINER_MM / 2.0), label="2.1")))
+    loaded = json.loads(sanitize_stored_plan_snapshot_json(raw, plan))
+    assert loaded["sheets"][0]["pieces"][0]["label"] == "2.1"
+
+    historical = {
+        "kerf_mm": SAW_MM,
+        "liner_tool_diameter_mm": SAW_MM,
+        "handle_recess_tool_diameter_mm": SAW_MM,
+        "rear_groove_tool_diameter_mm": SAW_MM,
+    }
+    older = json.dumps(_plain_snapshot(_piece(1, outer, _lead_out(2.9), label="1.1")))
+    opened = json.loads(sanitize_stored_plan_snapshot_json(older, historical))
+    assert opened["sheets"][0]["pieces"][0]["label"] == "1.1"
+    with pytest.raises(DxfGeometrySnapshotError):
+        sanitize_plan_snapshot(json.loads(older), tool_radii_mm={"liner": SAW_MM / 2.0})
+
+
+def _plain_snapshot(piece):
+    def _plain(value):
+        if isinstance(value, tuple):
+            return [_plain(item) for item in value]
+        if isinstance(value, list):
+            return [_plain(item) for item in value]
+        if isinstance(value, dict):
+            return {key: _plain(item) for key, item in value.items()}
+        return value
+
+    return _plain(_snapshot(piece))
 
 
 def test_overlay_error_names_the_affected_door_not_a_storage_location():

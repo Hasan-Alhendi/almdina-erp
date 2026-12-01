@@ -325,6 +325,7 @@ def _canonicalize_piece_overlays(
     *,
     neighbors: Sequence[ExtraOverlayHost] = (),
     tool_radii_mm: Mapping[str, Any] | None = None,
+    retain_historical_overlay_margin: bool = False,
 ) -> tuple[list[dict[str, Any]] | None, tuple[Any, ...]]:
     if "overlays" not in piece:
         return None, ()
@@ -383,7 +384,7 @@ def _canonicalize_piece_overlays(
                 )
             )
             continue
-        for error in centerline_boundary_errors(
+        boundary_errors = centerline_boundary_errors(
             path,
             host,
             neighbors,
@@ -392,7 +393,22 @@ def _canonicalize_piece_overlays(
             closed=closed,
             kind=str(overlay["kind"]),
             layer=str(overlay["layer"]),
+        )
+        # A stored plan may predate the radius rule and still sit inside the
+        # old host margin. Reading it must not reject that snapshot. A new
+        # upload does not set this flag, so the radius rule stays the gate.
+        if retain_historical_overlay_margin and overlay_path_contained_in_polygon(
+            host.polygon,
+            path,
+            tolerance=GEOMETRY_TOLERANCE_MM,
+            closed=closed,
+            host_margin=OVERLAY_HOST_MARGIN_MM,
         ):
+            boundary_errors = tuple(
+                error for error in boundary_errors
+                if error.code != "extra_overlay_outside_boundary"
+            )
+        for error in boundary_errors:
             violations.append(overlay_error_to_issue(error))
     return overlays, tuple(violations)
 
@@ -411,6 +427,7 @@ def canonicalize_snapshot_geometries(
     value: Any,
     *,
     tool_radii_mm: Mapping[str, Any] | None = None,
+    retain_historical_overlay_margin: bool = False,
 ) -> Any:
     """Validate/canonicalize uploaded-DXF piece topology, add-on overlays, and text labels.
 
@@ -467,6 +484,7 @@ def canonicalize_snapshot_geometries(
                         normalized_piece,
                         neighbors=neighbors,
                         tool_radii_mm=tool_radii_mm,
+                        retain_historical_overlay_margin=retain_historical_overlay_margin,
                     )
                     overlay_issues.extend(violations)
                     if overlays is not None:

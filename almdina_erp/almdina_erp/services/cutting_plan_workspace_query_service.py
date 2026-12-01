@@ -8,7 +8,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
-    sanitize_plan_snapshot_json,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.cutting.catalog import (
     machine_type_catalog,
@@ -246,7 +246,7 @@ def _plan_row(plan: Any, snapshot_json: str = "", order: Any | None = None) -> d
             "uploaded_by": plan.get("dxf_uploaded_by"),
             "uploaded_on": plan.get("dxf_uploaded_on"),
         },
-        "snapshot_json": sanitize_plan_snapshot_json(str(snapshot_json or "")),
+        "snapshot_json": sanitize_stored_plan_snapshot_json(str(snapshot_json or ""), plan),
         "modified": plan.get("modified"),
     }
 

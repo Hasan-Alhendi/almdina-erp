@@ -12,7 +12,7 @@ from almdina_erp.almdina_erp.application.cutting.plan_revisions import (
     update_settings,
 )
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
-    sanitize_plan_snapshot_json,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     APPROVED,
@@ -504,8 +504,8 @@ def plan_payload(plan: Any, order: Any | None = None) -> dict[str, Any]:
         "handle_recess_tool_diameter_mm": getattr(plan, "handle_recess_tool_diameter_mm", None),
         "rear_groove_tool_diameter_mm": getattr(plan, "rear_groove_tool_diameter_mm", None),
         "plan_needs_recalculation": int(plan.plan_needs_recalculation or 0),
-        "cutting_plan_json": sanitize_plan_snapshot_json(snapshot_json),
-        "system_plan_json": sanitize_plan_snapshot_json(snapshot_json),
+        "cutting_plan_json": sanitize_stored_plan_snapshot_json(snapshot_json, plan),
+        "system_plan_json": sanitize_stored_plan_snapshot_json(snapshot_json, plan),
     }
     if order is not None:
         payload["total_area_m2"] = getattr(order, "total_area_m2", 0)
