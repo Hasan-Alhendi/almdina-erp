@@ -378,6 +378,28 @@ def _liner_side_label(value: object, piece_type: object) -> str:
     return _LINER_SIDE_AR.get(side, side or "؟")
 
 
+def _present_tool_end_mismatch(issue: DxfValidationIssue, target_text: str) -> PresentedDxfError:
+    """The path does not cover the current tool. The file's old diameter is not inferred."""
+
+    params = issue.params or {}
+    kind = {
+        "liner": _("the liner"),
+        "back_groove": _("the rear groove"),
+        "recessed_handle_cutout": _("the plunge handle"),
+    }.get(str(params.get("overlay_kind") or "liner"), _("the add-on"))
+    diameter = _millimetres(params.get("tool_diameter_mm"))
+    required = _millimetres(params.get("required_end_extension_mm"))
+    measured = _millimetres(params.get("measured_centerline_extension_mm"))
+    problem = _(
+        "The {0} path does not match the current {1} mm tool. "
+        "The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm."
+    ).format(kind, diameter, required, measured)
+    action = _(
+        "Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter."
+    )
+    return PresentedDxfError(problem, target_text, action, issue.code, issue.category)
+
+
 def _present_liner_mismatch(issue: DxfValidationIssue, target_text: str) -> PresentedDxfError:
     params = issue.params or {}
     piece_type = params.get("piece_type")
@@ -413,6 +435,8 @@ def _present_liner_mismatch(issue: DxfValidationIssue, target_text: str) -> Pres
             f"المطلوب {_liner_side_label(params.get('expected'), piece_type)}، "
             f"والمقاس من DXF {_liner_side_label(params.get('measured'), piece_type)}."
         )
+    elif str(params.get("reason_code") or "") in {"end_not_closed", "extension_short"}:
+        return _present_tool_end_mismatch(issue, target_text)
     else:
         problem = (
             f"مسار {name} لا يطابق الجهة المحددة "

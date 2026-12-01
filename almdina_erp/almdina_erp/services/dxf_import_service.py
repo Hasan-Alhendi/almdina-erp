@@ -182,6 +182,7 @@ from almdina_erp.almdina_erp.domain.cutting.extra_overlays import (
     ExtraOverlayHost,
     assign_extra_overlays,
     dedupe_overlay_points,
+    maximum_centerline_extension_mm,
     OVERLAY_HOST_MARGIN_MM,
 )
 from almdina_erp.almdina_erp.domain.cutting.manufacturing_requirements import (
@@ -1903,6 +1904,63 @@ def _special_group_issue(result: Any, assigned: Sequence[Any], pieces: list[dict
     return issue(SPECIAL_ADDON_GROUP_SPLIT, CATEGORY_OVERLAY, target=target, params=params)
 
 
+def _configured_kind_diameter_mm(
+    kind: str,
+    cutter_diameter_mm: float | None,
+    cutter_diameters_mm: dict[str, float | None] | None,
+) -> float | None:
+    """Diameter used for this overlay kind. A supplied map does not borrow kerf."""
+
+    if cutter_diameters_mm is not None:
+        raw = cutter_diameters_mm.get(kind)
+        try:
+            value = float(raw) if raw not in (None, "") else 0.0
+        except (TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) and value > 0 else None
+    try:
+        value = float(cutter_diameter_mm) if cutter_diameter_mm not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _measured_centerline_extension_mm(kind_paths: Sequence[Any], outer: Sequence[Any]) -> float | None:
+    worst = 0.0
+    found = False
+    for path in kind_paths:
+        value = maximum_centerline_extension_mm(
+            path,
+            outer,
+            closed=False,
+            tolerance=GEOMETRY_TOLERANCE_MM,
+        )
+        if math.isfinite(value):
+            found = True
+            worst = max(worst, value)
+    return worst if found else None
+
+
+def _dedupe_issues(items: Sequence[DxfValidationIssue]) -> list[DxfValidationIssue]:
+    seen: set[tuple[Any, ...]] = set()
+    unique: list[DxfValidationIssue] = []
+    for item in items:
+        params = item.params or {}
+        key = (
+            item.code,
+            item.target.source_piece_no,
+            item.target.copy_no,
+            params.get("reason_code"),
+            params.get("overlay_kind"),
+            params.get("property_code"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
+
+
 def _regular_addon_candidates(
     piece: dict[str, Any],
     expected: Sequence[tuple[int, dict[str, Any]]],
@@ -1911,8 +1969,14 @@ def _regular_addon_candidates(
     trim_mm: float,
     cutter_diameter_mm: float | None,
     cutter_diameters_mm: dict[str, float | None] | None = None,
-) -> frozenset[int]:
-    """Constrain the existing group matcher using the existing machining matcher."""
+) -> tuple[frozenset[int], tuple[DxfValidationIssue, ...]]:
+    """Constrain the group matcher and keep a failed machining measurement.
+
+    A same-size row stays eligible when its machining is absent or agrees with
+    the drawing. A row whose drawn path contradicts the current tool is not an
+    identity candidate. That measurement is returned so a later group failure
+    can name the machining problem instead of an unproven piece.
+    """
     sheet = next(sheet for sheet in sheets if sheet["sheet_no"] == piece["_sheet_no"])
     outer = tuple((x * 10.0, y * 10.0) for x, y in piece["_outline_cm"])
     paths: dict[str, list] = {}
@@ -1923,7 +1987,14 @@ def _regular_addon_candidates(
         paths.setdefault(mark.kind, []).append(
             localize_path(tuple((x * 10.0, y * 10.0) for x, y in path), outer)
         )
-    compatible = set()
+    sheet_paths: dict[str, list] = {}
+    for mark in assigned:
+        if mark.host_key != piece["id"]:
+            continue
+        sheet_paths.setdefault(mark.kind, []).append(tuple(mark.path))
+    drawn = overlay_signature(paths.keys())
+    compatible: set[int] = set()
+    failures: list[DxfValidationIssue] = []
     for index, candidate in expected:
         width, height = candidate["width_cm"], candidate["length_cm"]
         direct = dimensions_match_exact(piece["w"], piece["h"], width, height)
@@ -1963,7 +2034,36 @@ def _regular_addon_candidates(
         )
         if result.reason != "invalid":
             compatible.add(index)
-    return frozenset(compatible)
+            continue
+        if result.failure is None or not drawn:
+            continue
+        if overlay_signature(candidate.get("selected_codes") or ()) != drawn:
+            continue
+        kind = str(result.failed_kind or "liner")
+        found = _liner_issue(
+            result.failure,
+            source_piece_no=int(candidate["source_piece_no"]),
+            copy_no=int(candidate["copy_no"]),
+            piece_type="Regular",
+            overlay_kind=kind,
+        )
+        if found is None:
+            continue
+        params = dict(found.params)
+        params["overlay_kind"] = kind
+        diameter = _configured_kind_diameter_mm(kind, cutter_diameter_mm, cutter_diameters_mm)
+        if diameter is not None:
+            params["tool_diameter_mm"] = diameter
+        if str(result.failure.reason_code or "") in {"end_not_closed", "extension_short"} and diameter is not None:
+            params["required_end_extension_mm"] = diameter / 2.0
+            measured = _measured_centerline_extension_mm(
+                sheet_paths.get(kind) or (),
+                tuple(piece.get("_outline_mm") or ()),
+            )
+            if measured is not None:
+                params["measured_centerline_extension_mm"] = measured
+        failures.append(replace(found, params=params))
+    return frozenset(compatible), tuple(failures)
 
 
 def _reconcile_addon_groups(
@@ -2022,27 +2122,38 @@ def _reconcile_addon_groups(
     found: dict[int, set[str]] = {}
     for item in assigned:
         found.setdefault(int(item.host_key), set()).add(item.kind)
-    contours = tuple(
-        SpecialContourRecord(
-            key=int(piece["id"]),
-            width_cm=_num(piece.get("w")),
-            height_cm=_num(piece.get("h")),
-            signature=overlay_signature(found.get(int(piece["id"]), ())),
-            current_expected_index=(
-                int(piece["_expected_piece_index"])
-                if piece_type == "Special" and piece.get("_expected_piece_index") is not None
-                else None
-            ),
-            compatible_expected_indexes=(
-                _regular_addon_candidates(
-                    piece, group_expected, assigned, sheets, trim_mm, cutter_diameter_mm,
-                    cutter_diameters_mm,
-                )
-                if piece_type == "Regular" else None
-            ),
+    machining_failures: list[DxfValidationIssue] = []
+    contour_rows: list[SpecialContourRecord] = []
+    for piece in group_pieces:
+        compatible: frozenset[int] | None = None
+        if piece_type == "Regular":
+            compatible, failures = _regular_addon_candidates(
+                piece, group_expected, assigned, sheets, trim_mm, cutter_diameter_mm,
+                cutter_diameters_mm,
+            )
+            drawn = overlay_signature(found.get(int(piece["id"]), ()))
+            same_signature_ok = any(
+                overlay_signature(candidate.get("selected_codes") or ()) == drawn
+                for index, candidate in group_expected
+                if index in compatible
+            )
+            if failures and drawn and not same_signature_ok:
+                machining_failures.extend(failures)
+        contour_rows.append(
+            SpecialContourRecord(
+                key=int(piece["id"]),
+                width_cm=_num(piece.get("w")),
+                height_cm=_num(piece.get("h")),
+                signature=overlay_signature(found.get(int(piece["id"]), ())),
+                current_expected_index=(
+                    int(piece["_expected_piece_index"])
+                    if piece_type == "Special" and piece.get("_expected_piece_index") is not None
+                    else None
+                ),
+                compatible_expected_indexes=compatible,
+            )
         )
-        for piece in group_pieces
-    )
+    contours = tuple(contour_rows)
     expected_records = tuple(
         SpecialExpectedRecord(
             index=index,
@@ -2063,6 +2174,15 @@ def _reconcile_addon_groups(
     )
     if not result.ok:
         if piece_type == "Regular":
+            # Report machining only when the overlay signatures still identify
+            # the rows. An extra or missing mark stays an identity failure.
+            # An unproven identity also attaches edge-band deduction guidance.
+            if machining_failures and match_special_addon_group(
+                tuple(replace(contour, compatible_expected_indexes=None) for contour in contours),
+                expected_records,
+                tolerance_cm=DIMENSION_TOLERANCE_MM / 10.0,
+            ).ok:
+                raise DxfImportError(issues=_dedupe_issues(machining_failures))
             raise DxfImportError(issues=[issue(
                 PIECE_IDENTITY_MISSING, CATEGORY_IDENTITY,
                 target=DxfIssueTarget(kind="order"),

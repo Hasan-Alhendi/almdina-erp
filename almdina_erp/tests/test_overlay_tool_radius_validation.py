@@ -807,7 +807,8 @@ def test_overlay_error_names_the_affected_door_not_a_storage_location():
     source = Path(__file__).resolve().parents[1] / "public" / "js" / "almdina_ui.js"
     script = source.read_text(encoding="utf-8")
     assert 't("Location")' not in script
-    assert 't("Affected door")' in script
+    assert 't("Affected piece")' in script
+    assert 't("Problem location")' in script
     catalog = (Path(__file__).resolve().parents[1] / "translations" / "ar.csv").read_text(encoding="utf-8")
-    assert "Affected door,الدرفة المعنية" in catalog
-    assert "Affected item,العنصر المعني" in catalog
+    assert "Affected piece,القطعة المعنية" in catalog
+    assert "Problem location,موضع المشكلة" in catalog

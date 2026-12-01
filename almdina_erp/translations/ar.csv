@@ -4565,4 +4565,12 @@ Set the tool diameter in the add-on settings before uploading the cutting plan.,
 "The {0} geometry cannot be manufactured.",هندسة {0} غير صالحة للتصنيع.
 Affected door,الدرفة المعنية
 Affected item,العنصر المعني
+the liner,اللاينر
+the rear groove,فرزة الظهر
+the plunge handle,مسكة الغطس
+the add-on,الإضافة
+Affected piece,القطعة المعنية
+Problem location,موضع المشكلة
+"The {0} path does not match the current {1} mm tool. The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm.","مسار {0} لا يطابق الريشة الحالية بقطر {1} مم. مركز الريشة لهذا القطر يمتد {2} مم خارج طرف القطعة، والمسار المرسوم يمتد {3} مم."
+"Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter.","أعد تصدير DXF بقطر الريشة الحالي، أو اضبط قطر الريشة الذي أُنتج به هذا الرسم. الملف لا يسجّل ذلك القطر."
 "Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
