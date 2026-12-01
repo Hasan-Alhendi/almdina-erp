@@ -328,6 +328,25 @@
     box-shadow: var(--alm-shadow-card);
 }
 
+/*
+ * Activity/Timeline host width (Order tab vs Cutting Plan tab).
+ *
+ * Frappe: body:not(.full-width) .form-footer { max-width: var(--page-max-width);
+ * margin: auto } → 900px centered. Cutting Plan sets --page-max-width: none on
+ * .dco-operator-form, so the same footer expands there. Escape the 900px host on
+ * all DCO tabs so Activity matches the plan track, without widening Order fields
+ * (.section-body stays at page-max-width). Comment box shares this footer host.
+ */
+body:not(.full-width) .dco-operator-form .form-footer,
+.dco-operator-form .form-footer {
+    max-width: none;
+    width: 100%;
+    margin-inline: 0;
+    box-sizing: border-box;
+    /* Same inline inset as plan form-page (padding-inline: 16px) on both tabs. */
+    padding-inline: 16px;
+}
+
 .dco-operator-form .form-footer .after-save {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

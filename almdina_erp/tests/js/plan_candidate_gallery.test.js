@@ -25,7 +25,7 @@ assert.match(galleryCss, /\.dco-candidate-gallery__header/);
 assert.match(galleryCss, /\.dco-candidate-card__badge\.is-recommended/);
 assert.match(galleryCss, /\.dco-candidate-card__badge\.is-alternative/);
 assert.match(galleryCss, /\.dco-candidate-card__metrics/);
-assert.match(assets, /door_cutting_order_plan_workspace_layout\.css\?v=14/);
+assert.match(assets, /door_cutting_order_plan_workspace_layout\.css\?v=15/);
 assert.ok(catalog.includes('Collapse gallery,طي المعرض'));
 assert.ok(catalog.includes('Expand gallery,توسيع المعرض'));
 assert.ok(catalog.includes('Boards: {0},الألواح: {0}'));

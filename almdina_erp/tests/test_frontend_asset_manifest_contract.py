@@ -27,11 +27,13 @@ def test_global_asset_order_is_frozen_during_manifest_extraction():
     css = manifest["app_include_css"]
     js = manifest["app_include_js"]
     responsive = "/assets/almdina_erp/css/door_cutting_order_responsive.css"
-    presentation = "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=4"
+    presentation = "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"
+    version_timeline = "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=3"
     sidebar = "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css"
     assert css.count(presentation) == 1
+    assert css.count(version_timeline) == 1
     assert css.count(sidebar) == 1
-    assert css.index(responsive) < css.index(presentation) < css.index(sidebar)
+    assert css.index(responsive) < css.index(presentation) < css.index(version_timeline) < css.index(sidebar)
     assert len(js) == len(set(js)), "global app scripts must not be loaded twice"
 
 

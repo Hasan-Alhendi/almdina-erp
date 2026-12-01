@@ -3,8 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 import frappe
+from frappe.core.doctype.version.version import Version
 from frappe.utils import cint
 
+from almdina_erp.almdina_erp.application.cutting.plan_lifecycle_activity import (
+    build_auto_invalidate_version_data,
+)
 from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     decide_approved_plan_freshness,
     decide_draft_plan_freshness,
@@ -88,12 +92,38 @@ def _expected_fingerprint(order: Any, plan: Any) -> str | None:
     return decision.expected_fingerprint
 
 
+def _insert_auto_invalidate_plan_version(plan_name: str, *, before: str, after: str) -> str:
+    """Record Approved→Cancelled for automatic invalidation (set_value has no Version).
+
+    Runs in the caller's transaction. Failure raises and prevents treating the
+    invalidation as successful. Does not call ``db.commit``.
+    """
+
+    if str(before or "") == str(after or ""):
+        return ""
+
+    data = build_auto_invalidate_version_data(old_status=before, new_status=after)
+    Version.set_impersonator(data)
+    version = frappe.new_doc("Version")
+    version.ref_doctype = "Cutting Plan"
+    version.docname = plan_name
+    version.data = frappe.as_json(data, indent=None, separators=(",", ":"))
+    # Audit insert only — same narrow pattern as edge-override Version writes.
+    version.insert(ignore_permissions=True)
+    return str(version.name)
+
+
 def _cancel_stale_approved_plan(order: Any) -> str | None:
     """Clear a stale production approval on the in-memory order.
 
     The caller must persist Door Cutting Order itself. This function never
     ``set_value``s the parent document, so a normal form save cannot race its
     own ``modified`` timestamp.
+
+    Status mutation still uses ``db.set_value(..., update_modified=False)`` so
+    the plan tip is not rewritten as a full Document.save. A narrow Version is
+    inserted in the same transaction so Activity can distinguish automatic
+    invalidation from manual approval cancellation.
     """
 
     approved_name = str(getattr(order, "approved_plan", None) or "").strip()
@@ -122,7 +152,7 @@ def _cancel_stale_approved_plan(order: Any) -> str | None:
     if not decision.should_invalidate:
         return None
 
-    _, after = cancel_approval_transition(getattr(plan, "status", None))
+    before, after = cancel_approval_transition(getattr(plan, "status", None))
     frappe.db.set_value(
         "Cutting Plan",
         plan.name,
@@ -130,6 +160,8 @@ def _cancel_stale_approved_plan(order: Any) -> str | None:
         after,
         update_modified=False,
     )
+    # Audit must succeed with the status write; otherwise the transaction fails.
+    _insert_auto_invalidate_plan_version(plan.name, before=before, after=after)
     _mark_plan_needs_recalculation(plan.name)
     order.approved_plan = None
     _sync_drawing_dxf_status(order)

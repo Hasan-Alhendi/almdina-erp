@@ -1,0 +1,344 @@
+/*
+ * Door Cutting Order — scoped Version activity cards (Phase 2.1 / 2.2).
+ * Does not restyle Frappe timeline chrome outside adapter-owned nodes.
+ */
+
+.dco-version-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    line-height: 1.35;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.dco-version-activity--card {
+    background: var(--alm-surface-muted, #f4f6f8);
+    border: 1px solid var(--alm-card-border, #e4e8ee);
+    border-radius: 12px;
+    padding: 10px 12px;
+    box-shadow: none;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.dco-version-activity__heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    font-weight: 700;
+    color: var(--alm-text-strong, #101828);
+}
+
+.dco-version-activity__icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    width: 1rem;
+    height: 1rem;
+    margin-block-start: 0.15rem;
+    color: var(--alm-text-muted, #475467);
+    line-height: 0;
+}
+
+.dco-version-activity__icon svg {
+    width: 1rem;
+    height: 1rem;
+}
+
+.dco-version-activity__title {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.dco-version-activity__heading a,
+.dco-version-activity__title a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.dco-version-activity__heading a:hover,
+.dco-version-activity__heading a:focus,
+.dco-version-activity__title a:hover,
+.dco-version-activity__title a:focus {
+    text-decoration: underline;
+}
+
+.dco-version-activity__details {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+}
+
+.dco-version-activity__row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+}
+
+.dco-version-activity__label {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--alm-text-muted, #475467);
+}
+
+.dco-version-activity__value,
+.dco-version-activity__related {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--alm-text-strong, #101828);
+}
+
+.dco-version-activity__related {
+    font-weight: 600;
+    color: var(--alm-text-muted, #475467);
+}
+
+.dco-version-activity__num {
+    display: inline-block;
+    font-variant-numeric: tabular-nums;
+    unicode-bidi: isolate;
+}
+
+.dco-version-activity__piece {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+}
+
+.dco-version-activity__subtitle {
+    margin: 0;
+    font-weight: 600;
+}
+
+.dco-version-activity__footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 6px 0 0;
+    border-top: 1px solid var(--alm-card-border, #e4e8ee);
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--alm-text-muted, #475467);
+    line-height: 1.2;
+}
+
+.dco-version-activity__footer-icon {
+    display: inline-flex;
+    width: 0.875rem;
+    height: 0.875rem;
+    line-height: 0;
+    color: inherit;
+}
+
+.dco-version-activity__footer-icon svg {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.dco-version-activity__footer .frappe-timestamp,
+.dco-version-activity__footer-time {
+    white-space: nowrap;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+}
+
+/*
+ * Frappe shell: transparent padding so the adapter card owns chrome.
+ * Expand width to match timeline-actions / New Email left edge:
+ * actions item uses margin-left:0; regular items use --timeline-item-left-margin.
+ * Cancel that extra inset on adapter content only (tokens, not screen px).
+ */
+.new-timeline .timeline-item .timeline-content:has(> .dco-version-activity--card) {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin-left: calc(var(--margin-md) - var(--timeline-item-left-margin));
+    max-width: none;
+    width: auto;
+    box-sizing: border-box;
+}
+
+body:not(.full-width) .new-timeline .timeline-item .timeline-content:has(> .dco-version-activity--card) {
+    max-width: none;
+}
+
+.new-timeline .timeline-item .dco-version-activity--card {
+    margin-block: 2px;
+}
+
+@media (max-width: 720px) {
+    .dco-version-activity--card {
+        padding: 8px 10px;
+        border-radius: 10px;
+    }
+
+    .dco-version-activity__heading {
+        gap: 6px;
+    }
+
+    .new-timeline .timeline-item .timeline-content:has(> .dco-version-activity--card) {
+        margin-left: calc(var(--margin-md) - var(--timeline-item-left-margin));
+    }
+}
+
+/* Phase 4.1 — activity category filters + load more (presentation only). */
+.dco-activity-filter {
+    margin: 0 0 8px;
+    padding: 0;
+}
+
+.dco-activity-filter__scroll {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 2px 6px;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+
+.dco-activity-filter__chip {
+    flex: 0 0 auto;
+    appearance: none;
+    border: 1px solid var(--alm-card-border, var(--border-color, #e4e8ee));
+    background: var(--alm-surface, var(--fg-color, #fff));
+    color: var(--alm-text-muted, var(--text-muted, #475467));
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.dco-activity-filter__chip:hover,
+.dco-activity-filter__chip:focus-visible {
+    color: var(--alm-text-strong, var(--text-color, #101828));
+    border-color: var(--alm-card-border, var(--border-color, #cfd6dd));
+    outline: none;
+}
+
+.dco-activity-filter__chip.is-active {
+    background: var(--alm-brand, var(--primary, #2490ef));
+    border-color: var(--alm-brand, var(--primary, #2490ef));
+    color: var(--alm-on-brand, #fff);
+}
+
+.dco-activity-coverage {
+    margin: 0 0 8px;
+    padding: 0 2px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--alm-text-muted, var(--text-muted, #475467));
+}
+
+.dco-activity-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 28px 12px;
+    text-align: center;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--alm-text-muted, var(--text-muted, #667085));
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+[data-theme="dark"] .dco-activity-empty,
+.frappe-dark .dco-activity-empty {
+    color: var(--text-muted, #98a2b3);
+}
+
+.dco-activity-load-more {
+    display: flex;
+    justify-content: center;
+    margin: 8px 0 4px;
+    padding: 0;
+}
+
+.dco-activity-load-more__btn[disabled] {
+    opacity: 0.7;
+    cursor: wait;
+}
+
+[data-theme="dark"] .dco-activity-filter__chip,
+.frappe-dark .dco-activity-filter__chip {
+    background: var(--control-bg, #1f272e);
+    border-color: var(--border-color, #3a4450);
+    color: var(--text-muted, #98a2b3);
+}
+
+[data-theme="dark"] .dco-activity-filter__chip.is-active,
+.frappe-dark .dco-activity-filter__chip.is-active {
+    background: var(--primary, #2490ef);
+    border-color: var(--primary, #2490ef);
+    color: #fff;
+}
+
+/* Phase 4.2 — long detail collapse (presentation only). */
+.dco-version-activity__extra[hidden] {
+    display: none !important;
+}
+
+.dco-version-activity__toggle {
+    appearance: none;
+    align-self: flex-start;
+    margin: 4px 0 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--alm-brand, var(--primary, #2490ef));
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.dco-version-activity__toggle:hover,
+.dco-version-activity__toggle:focus-visible {
+    color: var(--alm-text-strong, var(--text-color, #101828));
+    outline: none;
+}
+
+[data-theme="dark"] .dco-version-activity--card,
+.frappe-dark .dco-version-activity--card {
+    background: var(--control-bg, #1f272e);
+    border-color: var(--border-color, #3a4450);
+}
+
+[data-theme="dark"] .dco-version-activity__heading,
+.frappe-dark .dco-version-activity__heading {
+    color: var(--text-color, #f2f4f7);
+}
+
+[data-theme="dark"] .dco-version-activity__footer,
+.frappe-dark .dco-version-activity__footer {
+    border-top-color: var(--border-color, #3a4450);
+    color: var(--text-muted, #98a2b3);
+}
