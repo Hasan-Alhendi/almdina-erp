@@ -20,6 +20,7 @@ from almdina_erp.almdina_erp.domain.security.authorization import Capability
 from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
     document_has_capability,
 )
+from almdina_erp.almdina_erp.services.user_display_name_service import attach_user_labels
 
 
 _DEFAULT_LIMIT = 50
@@ -179,14 +180,17 @@ def build_order_operations_activity(
     events = events[:page_limit]
     next_before = events[-1]["creation"] if events and has_more else None
     next_before_event_id = events[-1]["event_id"] if events and has_more else None
-    return {
-        "order_name": order.name,
-        "events": events,
-        "has_more": bool(has_more),
-        "next_before": next_before,
-        "next_before_event_id": next_before_event_id,
-        "limit": page_limit,
-    }
+    return attach_user_labels(
+        {
+            "order_name": order.name,
+            "events": events,
+            "has_more": bool(has_more),
+            "next_before": next_before,
+            "next_before_event_id": next_before_event_id,
+            "limit": page_limit,
+        },
+        events,
+    )
 
 
 @frappe.whitelist()

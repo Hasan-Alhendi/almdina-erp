@@ -188,10 +188,14 @@ class FrappeShopFloorCommandRepository(ShopFloorCommandPort):
         # only when status actually moved to Delivered (same transaction).
         if previous != "Delivered":
             order = frappe.get_doc("Door Cutting Order", order_name)
+            from almdina_erp.almdina_erp.services.user_display_name_service import (
+                actor_display_name,
+            )
+
             order.add_comment(
                 "Comment",
                 text=frappe._("Order marked as delivered by {0} on {1}.").format(
-                    frappe.session.user,
+                    actor_display_name(),
                     frappe.utils.now_datetime(),
                 ),
             )

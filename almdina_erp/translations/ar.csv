@@ -707,6 +707,9 @@ No records for this category.,لا توجد سجلات لهذا التصنيف.
 No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج.
 Show {0} more details,عرض {0} تفاصيل إضافية
 Show less details,عرض تفاصيل أقل
+Unknown user,مستخدم غير معروف
+System,النظام
+Version author,مؤلف الإصدار
 Comments and messages use Frappe's own timeline loading, including Load More Communications.,تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».
 Order was sent to production,تم إرسال الطلب إلى الإنتاج
 Production route,مسار الإنتاج
