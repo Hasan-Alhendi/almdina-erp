@@ -54,6 +54,8 @@
 
         const style = window.getComputedStyle(head);
         const rect = head.getBoundingClientRect();
+        // The phone header is shorter, but this offset stays measured from the
+        // live head. Tab pinning does not use a second hardcoded height.
         const anchored = style.position === "fixed" || style.position === "sticky";
         if (anchored && rect.bottom > 0 && rect.top <= 1) {
             return Math.max(0, Math.round(rect.bottom));

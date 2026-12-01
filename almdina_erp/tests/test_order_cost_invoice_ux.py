@@ -73,8 +73,8 @@ def test_primary_tab_bar_is_fixed_on_scroll_and_labels_are_arabic():
         ROOT / "public" / "js" / "door_cutting_order" / "core" / "door_cutting_order_toolbar_stability_ux.js"
     )
     assert ".standard-items-section" in css
-    assert "grid-template-columns: repeat(6, minmax(0, 1fr))" in css
-    assert '[data-dco-mobile-slot="primary-left"]' in css
+    assert "flex-direction: column" in css
+    assert '[data-dco-mobile-slot="primary"]' in css
     assert '[data-dco-mobile-slot="utility-notes"]' in css
     assert "search-bar[data-dco-mobile-slot=\"utility-search\"]" in css
     # The responsive shell owns this native-control token after the CSS split.

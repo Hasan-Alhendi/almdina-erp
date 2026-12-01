@@ -383,82 +383,91 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
 @media (max-width: 720px) {
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-head-content {
+        display: flex !important;
+        flex-direction: column !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
         gap: 6px !important;
         padding: 8px 10px !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section {
-        flex: 1 1 100% !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-title {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
         width: 100% !important;
         min-width: 0 !important;
-        max-width: 100% !important;
-        display: grid !important;
-        grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-        gap: 6px !important;
-        align-items: stretch !important;
+        flex: 0 0 auto !important;
     }
 
+    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section,
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions {
-        display: contents !important;
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
+        gap: 8px !important;
         width: 100% !important;
+        min-width: 0 !important;
         max-width: 100% !important;
         margin: 0 !important;
         margin-inline-start: 0 !important;
         max-height: none !important;
         overflow: visible !important;
-        flex-wrap: unset !important;
     }
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-mobile-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .standard-actions,
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions .custom-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions .custom-mobile-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions .standard-actions {
         display: contents !important;
-        flex-wrap: unset !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="primary-left"] {
-        grid-column: 1 / 4 !important;
-        grid-row: 1 !important;
-        order: 1 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-title .ellipsis,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .title-area .ellipsis {
+        white-space: nowrap !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="primary-right"] {
-        grid-column: 4 / 7 !important;
-        grid-row: 1 !important;
-        order: 2 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-icon-group.dco-mobile-nav-suppressed,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .page-icon-group {
+        display: none !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-search"] {
-        grid-column: 1 / 3 !important;
-        grid-row: 2 !important;
-        order: 10 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="primary"],
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="companion"],
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="utility-cancel"] {
+        flex: 0 0 36px !important;
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        height: 36px !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-notes"] {
-        grid-column: 3 / 5 !important;
-        grid-row: 2 !important;
-        order: 11 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions.dco-mobile-actions-empty {
+        display: none !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-menu"] {
-        grid-column: 5 / 7 !important;
-        grid-row: 2 !important;
-        order: 12 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head [data-dco-mobile-slot="overflow"] {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        overflow: hidden !important;
+        clip-path: inset(50%) !important;
+        pointer-events: none !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="secondary"] {
-        grid-column: var(--dco-mobile-grid-col, 1 / 4) !important;
-        grid-row: var(--dco-mobile-grid-row, 3) !important;
-        order: 100 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools {
+        display: flex !important;
+        flex: 0 0 auto !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 4px !important;
     }
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .search-bar {
-        width: 100% !important;
+        width: auto !important;
         min-width: 0 !important;
         margin: 0 !important;
         padding: 0 !important;
@@ -466,8 +475,13 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .search-bar[data-dco-mobile-slot="utility-search"] {
         display: flex !important;
-        align-items: stretch !important;
-        min-height: 38px !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        height: 36px !important;
+        min-height: 36px !important;
         box-sizing: border-box !important;
         overflow: hidden !important;
         background: var(--alm-surface-muted, #f4f6f8) !important;
@@ -500,28 +514,53 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
         stroke: var(--icon-stroke, var(--text-muted, #6b7280)) !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section> :where(.btn, .btn-group, .dropdown),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-actions> :where(.btn, .btn-group, .dropdown),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-mobile-actions> :where(.btn, .btn-group, .dropdown),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .standard-actions> :where(.btn, .btn-group, .dropdown) {
-        width: 100% !important;
-        min-width: 0 !important;
-        max-width: 100% !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-title .page-back-button,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools :where(.btn, button),
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .menu-btn-group,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .primary-action-group,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="primary"] :where(.btn, button),
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="companion"] :where(.btn, button) {
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        min-height: 36px !important;
+        height: 36px !important;
         margin: 0 !important;
-    }
-
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section :where(.btn, button) {
-        width: 100% !important;
-        min-height: 38px !important;
-        padding: 6px 8px !important;
-        font-size: 12.5px !important;
-        line-height: 1.2 !important;
+        padding: 0 !important;
+        border-radius: 8px !important;
         justify-content: center !important;
+        align-items: center !important;
+        box-sizing: border-box !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-search"] :where(.btn, button),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-menu"] :where(.btn, button) {
-        padding-inline: 6px !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action {
+        font-size: 0 !important;
+        line-height: 0 !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action .dco-page-action-icon,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action .dco-mobile-fallback-icon,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action svg {
+        display: inline-flex !important;
+        width: 16px !important;
+        height: 16px !important;
+        font-size: 16px !important;
+        line-height: 1 !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action .dco-page-action-label,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="utility-notes"] .dco-page-action-label {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        overflow: hidden !important;
+        clip-path: inset(50%) !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .btn-danger {
+        background: var(--btn-danger-bg, var(--red-500, #e24c4c)) !important;
+        border-color: transparent !important;
+        color: var(--btn-danger-color, #fff) !important;
     }
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group>.btn {

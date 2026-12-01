@@ -238,9 +238,9 @@ def test_order_header_tabs_dialogs_and_list_are_viewport_safe():
 
     assert ".page-head.dco-responsive-head .page-actions" in css
     assert ".page-head.dco-responsive-head .standard-items-section" in css
-    assert 'data-dco-mobile-slot="primary-left"' in css
+    assert 'data-dco-mobile-slot="primary"' in css
     assert 'data-dco-mobile-slot="utility-menu"' in css
-    assert "grid-template-columns: repeat(6, minmax(0, 1fr))" in css
+    assert "data-dco-mobile-header" in toolbar
     assert "function applyMobileActionSlots" in toolbar
     assert "function reconcileSearchPlacement" in toolbar
     assert "utility-notes" in toolbar
