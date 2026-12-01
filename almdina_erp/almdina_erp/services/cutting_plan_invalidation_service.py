@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Any
 
 import frappe
-from frappe.core.doctype.version.version import Version
 from frappe.utils import cint
 
 from almdina_erp.almdina_erp.application.cutting.plan_lifecycle_activity import (
@@ -20,6 +19,9 @@ from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     DRAFT,
     UPLOADED_DXF,
     cancel_approval_transition,
+)
+from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_activity_repository import (
+    insert_auto_invalidation_version,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     manufacturing_plan_settings,
@@ -103,14 +105,7 @@ def _insert_auto_invalidate_plan_version(plan_name: str, *, before: str, after: 
         return ""
 
     data = build_auto_invalidate_version_data(old_status=before, new_status=after)
-    Version.set_impersonator(data)
-    version = frappe.new_doc("Version")
-    version.ref_doctype = "Cutting Plan"
-    version.docname = plan_name
-    version.data = frappe.as_json(data, indent=None, separators=(",", ":"))
-    # Audit insert only — same narrow pattern as edge-override Version writes.
-    version.insert(ignore_permissions=True)
-    return str(version.name)
+    return insert_auto_invalidation_version(plan_name, data)
 
 
 def _cancel_stale_approved_plan(order: Any) -> str | None:

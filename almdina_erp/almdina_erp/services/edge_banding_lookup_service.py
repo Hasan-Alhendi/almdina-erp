@@ -4,7 +4,6 @@ from typing import Any
 
 import frappe
 from frappe import _
-from frappe.core.doctype.version.version import Version
 from frappe.utils import cint, cstr
 
 from almdina_erp.almdina_erp.domain.security.authorization import Capability
@@ -144,6 +143,8 @@ def _insert_edge_override_version(
             ]
         ],
     }
+    from frappe.core.doctype.version.version import Version
+
     Version.set_impersonator(data)
     version = frappe.get_doc(
         {
