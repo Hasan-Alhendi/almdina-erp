@@ -198,6 +198,9 @@ doctype_js = {
         "public/js/door_cutting_order/core/order_lifecycle.js",
         "public/js/input_stability.js",
         "public/js/door_cutting_order/responsive/door_cutting_order_mobile_cards_ux.js",
+        # Phone read-only piece table. It derives a view from the saved rows and
+        # does not own inputs, save, or desktop/tablet layout.
+        "public/js/door_cutting_order/responsive/door_cutting_order_mobile_smart_table.js",
         # The page coordinator reads feature APIs dynamically. On Plan/Cost first
         # activation the workspace-updated event re-renders it after lazy assets load.
         "public/js/door_cutting_order/core/door_cutting_order_page_edit_action_ux.js",

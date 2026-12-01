@@ -525,6 +525,31 @@
                         padding-inline: 0 !important;
                     }
                 }
+                .${ROOT_CLASS} .dco-measurements-card.form-section.dco-measurements-mobile-smart {
+                    --dco-mobile-smart-outer-inset: 8px;
+                    --dco-mobile-smart-card-inset: 8px;
+                    box-sizing: border-box !important;
+                    width: auto !important;
+                    min-width: 0 !important;
+                    max-width: none !important;
+                    margin-inline: calc(var(--dco-mobile-smart-outer-inset) - var(--dco-tab-content-gutter, 12px)) !important;
+                    padding-inline: var(--dco-mobile-smart-card-inset) !important;
+                    border-radius: var(--alm-radius-card, 16px) !important;
+                }
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart > .section-body,
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart .form-column,
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"],
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"] .frappe-control,
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"] .control-input-wrapper,
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart .dco-mobile-smart-host,
+                .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-smart .dco-mobile-smart-grid {
+                    box-sizing: border-box !important;
+                    width: 100% !important;
+                    min-width: 0 !important;
+                    max-width: 100% !important;
+                    margin-inline: 0 !important;
+                    padding-inline: 0 !important;
+                }
             </style>
         `);
     }

@@ -850,7 +850,8 @@
     font-size: 11px !important;
 }
 
-/* Phone read-only browsing: keep a print-like table with horizontal scroll. */
+/* Phone edit mode and touch tablets: print-like table with horizontal scroll.
+   Phone reading uses .dco-mobile-piece-smart-table instead. */
 .dco-mobile-piece-read-table {
     --dco-mobile-table-sticky-shadow: -6px 0 10px rgba(15, 23, 42, .08);
     box-sizing: border-box;
@@ -1655,4 +1656,447 @@
         animation-duration: .01ms !important;
         animation-iteration-count: 1 !important;
     }
+}
+
+/* Phone reading table. The class is applied only for a phone in read mode.
+   The shared card inset stays on the other order cards. This section uses its
+   own 8px inset and only borrows the excess page gutter. */
+.dco-order-tab-layout .dco-measurements-card.form-section.dco-measurements-mobile-smart,
+.dco-operator-form .dco-measurements-card.dco-ui-card.dco-measurements-mobile-smart {
+    --dco-mobile-smart-outer-inset: 8px;
+    --dco-mobile-smart-card-inset: 8px;
+    box-sizing: border-box !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin-inline: calc(var(--dco-mobile-smart-outer-inset) - var(--dco-tab-content-gutter, 12px)) !important;
+    padding-inline: var(--dco-mobile-smart-card-inset) !important;
+    border-radius: var(--alm-radius-card, 16px) !important;
+}
+
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart > .section-body,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart .form-column,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"],
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"] .form-group,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"] .frappe-control,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart [data-fieldname="pieces_fast_entry"] .control-input-wrapper,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart .dco-mobile-smart-host,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart .dco-mobile-piece-smart-table,
+.dco-order-tab-layout .dco-measurements-card.dco-measurements-mobile-smart .dco-mobile-smart-grid {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin-inline: 0 !important;
+    padding-inline: 0 !important;
+}
+
+.dco-mobile-piece-smart-table {
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+}
+
+.dco-mobile-piece-smart-table .dco-fast-entry-shell {
+    position: relative !important;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+}
+
+.dco-mobile-piece-smart-table .dco-fast-help > :not(.dco-measurement-title),
+.dco-mobile-piece-smart-table .dco-fast-readonly-note,
+.dco-mobile-piece-smart-table .dco-bulk-footer {
+    display: none !important;
+}
+
+.dco-mobile-piece-smart-table .dco-fast-entry-scroll.dco-mobile-smart-source-suppressed {
+    position: absolute !important;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 1px !important;
+    height: 1px !important;
+    min-width: 0 !important;
+    max-width: 1px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    clip-path: inset(50%);
+    white-space: nowrap !important;
+    pointer-events: none !important;
+}
+
+.dco-mobile-smart-host {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+.dco-mobile-smart-grid {
+    width: 100%;
+    max-width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    background: var(--alm-card, var(--card-bg, #fff));
+    color: var(--text-color, #172033);
+}
+
+.dco-mobile-smart-grid :where(th, td) {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--border-color, #e6ebf0);
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.dco-mobile-smart-grid thead th {
+    padding-block: 7px;
+    background: color-mix(in srgb, var(--alm-primary, #172033) 6%, var(--alm-card, #fff));
+    color: var(--text-muted, #526072);
+    font-size: 0.75rem;
+    font-weight: 750;
+    line-height: 1.25;
+    text-align: center;
+}
+
+.dco-mobile-smart-col-no { width: 2.7rem; }
+.dco-mobile-smart-col-type { width: 26%; }
+.dco-mobile-smart-col-width,
+.dco-mobile-smart-col-length { width: 24%; }
+.dco-mobile-smart-col-qty { width: 2.8rem; }
+
+.dco-mobile-smart-summary {
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.dco-mobile-smart-index-cell,
+.dco-mobile-smart-qty {
+    text-align: center;
+}
+
+.dco-mobile-smart-type {
+    text-align: start;
+    font-size: 0.82rem;
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.dco-mobile-smart-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.dco-mobile-smart-toggle:focus-visible {
+    outline: 2px solid var(--alm-primary, #2563eb);
+    outline-offset: 2px;
+}
+
+.dco-mobile-smart-chevron {
+    display: inline-block;
+    width: 0.42rem;
+    height: 0.42rem;
+    margin-inline-start: 1px;
+    border-inline-end: 2px solid currentColor;
+    border-block-end: 2px solid currentColor;
+    transform: rotate(45deg) translateY(-1px);
+}
+
+.dco-mobile-smart-summary.is-open .dco-mobile-smart-chevron {
+    transform: rotate(225deg) translateY(-1px);
+}
+
+.dco-mobile-smart-summary.is-open > :where(th, td) {
+    background: color-mix(in srgb, var(--alm-primary, #172033) 8%, var(--alm-card, #fff));
+}
+
+.dco-mobile-smart-dimension {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    unicode-bidi: isolate;
+}
+
+.dco-mobile-smart-value {
+    display: block;
+    max-width: 100%;
+    font-size: 1.05rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.dco-mobile-smart-edit {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    cursor: text;
+}
+
+.dco-mobile-smart-editor {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 1px 2px;
+    border: 1px solid var(--alm-primary, #172033);
+    border-radius: 6px;
+    background: var(--alm-card, var(--card-bg, #fff));
+    color: inherit;
+    font: inherit;
+    font-size: 1.05rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+    text-align: center;
+}
+
+.dco-mobile-smart-error {
+    display: block;
+    max-width: 100%;
+    margin-top: 2px;
+    color: var(--red-500, #d63939);
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.dco-mobile-smart-error:empty {
+    display: none;
+}
+
+.dco-mobile-smart-tools,
+.dco-mobile-smart-select-bar,
+.dco-mobile-smart-actions,
+.dco-mobile-smart-edge-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.dco-mobile-smart-tools,
+.dco-mobile-smart-actions {
+    margin-block: 6px 4px;
+}
+
+.dco-mobile-smart-action,
+.dco-mobile-smart-edge-toggle,
+.dco-mobile-smart-type-select {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-height: 36px;
+    border: 1px solid var(--border-color, #d7dee6);
+    border-radius: 8px;
+    background: var(--alm-card, var(--card-bg, #fff));
+    color: inherit;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.dco-mobile-smart-action.is-danger {
+    color: var(--red-500, #d63939);
+}
+
+.dco-mobile-smart-edge-row {
+    width: 100%;
+    justify-content: space-between;
+}
+
+.dco-mobile-smart-edge-state,
+.dco-mobile-smart-edge-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dco-mobile-smart-type-edit {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+}
+
+.dco-mobile-smart-type-select {
+    width: 100%;
+}
+
+.dco-mobile-smart-select {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+}
+
+@media (max-width: 720px) {
+    .dco-addons-modal .modal-dialog,
+    .dco-large-notes-dialog .modal-dialog,
+    .modal-dialog:has(.dco-side-profile-summary) {
+        width: auto !important;
+        max-width: calc(100vw - 16px) !important;
+        margin: 8px auto !important;
+    }
+
+    .dco-addons-modal .modal-body,
+    .dco-large-notes-dialog .modal-body,
+    .modal-dialog:has(.dco-side-profile-summary) .modal-body {
+        max-height: calc(100vh - 150px);
+        overflow: auto;
+    }
+
+    .dco-addons-modal .dco-addons-footer,
+    .dco-large-notes-dialog .modal-footer {
+        position: sticky;
+        bottom: 0;
+    }
+}
+
+.dco-mobile-smart-lines {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2px;
+    min-height: 8px;
+}
+
+.dco-mobile-smart-lines-0 {
+    visibility: hidden;
+}
+
+.dco-mobile-smart-line {
+    display: block;
+    width: 1.35rem;
+    max-width: 100%;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--text-color, #172033);
+}
+
+.dco-mobile-smart-detail-cell {
+    padding: 8px 10px 12px;
+    background: color-mix(in srgb, var(--alm-primary, #172033) 4%, var(--alm-card, #fff));
+    text-align: start;
+}
+
+.dco-mobile-smart-detail-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.dco-mobile-smart-group-title {
+    margin-bottom: 4px;
+    color: var(--text-muted, #526072);
+    font-size: 0.75rem;
+    font-weight: 750;
+}
+
+.dco-mobile-smart-side,
+.dco-mobile-smart-note,
+.dco-mobile-smart-notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0 0 4px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.dco-mobile-smart-notes {
+    display: block;
+    white-space: pre-wrap;
+}
+
+.dco-mobile-smart-k {
+    color: var(--text-muted, #526072);
+    font-weight: 650;
+}
+
+.dco-mobile-smart-v {
+    font-weight: 700;
+}
+
+.dco-mobile-smart-side.is-custom .dco-mobile-smart-v {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.dco-mobile-smart-empty-cell {
+    padding: 16px 10px;
+    text-align: center;
+    color: var(--text-muted, #526072);
+}
+
+.dco-mobile-smart-sketch {
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.dco-mobile-smart-sketch svg {
+    display: block;
+    width: 100%;
+    max-width: 220px;
+    height: auto;
+    max-height: 140px;
+}
+
+.dco-mobile-smart-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+[data-theme="dark"] .dco-mobile-smart-line {
+    background: var(--alm-text-strong, var(--text-color, #f2f4f7));
+}
+
+[data-theme="dark"] .dco-mobile-smart-grid thead th,
+[data-theme="dark"] .dco-mobile-smart-summary.is-open > :where(th, td),
+[data-theme="dark"] .dco-mobile-smart-detail-cell {
+    background: color-mix(in srgb, var(--alm-text-strong, #f2f4f7) 8%, var(--alm-card, #111418));
 }
