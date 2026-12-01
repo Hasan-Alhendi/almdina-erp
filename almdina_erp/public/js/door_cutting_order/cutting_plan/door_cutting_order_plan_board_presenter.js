@@ -174,6 +174,39 @@
             }
             ensureBoardFocusButton(card);
         });
+        syncDrawingGuide(planRoot);
+    }
+
+    function syncDrawingGuide(planRoot) {
+        if (!planRoot || typeof planRoot.querySelector !== "function") return;
+        const guide = planRoot.querySelector(".dco-drawing-guide");
+        if (!guide) return;
+        let button = guide.querySelector(".dco-drawing-guide__toggle");
+        if (!button && typeof document !== "undefined" && typeof document.createElement === "function") {
+            button = document.createElement("button");
+            button.type = "button";
+            button.className = "dco-drawing-guide__toggle";
+            const label = translate("Line and add-on guide");
+            button.textContent = label;
+            button.setAttribute("aria-label", label);
+            if (typeof guide.insertBefore === "function") guide.insertBefore(button, guide.firstChild || null);
+            else if (typeof guide.appendChild === "function") guide.appendChild(button);
+        }
+        if (!guide._dcoGuideToggle && typeof guide.addEventListener === "function") {
+            guide._dcoGuideToggle = true;
+            guide.addEventListener("click", (event) => {
+                const toggle = event.target && event.target.closest
+                    ? event.target.closest(".dco-drawing-guide__toggle")
+                    : null;
+                if (!toggle || (typeof guide.contains === "function" && !guide.contains(toggle))) return;
+                const open = guide.classList.toggle("is-open");
+                toggle.setAttribute("aria-expanded", open ? "true" : "false");
+                if (planRoot.dataset) planRoot.dataset.dcoGuideOpen = open ? "1" : "0";
+            });
+        }
+        const open = Boolean(planRoot.dataset && planRoot.dataset.dcoGuideOpen === "1");
+        if (guide.classList) guide.classList.toggle("is-open", open);
+        if (button) button.setAttribute("aria-expanded", open ? "true" : "false");
     }
 
     function clamp(value, min, max) {
@@ -189,24 +222,115 @@
     }
 
     function focusFitWidth(aspect) {
-        const viewportHeight = Math.max(520, window.innerHeight || 720);
-        const viewportWidth = Math.max(720, window.innerWidth || 1280);
-        const availableBoardHeight = Math.max(360, viewportHeight - 112);
-        const byHeight = availableBoardHeight * 0.92 * aspect;
-        const byWidth = viewportWidth * 0.82;
+        const viewportHeight = Math.max(320, window.innerHeight || 720);
+        const rawWidth = Math.max(280, window.innerWidth || 1280);
+        const safeAspect = Number(aspect) > 0 ? Number(aspect) : 0.5;
+        if (rawWidth <= 720) {
+            const availableBoardHeight = Math.max(220, viewportHeight - 96);
+            const byHeight = availableBoardHeight * 0.92 * safeAspect;
+            const byWidth = Math.max(160, rawWidth - 28);
+            return Math.max(160, Math.min(byHeight, byWidth));
+        }
+        const desktopHeight = Math.max(520, viewportHeight);
+        const desktopWidth = Math.max(720, rawWidth);
+        const availableBoardHeight = Math.max(360, desktopHeight - 112);
+        const byHeight = availableBoardHeight * 0.92 * safeAspect;
+        const byWidth = desktopWidth * 0.82;
         return Math.max(240, Math.min(byHeight, byWidth));
     }
 
-    function applyFocusZoom(overlay, fitWidth, zoom) {
+    function applyFocusZoom(overlay, fitWidth, zoom, anchor) {
         if (!overlay) return;
         const normalized = clamp(zoom, FOCUS_MIN_ZOOM, FOCUS_MAX_ZOOM);
+        const previous = Number(overlay.dataset.focusZoom || normalized) || normalized;
+        const body = overlay.querySelector(".dco-board-focus__body");
         const board = overlay.querySelector(".dco-sheet-board");
         const label = overlay.querySelector(".dco-board-focus__zoom-value");
+        const ratio = previous > 0 ? normalized / previous : 1;
+        let originX = 0;
+        let originY = 0;
+        let viewLeft = 0;
+        let viewTop = 0;
+        if (body && typeof body.getBoundingClientRect === "function" && ratio !== 1) {
+            const view = body.getBoundingClientRect();
+            const point = anchor || {
+                x: view.left + (view.width || 0) / 2,
+                y: view.top + (view.height || 0) / 2,
+            };
+            viewLeft = view.left;
+            viewTop = view.top;
+            originX = point.x - view.left + (Number(body.scrollLeft) || 0);
+            originY = point.y - view.top + (Number(body.scrollTop) || 0);
+        }
         if (board) {
             board.style.setProperty("--dco-focus-board-width", `${Math.round(fitWidth * normalized)}px`);
         }
         if (label) label.textContent = `${Math.round(normalized * 100)}%`;
         overlay.dataset.focusZoom = String(normalized);
+        if (body && ratio !== 1) {
+            const nextView = typeof body.getBoundingClientRect === "function" ? body.getBoundingClientRect() : { left: viewLeft, top: viewTop };
+            const focalX = anchor ? anchor.x - nextView.left : (body.clientWidth || 0) / 2;
+            const focalY = anchor ? anchor.y - nextView.top : (body.clientHeight || 0) / 2;
+            body.scrollLeft = originX * ratio - focalX;
+            body.scrollTop = originY * ratio - focalY;
+        }
+    }
+
+    function bindFocusGestures(overlay, fitWidth) {
+        const body = overlay && overlay.querySelector ? overlay.querySelector(".dco-board-focus__body") : null;
+        if (!body || body._dcoFocusGestures || typeof body.addEventListener !== "function") return;
+        body._dcoFocusGestures = true;
+        const pointers = new Map();
+        let pinchStart = null;
+        let panStart = null;
+        const point = (event) => ({ x: event.clientX, y: event.clientY });
+        body.addEventListener("pointerdown", (event) => {
+            if (event.target && event.target.closest && event.target.closest("button")) return;
+            if (typeof body.setPointerCapture === "function") {
+                try { body.setPointerCapture(event.pointerId); } catch (error) { /* already released */ }
+            }
+            pointers.set(event.pointerId, point(event));
+            if (pointers.size >= 2) {
+                const [first, second] = [...pointers.values()];
+                pinchStart = {
+                    distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+                    zoom: Number(overlay.dataset.focusZoom || 1),
+                    anchor: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
+                };
+                panStart = null;
+            } else if (Number(overlay.dataset.focusZoom || 1) > 1) {
+                panStart = {
+                    x: event.clientX,
+                    y: event.clientY,
+                    left: Number(body.scrollLeft) || 0,
+                    top: Number(body.scrollTop) || 0,
+                };
+            }
+        });
+        body.addEventListener("pointermove", (event) => {
+            if (!pointers.has(event.pointerId)) return;
+            pointers.set(event.pointerId, point(event));
+            if (pointers.size >= 2 && pinchStart) {
+                const [first, second] = [...pointers.values()];
+                const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+                pinchStart.anchor = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+                applyFocusZoom(overlay, fitWidth, pinchStart.zoom * (distance / pinchStart.distance), pinchStart.anchor);
+                if (typeof event.preventDefault === "function") event.preventDefault();
+                return;
+            }
+            if (panStart && pointers.size === 1) {
+                body.scrollLeft = panStart.left - (event.clientX - panStart.x);
+                body.scrollTop = panStart.top - (event.clientY - panStart.y);
+                if (typeof event.preventDefault === "function") event.preventDefault();
+            }
+        });
+        const release = (event) => {
+            pointers.delete(event.pointerId);
+            if (pointers.size < 2) pinchStart = null;
+            if (!pointers.size) panStart = null;
+        };
+        body.addEventListener("pointerup", release);
+        body.addEventListener("pointercancel", release);
     }
 
     function openBoardFocus(card) {
@@ -272,6 +396,7 @@
         document.body.classList.add("dco-board-focus-open");
         const initialZoom = (window.innerWidth || 0) <= 760 ? 1 : FOCUS_INITIAL_ZOOM;
         applyFocusZoom(overlay, fitWidth, initialZoom);
+        if ((window.innerWidth || 0) <= 720) bindFocusGestures(overlay, fitWidth);
         overlay.querySelector(".dco-board-focus__close")?.focus();
     }
 
@@ -304,5 +429,8 @@
         closeBoardFocus,
         desiredBoardColumns,
         ensureOriginalBoardEdges,
+        focusFitWidth,
+        bindFocusGestures,
+        syncDrawingGuide,
     });
 })();

@@ -730,7 +730,25 @@
 		});
 		lockSourceTabs(frm, wrapper);
 		reattachEditingSettingsCard(frm, wrapper, retainedSettingsCard);
+		revealActivePlanTab(wrapper);
 		return true;
+	}
+
+	function revealActivePlanTab(wrapper) {
+		const root = wrapper && wrapper[0] ? wrapper[0] : wrapper;
+		if (!root || typeof root.querySelector !== "function") return;
+		const list = root.querySelector(".dco-plan-tabs");
+		const active = list && list.querySelector('[role="tab"][aria-selected="true"]');
+		if (!list || !active || typeof list.getBoundingClientRect !== "function" || typeof active.getBoundingClientRect !== "function") return;
+		const view = list.getBoundingClientRect();
+		if (!view || !view.width) return;
+		const rect = active.getBoundingClientRect();
+		const before = rect.left - view.left;
+		const after = rect.right - view.right;
+		if (before >= -1 && after <= 1) return;
+		const delta = before < -1 ? before : after;
+		if (typeof list.scrollBy === "function") list.scrollBy({ left: delta, top: 0, behavior: "auto" });
+		else list.scrollLeft = (Number(list.scrollLeft) || 0) + delta;
 	}
 
 	function printActivePlan(frm) {
@@ -770,6 +788,7 @@
 		displayedPlanForTab,
 		ensureApprovedPlanLoaded,
 		renderDualTabs,
+		revealActivePlanTab,
 		printActivePlan,
 		afterRender(frm) {
 			if (shouldShowPlanTabs(frm)) {
