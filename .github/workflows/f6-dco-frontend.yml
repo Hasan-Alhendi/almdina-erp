@@ -211,6 +211,7 @@ jobs:
       - name: Simulate DCO form shell presentation lifecycle
         run: |
           node almdina_erp/tests/js/dco_form_presentation_owner.test.js
+          node almdina_erp/tests/js/dco_version_timeline_adapter.test.js
           node almdina_erp/tests/js/dco_form_sidebar_controller.test.js
 
       - name: Validate bounded DCO surface recovery

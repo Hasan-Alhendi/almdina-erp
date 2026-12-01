@@ -67,6 +67,17 @@ class FakeElement {
         return child;
     }
 
+    setAttribute(name, value) {
+        this[name] = value;
+    }
+
+    remove() {
+        if (!this.parent) return;
+        const siblings = this.parent.children;
+        siblings.splice(siblings.indexOf(this), 1);
+        this.parent = null;
+    }
+
     querySelector(selector) {
         return this.querySelectorAll(selector)[0] || null;
     }
@@ -132,5 +143,29 @@ placedPlan.clientWidth = 900;
 placedPlan.appendChild(new FakeElement("dco-sheet-card"));
 presenter.layoutBoardGallery(placedPlan);
 assert.deepEqual(childClasses(placedPlan), ["dco-board-gallery"]);
+
+// Original-edge captions are presentation only; never alter board geometry.
+const annotatedPlan = new FakeElement("dco-cutting-plan");
+const sheet = annotatedPlan.appendChild(new FakeElement("dco-sheet-card"));
+const board = sheet.appendChild(new FakeElement("dco-sheet-board"));
+const piece = board.appendChild(new FakeElement("dco-piece"));
+const plan = { sheets: [{ originalEdges: ["left", "top"] }] };
+const resolveEdges = (_plan, row) => row.originalEdges;
+presenter.ensureOriginalBoardEdges(annotatedPlan, plan, resolveEdges);
+const caption = sheet.querySelector(":scope > .dco-board-original-edges");
+assert.ok(caption);
+assert.deepEqual(childClasses(caption), [
+    "dco-board-original-edge dco-board-original-edge--top",
+    "dco-board-original-edge dco-board-original-edge--left",
+]);
+assert.equal(caption.children[0].textContent, "Original edge · top");
+assert.equal(sheet.children[0], caption);
+assert.equal(board.children[0], piece);
+presenter.ensureOriginalBoardEdges(annotatedPlan, plan, resolveEdges);
+assert.equal(sheet.querySelector(":scope > .dco-board-original-edges"), caption);
+plan.sheets[0].originalEdges = [];
+presenter.ensureOriginalBoardEdges(annotatedPlan, plan, resolveEdges);
+assert.equal(sheet.querySelector(":scope > .dco-board-original-edges"), null);
+assert.equal(board.children[0], piece);
 
 console.log("Cutting plan board presenter policy checks passed");

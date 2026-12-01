@@ -25,6 +25,7 @@ _REVIEWED_SITES: dict[str, str] = {
     "almdina_erp/infrastructure/frappe/board_editor_plan_create_adapter.py": "SAFE",  # Guarded create rollback; only its incomplete Draft Board Editor plan is deleted after status/source checks.
     "almdina_erp/infrastructure/frappe/canonical_permission_state_repository.py": "MIGRATION",
     "almdina_erp/infrastructure/frappe/cnc_operational_file_repository.py": "SAFE",  # Service checks parent order read and CNC capability before reading/writing guarded operational files and their internal catalogs.
+    "almdina_erp/infrastructure/frappe/cutting_plan_activity_repository.py": "SAFE",  # Internal order-scoped automatic cancellation audit; Version insert only, same transaction.
     "almdina_erp/infrastructure/frappe/cutting_plan_surface_metadata.py": "SAFE",
     "almdina_erp/infrastructure/frappe/final_price_approval_gateway.py": "SAFE",  # Authorized price commands and same-transaction basis invalidation; guarded history flags.
     "almdina_erp/infrastructure/frappe/master_data_audit.py": "SAFE",
@@ -42,6 +43,7 @@ _REVIEWED_SITES: dict[str, str] = {
     "almdina_erp/infrastructure/frappe/workforce_repository.py": "SAFE",
     "almdina_erp/services/archive_service.py": "SAFE",
     "almdina_erp/services/cost_permission_service.py": "SAFE",
+    "almdina_erp/services/edge_banding_lookup_service.py": "SAFE",  # Authorized, locked order/piece override; narrow Version audit only after actual change.
     "almdina_erp/services/order_lifecycle_permission_service.py": "SAFE",
     "almdina_erp/services/order_lifecycle_service.py": "SAFE",
     "almdina_erp/services/order_revision_activation.py": "SAFE",

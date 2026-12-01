@@ -105,9 +105,9 @@
 
 .dco-operator-form .dco-tabs-fixed-placeholder {
     display: block;
-    /* Keep the fixed tab anchor on the same geometry as the native tab shell. */
-    width: calc(100% - (2 * var(--dco-tab-content-gutter, 20px)));
-    max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 20px)));
+    /* Match the outer board/card track: form-page already owns the shared gutter. */
+    width: 100%;
+    max-width: var(--dco-tab-shell-max, 1440px);
     height: 0;
     margin: 0 auto;
     padding: 0;
@@ -129,14 +129,14 @@
     border-bottom: 1px solid var(--alm-card-border, #e4e8ee) !important;
     border-radius: var(--alm-radius-card, 16px) !important;
     box-shadow: var(--alm-shadow-card, 0 8px 24px rgba(15, 23, 42, .045)) !important;
-    /* Match .form-page content width: same shell max minus the shared gutter. */
-    width: calc(100% - (2 * var(--dco-tab-content-gutter, 20px)));
-    max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 20px)));
+    /* Fill the form-page content box so outer edges match section cards. */
+    width: 100%;
+    max-width: var(--dco-tab-shell-max, 1440px);
     margin: 0 auto var(--dco-section-stack-gap, 8px) !important;
     padding-block: 10px !important;
     padding-inline: 14px 16px !important;
     box-sizing: border-box;
-    /* Keep rounded card edges without clipping wrapped tab/action rows.. */
+    /* Keep rounded card edges without clipping wrapped tab/action rows. */
     overflow: visible;
 }
 
@@ -205,7 +205,15 @@
     background: var(--alm-card, #ffffff) !important;
     border: 1px solid var(--alm-card-border, #e4e8ee) !important;
     border-radius: var(--alm-radius-card, 16px) !important;
-    box-shadow: var(--alm-shadow-card, 0 8px 24px rgba(15, 23, 42, .045)) !important;
+    /*
+     * Opaque canvas side fills close the rounded-corner notches so scrolling
+     * boards/text cannot peek beside the fixed bar. Soft card shadow stays last
+     * (painted on top). Side fills do not extend below the bar bottom edge.
+     */
+    box-shadow:
+        calc(-1 * var(--alm-radius-card, 16px)) 0 0 0 var(--alm-canvas, #eef1f6),
+        var(--alm-radius-card, 16px) 0 0 0 var(--alm-canvas, #eef1f6),
+        var(--alm-shadow-card, 0 8px 24px rgba(15, 23, 42, .045)) !important;
 }
 
 body.modal-open .dco-operator-form .dco-sticky-tabs.dco-tabs-is-fixed,
@@ -522,8 +530,8 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
     .dco-operator-form .form-tabs-list,
     .dco-operator-form .dco-sticky-tabs {
-        width: calc(100% - (2 * var(--dco-tab-content-gutter, 12px)));
-        max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 12px)));
+        width: 100%;
+        max-width: var(--dco-tab-shell-max, 1440px);
         margin: 0 auto var(--dco-section-stack-gap, 6px) !important;
         padding-block: 8px !important;
         padding-inline: 10px !important;

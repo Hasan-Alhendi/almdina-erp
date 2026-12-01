@@ -36,6 +36,8 @@ def test_plan_content_is_an_orchestrator_not_a_style_or_focus_owner():
     assert "AlmdinaPlanContentStyles" in source
     assert "AlmdinaPlanBoardPresenter" in source
     assert "presenter.layoutBoardGallery(planRoot)" in source
+    assert "presenter.ensureOriginalBoardEdges(planRoot, plan, originalEdgesForSheet)" in source
+    assert "function buildOriginalEdgeCaption" not in source
     assert "presenter.installInteractions(root)" in source
 
 
@@ -68,6 +70,7 @@ def test_board_presenter_owns_gallery_layout_focus_and_interactions_without_frap
     for contract in (
         "function desiredBoardColumns(width)",
         "function layoutBoardGallery(planRoot)",
+        "function ensureOriginalBoardEdges(planRoot, plan, originalEdgesForSheet)",
         "function openBoardFocus(card)",
         "function installInteractions(root)",
         "FOCUS_INITIAL_ZOOM = 1.25",

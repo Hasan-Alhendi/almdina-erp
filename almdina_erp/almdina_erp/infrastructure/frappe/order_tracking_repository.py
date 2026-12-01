@@ -79,6 +79,18 @@ def set_order_tracking(
         )
 
 
+def record_delivery_comment(order_name: str) -> None:
+    """Record the authorized delivery transition in the caller's transaction."""
+    order = get_order(order_name)
+    order.add_comment(
+        "Comment",
+        text=frappe._("Order marked as delivered by {0} on {1}.").format(
+            frappe.session.user,
+            frappe.utils.now_datetime(),
+        ),
+    )
+
+
 def clear_factory_tracking(
     order_name: str,
     *,
@@ -151,6 +163,7 @@ __all__ = [
     "get_order_path",
     "get_order_status",
     "lock_order",
+    "record_delivery_comment",
     "required_piece_qty",
     "set_order_tracking",
 ]

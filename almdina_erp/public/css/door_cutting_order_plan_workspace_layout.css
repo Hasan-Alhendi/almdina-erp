@@ -13,9 +13,16 @@
 body.dco-plan-settings-edit-active .dco-operator-form,
 body.dco-plan-results-tab-active .dco-operator-form {
     --page-max-width: none;
+    /* Keep tab/page-head end insets in sync with form-page padding on the plan track. */
+    --dco-tab-content-gutter: 16px;
     --dco-tab-card-inset-inline: 14px;
     --dco-plan-card-inset-inline: 14px;
     --dco-plan-section-gap: 10px;
+}
+
+body.dco-plan-settings-edit-active .dco-form-presentation-shell,
+body.dco-plan-results-tab-active .dco-form-presentation-shell {
+    --dco-tab-content-gutter: 16px;
 }
 
 body.dco-plan-settings-edit-active .layout-main-section .form-page,

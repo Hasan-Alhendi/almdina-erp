@@ -346,6 +346,7 @@ jobs:
           node almdina_erp/tests/js/dco_toolbar_observer_frame.test.js
           node almdina_erp/tests/js/desk_sidebar_token_bridge.test.js
           node almdina_erp/tests/js/dco_form_presentation_owner.test.js
+          node almdina_erp/tests/js/dco_version_timeline_adapter.test.js
           node almdina_erp/tests/js/almdina_ui.test.js
           node almdina_erp/tests/js/workspace_store.test.js
           node almdina_erp/tests/js/workspace_sync_coordinator.test.js
