@@ -138,7 +138,13 @@ PIECE_IDENTITY_MISMATCH = "PIECE_IDENTITY_MISMATCH"
 TOPOLOGY_VALIDATION_FAILED = "TOPOLOGY_VALIDATION_FAILED"
 
 OVERLAY_INVALID_PATH = "OVERLAY_INVALID_PATH"
+OVERLAY_INVALID_GEOMETRY = "OVERLAY_INVALID_GEOMETRY"
 OVERLAY_SPANS_HOSTS = "OVERLAY_SPANS_HOSTS"
+OVERLAY_OUTSIDE_ALLOWED_BOUNDARY = "OVERLAY_OUTSIDE_ALLOWED_BOUNDARY"
+OVERLAY_COLLIDES_WITH_ADJACENT_PIECE = "OVERLAY_COLLIDES_WITH_ADJACENT_PIECE"
+OVERLAY_HOST_NOT_FOUND = "OVERLAY_HOST_NOT_FOUND"
+OVERLAY_TOOL_DIAMETER_MISSING = "OVERLAY_TOOL_DIAMETER_MISSING"
+OVERLAY_TOOL_DIAMETER_INVALID = "OVERLAY_TOOL_DIAMETER_INVALID"
 OVERLAY_ADDON_NOT_SELECTED = "OVERLAY_ADDON_NOT_SELECTED"
 OVERLAY_ON_NON_EXTRA = "OVERLAY_ON_NON_EXTRA"
 OVERLAY_FLOATING = "OVERLAY_FLOATING"
@@ -470,7 +476,13 @@ def topology_error_to_issue(
 
 _OVERLAY_CODE_MAP = {
     "extra_overlay_invalid_path": OVERLAY_INVALID_PATH,
+    "extra_overlay_invalid_geometry": OVERLAY_INVALID_GEOMETRY,
     "extra_overlay_spans_hosts": OVERLAY_SPANS_HOSTS,
+    "extra_overlay_outside_boundary": OVERLAY_OUTSIDE_ALLOWED_BOUNDARY,
+    "extra_overlay_collides": OVERLAY_COLLIDES_WITH_ADJACENT_PIECE,
+    "extra_overlay_host_not_found": OVERLAY_HOST_NOT_FOUND,
+    "extra_overlay_tool_diameter_missing": OVERLAY_TOOL_DIAMETER_MISSING,
+    "extra_overlay_tool_diameter_invalid": OVERLAY_TOOL_DIAMETER_INVALID,
     "extra_overlay_addon_not_selected": OVERLAY_ADDON_NOT_SELECTED,
     "extra_overlay_on_non_extra": OVERLAY_ON_NON_EXTRA,
     "extra_overlay_floating": OVERLAY_FLOATING,
@@ -478,6 +490,44 @@ _OVERLAY_CODE_MAP = {
     "extra_overlay_addon_duplicate": OVERLAY_ADDON_DUPLICATE,
     "extra_overlay_special_ambiguous": SPECIAL_OVERLAY_AMBIGUOUS,
 }
+_OVERLAY_PUBLIC_DETAIL_KEYS = (
+    "tool_diameter_mm",
+    "tool_radius_mm",
+    "actual_extension_mm",
+    "allowed_extension_mm",
+    "numeric_tolerance_mm",
+    "excess_mm",
+    "overlap_mm",
+    "neighbor_gap_mm",
+    "neighbor_label",
+    "neighbor_piece_type",
+    "neighbor_source_piece_no",
+    "neighbor_width_cm",
+    "neighbor_length_cm",
+    "piece_type",
+    "piece_label",
+    "piece_width_cm",
+    "piece_length_cm",
+    "source_piece_no",
+    "copy_no",
+    "order_name",
+    "overlay_kind",
+)
+
+
+def _overlay_public_params(error: Any, *, kind: str, layer: str, label: str) -> dict[str, Any]:
+    """Copy measured facts only. Absent measurements are omitted, never invented."""
+
+    raw = getattr(error, "details", None)
+    details = raw if isinstance(raw, Mapping) else {}
+    params: dict[str, Any] = {"overlay_kind": kind, "layer": layer, "label": label}
+    for key in _OVERLAY_PUBLIC_DETAIL_KEYS:
+        if key not in details or details[key] is None:
+            continue
+        params[key] = details[key]
+    if params.get("overlay_kind") in (None, ""):
+        params["overlay_kind"] = kind
+    return params
 
 
 def overlay_error_to_issue(error: Any) -> DxfValidationIssue:
@@ -485,11 +535,23 @@ def overlay_error_to_issue(error: Any) -> DxfValidationIssue:
     raw_code = str(getattr(error, "code", "") or "")
     code = _OVERLAY_CODE_MAP.get(raw_code, OVERLAY_UNKNOWN)
     layer = str(getattr(error, "layer", "") or "")
-    label = str(getattr(error, "label", "") or getattr(error, "host_key", "") or "")
-    kind = str(getattr(error, "kind", "") or "")
-    # Overlay host labels/keys are internal references. They are not enough to
-    # establish source-piece identity for a user-facing door number.
+    details = getattr(error, "details", None)
+    detail_label = ""
     source_piece_no = None
+    copy_no = None
+    if isinstance(details, Mapping):
+        detail_label = str(details.get("piece_label") or "")
+        raw_piece = details.get("source_piece_no")
+        raw_copy = details.get("copy_no")
+        if isinstance(raw_piece, int) and not isinstance(raw_piece, bool):
+            source_piece_no = raw_piece
+        if isinstance(raw_copy, int) and not isinstance(raw_copy, bool):
+            copy_no = raw_copy
+    label = detail_label or str(getattr(error, "label", "") or "")
+    kind = str(getattr(error, "kind", "") or "")
+    if not kind and isinstance(details, Mapping):
+        kind = str(details.get("overlay_kind") or "")
+    # A host key alone is not a door number. Only an explicit source piece is.
     return issue(
         code,
         CATEGORY_OVERLAY,
@@ -498,7 +560,8 @@ def overlay_error_to_issue(error: Any) -> DxfValidationIssue:
             layer=layer or None,
             label=label or None,
             source_piece_no=source_piece_no,
+            copy_no=copy_no,
         ),
-        params={"overlay_kind": kind, "layer": layer, "label": label},
+        params=_overlay_public_params(error, kind=kind, layer=layer, label=label),
         debug={"raw_code": raw_code, "host_key": getattr(error, "host_key", None)},
     )

@@ -190,10 +190,32 @@ def _attach_validated_dxf_file(plan: Any, file_row: Any) -> None:
     )
 
 
+def reject_known_snapshot_error(error: Exception, *, order_name: str = "") -> None:
+    """Turn a known geometry rejection into a public validation error.
+
+    A snapshot failure without structured issues is a programming error and is
+    re-raised unchanged.
+    """
+
+    known = list(getattr(error, "issues", ()) or ())
+    if not known:
+        raise error
+    from dataclasses import replace
+
+    stamped = []
+    for item in known:
+        params = dict(item.params)
+        if order_name:
+            params.setdefault("order_name", order_name)
+        stamped.append(replace(item, params=params))
+    _throw_dxf_validation_errors(issues=stamped, validation_coverage="complete")
+
+
 def _throw_dxf_validation_errors(
     errors: list[str] | None = None,
     *,
     issues: list | None = None,
+    validation_coverage: str = "partial",
 ) -> None:
     from almdina_erp.almdina_erp.domain.cutting.dxf_issue import (
         CATEGORY_WORKFLOW,
@@ -222,6 +244,7 @@ def _throw_dxf_validation_errors(
     attach_error_response(
         operation="dxf_upload", title=_("The DXF file could not be accepted"),
         issues=public_dxf_issues(resolved), outcome="rejected",
+        validation_coverage=validation_coverage,
     )
     frappe.throw(message, title=_("تعذر قبول ملف DXF"))
 
@@ -319,12 +342,19 @@ def upload_production_dxf(order_name: str, file_url: str, file_id: str | None = 
     if not validation.get("is_valid"):
         _throw_dxf_validation_errors(validation.get("errors") or [])
 
-    plan = save_uploaded_dxf_plan(
-        order,
-        custom_snapshot,
-        normalized_url,
-        capability=upload_capability,
+    from almdina_erp.almdina_erp.domain.cutting.dxf_geometry_snapshot import (
+        DxfGeometrySnapshotError,
     )
+
+    try:
+        plan = save_uploaded_dxf_plan(
+            order,
+            custom_snapshot,
+            normalized_url,
+            capability=upload_capability,
+        )
+    except DxfGeometrySnapshotError as error:
+        reject_known_snapshot_error(error, order_name=str(getattr(order, "name", "") or ""))
 
     # The file is linked only after all business authorization, geometry checks,
     # and canonical plan persistence have succeeded.

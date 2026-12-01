@@ -141,6 +141,22 @@ def diameter_for_kind(kind: str, diameters: Mapping[str, Any]) -> float | None:
     return _positive(raw)
 
 
+def overlay_radii_mm(record: Any, *, kerf_mm: float | None = None) -> dict[str, float]:
+    """Per-kind tool radii from a trusted plan or order record.
+
+    Blank layer diameters inherit that record's kerf. A non-positive result is
+    omitted so validation can reject it instead of inventing a radius.
+    """
+
+    resolved = diameters_for_record(record, kerf_mm=kerf_mm)
+    radii: dict[str, float] = {}
+    for kind, _field in LAYER_FIELDS:
+        diameter = resolved.get(kind) or 0.0
+        if diameter > 0:
+            radii[kind] = diameter / 2.0
+    return radii
+
+
 def assignment_radius_mm(diameters: Mapping[str, Any]) -> float:
     """Largest tool radius, used only to keep a path attached to its door."""
 
@@ -322,5 +338,6 @@ __all__ = [
     "explicit_diameter",
     "export_tool_errors",
     "initial_diameters",
+    "overlay_radii_mm",
     "snapshot_tool_errors",
 ]

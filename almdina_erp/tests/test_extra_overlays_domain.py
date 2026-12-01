@@ -370,7 +370,12 @@ def test_liner_disk_that_enters_the_next_door_still_spans():
             host_margin=3.0,
             cutter_radius_mm=radius,
         )
-    assert exc_info.value.code == "extra_overlay_spans_hosts"
+    codes = {
+        item.code
+        for item in getattr(exc_info.value, "errors", (exc_info.value,))
+    }
+    assert "extra_overlay_collides" in codes
+    assert "extra_overlay_outside_boundary" in codes
 
 
 def test_liner_path_that_crosses_two_doors_still_spans_with_cutter_radius():

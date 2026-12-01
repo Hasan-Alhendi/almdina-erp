@@ -21,9 +21,14 @@ from almdina_erp.almdina_erp.domain.cutting.dxf_text_labels import (
     canonicalize_text_labels,
 )
 from almdina_erp.almdina_erp.domain.cutting.extra_overlays import (
+    ExtraOverlayError,
+    ExtraOverlayHost,
+    centerline_boundary_errors,
     overlay_path_contained_in_polygon,
+    tool_radius_for_kind,
     OVERLAY_HOST_MARGIN_MM,
 )
+from almdina_erp.almdina_erp.domain.cutting.dxf_issue import overlay_error_to_issue
 from almdina_erp.almdina_erp.domain.orders.extra_addons import (
     EXTRA_OVERLAY_LAYER_BY_KIND,
     extra_overlay_kind_for_layer,
@@ -38,7 +43,15 @@ KERF_NUMERIC_TOLERANCE_MM = 0.1
 
 
 class DxfGeometrySnapshotError(ValueError):
-    """Raised when persisted DXF topology cannot be trusted."""
+    """Raised when persisted DXF topology cannot be trusted.
+
+    ``issues`` carries known manufacturing violations. A programming failure
+    leaves it empty so the caller can keep treating it as unexpected.
+    """
+
+    def __init__(self, message: str, *, issues: Sequence[Any] | None = None) -> None:
+        super().__init__(message)
+        self.issues = tuple(issues or ())
 
 
 def _number(value: Any, *, field: str) -> float:
@@ -263,12 +276,61 @@ def parse_overlay_annotation(value: Any, *, field: str = "overlays") -> dict[str
     }
 
 
-def _canonicalize_piece_overlays(piece: Mapping[str, Any]) -> list[dict[str, Any]] | None:
-    if "overlays" not in piece:
+def _optional_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None or value == "":
         return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _overlay_host(piece: Mapping[str, Any], outer: Sequence[Sequence[float]]) -> ExtraOverlayHost:
+    width = _optional_float(
+        piece.get("cut_width_cm")
+        if piece.get("cut_width_cm") not in (None, "")
+        else piece.get("w") or piece.get("width_cm")
+    )
+    length = _optional_float(
+        piece.get("cut_length_cm")
+        if piece.get("cut_length_cm") not in (None, "")
+        else piece.get("h") or piece.get("length_cm")
+    )
+    return ExtraOverlayHost(
+        key=piece.get("id"),
+        piece_type=str(piece.get("piece_type") or ""),
+        polygon=tuple((float(point[0]), float(point[1])) for point in outer),
+        label=str(piece.get("label") or ""),
+        width_cm=width,
+        length_cm=length,
+        source_piece_no=_optional_int(piece.get("source_piece_no")),
+        copy_no=_optional_int(piece.get("copy_no")),
+    )
+
+
+def _canonicalize_piece_overlays(
+    piece: Mapping[str, Any],
+    *,
+    neighbors: Sequence[ExtraOverlayHost] = (),
+    tool_radii_mm: Mapping[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]] | None, tuple[Any, ...]]:
+    if "overlays" not in piece:
+        return None, ()
     overlays_value = piece.get("overlays")
     if overlays_value is None:
-        return []
+        return [], ()
     if isinstance(overlays_value, (str, bytes)) or not isinstance(overlays_value, Sequence):
         raise DxfGeometrySnapshotError("piece overlays must be an array.")
     overlays = [
@@ -276,27 +338,63 @@ def _canonicalize_piece_overlays(piece: Mapping[str, Any]) -> list[dict[str, Any
         for index, item in enumerate(overlays_value)
     ]
     if not overlays:
-        return overlays
+        return overlays, ()
     if "geometry" not in piece:
         raise DxfGeometrySnapshotError("add-on overlays require persisted piece geometry.")
-    host = parse_geometry_mm(piece["geometry"])
+    host_geometry = parse_geometry_mm(piece["geometry"])
+    host = _overlay_host(piece, host_geometry.outer)
+    violations: list[Any] = []
     for index, overlay in enumerate(overlays):
         overlay_geometry = overlay["geometry"]
         path = tuple(
             (float(point[0]), float(point[1]))
             for point in overlay_geometry["path"]
         )
-        if not overlay_path_contained_in_polygon(
-            host.outer,
-            path,
-            tolerance=GEOMETRY_TOLERANCE_MM,
-            closed=bool(overlay_geometry.get("closed")),
-            host_margin=OVERLAY_HOST_MARGIN_MM,
-        ):
-            raise DxfGeometrySnapshotError(
-                f"overlays[{index}] must lie inside the piece outline."
+        closed = bool(overlay_geometry.get("closed"))
+        if tool_radii_mm is None:
+            # Stored plans that predate per-layer radii stay readable. This
+            # margin is not the machining rule used for a new upload.
+            if not overlay_path_contained_in_polygon(
+                host.polygon,
+                path,
+                tolerance=GEOMETRY_TOLERANCE_MM,
+                closed=closed,
+                host_margin=OVERLAY_HOST_MARGIN_MM,
+            ):
+                raise DxfGeometrySnapshotError(
+                    f"overlays[{index}] must lie inside the piece outline."
+                )
+            continue
+        try:
+            radius = tool_radius_for_kind(str(overlay["kind"]), tool_radii_mm)
+        except ExtraOverlayError as exc:
+            violations.append(overlay_error_to_issue(exc))
+            continue
+        if len(host.polygon) < 3 or len(path) < 2:
+            violations.append(
+                overlay_error_to_issue(
+                    ExtraOverlayError(
+                        "extra_overlay_invalid_geometry",
+                        layer=str(overlay.get("layer") or ""),
+                        host_key=host.key,
+                        kind=str(overlay.get("kind") or ""),
+                        label=host.label,
+                    )
+                )
             )
-    return overlays
+            continue
+        for error in centerline_boundary_errors(
+            path,
+            host,
+            neighbors,
+            radius_mm=radius,
+            tolerance=GEOMETRY_TOLERANCE_MM,
+            closed=closed,
+            kind=str(overlay["kind"]),
+            layer=str(overlay["layer"]),
+        ):
+            violations.append(overlay_error_to_issue(error))
+    return overlays, tuple(violations)
 
 
 def geometry_mm_to_cm(geometry: PartGeometry) -> PartGeometry:
@@ -309,7 +407,11 @@ def geometry_mm_to_cm(geometry: PartGeometry) -> PartGeometry:
     )
 
 
-def canonicalize_snapshot_geometries(value: Any) -> Any:
+def canonicalize_snapshot_geometries(
+    value: Any,
+    *,
+    tool_radii_mm: Mapping[str, Any] | None = None,
+) -> Any:
     """Validate/canonicalize uploaded-DXF piece topology, add-on overlays, and text labels.
 
     Other snapshot metadata may legitimately use a generic ``geometry`` key for
@@ -323,6 +425,7 @@ def canonicalize_snapshot_geometries(value: Any) -> Any:
 
     normalized = dict(value)
     sheets = normalized.get("sheets")
+    overlay_issues: list[Any] = []
     if isinstance(sheets, list):
         normalized_sheets: list[Any] = []
         for sheet in sheets:
@@ -332,12 +435,13 @@ def canonicalize_snapshot_geometries(value: Any) -> Any:
             normalized_sheet = dict(sheet)
             pieces = normalized_sheet.get("pieces")
             if isinstance(pieces, list):
-                normalized_pieces: list[Any] = []
+                prepared: list[tuple[dict[str, Any], ExtraOverlayHost | None]] = []
                 for piece in pieces:
                     if not isinstance(piece, Mapping):
-                        normalized_pieces.append(piece)
+                        prepared.append((piece, None))  # type: ignore[arg-type]
                         continue
                     normalized_piece = dict(piece)
+                    host = None
                     if "geometry" in normalized_piece:
                         raw_geometry = normalized_piece["geometry"]
                         manufacturing = (
@@ -345,11 +449,26 @@ def canonicalize_snapshot_geometries(value: Any) -> Any:
                             if isinstance(raw_geometry, Mapping)
                             else None
                         )
+                        parsed = parse_geometry_mm(raw_geometry)
                         normalized_piece["geometry"] = serialize_geometry_mm(
-                            parse_geometry_mm(raw_geometry),
+                            parsed,
                             manufacturing,
                         )
-                    overlays = _canonicalize_piece_overlays(normalized_piece)
+                        host = _overlay_host(normalized_piece, parsed.outer)
+                    prepared.append((normalized_piece, host))
+                hosts = tuple(host for _piece, host in prepared if host is not None)
+                normalized_pieces: list[Any] = []
+                for normalized_piece, host in prepared:
+                    if not isinstance(normalized_piece, Mapping):
+                        normalized_pieces.append(normalized_piece)
+                        continue
+                    neighbors = tuple(item for item in hosts if item is not host)
+                    overlays, violations = _canonicalize_piece_overlays(
+                        normalized_piece,
+                        neighbors=neighbors,
+                        tool_radii_mm=tool_radii_mm,
+                    )
+                    overlay_issues.extend(violations)
                     if overlays is not None:
                         normalized_piece["overlays"] = overlays
                     normalized_pieces.append(normalized_piece)
@@ -368,6 +487,11 @@ def canonicalize_snapshot_geometries(value: Any) -> Any:
                     normalized_sheet.pop("text_labels", None)
             normalized_sheets.append(normalized_sheet)
         normalized["sheets"] = normalized_sheets
+    if overlay_issues:
+        raise DxfGeometrySnapshotError(
+            "add-on overlay geometry was rejected.",
+            issues=overlay_issues,
+        )
     return normalized
 
 

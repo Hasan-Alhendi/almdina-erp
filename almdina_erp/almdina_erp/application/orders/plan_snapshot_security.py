@@ -69,7 +69,11 @@ def _sanitize_plan_value(value: Any) -> Any:
     return value
 
 
-def sanitize_plan_snapshot(value: Any) -> Any:
+def sanitize_plan_snapshot(
+    value: Any,
+    *,
+    tool_radii_mm: Mapping[str, Any] | None = None,
+) -> Any:
     """Return safe operational plan data with trusted persisted contracts.
 
     Financial metadata is removed recursively. Declared public DXF ``geometry``
@@ -86,7 +90,7 @@ def sanitize_plan_snapshot(value: Any) -> Any:
     if isinstance(sanitized, Mapping) and sanitized.get("sheets"):
         sanitized = canonicalize_snapshot_allocation(sanitized)
     sanitized = canonicalize_snapshot_manufacturing_requirements(sanitized)
-    return canonicalize_snapshot_geometries(sanitized)
+    return canonicalize_snapshot_geometries(sanitized, tool_radii_mm=tool_radii_mm)
 
 
 def sanitize_plan_snapshot_json(raw: Any) -> str:

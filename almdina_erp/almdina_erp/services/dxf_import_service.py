@@ -808,8 +808,39 @@ def _topology_error_message(
     )
 
 
+def _overlay_radii_from_diameters(
+    cutter_diameters_mm: dict[str, float | None] | None,
+) -> dict[str, float] | None:
+    """Per-kind radii. A missing map keeps the historical single-radius path."""
+
+    if cutter_diameters_mm is None:
+        return None
+    radii: dict[str, float] = {}
+    for kind in EXTRA_OVERLAY_LAYER_BY_KIND:
+        if kind not in cutter_diameters_mm:
+            continue
+        raw = cutter_diameters_mm.get(kind)
+        if raw is None:
+            continue
+        try:
+            diameter = float(raw)
+        except (TypeError, ValueError):
+            radii[kind] = raw  # type: ignore[assignment]
+            continue
+        if not math.isfinite(diameter) or diameter <= 0:
+            radii[kind] = diameter
+            continue
+        radii[kind] = diameter / 2.0
+    return radii
+
+
+def _overlay_issues(error: ExtraOverlayError) -> list[DxfValidationIssue]:
+    grouped = getattr(error, "errors", None) or (error,)
+    return [overlay_error_to_issue(item) for item in grouped]
+
+
 def _overlay_error_issue(error: ExtraOverlayError) -> DxfValidationIssue:
-    return overlay_error_to_issue(error)
+    return _overlay_issues(error)[0]
 
 
 def _overlay_error_message(error: ExtraOverlayError) -> str:
@@ -1982,10 +2013,11 @@ def _reconcile_addon_groups(
             tolerance=GEOMETRY_TOLERANCE_MM,
             host_margin=OVERLAY_HOST_MARGIN_MM,
             cutter_radius_mm=(float(cutter_diameter_mm or 0.0) / 2.0),
+            cutter_radii_mm=_overlay_radii_from_diameters(cutter_diameters_mm),
             enforce_selection=False,
         )
     except ExtraOverlayError as exc:
-        raise DxfImportError(issues=[_overlay_error_issue(exc)]) from exc
+        raise DxfImportError(issues=_overlay_issues(exc)) from exc
 
     found: dict[int, set[str]] = {}
     for item in assigned:
@@ -3048,6 +3080,18 @@ def _attach_extra_overlays(
             polygon=tuple(tuple(point) for point in piece.get("_outline_mm") or ()),
             selected_codes=tuple(piece.get("_extra_selected_codes") or ()),
             label=str(piece.get("label") or piece["id"]),
+            width_cm=_num(piece.get("w")) if piece.get("w") not in (None, "") else None,
+            length_cm=_num(piece.get("h")) if piece.get("h") not in (None, "") else None,
+            source_piece_no=(
+                int(piece["source_piece_no"])
+                if piece.get("source_piece_no") not in (None, "")
+                else None
+            ),
+            copy_no=(
+                int(piece["copy_no"])
+                if piece.get("copy_no") not in (None, "")
+                else None
+            ),
         )
         for piece in pieces
     )
@@ -3064,9 +3108,10 @@ def _attach_extra_overlays(
             tolerance=GEOMETRY_TOLERANCE_MM,
             host_margin=OVERLAY_HOST_MARGIN_MM,
             cutter_radius_mm=(float(cutter_diameter_mm or 0.0) / 2.0),
+            cutter_radii_mm=_overlay_radii_from_diameters(cutter_diameters_mm),
         )
     except ExtraOverlayError as exc:
-        raise DxfImportError(issues=[_overlay_error_issue(exc)]) from exc
+        raise DxfImportError(issues=_overlay_issues(exc)) from exc
 
     sheets_by_no = {int(sheet["sheet_no"]): sheet for sheet in sheets}
     grouped: dict[int, list] = {}
