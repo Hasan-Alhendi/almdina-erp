@@ -45,6 +45,7 @@ from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     decide_uploaded_manufacturing_trim_mismatch,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+    manufacturing_plan_document,
     manufacturing_plan_settings,
 )
 from almdina_erp.almdina_erp.services.cutting_plan_invalidation_service import (
@@ -529,6 +530,28 @@ def current_uploaded_dxf_file(order_name: str) -> str:
     return str(getattr(plan, "dxf_file", None) or "") if plan else ""
 
 
+def _apply_manufacturing_tool_diameters(order: Any, plan: Any) -> None:
+    """Store the manufacturing plan's layer bits on the uploaded draft.
+
+    An explicit liner, handle, or rear-groove diameter is copied as itself.
+    A blank layer is stored as zero so validation inherits ``kerf_mm`` instead
+    of keeping a stale diameter from an older uploaded copy.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import TOOL_DIAMETER_FIELDS
+
+    source = manufacturing_plan_document(order.name)
+    for fieldname in TOOL_DIAMETER_FIELDS:
+        raw = getattr(source, fieldname, None) if source is not None else None
+        try:
+            number = float(raw)
+        except (TypeError, ValueError):
+            number = 0.0
+        if number != number or number in {float("inf"), float("-inf")} or number <= 0:
+            number = 0.0
+        setattr(plan, fieldname, number)
+
+
 def _apply_manufacturing_settings_to_uploaded_draft(order: Any, plan: Any) -> None:
     """Align a successful Uploaded DXF Draft with System manufacturing settings.
 
@@ -544,6 +567,9 @@ def _apply_manufacturing_settings_to_uploaded_draft(order: Any, plan: Any) -> No
     plan.kerf_mm = settings.kerf_mm
     plan.trim_margin_mm = settings.preferred_trim_mm
     plan.deduct_edge_thickness = 1 if settings.deduct_edge_thickness else 0
+    # Snapshot validation reads this draft. Copy the manufacturing plan's layer
+    # bits first, or a stale uploaded copy keeps the saw diameter.
+    _apply_manufacturing_tool_diameters(order, plan)
 
 
 def save_uploaded_dxf_plan(

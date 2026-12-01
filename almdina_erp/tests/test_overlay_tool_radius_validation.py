@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,7 +33,20 @@ from almdina_erp.almdina_erp.domain.cutting.extra_overlays import (
     assign_extra_overlays,
     maximum_centerline_extension_mm,
 )
+from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
+    sanitize_plan_snapshot,
+)
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    diameters_for_record,
+    overlay_radii_mm,
+)
+from almdina_erp.almdina_erp.domain.orders.extra_addons import EXTRA_OVERLAY_LAYER_BY_KIND
 from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import present_issue
+from almdina_erp.almdina_erp.services.cutting_plan_command_service import (
+    _apply_manufacturing_settings_to_uploaded_draft,
+)
+from almdina_erp.almdina_erp.services.dxf_import_service import _import_tool_diameters
+from almdina_erp.almdina_erp.services.strict_dxf_import_service import _proxy_order
 
 
 TOLERANCE = 0.25
@@ -437,3 +452,222 @@ def test_rejection_does_not_return_a_partial_snapshot():
     with pytest.raises(DxfGeometrySnapshotError):
         result = _save(_piece(1, outer, _lead_out(10)), radii={"liner": 2.5})
         raise AssertionError(result)
+
+
+SAW_MM = 5.0
+LINER_MM = 8.0
+HANDLE_MM = 10.0
+REAR_MM = 12.0
+
+
+def _manufacturing_bits(**overrides):
+    values = {
+        "kerf_mm": SAW_MM,
+        "liner_tool_diameter_mm": LINER_MM,
+        "handle_recess_tool_diameter_mm": HANDLE_MM,
+        "rear_groove_tool_diameter_mm": REAR_MM,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _align_uploaded_draft(monkeypatch, uploaded, manufacturing):
+    from almdina_erp.almdina_erp.services import cutting_plan_command_service as service
+
+    settings = SimpleNamespace(
+        optimization_mode="smart",
+        machine_type="Auto",
+        optimization_time_limit_sec=10,
+        kerf_mm=SAW_MM,
+        preferred_trim_mm=0,
+        deduct_edge_thickness=False,
+    )
+    monkeypatch.setattr(service, "manufacturing_plan_settings", lambda _name: settings)
+    monkeypatch.setattr(service, "manufacturing_plan_document", lambda _name: manufacturing)
+    _apply_manufacturing_settings_to_uploaded_draft(SimpleNamespace(name="26-00370"), uploaded)
+    return uploaded
+
+
+def test_import_keeps_each_layer_diameter_when_the_order_disagrees():
+    """tool_diameters passed into the import proxy win over the order document."""
+
+    order = SimpleNamespace(
+        pieces=[],
+        board_width_cm=122,
+        board_length_cm=244,
+        full_board_width_mm=1220,
+        full_board_length_mm=2440,
+        kerf_mm=3,
+        liner_tool_diameter_mm=16,
+        handle_recess_tool_diameter_mm=16,
+        rear_groove_tool_diameter_mm=16,
+    )
+    settings = SimpleNamespace(kerf_mm=SAW_MM, preferred_trim_mm=0, trim_margin_mm=0)
+    trusted = diameters_for_record(_manufacturing_bits(), kerf_mm=SAW_MM)
+    proxy = _proxy_order(order, [], settings, tool_diameters=trusted)
+    assert proxy.kerf_mm == SAW_MM
+    assert proxy.liner_tool_diameter_mm == LINER_MM
+    assert proxy.handle_recess_tool_diameter_mm == HANDLE_MM
+    assert proxy.rear_groove_tool_diameter_mm == REAR_MM
+    _largest, kinds = _import_tool_diameters(proxy)
+    assert kinds == {
+        "liner": LINER_MM,
+        "recessed_handle_cutout": HANDLE_MM,
+        "back_groove": REAR_MM,
+    }
+
+
+def test_reupload_accepts_a_liner_lead_out_of_its_own_radius_not_the_saw(monkeypatch):
+    """Order 26-00370: saw 5 mm, liner 8 mm, centerline extension 4 mm.
+
+    The effective limit is the liner radius plus the 0.25 mm numeric tolerance.
+    The stale uploaded draft still stores the saw diameter and must not be the
+    source used at save.
+    """
+
+    outer = _rect(0, 0, 400, 600)
+    extension = LINER_MM / 2.0
+    assert extension == pytest.approx(4.0)
+    measured = maximum_centerline_extension_mm(
+        _lead_out(extension), outer, closed=False, tolerance=TOLERANCE,
+    )
+    assert measured == pytest.approx(4.0)
+    assert measured <= extension + TOLERANCE
+    assert extension + TOLERANCE == pytest.approx(4.25)
+
+    stale = SimpleNamespace(
+        optimization_mode="old",
+        machine_type="CNC Router",
+        optimization_time_limit_sec=4,
+        kerf_mm=SAW_MM,
+        trim_margin_mm=3,
+        deduct_edge_thickness=1,
+        liner_tool_diameter_mm=SAW_MM,
+        handle_recess_tool_diameter_mm=SAW_MM,
+        rear_groove_tool_diameter_mm=SAW_MM,
+    )
+    stale_radii = overlay_radii_mm(stale, kerf_mm=stale.kerf_mm)
+    assert stale_radii["liner"] == pytest.approx(SAW_MM / 2.0)
+    with pytest.raises(DxfGeometrySnapshotError) as saw_rejection:
+        sanitize_plan_snapshot(
+            _snapshot(_piece(2, outer, _lead_out(extension), label="2.1")),
+            tool_radii_mm=stale_radii,
+        )
+    assert saw_rejection.value.issues[0].params["tool_diameter_mm"] == pytest.approx(SAW_MM)
+
+    aligned = _align_uploaded_draft(monkeypatch, stale, _manufacturing_bits())
+    assert aligned.kerf_mm == SAW_MM
+    assert aligned.liner_tool_diameter_mm == LINER_MM
+    assert aligned.handle_recess_tool_diameter_mm == HANDLE_MM
+    assert aligned.rear_groove_tool_diameter_mm == REAR_MM
+    radii = overlay_radii_mm(aligned, kerf_mm=aligned.kerf_mm)
+    saved = sanitize_plan_snapshot(
+        _snapshot(_piece(2, outer, _lead_out(extension), label="2.1")),
+        tool_radii_mm=radii,
+    )
+    assert saved["sheets"][0]["pieces"][0]["label"] == "2.1"
+
+    host = ExtraOverlayHost(2, "Regular", outer, ("liner",), "2.1")
+    imported = assign_extra_overlays(
+        [ExtraOverlayCandidate(1, "liner", "Liner", _lead_out(extension))],
+        [host],
+        tolerance=TOLERANCE,
+        cutter_radii_mm={"liner": radii["liner"]},
+    )
+    assert imported[0].kind == "liner"
+    with pytest.raises(ExtraOverlayError) as beyond:
+        assign_extra_overlays(
+            [ExtraOverlayCandidate(1, "liner", "Liner", _lead_out(extension, extra=0.3))],
+            [host],
+            tolerance=TOLERANCE,
+            cutter_radii_mm={"liner": radii["liner"]},
+        )
+    assert beyond.value.details["tool_diameter_mm"] == pytest.approx(LINER_MM)
+    assert beyond.value.details["allowed_extension_mm"] == pytest.approx(extension)
+    assert beyond.value.details["actual_extension_mm"] == pytest.approx(4.3)
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "diameter"),
+    [
+        ("recessed_handle_cutout", "handle_recess_tool_diameter_mm", HANDLE_MM),
+        ("back_groove", "rear_groove_tool_diameter_mm", REAR_MM),
+    ],
+)
+def test_other_addons_use_their_own_diameter_when_it_differs_from_the_saw(
+    monkeypatch, kind, field, diameter,
+):
+    outer = _rect(0, 0, 400, 600)
+    radius = diameter / 2.0
+    manufacturing = _manufacturing_bits(**{field: diameter})
+    uploaded = SimpleNamespace(
+        optimization_mode="old",
+        machine_type="Auto",
+        optimization_time_limit_sec=10,
+        kerf_mm=SAW_MM,
+        trim_margin_mm=0,
+        deduct_edge_thickness=0,
+        liner_tool_diameter_mm=SAW_MM,
+        handle_recess_tool_diameter_mm=SAW_MM,
+        rear_groove_tool_diameter_mm=SAW_MM,
+    )
+    aligned = _align_uploaded_draft(monkeypatch, uploaded, manufacturing)
+    assert getattr(aligned, field) == diameter
+    radii = overlay_radii_mm(aligned, kerf_mm=aligned.kerf_mm)
+    piece = _piece(
+        1,
+        outer,
+        _lead_out(radius),
+        overlays=[_overlay(
+            _lead_out(radius),
+            kind=kind,
+            layer=EXTRA_OVERLAY_LAYER_BY_KIND[kind],
+        )],
+    )
+    sanitize_plan_snapshot(_snapshot(piece), tool_radii_mm=radii)
+    assign_extra_overlays(
+        [ExtraOverlayCandidate(1, kind, EXTRA_OVERLAY_LAYER_BY_KIND[kind], _lead_out(radius))],
+        [ExtraOverlayHost(1, "Regular", outer, (kind,), "1.1")],
+        tolerance=TOLERANCE,
+        cutter_radii_mm={kind: radii[kind]},
+    )
+
+
+def test_a_blank_layer_diameter_still_inherits_the_saw(monkeypatch):
+    uploaded = SimpleNamespace(
+        optimization_mode="old",
+        machine_type="Auto",
+        optimization_time_limit_sec=10,
+        kerf_mm=SAW_MM,
+        trim_margin_mm=0,
+        deduct_edge_thickness=0,
+        liner_tool_diameter_mm=SAW_MM,
+        handle_recess_tool_diameter_mm=SAW_MM,
+        rear_groove_tool_diameter_mm=SAW_MM,
+    )
+    blank = _manufacturing_bits(
+        liner_tool_diameter_mm=0,
+        handle_recess_tool_diameter_mm=None,
+        rear_groove_tool_diameter_mm="",
+    )
+    aligned = _align_uploaded_draft(monkeypatch, uploaded, blank)
+    assert aligned.liner_tool_diameter_mm == 0
+    radii = overlay_radii_mm(aligned, kerf_mm=aligned.kerf_mm)
+    assert radii["liner"] == pytest.approx(SAW_MM / 2.0)
+    outer = _rect(0, 0, 400, 600)
+    with pytest.raises(DxfGeometrySnapshotError) as rejected:
+        sanitize_plan_snapshot(
+            _snapshot(_piece(1, outer, _lead_out(4.0))),
+            tool_radii_mm=radii,
+        )
+    assert rejected.value.issues[0].params["tool_diameter_mm"] == pytest.approx(SAW_MM)
+
+
+def test_overlay_error_names_the_affected_door_not_a_storage_location():
+    source = Path(__file__).resolve().parents[1] / "public" / "js" / "almdina_ui.js"
+    script = source.read_text(encoding="utf-8")
+    assert 't("Location")' not in script
+    assert 't("Affected door")' in script
+    catalog = (Path(__file__).resolve().parents[1] / "translations" / "ar.csv").read_text(encoding="utf-8")
+    assert "Affected door,الدرفة المعنية" in catalog
+    assert "Affected item,العنصر المعني" in catalog

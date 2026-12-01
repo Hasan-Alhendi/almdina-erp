@@ -153,6 +153,23 @@ def manufacturing_plan_document(order_name: str) -> Any | None:
     return latest_plan(order_name)
 
 
+def manufacturing_tool_diameters(order_name: str) -> dict[str, float]:
+    """Layer diameters for DXF export, import, validation, and uploaded save.
+
+    The document is the system draft when one exists. Each add-on uses its own
+    stored diameter. A blank diameter inherits that plan's kerf; kerf is never
+    written over an explicit layer diameter.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import diameters_for_record
+
+    settings = manufacturing_plan_settings(order_name)
+    return diameters_for_record(
+        manufacturing_plan_document(order_name),
+        kerf_mm=settings.kerf_mm,
+    )
+
+
 def manufacturing_plan_settings(order_name: str) -> PlanSettings:
     """Settings the operator edits, which a system-plan DXF export cuts with.
 

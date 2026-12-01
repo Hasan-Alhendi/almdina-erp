@@ -117,6 +117,12 @@ def test_successful_uploaded_save_overwrites_stale_draft_trim_from_manufacturing
         plan_needs_recalculation=0,
     )
     manufacturing = _settings(trim=0, kerf=5.0, deduct=False)
+    manufacturing_plan = SimpleNamespace(
+        kerf_mm=5.0,
+        liner_tool_diameter_mm=8.0,
+        handle_recess_tool_diameter_mm=10.0,
+        rear_groove_tool_diameter_mm=12.0,
+    )
     saved = []
 
     class Repository:
@@ -143,6 +149,11 @@ def test_successful_uploaded_save_overwrites_stale_draft_trim_from_manufacturing
             "manufacturing_plan_settings",
             return_value=manufacturing,
         ),
+        patch.object(
+            command_service,
+            "manufacturing_plan_document",
+            return_value=manufacturing_plan,
+        ),
         patch.object(command_service, "initialize_draft_plan_cost_snapshot", return_value=False),
         patch.object(command_service, "apply_validated_dxf_snapshot"),
         patch.object(command_service, "apply_plan_costs"),
@@ -166,3 +177,6 @@ def test_successful_uploaded_save_overwrites_stale_draft_trim_from_manufacturing
     assert plan.optimization_time_limit_sec == 10
     assert plan.deduct_edge_thickness == 0
     assert plan.plan_needs_recalculation == 0
+    assert plan.liner_tool_diameter_mm == 8.0
+    assert plan.handle_recess_tool_diameter_mm == 10.0
+    assert plan.rear_groove_tool_diameter_mm == 12.0

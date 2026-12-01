@@ -20,6 +20,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization im
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     manufacturing_plan_document,
     manufacturing_plan_settings,
+    manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.order_tracking_repository import (
     get_order,
@@ -326,14 +327,12 @@ def upload_production_dxf(order_name: str, file_url: str, file_id: str | None = 
     )
 
     try:
-        from almdina_erp.almdina_erp.domain.cutting.tool_diameters import diameters_for_record
-        settings, plan_document = _uploaded_dxf_import_context(order.name)
+        settings, _plan_document = _uploaded_dxf_import_context(order.name)
         custom_snapshot = parse_production_dxf(
             normalized_url,
             order,
             settings=settings,
-            tool_diameters=diameters_for_record(plan_document, kerf_mm=settings.kerf_mm)
-            if plan_document is not None else None,
+            tool_diameters=manufacturing_tool_diameters(order.name),
         )
     except DxfImportError as error:
         _throw_dxf_validation_errors(issues=getattr(error, "issues", None))

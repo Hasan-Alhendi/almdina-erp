@@ -4563,4 +4563,6 @@ glass door,درفة بلور
 "The {0} tool diameter is not valid.",قطر ريشة {0} غير صالح.
 Set the tool diameter in the add-on settings before uploading the cutting plan.,حدد قطر الريشة في إعدادات الإضافة قبل رفع خطة القص.
 "The {0} geometry cannot be manufactured.",هندسة {0} غير صالحة للتصنيع.
+Affected door,الدرفة المعنية
+Affected item,العنصر المعني
 "Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
