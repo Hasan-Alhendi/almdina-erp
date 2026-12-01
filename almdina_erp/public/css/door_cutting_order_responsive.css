@@ -1511,6 +1511,45 @@
         padding: 10px 11px !important;
     }
 
+    .dco-operator-form .dco-sticky-tabs.dco-mobile-tab-strip {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        overflow: visible !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
+        scrollbar-width: none;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller > .form-tabs,
+    .dco-operator-form .dco-mobile-tab-scroller > .nav-tabs {
+        flex-wrap: nowrap !important;
+        column-gap: 2px !important;
+        gap: 2px !important;
+        width: max-content;
+        max-width: none;
+        overflow: visible;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller .nav-link,
+    .dco-operator-form .dco-mobile-tab-scroller .form-tab {
+        margin-inline: 0 !important;
+        padding-inline: 6px !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-toolbar-slot {
+        flex: 0 0 auto !important;
+        min-width: 0 !important;
+        width: auto !important;
+    }
+
     .dco-operator-form .dco-sticky-tabs .nav-link,
     .dco-operator-form .dco-sticky-tabs .form-tab {
         min-width: 0;
