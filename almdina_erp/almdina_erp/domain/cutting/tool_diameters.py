@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
@@ -42,6 +43,19 @@ FACTORY_FIELDS = {
     "rear_groove_tool_diameter_mm": "default_rear_groove_tool_diameter_mm",
 }
 TOOL_DIAMETER_FIELDS = tuple(FIELD_BY_KIND.values())
+# Cutting diameter plus every add-on tool. Packing freshness does not use this.
+MANUFACTURING_DIAMETER_FIELDS: tuple[tuple[str, str], ...] = (
+    ("kerf", "kerf_mm"),
+    *LAYER_FIELDS,
+)
+# Settings equality only. Geometry containment keeps its own 0.25 mm tolerance.
+MANUFACTURING_SETTING_TOLERANCE_MM = 1e-6
+TOOL_LABELS = {
+    "kerf": "cutting tool",
+    "liner": "liner tool",
+    "recessed_handle_cutout": "plunge handle tool",
+    "back_groove": "rear groove tool",
+}
 
 
 class ToolDiameterError(ValueError):
@@ -139,6 +153,66 @@ def diameter_for_kind(kind: str, diameters: Mapping[str, Any]) -> float | None:
         return None
     raw = diameters.get(kind, diameters.get(field))
     return _positive(raw)
+
+
+@dataclass(frozen=True, slots=True)
+class ManufacturingToolMismatch:
+    kind: str
+    fieldname: str
+    validated_mm: float | None
+    current_mm: float | None
+    difference_mm: float | None
+
+    def as_payload(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "fieldname": self.fieldname,
+            "tool_label": TOOL_LABELS.get(self.kind, self.kind),
+            "validated_mm": self.validated_mm,
+            "current_mm": self.current_mm,
+            "difference_mm": self.difference_mm,
+        }
+
+
+def _reported_diameter(value: float) -> float | None:
+    return value if value > 0 else None
+
+
+def compare_manufacturing_tool_diameters(
+    validated: Any,
+    current: Any,
+) -> tuple[ManufacturingToolMismatch, ...]:
+    """Compare effective tool diameters. Blank layers inherit kerf on each side.
+
+    A non-positive effective diameter cannot prove compatibility. Float noise
+    inside ``MANUFACTURING_SETTING_TOLERANCE_MM`` is not a settings change.
+    """
+
+    left = diameters_for_record(validated)
+    right = diameters_for_record(current)
+    mismatches: list[ManufacturingToolMismatch] = []
+    for kind, fieldname in MANUFACTURING_DIAMETER_FIELDS:
+        validated_mm = _reported_diameter(float(left.get(fieldname) or 0))
+        current_mm = _reported_diameter(float(right.get(fieldname) or 0))
+        if (
+            validated_mm is not None
+            and current_mm is not None
+            and abs(validated_mm - current_mm) <= MANUFACTURING_SETTING_TOLERANCE_MM
+        ):
+            continue
+        difference = None
+        if validated_mm is not None and current_mm is not None:
+            difference = abs(validated_mm - current_mm)
+        mismatches.append(
+            ManufacturingToolMismatch(
+                kind=kind,
+                fieldname=fieldname,
+                validated_mm=validated_mm,
+                current_mm=current_mm,
+                difference_mm=difference,
+            )
+        )
+    return tuple(mismatches)
 
 
 def overlay_radii_mm(record: Any, *, kerf_mm: float | None = None) -> dict[str, float]:
@@ -330,7 +404,12 @@ __all__ = [
     "FIELD_BY_KIND",
     "KIND_BY_FIELD",
     "LAYER_FIELDS",
+    "MANUFACTURING_DIAMETER_FIELDS",
+    "MANUFACTURING_SETTING_TOLERANCE_MM",
     "TOOL_DIAMETER_FIELDS",
+    "TOOL_LABELS",
+    "ManufacturingToolMismatch",
+    "compare_manufacturing_tool_diameters",
     "ToolDiameterError",
     "assignment_radius_mm",
     "diameter_for_kind",

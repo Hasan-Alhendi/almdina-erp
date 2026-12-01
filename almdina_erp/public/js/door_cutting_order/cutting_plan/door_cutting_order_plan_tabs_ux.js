@@ -407,6 +407,29 @@
 		return false;
 	}
 
+	function toolMismatchLines(alignment) {
+		const rows = alignment && alignment.tool_mismatches;
+		return Array.isArray(rows) ? rows : [];
+	}
+
+	function toolMismatchSummary(rows) {
+		const heading = translate(
+			"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+		);
+		const lines = rows.map((row) => translate(
+			"{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.",
+			[
+				translate(row.tool_label || row.kind || "tool"),
+				row.validated_mm == null ? translate("not set") : String(row.validated_mm),
+				row.current_mm == null ? translate("not set") : String(row.current_mm),
+			]
+		));
+		const action = translate(
+			"Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with."
+		);
+		return [heading, ...lines, action].join(" ");
+	}
+
 	function mismatchBanner(frm, tab) {
         const owner = window.AlmdinaPlanWorkspaceState;
         const row = owner && typeof owner.planForTab === "function" ? owner.planForTab(frm, tab) : null;
@@ -416,7 +439,18 @@
         const review = state === "REVIEW_REQUIRED" || state === "PERSISTED_STALE";
         const title = review ? "Plan matching requires review" : "The plan does not match the order";
         let summary;
-        if (reason === "trim_margin_changed" && alignment) {
+        const toolLines = toolMismatchLines(alignment);
+        if (toolLines.length && reason === "trim_margin_changed" && alignment) {
+            summary = `${toolMismatchSummary(toolLines)} ${translate(
+                "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.",
+                [
+                    String(alignment.manufacturing_trim_margin_mm),
+                    String(alignment.validated_trim_margin_mm),
+                ]
+            )}`;
+        } else if (toolLines.length) {
+            summary = toolMismatchSummary(toolLines);
+        } else if (reason === "trim_margin_changed" && alignment) {
             summary = translate(
                 "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.",
                 [

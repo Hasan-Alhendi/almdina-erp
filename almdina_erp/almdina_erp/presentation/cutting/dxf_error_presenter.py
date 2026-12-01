@@ -316,6 +316,51 @@ def _addon_kind_label(kind: object) -> str:
     }.get(str(kind or ""), _("add-on"))
 
 
+def _setting_mm(value: object) -> str:
+    if value in (None, ""):
+        return _("not set")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return _("not set")
+    if number <= 0:
+        return _("not set")
+    return _millimetres(number)
+
+
+def _present_manufacturing_tool_mismatch(
+    issue: DxfValidationIssue,
+    target_text: str,
+) -> PresentedDxfError:
+    params = issue.params or {}
+    rows = [row for row in (params.get("mismatches") or ()) if isinstance(row, Mapping)]
+    lines = []
+    for row in rows:
+        lines.append(
+            _("{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.").format(
+                _(str(row.get("tool_label") or row.get("kind") or _("tool"))),
+                _setting_mm(row.get("validated_mm")),
+                _setting_mm(row.get("current_mm")),
+            )
+        )
+    detail = " ".join(lines)
+    problem = _(
+        "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+    )
+    if detail:
+        problem = f"{problem} {detail}"
+    plan_name = params.get("cutting_plan") or target_text
+    order_name = params.get("order_name")
+    if order_name:
+        shown = _("Cutting plan {0} on order {1}.").format(plan_name, order_name)
+    else:
+        shown = _("Cutting plan {0}.").format(plan_name)
+    action = _(
+        "Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with."
+    )
+    return PresentedDxfError(problem, shown, action, issue.code, issue.category)
+
+
 def _millimetres(value: object) -> str:
     try:
         number = float(value)
@@ -1711,6 +1756,8 @@ def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
             code,
             issue.category,
         )
+    if code == codes.MANUFACTURING_TOOL_DIAMETERS_MISMATCH:
+        return _present_manufacturing_tool_mismatch(issue, target_text)
     if code == codes.PLAN_UNPLACED_PIECES:
         return PresentedDxfError("خطة القص تحتوي قطعًا غير موزعة.", "الخطة.", "أكمل التوزيع أو أعد الاستيراد.", code, issue.category)
     if code == codes.PLAN_VALIDATION_FAILED:

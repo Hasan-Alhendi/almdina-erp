@@ -4571,6 +4571,19 @@ the plunge handle,مسكة الغطس
 the add-on,الإضافة
 Affected piece,القطعة المعنية
 Problem location,موضع المشكلة
+cutting tool,ريشة القص
+liner tool,ريشة اللاينر
+plunge handle tool,ريشة مسكة الغطس
+rear groove tool,ريشة الحز الخلفي
+tool,ريشة
+not set,غير محدد
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF.
+"{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.","{0}: القطر عند رفع الخطة {1} مم، والقطر الحالي {2} مم."
+"Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"Cutting plan {0} on order {1}.",خطة القص {0} في الطلب {1}.
+"Cutting plan {0}.",خطة القص {0}.
+"The cutting plan could not be approved",تعذر اعتماد خطة القص
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated. {0} Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF. {0} أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
 "The {0} path does not match the current {1} mm tool. The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm.","مسار {0} لا يطابق الريشة الحالية بقطر {1} مم. مركز الريشة لهذا القطر يمتد {2} مم خارج طرف القطعة، والمسار المرسوم يمتد {3} مم."
 "Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter.","أعد تصدير DXF بقطر الريشة الحالي، أو اضبط قطر الريشة الذي أُنتج به هذا الرسم. الملف لا يسجّل ذلك القطر."
 "Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.

@@ -140,6 +140,29 @@ def decide_uploaded_manufacturing_trim_mismatch(
     return PlanFreshnessDecision(True, "trim_margin_changed")
 
 
+def decide_uploaded_manufacturing_tool_mismatch(
+    *,
+    source_type: str,
+    status: str,
+    mismatches: Sequence[Any],
+) -> PlanFreshnessDecision:
+    """Decide whether an Uploaded DXF Draft was validated with other tool diameters.
+
+    This is manufacturing compatibility, not packing freshness. An add-on tool
+    change does not require a new nest. It does make an uploaded toolpath
+    ineligible for approval until the validated diameters match again.
+    Approved revisions stay immutable; their stored diameters are not rewritten.
+    """
+
+    if str(source_type or "") != UPLOADED_DXF:
+        return PlanFreshnessDecision(False, "not_uploaded")
+    if str(status or "") != DRAFT:
+        return PlanFreshnessDecision(False, "immutable_revision")
+    if mismatches:
+        return PlanFreshnessDecision(True, "manufacturing_tool_diameters_changed")
+    return PlanFreshnessDecision(False, "fresh")
+
+
 def select_uploaded_workspace_plan(
     rows: Sequence[Mapping[str, Any]],
 ) -> Mapping[str, Any] | None:
@@ -166,6 +189,7 @@ __all__ = [
     "PlanFreshnessDecision",
     "decide_approved_plan_freshness",
     "decide_draft_plan_freshness",
+    "decide_uploaded_manufacturing_tool_mismatch",
     "decide_uploaded_manufacturing_trim_mismatch",
     "decide_uploaded_plan_mismatch",
     "manufacturing_trim_matches",

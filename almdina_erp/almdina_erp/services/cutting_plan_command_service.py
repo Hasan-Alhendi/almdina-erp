@@ -44,9 +44,13 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_command_reposito
 from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     decide_uploaded_manufacturing_trim_mismatch,
 )
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    compare_manufacturing_tool_diameters,
+)
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     manufacturing_plan_document,
     manufacturing_plan_settings,
+    manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.services.cutting_plan_invalidation_service import (
     sync_uploaded_draft_manufacturing_trim,
@@ -384,6 +388,54 @@ def _assert_system_plan_special_outline_approval(plan: Any) -> None:
         )
 
 
+def _assert_manufacturing_tool_compatibility(order: Any, plan: Any) -> None:
+    """Reject approval when the uploaded DXF was validated with other tools.
+
+    Current diameters are read again here. A saved compatibility flag is not
+    the authority, and the uploaded plan's stored diameters are not replaced.
+    """
+
+    mismatches = compare_manufacturing_tool_diameters(
+        plan,
+        manufacturing_tool_diameters(order.name),
+    )
+    if not mismatches:
+        return
+    from almdina_erp.almdina_erp.domain.cutting.dxf_issue import (
+        CATEGORY_WORKFLOW,
+        MANUFACTURING_TOOL_DIAMETERS_MISMATCH,
+        issue,
+    )
+    from almdina_erp.almdina_erp.infrastructure.frappe.error_response import (
+        attach_error_response,
+    )
+    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
+        public_dxf_issues,
+        render_error_cards_html,
+    )
+
+    found = issue(
+        MANUFACTURING_TOOL_DIAMETERS_MISMATCH,
+        CATEGORY_WORKFLOW,
+        params={
+            "order_name": str(getattr(order, "name", "") or ""),
+            "cutting_plan": str(getattr(plan, "name", "") or ""),
+            "mismatches": [item.as_payload() for item in mismatches],
+        },
+    )
+    attach_error_response(
+        operation="plan_approval",
+        title=_("The cutting plan could not be approved"),
+        issues=public_dxf_issues([found]),
+        outcome="rejected",
+        validation_coverage="complete",
+    )
+    frappe.throw(
+        render_error_cards_html([found], context="save"),
+        title=_("The cutting plan could not be approved"),
+    )
+
+
 def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
     if str(plan.status or "") != DRAFT:
         frappe.throw(_("يمكن اعتماد خطة قص في حالة المسودة فقط."), frappe.ValidationError)
@@ -397,17 +449,15 @@ def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
             _("خطة القص غير موجودة أو لم تنجح في التحقق الهندسي."),
             frappe.ValidationError,
         )
-    if cint(plan.plan_needs_recalculation):
-        frappe.throw(
-            _("خطة القص قديمة. أعد حسابها أو ارفع DXF جديدًا ثم راجع النتيجة قبل الاعتماد."),
-            frappe.ValidationError,
-        )
     if cint(getattr(plan, "cost_snapshot_version", 0)) < COST_SNAPSHOT_VERSION:
         frappe.throw(
             _("تكلفة خطة القص قديمة. حدّث الخطة أو احفظ إعدادات التكلفة ثم راجع النتيجة قبل الاعتماد."),
             frappe.ValidationError,
         )
 
+    # Uploaded geometry was checked against specific trim and tool diameters.
+    # Those comparisons identify the stale setting. The shared recalculation
+    # flag is only a fallback for a packing or order-data change.
     if str(plan.source_type or SYSTEM) == UPLOADED_DXF:
         manufacturing = manufacturing_plan_settings(order.name)
         trim_decision = decide_uploaded_manufacturing_trim_mismatch(
@@ -426,6 +476,13 @@ def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
                 ),
                 frappe.ValidationError,
             )
+        _assert_manufacturing_tool_compatibility(order, plan)
+
+    if cint(plan.plan_needs_recalculation):
+        frappe.throw(
+            _("خطة القص قديمة. أعد حسابها أو ارفع DXF جديدًا ثم راجع النتيجة قبل الاعتماد."),
+            frappe.ValidationError,
+        )
 
     expected_fingerprint = freshness_expected_fingerprint(
         order,
