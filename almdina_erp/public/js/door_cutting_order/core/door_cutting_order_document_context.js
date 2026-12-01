@@ -382,6 +382,9 @@
         frm.__dcoSimplePlanControlsScheduled = false;
 
         delete frm._almdina_factory_defaults_loaded;
+        delete frm._almdina_factory_defaults_promise;
+        delete frm._almdina_factory_deduct_edge_thickness;
+        delete frm._almdina_factory_deduct_status;
         delete frm._dco_added_buttons;
     }
 

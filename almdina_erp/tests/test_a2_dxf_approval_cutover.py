@@ -146,8 +146,10 @@ class TestA2ApprovalFreshness(unittest.TestCase):
     def test_fresh_valid_system_plan_is_approvable_without_recalculation(self) -> None:
         plan = valid_plan(source_type=SYSTEM)
         order = SimpleNamespace(name="DCO-A2-001")
-        with patch.object(commands, "freshness_expected_fingerprint", return_value="fresh-fingerprint"):
+        with patch.object(commands, "freshness_expected_fingerprint", return_value="fresh-fingerprint"), \
+             patch.object(commands, "_assert_addon_cutter_approval") as validate_addons:
             commands._assert_plan_ready_for_approval(order, plan)
+        validate_addons.assert_called_once_with(plan)
 
     def test_stale_system_plan_is_rejected_instead_of_auto_recalculation(self) -> None:
         plan = valid_plan(source_type=SYSTEM)
@@ -167,8 +169,10 @@ class TestA2ApprovalFreshness(unittest.TestCase):
     def test_uploaded_dxf_plan_requires_validated_file(self) -> None:
         plan = valid_plan(source_type=UPLOADED_DXF)
         plan.dxf_status = "Draft"
+        plan.trim_margin_mm = 0
         order = SimpleNamespace(name="DCO-A2-004")
-        with patch.object(commands, "freshness_expected_fingerprint", return_value="fresh-fingerprint"):
+        with patch.object(commands, "freshness_expected_fingerprint", return_value="fresh-fingerprint"), \
+             patch.object(commands, "manufacturing_plan_settings", return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             with self.assertRaises(frappe.ValidationError):
                 commands._assert_plan_ready_for_approval(order, plan)
 

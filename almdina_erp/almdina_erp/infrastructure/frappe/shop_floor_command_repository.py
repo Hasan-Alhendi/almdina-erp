@@ -171,6 +171,9 @@ class FrappeShopFloorCommandRepository(ShopFloorCommandPort):
         )
 
     def track_order_delivered(self, order_name: str) -> None:
+        previous = str(
+            order_tracking_repository.get_order_status(order_name) or ""
+        ).strip()
         order_tracking_repository.set_order_tracking(
             order_name,
             status="Delivered",
@@ -179,6 +182,10 @@ class FrappeShopFloorCommandRepository(ShopFloorCommandPort):
             department_status="مكتمل",
             clear_stage=True,
         )
+        # set_value alone leaves no Version/Comment. Record a lifecycle Comment
+        # only when status actually moved to Delivered (same transaction).
+        if previous != "Delivered":
+            order_tracking_repository.record_delivery_comment(order_name)
 
     def log_stage_event(
         self,

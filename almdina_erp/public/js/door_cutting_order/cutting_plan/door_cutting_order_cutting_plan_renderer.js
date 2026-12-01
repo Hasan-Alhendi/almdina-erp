@@ -1096,8 +1096,31 @@
         return String(rounded);
     }
 
-    function addonCutterLine(finding) {
-        const door = finding.door_no == null || finding.door_no === "" ? "—" : finding.door_no;
+    function addonFindingKey(finding) {
+        return [
+            finding && finding.code,
+            finding && finding.kind,
+            millimetreText(finding && finding.width_mm),
+            millimetreText(finding && finding.diameter_mm),
+            finding && finding.neighbor_piece_no,
+        ].map(value => String(value == null ? "" : value)).join("\u001f");
+    }
+
+    function groupedAddonFindings(findings) {
+        const groups = new Map();
+        (Array.isArray(findings) ? findings : []).filter(Boolean).forEach(finding => {
+            const key = addonFindingKey(finding);
+            if (!groups.has(key)) groups.set(key, { finding, doors: [] });
+            const door = finding.door_no == null || finding.door_no === "" ? "—" : String(finding.door_no);
+            const group = groups.get(key);
+            if (!group.doors.includes(door)) group.doors.push(door);
+        });
+        return Array.from(groups.values());
+    }
+
+    function addonCutterLine(group) {
+        const finding = group.finding;
+        const doors = group.doors.join(", ");
         const width = millimetreText(finding.width_mm);
         const diameter = millimetreText(finding.diameter_mm);
         const code = String(finding.code || "");
@@ -1105,8 +1128,8 @@
         if (code === "rear_groove_neighbor_conflict" && neighbor != null && neighbor !== "") {
             return [
                 translate(
-                    "Door {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.",
-                    [door, width, diameter, neighbor]
+                    "Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.",
+                    [doors, width, diameter, neighbor]
                 ),
                 translate("Separate the two doors along that edge, or turn the grooved door so the groove faces an open edge, then calculate again. The groove width and the cutter are not changed automatically."),
             ].join(" ");
@@ -1114,8 +1137,8 @@
         if (code === "liner_extension_hits_piece") {
             return [
                 translate(
-                    "Door {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.",
-                    [door, addonKindLabel(finding.kind)]
+                    "Affected doors {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.",
+                    [doors, addonKindLabel(finding.kind)]
                 ),
                 translate("Move the doors apart along that edge, or change the add-on so its cutter stays clear of the neighboring piece, then calculate again."),
             ].join(" ");
@@ -1123,27 +1146,38 @@
         if (code === "rear_groove_oversize_unsafe") {
             return [
                 translate(
-                    "Door {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.",
-                    [door, width, diameter]
+                    "Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.",
+                    [doors, width, diameter]
                 ),
                 translate("Run the rear groove along the open door edge, or choose a cutter whose diameter is less than or equal to the groove width, then calculate again."),
             ].join(" ");
         }
         return [
             translate(
-                "Door {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.",
-                [door, addonKindLabel(finding.kind), width, diameter]
+                "Affected doors {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.",
+                [doors, addonKindLabel(finding.kind), width, diameter]
             ),
             translate("Choose a cutter whose diameter is less than or equal to the add-on width, or increase the add-on width, then calculate again. Values are not changed automatically."),
         ].join(" ");
     }
 
     function renderAddonCutterBanner(findings, source) {
-        const rows = Array.isArray(findings) ? findings.filter(Boolean) : [];
-        if (!rows.length) return "";
-        const items = rows.map(finding => `<li>${escape_html(addonCutterLine(finding))}</li>`).join("");
+        const groups = groupedAddonFindings(findings);
+        if (!groups.length) return "";
+        const items = groups.map(group => `<li>${escape_html(addonCutterLine(group))}</li>`).join("");
         const origin = source ? ` data-addon-cutter-source="${escape_html(source)}"` : "";
         return `<div class="dco-addon-cutter-warning" role="alert"${origin} dir="${escape_html(uiDirection())}"><strong class="dco-addon-cutter-warning__title">${htmlText("Manufacturing error")}</strong><p class="dco-addon-cutter-warning__summary">${htmlText("A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.")}</p><ul class="dco-addon-cutter-warning__items">${items}</ul></div>`;
+    }
+
+    function addonCutterMessage(findings) {
+        const lines = groupedAddonFindings(findings).map(addonCutterLine);
+        if (!lines.length) return "";
+        return [
+            translate("Manufacturing error"),
+            translate("A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved."),
+            ...lines,
+            translate("No new cutting plan was saved."),
+        ].join("\n\n");
     }
 
     let addonGuardCache = null;
@@ -1252,19 +1286,20 @@
     }
 
     function mountAddonCutterBanner(planRoot, findings) {
-        if (!planRoot || typeof planRoot.querySelector !== "function") return;
+        if (!planRoot || typeof planRoot.querySelector !== "function") return false;
         const previous = planRoot.querySelector(".dco-addon-cutter-warning[data-addon-cutter-source='server']");
         if (previous) previous.remove();
         const rows = Array.isArray(findings) ? findings.filter(Boolean) : [];
-        if (!rows.length) return;
+        if (!rows.length) return true;
         planRoot.querySelectorAll(".dco-addon-cutter-warning").forEach(node => node.remove());
         const markup = renderAddonCutterBanner(rows, "server");
         const gallery = planRoot.querySelector(".dco-board-gallery") || planRoot.querySelector(".dco-sheet-card");
         if (gallery && typeof gallery.insertAdjacentHTML === "function") {
             gallery.insertAdjacentHTML("beforebegin", markup);
-            return;
+        } else if (typeof planRoot.insertAdjacentHTML === "function") {
+            planRoot.insertAdjacentHTML("afterbegin", markup);
         }
-        if (typeof planRoot.insertAdjacentHTML === "function") planRoot.insertAdjacentHTML("afterbegin", markup);
+        return Boolean(planRoot.querySelector(".dco-addon-cutter-warning[data-addon-cutter-source='server']"));
     }
 
     function render_unplaced_pieces_warning(plan) {
@@ -1436,6 +1471,10 @@
     }
 
     function renderedDeductEdgeThickness(frm) {
+        const liner = window.AlmdinaLinerGeometry;
+        if (liner && typeof liner.resolvedDeductEdgeThickness === "function") {
+            return liner.resolvedDeductEdgeThickness(frm);
+        }
         const source = diameterSource(null, frm);
         if (!source || !Object.prototype.hasOwnProperty.call(source, "deduct_edge_thickness")) {
             return undefined;
@@ -2845,6 +2884,7 @@ ${printHeaderCss()}
         build: build_cutting_plan_html,
         addonCutterBanner: renderAddonCutterBanner,
         mountAddonCutterBanner,
+        addonCutterMessage,
         parse: parse_plan,
         print: print_cutting_plan,
         physicalMarginsMm,

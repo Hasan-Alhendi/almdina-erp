@@ -35,6 +35,9 @@ from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
     center_recessed_handle,
     liner_centerline_mm,
     liner_toolpath_mm,
+    manufacturing_host_piece,
+    manufacturing_span_issues,
+    resolved_liner_span_mm,
     obstacle_geometry_mm,
     sawn_liner_ends,
     liner_strip_polygon_mm,
@@ -1169,3 +1172,119 @@ def test_existing_l_door_break_liner_is_unchanged_by_corner_joining():
     assert len(paths) == 2
     assert _proper_crossings(paths[0]) == 0
     assert _proper_crossings(paths[1]) == 0
+
+
+def _path_length(path):
+    return sum(math.dist(start, end) for start, end in zip(path, path[1:]))
+
+
+def _policy_piece(*, width, length=80.0, liner_length=0.0, start=0.0, kind="liner"):
+    prefix = {
+        "liner": "liner",
+        "back_groove": "back_groove",
+        "recessed_handle_cutout": "recessed_handle",
+    }[kind]
+    enabled = {
+        "liner": "extra_liner",
+        "back_groove": "extra_back_groove",
+        "recessed_handle_cutout": "extra_recessed_handle_cutout",
+    }[kind]
+    return {
+        "piece_type": "Regular",
+        "source_piece_no": 3,
+        "width_cm": width,
+        "length_cm": length,
+        "final_width_cm": 50.0,
+        "final_length_cm": length,
+        "cut_width_cm": 48.8,
+        "cut_length_cm": length,
+        enabled: 1,
+        f"{prefix}_reference_side": "edge_width_top",
+        f"{prefix}_offset_cm": 2,
+        f"{prefix}_width_cm": 4 if kind == "liner" else 2,
+        f"{prefix}_start_cm": start,
+        f"{prefix}_length_cm": liner_length,
+    }
+
+
+def test_automatic_liner_follows_policy_cut_and_ignores_a_stale_cut():
+    deducted = _policy_piece(width=48.8, liner_length=0)
+    full = _policy_piece(width=50, liner_length=0)
+    assert manufacturing_span_issues(deducted, deduct_edge_thickness=True) == []
+    assert manufacturing_span_issues(full, deduct_edge_thickness=False) == []
+    deducted_host = manufacturing_host_piece(deducted, deduct_edge_thickness=True)
+    full_host = manufacturing_host_piece(full, deduct_edge_thickness=False)
+    assert deducted_host.width_cm == pytest.approx(48.8)
+    assert full_host.width_cm == pytest.approx(50)
+    assert resolved_liner_span_mm(deducted_host, "edge_width_top", 5, 0)[1] == pytest.approx(438)
+    assert resolved_liner_span_mm(full_host, "edge_width_top", 5, 0)[1] == pytest.approx(450)
+    assert _path_length(liner_centerline_mm(deducted_host, "edge_width_top", 2, 4, 0, 0)) == pytest.approx(488)
+    assert _path_length(liner_centerline_mm(full_host, "edge_width_top", 2, 4, 0, 0)) == pytest.approx(500)
+    again = manufacturing_host_piece(full, deduct_edge_thickness=False)
+    assert again.width_cm == pytest.approx(full_host.width_cm)
+
+
+def test_manual_liner_is_kept_until_it_no_longer_fits_the_policy_cut():
+    manual = _policy_piece(width=48.8, liner_length=30)
+    assert manufacturing_span_issues(manual, deduct_edge_thickness=True) == []
+    too_long = _policy_piece(width=48.8, liner_length=50)
+    issues = manufacturing_span_issues(too_long, deduct_edge_thickness=True)
+    assert issues[0]["code"] == "liner_span_exceeds_edge"
+    assert issues[0]["source_piece_no"] == 3
+    assert issues[0]["entered_cm"] == pytest.approx(50)
+    assert issues[0]["available_cm"] == pytest.approx(48.8)
+    fitting = _policy_piece(width=50, liner_length=50)
+    assert manufacturing_span_issues(fitting, deduct_edge_thickness=False) == []
+
+
+def test_several_liners_and_other_addons_use_the_same_policy_host():
+    piece = _policy_piece(width=48.8, liner_length=0)
+    piece["liner_specs_json"] = json.dumps({
+        "width_cm": 4,
+        "liners": [
+            {"id": "liner_1", "side": "edge_width_top", "offset_cm": 2, "start_cm": 5, "length_cm": 0},
+            {"id": "liner_2", "side": "edge_width_bottom", "offset_cm": 1, "start_cm": 0, "length_cm": 30},
+            {"id": "liner_3", "side": "edge_long_left", "offset_cm": 1, "start_cm": 0, "length_cm": 90},
+        ],
+    })
+    issues = manufacturing_span_issues(piece, deduct_edge_thickness=True)
+    assert [item["entered_cm"] for item in issues] == [90]
+    groove = _policy_piece(width=48.8, liner_length=0, kind="back_groove")
+    partial = _policy_piece(width=48.8, liner_length=20, kind="back_groove")
+    handle = _policy_piece(width=48.8, liner_length=16, start=16, kind="recessed_handle_cutout")
+    assert manufacturing_span_issues(groove, deduct_edge_thickness=True) == []
+    assert manufacturing_span_issues(partial, deduct_edge_thickness=True) == []
+    assert manufacturing_span_issues(handle, deduct_edge_thickness=True) == []
+    special = dict(piece, piece_type="Special", special_shape_geometry_json="{\"kept\":true}")
+    assert manufacturing_span_issues(special, deduct_edge_thickness=True) == []
+    assert special["special_shape_geometry_json"] == "{\"kept\":true}"
+
+
+def test_l_notch_follows_the_deduction_policy_without_changing_the_finished_notch():
+    piece = {
+        "piece_type": "L-Shaped Corner",
+        "width_cm": 48.8,
+        "length_cm": 79.6,
+        "final_width_cm": 50,
+        "final_length_cm": 80,
+        "clipped_corner_position": "Top Right",
+        "clipped_corner_width_cm": 10,
+        "clipped_corner_length_cm": 12,
+        "edge_long_right": 1,
+        "edge_long_left": 1,
+        "edge_width_top": 1,
+        "edge_width_bottom": 0,
+        "edge_long_thickness_mm": 6,
+        "edge_width_thickness_mm": 4,
+        "edge_break": 1,
+        "edge_break_thickness_mm": 1,
+    }
+    deducted = manufacturing_host_piece(piece, deduct_edge_thickness=True)
+    finished = manufacturing_host_piece(
+        dict(piece, width_cm=50, length_cm=80),
+        deduct_edge_thickness=False,
+    )
+    assert (finished.clipped_corner_width_cm, finished.clipped_corner_length_cm) == pytest.approx((10, 12))
+    assert deducted.clipped_corner_width_cm < 10
+    assert deducted.clipped_corner_length_cm < 12
+    assert piece["clipped_corner_width_cm"] == 10

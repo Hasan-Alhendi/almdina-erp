@@ -74,6 +74,25 @@
         });
     }
 
+    function bindHostPiece(editor, draft, piece, frm) {
+        draft.piece = piece;
+        if (frm) draft.frm = frm;
+        draft.edgeCm = editor.edgeLengthCm(piece, draft.side);
+        if (draft.fullLength) draft.lengthCm = Math.max(0, draft.edgeCm - draft.startCm);
+        if (!Array.isArray(draft.liners)) return;
+        draft.liners.forEach((item, index) => {
+            const side = index === 0 ? draft.side : item.side;
+            item.edgeCm = editor.edgeLengthCm(piece, side);
+            if (item.fullLength) item.lengthCm = Math.max(0, item.edgeCm - Number(item.startCm || 0));
+            if (index !== 0) return;
+            item.side = draft.side;
+            item.edgeCm = draft.edgeCm;
+            item.startCm = draft.startCm;
+            item.lengthCm = draft.lengthCm;
+            item.fullLength = draft.fullLength;
+        });
+    }
+
     function createSession(frm, row, preferredField) {
         const editor = editorApi();
         const supported = machiningSupported(row);
@@ -87,16 +106,7 @@
                 const kind = kindFor(item.fieldname);
                 if (!kind) return;
                 const draft = editor.draftFromRow(row, kind, { blankWhenMissing: true });
-                draft.piece = piece;
-                draft.edgeCm = editor.edgeLengthCm(piece, draft.side);
-                if (draft.fullLength) draft.lengthCm = Math.max(0, draft.edgeCm - draft.startCm);
-                if (draft.kind === "liner" && Array.isArray(draft.liners) && draft.liners[0]) {
-                    draft.liners[0].side = draft.side;
-                    draft.liners[0].edgeCm = draft.edgeCm;
-                    draft.liners[0].startCm = draft.startCm;
-                    draft.liners[0].lengthCm = draft.lengthCm;
-                    draft.liners[0].fullLength = draft.fullLength;
-                }
+                bindHostPiece(editor, draft, piece, frm);
                 draft.row = row;
                 drafts[item.fieldname] = draft;
             });
@@ -857,6 +867,15 @@
             });
             return false;
         }
+        const gate = window.AlmdinaLinerGeometry;
+        if (gate && typeof gate.resolvedDeductEdgeThickness === "function" && gate.resolvedDeductEdgeThickness(frm) === null) {
+            return gate.openWhenDeductEdgeThickness(frm, () => openPrepared(frm, row));
+        }
+        return openPrepared(frm, row);
+    }
+
+    function openPrepared(frm, row) {
+        const editor = editorApi();
         if (activeDialog) {
             try { activeDialog.hide(); } catch (error) { /* previous dialog */ }
             activeDialog = null;
@@ -1073,9 +1092,7 @@
                 const kind = kindFor(item.fieldname);
                 if (!kind || !Number(row && row[item.fieldname])) continue;
                 const draft = editor.draftFromRow(row, kind, { blankWhenMissing: true });
-                draft.piece = piece;
-                draft.edgeCm = editor.edgeLengthCm(piece, draft.side);
-                if (draft.fullLength) draft.lengthCm = Math.max(0, draft.edgeCm - draft.startCm);
+                bindHostPiece(editor, draft, piece, frm);
                 const issue = editor.validationIssue(draft);
                 if (!issue) continue;
                 const rowNumber = row.piece_no || row.idx || rowIndex + 1;

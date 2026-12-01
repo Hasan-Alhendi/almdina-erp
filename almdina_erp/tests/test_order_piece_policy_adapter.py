@@ -116,7 +116,10 @@ class TestOrderPiecePolicyAdapter(unittest.TestCase):
         edit_source = COST_EDIT_SESSION_UX_PATH.read_text(encoding="utf-8")
         self.assertIn("flushPendingPriceEdits", edit_source)
         self.assertIn("discardPendingPriceEdits", edit_source)
-        self.assertIn("hadPendingPrices", edit_source)
+        self.assertIn("const sentPrices = pendingManualPrices(frm);", edit_source)
+        self.assertIn("if (sentPrices.length)", edit_source)
+        self.assertIn("const provenPrices = sentPrices.filter", edit_source)
+        self.assertIn("if (!flushedPrices) return false;", edit_source)
         self.assertIn("{ refresh: false }", edit_source)
 
         presenter_source = COST_PRESENTER_ADAPTER_PATH.read_text(encoding="utf-8")

@@ -22,9 +22,8 @@ const operational = method(context, "function hasOperationalAccess(frm)", "funct
 assert.equal(operational({doc: {status: "Delivered", production_path: "Cutting"}}), false);
 assert.equal(operational({doc: {status: "At Drawing", production_path: "Cutting"}}), true);
 
-const exportAllowed = method(context, "function canExport(frm, row)", "function uploadedFile", {
+const eligible = method(context, "function exportEligible(frm, row)", "function canExport", {
     workspaceCapabilities: () => ({export_dxf: true}),
-    isEditing: () => false,
     isHistoricalRow: method(context, "function isHistoricalRow(frm, row)", "function esc", {
         workspaceData: () => ({approved_plan: "CP-APPROVED"}),
     }),
@@ -33,6 +32,10 @@ const exportAllowed = method(context, "function canExport(frm, row)", "function 
     rowHasPlan: () => true,
     can: (_frm, cap) => cap === "export_dxf",
     hasOperationalAccess: () => { throw new Error("read-only download must not ask for stage mutation"); },
+});
+const exportAllowed = method(context, "function canExport(frm, row)", "function uploadedFile", {
+    exportEligible: eligible,
+    isEditing: () => false,
 });
 assert.equal(exportAllowed({doc: {status: "Delivered"}}, {
     name: "CP-APPROVED",

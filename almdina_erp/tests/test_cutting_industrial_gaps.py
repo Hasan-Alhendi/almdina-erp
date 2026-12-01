@@ -90,7 +90,16 @@ def test_actual_js_angled_export_preserves_geometry_identity_and_import(tmp_path
     plan.update(full_board_width_cm=60.3, full_board_length_cm=48.3, kerf_cm=.3, trim_cm=0)
     doc = ezdxf.readfile(export_real_js(plan, tmp_path))
     assert len(doc.modelspace().query('LINE[layer=="CUT_PATH"]')) > 0
-    assert len(doc.modelspace().query('TEXT[layer=="TEXT"]')) == 5
+    labels = list(doc.modelspace().query('TEXT[layer=="TEXT"]'))
+    # A generated DXF has five door labels inside the board and one print-slot
+    # number above the sheet. Verify both rather than counting only doors.
+    board_labels = [label for label in labels if label.dxf.insert.y > 483]
+    door_labels = [label for label in labels if 0 <= label.dxf.insert.y <= 483]
+    assert len(labels) == 6
+    assert len(door_labels) == 5
+    assert len(board_labels) == 1
+    assert board_labels[0].dxf.text == "1"
+    assert board_labels[0].dxf.insert.y == pytest.approx(523)
     rings, pending = [], []
     for line in doc.modelspace().query('LINE[layer=="GEOMETRY"]'):
         a, b = line.dxf.start, line.dxf.end

@@ -17,6 +17,9 @@ const settings = {
     kerf_mm: 4,
     trim_margin_mm: 0,
     optimization_time_limit_sec: 5,
+    liner_tool_diameter_mm: 8,
+    handle_recess_tool_diameter_mm: 8,
+    rear_groove_tool_diameter_mm: 8,
 };
 const rejection = {
     calculation_rejected: true,
@@ -82,6 +85,7 @@ function element(className) {
 async function run() {
     const jobs = [];
     const prints = [];
+    const warningHost = element("dco-addon-cutter-warning-host");
     const planRoot = element("dco-cutting-plan");
     const gallery = element("dco-board-gallery");
     gallery.parent = planRoot;
@@ -94,11 +98,16 @@ async function run() {
                 $wrapper: {
                     length: 1,
                     find(selector) {
+                        if (selector === ".dco-addon-cutter-warning-host") {
+                            return {
+                                0: warningHost,
+                                length: 1,
+                                first() { return this; },
+                            };
+                        }
                         return {
-                            length: selector === ".dco-plan-tab-content" ? 0 : 1,
-                            each(callback) {
-                                if (selector === ".dco-cutting-plan") callback(0, planRoot);
-                            },
+                            length: 0,
+                            each() {},
                             prepend() {},
                             first() { return this; },
                         };
@@ -127,19 +136,19 @@ async function run() {
             mountAddonCutterBanner(root, findings) {
                 root.querySelectorAll(".dco-addon-cutter-warning[data-addon-cutter-source='server']")
                     .forEach(node => node.remove());
-                if (!findings || !findings.length) return;
-                const galleryNode = root.querySelector(".dco-board-gallery");
-                galleryNode.insertAdjacentHTML(
-                    "beforebegin",
+                if (!findings || !findings.length) return true;
+                root.insertAdjacentHTML(
+                    "afterbegin",
                     `<div class="dco-addon-cutter-warning" data-addon-cutter-source="server">${findings.length}</div>`
                 );
+                return Boolean(root.querySelector(".dco-addon-cutter-warning[data-addon-cutter-source='server']"));
             },
         },
         frappe: { msgprint(message) { prints.push(message); } },
     };
     const context = vm.createContext({
         window,
-        document: { getElementById() { return { id: "styles" }; } },
+        document: { getElementById() { return { id: "styles", remove() {} }; } },
         $() { return { append() {} }; },
         frappe: window.frappe,
         __: value => value,
@@ -169,8 +178,8 @@ async function run() {
     assert.equal(rejectedState.payload, null);
     assert.equal(rejectedState.addonCutterRejections.length, 2);
     presenter.renderPersistedEditingState(frm, rejectedState.status);
-    assert.equal(planRoot.children[0].className, "dco-addon-cutter-warning");
-    assert.equal(planRoot.children[1].className, "dco-board-gallery");
+    assert.equal(warningHost.children[0].className, "dco-addon-cutter-warning");
+    assert.equal(planRoot.children[0].className, "dco-board-gallery");
     assert.equal(prints.length, 0);
 
     const corrected = session.preview(frm, settings);
@@ -180,7 +189,7 @@ async function run() {
     assert.equal(ready.status, "ready");
     assert.equal(ready.addonCutterRejections.length, 0);
     presenter.renderPreviewPlan(frm, ready, true);
-    assert.equal(planRoot.querySelector(".dco-addon-cutter-warning"), null);
+    assert.equal(warningHost.querySelector(".dco-addon-cutter-warning"), null);
     assert.equal(session.isCommittable(frm), true);
 
     const staleSearch = session.continueSearch(frm);
@@ -206,15 +215,26 @@ async function run() {
     assert.equal(searched.addonCutterRejections.length, 2);
     assert.equal(session.isCommittable(frm), false);
     presenter.renderPersistedEditingState(frm, searched.status);
-    assert.equal(planRoot.children[0].className, "dco-addon-cutter-warning");
-    assert.doesNotMatch(planRoot.children[0].markup, /preview-1/);
+    assert.equal(warningHost.children[0].className, "dco-addon-cutter-warning");
+    assert.doesNotMatch(warningHost.children[0].markup, /preview-1/);
 
     const correctedAgain = session.preview(frm, settings);
     jobs.at(-1).resolve(success);
     assert.equal(await correctedAgain, true);
     presenter.renderPreviewPlan(frm, session.snapshot(frm), true);
-    assert.equal(planRoot.querySelector(".dco-addon-cutter-warning"), null);
+    assert.equal(warningHost.querySelector(".dco-addon-cutter-warning"), null);
     assert.equal(session.isCommittable(frm), true);
+
+    const presenterSource = fs.readFileSync(
+        path.join(root, "cutting_plan/door_cutting_order_plan_preview_presenter.js"), "utf8"
+    );
+    assert.match(presenterSource, /\.dco-addon-cutter-warning-host/);
+    assert.doesNotMatch(presenterSource, /find\("\.dco-cutting-plan"\)\.each/);
+    const controlsSource = fs.readFileSync(
+        path.join(root, "cutting_plan/door_cutting_order_plan_controls_ux.js"), "utf8"
+    );
+    assert.match(controlsSource, /syncAddonCutterBanner\?\.\(frm\) === true/);
+    assert.match(controlsSource, /addonCutterMessage\?\.\(banner\)/);
 }
 
 run().catch(error => {

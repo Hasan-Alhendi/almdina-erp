@@ -31,6 +31,9 @@ def get_order_defaults() -> dict[str, Any]:
     )
     settings = frappe.get_single("Almdina ERP Settings")
     kerf_mm = flt(settings.default_kerf_mm)
+    from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+        factory_default_plan_settings,
+    )
     from almdina_erp.almdina_erp.domain.cutting.tool_diameters import initial_diameters
 
     seeded = initial_diameters(kerf_mm=kerf_mm, factory=settings)
@@ -43,6 +46,9 @@ def get_order_defaults() -> dict[str, Any]:
         "packing_mode": settings.default_packing_mode or "Auto Pro",
         "cutting_machine_type": settings.default_cutting_machine_type or "Auto",
         "optimization_time_limit_sec": flt(settings.default_optimization_time_limit_sec) or 10,
+        # Same factory policy the first cutting plan and the cut-size save use.
+        # Zero stays off; a missing settings value stays historically on.
+        "deduct_edge_thickness": 1 if factory_default_plan_settings().deduct_edge_thickness else 0,
     }
     if doctype_has_capability(Capability.VIEW_COSTS):
         payload["cutting_cost_per_board_usd"] = flt(

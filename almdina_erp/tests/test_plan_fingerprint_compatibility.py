@@ -6,6 +6,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from almdina_erp.tests.frappe_test_stub import install_if_unavailable
 
@@ -28,6 +29,36 @@ def golden_case():
 
 
 class TestPlanFingerprintCompatibility(unittest.TestCase):
+    def test_uncomputed_smart_draft_never_enters_the_historical_reader(self):
+        _, order, plan = golden_case()
+        plan.status = "Draft"
+        plan.source_type = "System"
+        plan.optimization_mode = "smart"
+        plan.input_fingerprint = ""
+        plan.plan_needs_recalculation = 1
+        plan.required_boards = 0
+        plan.placed_pieces = []
+        plan.snapshot_json = ""
+        with patch.object(
+            workspace,
+            "historical_plan_settings",
+            side_effect=AssertionError("uncomputed draft reached historical reader"),
+        ):
+            decision = workspace.plan_fingerprint_compatibility(order, plan, "")
+        self.assertEqual("REVIEW_REQUIRED", decision.state)
+        self.assertEqual("uncomputed_draft", decision.reason)
+
+    def test_expected_historical_contract_error_fails_closed_but_other_errors_escape(self):
+        _, order, plan = golden_case()
+        plan.optimization_mode = "smart"
+        decision = workspace.plan_fingerprint_compatibility(order, plan, "unknown")
+        self.assertEqual("REVIEW_REQUIRED", decision.state)
+        self.assertEqual("unsupported_historical_plan_settings", decision.reason)
+
+        with patch.object(workspace, "plan_input_fingerprint", side_effect=RuntimeError("bug")):
+            with self.assertRaisesRegex(RuntimeError, "bug"):
+                workspace.plan_fingerprint_compatibility(order, plan, "unknown")
+
     def test_pre_oct22_hash_survives_an_unchanged_order(self):
         fixture, order, plan = golden_case()
         stored = fixture['contracts']['v2_pre_oct22']['sha256']
@@ -178,6 +209,26 @@ class TestPlanFingerprintCompatibility(unittest.TestCase):
 
 
 class TestPlanFingerprintServiceIntegration(unittest.TestCase):
+    def test_already_stale_uncomputed_smart_draft_is_not_reverified_or_rewritten(self):
+        from unittest.mock import patch, Mock
+        import frappe
+        from almdina_erp.almdina_erp.services import cutting_plan_invalidation_service as service
+        _, order, plan = golden_case()
+        plan.status = "Draft"
+        plan.source_type = "System"
+        plan.optimization_mode = "smart"
+        plan.input_fingerprint = ""
+        plan.snapshot_json = ""
+        plan.plan_needs_recalculation = 1
+        writes = Mock(side_effect=AssertionError("already-stale draft was rewritten"))
+        with patch.object(frappe, "get_all", side_effect=[[plan.name], []], create=True), \
+             patch.object(frappe, "get_doc", return_value=plan, create=True), \
+             patch.object(frappe.db, "set_value", writes, create=True), \
+             patch.object(service, "plan_fingerprint_compatibility",
+                          side_effect=AssertionError("already-stale draft was reverified")):
+            self.assertEqual((), service.invalidate_stale_draft_plans(order))
+        writes.assert_not_called()
+
     def test_compatible_approved_save_never_writes_or_cancels(self):
         from unittest.mock import patch, Mock
         import frappe
@@ -207,7 +258,8 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         with patch.object(frappe, 'get_doc', return_value=plan, create=True), \
              patch.object(frappe.db, 'exists', return_value=True, create=True), \
              patch.object(frappe.db, 'set_value', writes, create=True), \
-             patch.object(frappe, 'clear_document_cache', create=True):
+             patch.object(frappe, 'clear_document_cache', create=True), \
+             patch.object(service, '_insert_auto_invalidate_plan_version', return_value='ver-auto'):
             self.assertEqual(plan.name, service.apply_stale_approved_plan_cancellation(order))
         self.assertIsNone(order.approved_plan)
         self.assertEqual('status', writes.call_args_list[0].args[2])
@@ -251,21 +303,26 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         from almdina_erp.almdina_erp.services import cutting_plan_workspace_query_service as query
         fixture, order, plan = golden_case()
         plan.status, plan.validation_status = 'Draft', 'Valid'
+        # Explicitly persist the trim already encoded in the historical hash.
+        plan.trim_margin_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['trim_margin_mm']
         plan.cost_snapshot_version = command.COST_SNAPSHOT_VERSION
         plan.dxf_file, plan.dxf_status, plan.saw_center_status = '/private/files/golden.dxf', 'Validated', 'Absent'
         plan.input_fingerprint = fixture['contracts']['v2_pre_oct22']['sha256']
         before = copy.deepcopy((vars(order), vars(plan)))
         # This test verifies historical fingerprint decisions, not DXF validation.
         # Add-on cutter validation has its own manufacturing regression coverage.
-        with patch('almdina_erp.almdina_erp.services.export_validation_service.validate_cutting_plan_issues', return_value=[]):
+        with patch('almdina_erp.almdina_erp.services.export_validation_service.validate_cutting_plan_issues', return_value=[]), \
+             patch.object(command, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             command._assert_plan_ready_for_approval(order, plan)
-        with patch.object(query, '_prefer_original_upload_for_row', return_value=True):
+        with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
+             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
         self.assertEqual('COMPATIBLE', payload['validation']['freshness_state'])
         self.assertFalse(payload['validation']['needs_recalculation'])
         self.assertEqual(before, (vars(order), vars(plan)))
         plan.plan_needs_recalculation = 1
-        with patch.object(query, '_prefer_original_upload_for_row', return_value=True):
+        with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
+             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
         self.assertTrue(payload['validation']['needs_recalculation'])
         self.assertEqual('PERSISTED_STALE', payload['validation']['freshness_state'])
@@ -279,8 +336,10 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         from almdina_erp.almdina_erp.services import cutting_plan_workspace_query_service as query
         fixture, order, plan = golden_case()
         plan.input_fingerprint = fixture['contracts']['v2_pre_oct22']['sha256']
+        plan.trim_margin_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['trim_margin_mm']
         order.pieces[0].cut_width_cm = None
-        with patch.object(query, '_prefer_original_upload_for_row', return_value=True):
+        with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
+             patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
         self.assertTrue(payload['validation']['needs_recalculation'])
         self.assertEqual('REVIEW_REQUIRED', payload['validation']['freshness_state'])
@@ -350,7 +409,8 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         with patch.object(frappe, 'get_doc', return_value=plan, create=True), \
              patch.object(frappe.db, 'exists', return_value=True, create=True), \
              patch.object(frappe.db, 'set_value', writes, create=True), \
-             patch.object(frappe, 'clear_document_cache', create=True):
+             patch.object(frappe, 'clear_document_cache', create=True), \
+             patch.object(service, '_insert_auto_invalidate_plan_version', return_value='ver-auto'):
             self.assertEqual(plan.name, service.apply_stale_approved_plan_cancellation(order))
         self.assertIsNone(order.approved_plan)
         self.assertEqual('Cancelled', writes.call_args_list[0].args[3])

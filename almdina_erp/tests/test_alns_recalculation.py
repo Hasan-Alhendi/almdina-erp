@@ -184,7 +184,8 @@ def test_recalculate_workspace_wires_the_actual_stage_and_order_mirror_flag(monk
         return actual_calculate(cmd,**kwargs)
     monkeypatch.setattr(workspace,'optimize_order_plan',observe_command)
     monkeypatch.setattr(workspace, 'apply_calculation_outcome', lambda order, target, outcome, **kw: applied.append(outcome))
-    outcome = workspace.calculate_system_plan(SimpleNamespace(allow_piece_mirroring=mirror), SimpleNamespace())
+    order = SimpleNamespace(allow_piece_mirroring=mirror, pieces=[SimpleNamespace(**row) for row in rows])
+    outcome = workspace.calculate_system_plan(order, SimpleNamespace())
     assert applied == [outcome]
     assert outcome.snapshot['smart_search']['alns']['attempts'] > 0
     assert outcome.snapshot['allow_piece_mirroring'] is mirror
