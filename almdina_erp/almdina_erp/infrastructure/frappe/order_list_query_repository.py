@@ -8,6 +8,9 @@ import frappe
 from almdina_erp.almdina_erp.infrastructure.frappe import (
     production_routing_repository,
 )
+from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+    list_order_plan_facts,
+)
 from almdina_erp.almdina_erp.infrastructure.frappe.shop_floor_query_repository import (
     FrappeShopFloorQueryRepository,
 )
@@ -18,14 +21,47 @@ from almdina_erp.almdina_erp.infrastructure.frappe.order_status_metadata import 
 
 _ORDER_DOCTYPE = "Door Cutting Order"
 _STAGE_DOCTYPE = "Production Stage"
+_PIECE_DOCTYPE = "Door Cutting Order Detail"
+_ORDER_SUMMARY_FIELDS = (
+    "name",
+    "status",
+    "production_path",
+    "current_production_stage",
+    "approved_plan",
+    "drawing_dxf_status",
+    "revision",
+    "board_description",
+    "allow_piece_mirroring",
+    "full_board_width_mm",
+    "board_width_cm",
+    "full_board_length_mm",
+    "board_length_cm",
+    "default_edge_type",
+)
+
+
+class _ListOrderProjection:
+    """Order header plus piece rows used only to reproduce plan-fact booleans."""
+
+    def __init__(self, row: Any, pieces: list[Any]) -> None:
+        self._row = row
+        self.pieces = pieces
+        self.flags = frappe._dict()
+        self.doctype = _ORDER_DOCTYPE
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._row[name]
+        except Exception:
+            return getattr(self._row, name)
 
 
 class FrappeOrderListQueryRepository:
     """Focused bulk read adapter for the Door Cutting Order list endpoint.
 
-    The detailed shop-floor repository still owns document/detail reads. This
-    adapter composes it only for already-bulk helpers and adds the list-specific
-    permission/stage projections required to keep query count bounded.
+    Permission, stage, route, and timing reads stay one query each. Plan facts
+    for the requested page are loaded in bulk and are not delegated to the
+    shop-floor document summary, which materializes every order and plan.
     """
 
     def __init__(self) -> None:
@@ -61,7 +97,50 @@ class FrappeOrderListQueryRepository:
         return frozenset(str(row.name) for row in rows if row.name)
 
     def order_summaries(self, order_names: Sequence[str]) -> dict[str, Any]:
-        return self._shop_floor.order_summaries(order_names)
+        names = [str(name).strip() for name in order_names if str(name or "").strip()]
+        if not names:
+            return {}
+
+        rows = frappe.get_all(
+            _ORDER_DOCTYPE,
+            filters={"name": ["in", names]},
+            fields=list(_ORDER_SUMMARY_FIELDS),
+            limit_page_length=0,
+        )
+        pieces = frappe.get_all(
+            _PIECE_DOCTYPE,
+            filters={
+                "parent": ["in", names],
+                "parenttype": _ORDER_DOCTYPE,
+                "parentfield": "pieces",
+            },
+            fields=["*"],
+            order_by="parent asc, idx asc",
+            limit_page_length=0,
+        )
+        _mask_unreadable_child_fields(pieces)
+        pieces_by_parent: dict[str, list[Any]] = {}
+        for piece in pieces:
+            pieces_by_parent.setdefault(str(piece.parent), []).append(piece)
+
+        projections = [
+            _ListOrderProjection(row, pieces_by_parent.get(str(row.name), []))
+            for row in rows
+            if row.name
+        ]
+        facts = list_order_plan_facts(projections)
+        summaries: dict[str, Any] = {}
+        for projection in projections:
+            fact = facts.get(str(projection.name))
+            projection.has_cutting_plan = bool(fact and fact.has_cutting_plan)
+            projection.plan_needs_recalculation = (
+                bool(fact.plan_needs_recalculation) if fact is not None else True
+            )
+            projection.has_factory_work = (
+                bool(fact.has_factory_work) if fact is not None else True
+            )
+            summaries[str(projection.name)] = projection
+        return summaries
 
     def stage_summaries(self, stage_names: Sequence[str]) -> dict[str, Any]:
         names = [str(name).strip() for name in stage_names if str(name or "").strip()]
@@ -187,6 +266,37 @@ class FrappeOrderListQueryRepository:
         """Return the canonical visible Status values used by List and Kanban."""
 
         return build_order_status_options()
+
+
+def _mask_unreadable_child_fields(rows: list[Any]) -> None:
+    """Drop child values Document.load would hide from this user.
+
+    Plan freshness reads piece fields. Keeping a financial value that Frappe
+    would delete from ``get_doc`` would change the freshness result for a user
+    who cannot read that permlevel.
+    """
+
+    if frappe.session.user == "Administrator" or not rows:
+        return
+
+    roles = set(frappe.get_roles())
+    allowed = {
+        int(perm.permlevel or 0)
+        for perm in frappe.get_meta(_ORDER_DOCTYPE).permissions
+        if perm.role in roles and perm.read
+    }
+    hidden = [
+        df.fieldname
+        for df in frappe.get_meta(_PIECE_DOCTYPE).fields
+        if int(df.permlevel or 0) and int(df.permlevel) not in allowed
+    ]
+    if not hidden:
+        return
+
+    for row in rows:
+        for fieldname in hidden:
+            if fieldname in row:
+                del row[fieldname]
 
 
 __all__ = ["FrappeOrderListQueryRepository"]

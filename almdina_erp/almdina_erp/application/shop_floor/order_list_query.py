@@ -107,6 +107,18 @@ def sort_overview_order_list(rows: Sequence[Any]) -> list[Any]:
     )
 
 
+# Matches the largest Door Cutting Order list page the desk offers.
+MAX_ORDER_LIST_FLAG_NAMES = 2500
+
+
+class OrderListQueryLimitError(ValueError):
+    """The caller asked for more orders than one list page can display."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        super().__init__(f"order_names exceeds {limit}")
+
+
 def _flags_payload(
     *,
     personal_view: bool,
@@ -274,6 +286,8 @@ def get_order_operational_role_flags(
         return _flags_payload(personal_view=False, can_view_history=False)
 
     names = _normalize_order_names(order_names)
+    if len(names) > MAX_ORDER_LIST_FLAG_NAMES:
+        raise OrderListQueryLimitError(MAX_ORDER_LIST_FLAG_NAMES)
     personal_view = actor != "Administrator" and not repository.is_admin()
     granted = repository.global_capabilities()
     can_view_history = can_view_shop_floor_history(granted)
@@ -436,6 +450,8 @@ def get_status_filter_options(
 
 
 __all__ = [
+    "MAX_ORDER_LIST_FLAG_NAMES",
+    "OrderListQueryLimitError",
     "OrderListQueryPort",
     "get_assignee_filter_options",
     "get_status_filter_options",
