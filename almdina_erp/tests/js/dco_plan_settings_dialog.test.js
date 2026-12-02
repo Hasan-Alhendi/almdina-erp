@@ -179,10 +179,11 @@ const source = fs.readFileSync(path.join(
     __dirname,
     "../../public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_settings_dialog_ux.js"
 ), "utf8");
-assert.match(source, /\.dco-plan-settings-phone \[data-fieldname="cutting_plan_html"\] \.dco-plan-workspace-boards-slot/);
-assert.match(source, /\.dco-plan-settings-phone \[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide\.is-open/);
-assert.match(source, /\.dco-plan-settings-phone \[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide \.dco-drawing-guide__toggle/);
-assert.doesNotMatch(source, /\[data-fieldname="cutting_plan_html"\] \.dco-sheet-card[^{]*display:\s*none/);
+const styles = fs.readFileSync(path.join(__dirname, "../../public/css/door_cutting_order_plan_workspace_layout.css"), "utf8");
+assert.match(styles, /\.dco-plan-settings-phone \[data-fieldname="cutting_plan_html"\] \.dco-plan-workspace-boards-slot/);
+assert.match(styles, /\.dco-plan-settings-phone \[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide\.is-open/);
+assert.match(styles, /\.dco-plan-settings-phone \[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide \.dco-drawing-guide__toggle/);
+assert.doesNotMatch(styles, /\[data-fieldname="cutting_plan_html"\] \.dco-sheet-card[^{]*display:\s*none/);
 vm.runInNewContext(source, { window, document, __: message => message }, {
     filename: "door_cutting_order_plan_settings_dialog_ux.js",
 });
