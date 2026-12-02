@@ -80,11 +80,15 @@ def approve_production_dxf(
             "warning": approval_warning(state),
         }
     )
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Info",
         text=_("تم {0} خطة القص بواسطة {1} من المصدر {2}.").format(
             _("إعادة اعتماد") if state.approved_plan else _("اعتماد"),
-            frappe.session.user,
+            actor_display_name(),
             approved_source,
         ),
     )
@@ -105,11 +109,15 @@ def cancel_production_plan_approval(order_name: str) -> dict[str, Any]:
     )
 
     result = cancel_approved_order_plan(order)
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Info",
         text=_("تم إلغاء اعتماد خطة القص {0} بواسطة {1}.").format(
             state.approved_plan,
-            frappe.session.user,
+            actor_display_name(),
         ),
     )
     return result

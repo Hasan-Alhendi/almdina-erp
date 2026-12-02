@@ -25,7 +25,7 @@ app_include_css = [
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=15",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5",
-    "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=6",
+    "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
     # Raw /assets paths are not content-fingerprinted by Frappe; bump the bounded
     # DCO list revision when its presentation contract changes.
