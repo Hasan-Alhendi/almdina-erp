@@ -151,7 +151,7 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
             width.index("is-custom-edge"),
         )
         self.assertEqual(length.count("is-custom-edge"), 2)
-        self.assertIn(".dimension-edge-line.is-custom-edge{background:#16834A}", mixed)
+        self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", mixed)
         self.assertIn("print-color-adjust:exact", mixed)
         self.assertIn("-webkit-print-color-adjust:exact", mixed)
 

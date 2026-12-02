@@ -139,7 +139,7 @@ def test_printed_width_and_length_keep_visual_edge_direction_marks():
     assert 'class="dimension-edge-line"' in presenter
     assert "is-custom-edge" in presenter
     assert ".dimension-edge-line" in theme
-    assert ".dimension-edge-line.is-custom-edge{background:#16834A}" in theme
+    assert ".dimension-edge-line.is-custom-edge{background:#2563eb}" in theme
     assert ".dimension-lines-0{visibility:hidden}" in theme
 
 

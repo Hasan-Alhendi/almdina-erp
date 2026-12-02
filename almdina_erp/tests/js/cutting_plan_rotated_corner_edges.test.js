@@ -681,7 +681,7 @@ const posedLHtml = renderer.build(frm, planFor(posedL));
 assert.equal(posedLHtml.includes('data-geometry-source="dxf"'), true);
 assert.ok(polylines(posedLHtml).length >= 3, "posed L keeps top/left/break bands without quarter-turns");
 assert.match(posedLHtml, /stroke="#d00000"/);
-assert.match(posedLHtml, /stroke="#0f766e"/);
+assert.match(posedLHtml, /stroke="#2563eb"/);
 assert.match(posedLHtml, /dco-edge-break-svg/);
 assert.equal(
     edgePolylineClasses(posedLHtml).some((value) => value.includes("dco-edge-line--custom")),

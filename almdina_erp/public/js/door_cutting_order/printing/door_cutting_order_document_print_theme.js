@@ -119,7 +119,7 @@
             .dimension b{font-size:${measurements ? "9pt" : "9.35pt"};font-weight:900}
             .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}
             .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#172033}
-            .dimension-edge-line.is-custom-edge{background:#16834A}
+            .dimension-edge-line.is-custom-edge{background:#2563eb}
             .dimension-lines-0{visibility:hidden}
             .custom-edge-empty{display:block;min-height:2mm}
             .custom-edge-summary{display:grid;gap:.8mm}

@@ -2158,7 +2158,7 @@
 }
 
 .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom {
-    border-color: color-mix(in srgb, #16834a 42%, var(--border-color, #d7dee6));
+    border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 42%, var(--border-color, #d7dee6));
 }
 
 .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-none {
@@ -2200,7 +2200,7 @@
 }
 
 .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom .dco-mobile-smart-edge-state {
-    color: #16834a;
+    color: var(--alm-accent, #2563eb);
 }
 
 .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-none .dco-mobile-smart-edge-state,
@@ -2304,7 +2304,7 @@
 }
 
 .dco-mobile-smart-line.is-custom-edge {
-    background: #16834a;
+    background: var(--alm-accent, #2563eb);
 }
 
 .dco-mobile-smart-detail-cell {
@@ -2408,7 +2408,7 @@
 }
 
 [data-theme="dark"] .dco-mobile-smart-line.is-custom-edge {
-    background: #3ddb86;
+    background: var(--alm-accent, #2563eb);
 }
 
 [data-theme="dark"] .dco-mobile-smart-grid thead th,
@@ -2429,5 +2429,5 @@
 }
 
 [data-theme="dark"] .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom .dco-mobile-smart-edge-state {
-    color: #3ddb86;
+    color: var(--alm-accent, #2563eb);
 }

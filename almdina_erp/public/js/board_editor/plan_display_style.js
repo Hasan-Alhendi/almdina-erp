@@ -13,8 +13,8 @@
     const EXACT_SPECIAL_FILL = "#ffe5ad";
     const SPECIAL_STROKE = "#7a4c13";
     const EDGE_DEFAULT = "#d00000";
-    const EDGE_CUSTOM = "#0f766e";
-    // Keep in sync with AlmdinaEdgeDisplay: non-default bands are solid teal.
+    const EDGE_CUSTOM = "#2563eb";
+    // Keep in sync with AlmdinaEdgeDisplay: non-default bands use --alm-accent.
     const EDGE_DASH = "";
     const LINER = "#1d6fbf";
     const BACK_GROOVE = "#2a7d4f";

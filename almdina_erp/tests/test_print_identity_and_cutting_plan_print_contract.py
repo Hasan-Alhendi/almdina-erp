@@ -145,7 +145,7 @@ def test_cutting_plan_print_is_workshop_monochrome_and_preserves_board_aspect():
         ".dco-edge-line {",
         "border-color: #e00000 !important;",
         ".dco-edge-line-svg.dco-edge-line--custom",
-        "stroke: #0f766e !important;",
+        "stroke: #2563eb !important;",
         ".dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }",
         "background: #fff !important",
     ]
