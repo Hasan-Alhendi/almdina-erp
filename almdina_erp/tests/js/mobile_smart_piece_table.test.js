@@ -50,6 +50,12 @@ for (const row of [
     "Delete door piece,حذف الدرفة",
     "Add-ons and grooves,الإضافات والفرزات",
     "Edit piece notes,تعديل الملاحظات",
+    "Choose edge type,اختيار نوع القشاط",
+    "Top edge,أعلى",
+    "Bottom edge,أسفل",
+    "Right edge,يمين",
+    "Left edge,يسار",
+    "Default,افتراضي",
 ]) {
     assert.equal(catalog.includes(row), true, row);
 }
@@ -989,9 +995,30 @@ assert.equal([...modeDetail.querySelectorAll(".dco-mobile-smart-action")]
     .some(button => button.dataset.smartAction === "edge-type"), false);
 const dirtyBeforeMode = view.frm._dirtyCalls;
 modeButton.click();
-const modeChoose = [...modeDetail.querySelectorAll(".dco-mobile-smart-action")]
-    .find(button => button.dataset.smartAction === "edge-type" && button.dataset.side === "width_top");
-assert.equal(modeChoose !== undefined, true);
+const edgeEditorNode = modeDetail.querySelector(".dco-mobile-smart-edge-editor");
+const edgeRows = [...edgeEditorNode.querySelectorAll(".dco-mobile-smart-edge-row")];
+assert.equal(edgeRows.length, 4);
+assert.equal(edgeRows.map(row => row.querySelector(".dco-mobile-smart-edge-glyph").textContent).join(""), "↑↓→←");
+assert.equal(edgeRows.map(row => row.querySelector(".dco-mobile-smart-edge-short").textContent).join("|"), "Top edge|Bottom edge|Right edge|Left edge");
+assert.equal(edgeRows[0].textContent.includes("Top width side"), false);
+assert.equal(edgeRows[0].querySelector(".dco-mobile-smart-edge-mark").getAttribute("aria-label"), "Top width side");
+assert.equal(edgeRows[0].classList.contains("is-default"), true);
+assert.equal(edgeRows[0].querySelector(".dco-mobile-smart-edge-state").textContent, "Default");
+assert.equal(edgeRows[0].textContent.includes("PVC White"), false);
+assert.equal(edgeRows[1].classList.contains("is-none"), true);
+assert.equal(edgeRows[1].querySelector(".dco-mobile-smart-edge-state").textContent, "No banding");
+assert.equal(edgeRows[3].classList.contains("is-custom"), true);
+assert.equal(edgeRows[3].querySelector(".dco-mobile-smart-edge-state").textContent, "ABS Wood");
+assert.equal(edgeEditorNode.textContent.includes("Use default"), false);
+assert.equal(edgeEditorNode.textContent.includes("Default edge banding"), false);
+const modeChoose = edgeRows[0].querySelector(".dco-mobile-smart-edge-choose");
+assert.equal(modeChoose !== null, true);
+assert.equal(modeChoose.dataset.smartAction, "edge-type");
+assert.equal(modeChoose.dataset.side, "width_top");
+assert.equal(modeChoose.getAttribute("aria-label"), "Choose edge type");
+assert.equal(modeChoose.getAttribute("title"), "Choose edge type");
+assert.equal(modeChoose.textContent.includes("Use default"), false);
+assert.equal(edgeRows[1].querySelector(".dco-mobile-smart-edge-choose"), null);
 modeChoose.click();
 assert.equal(JSON.stringify(modeDialogs), JSON.stringify(["width_top"]));
 assert.equal(view.frm.doc.pieces[1].edge_long_left_type_override, "ABS Wood");
@@ -1066,6 +1093,12 @@ assert.equal(tabTokens.includes("--dco-tab-content-gutter: 12px"), true);
 assert.equal(layoutCss.includes("padding-inline: var(--dco-mobile-measurements-inset, 20px)"), true);
 assert.equal(layoutCss.includes(".dco-mobile-smart-action.dco-mobile-smart-addons"), true);
 assert.equal(layoutCss.includes(".dco-mobile-smart-action.dco-mobile-smart-edge-edit"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-actions > .dco-mobile-smart-edge-editor"), true);
+assert.equal(layoutCss.includes("flex: 1 0 100%"), true);
+assert.equal(layoutCss.includes("overflow-x: hidden"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-edge-row.is-custom"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-edge-row.is-none"), true);
 assert.equal(layoutCss.includes(".dco-mobile-smart-rotation"), true);
 assert.equal(layoutCss.includes("[dir=\"rtl\"] .dco-mobile-smart-addons-arrow"), true);
 assert.equal(layoutCss.includes("[data-theme=\"dark\"] .dco-mobile-piece-smart-table .dco-mobile-smart-action.dco-mobile-smart-addons"), true);

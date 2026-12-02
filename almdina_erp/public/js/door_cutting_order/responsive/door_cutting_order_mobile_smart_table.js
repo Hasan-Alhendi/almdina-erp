@@ -6,10 +6,10 @@
     // call AlmdinaDoorCuttingFastEntry and do not write the document themselves.
     // The fast-entry table stays mounted for save, validation, and recovery.
     const SIDE_DEFS = Object.freeze([
-        { side: "width_top", field: "edge_width_top", override: "edge_width_top_type_override", label: "Top width side" },
-        { side: "width_bottom", field: "edge_width_bottom", override: "edge_width_bottom_type_override", label: "Bottom width side" },
-        { side: "long_right", field: "edge_long_right", override: "edge_long_right_type_override", label: "Right length side" },
-        { side: "long_left", field: "edge_long_left", override: "edge_long_left_type_override", label: "Left length side" },
+        { side: "width_top", field: "edge_width_top", override: "edge_width_top_type_override", label: "Top width side", mark: "Top edge", glyph: "↑" },
+        { side: "width_bottom", field: "edge_width_bottom", override: "edge_width_bottom_type_override", label: "Bottom width side", mark: "Bottom edge", glyph: "↓" },
+        { side: "long_right", field: "edge_long_right", override: "edge_long_right_type_override", label: "Right length side", mark: "Right edge", glyph: "→" },
+        { side: "long_left", field: "edge_long_left", override: "edge_long_left_type_override", label: "Left length side", mark: "Left edge", glyph: "←" },
     ]);
     const ADDONS = Object.freeze([
         ["extra_double", "Double Edge"],
@@ -346,12 +346,36 @@
     function edgeStateText(side, locked) {
         if (locked) return __("Locked");
         if (!side.selected) return __("No banding");
-        if (side.custom) {
-            return side.edgeType ? `${side.edgeType} — ${__("Custom")}` : __("Custom");
-        }
-        return side.edgeType
-            ? `${side.edgeType} — ${__("Default edge banding")}`
-            : __("Default edge banding");
+        if (side.custom) return side.edgeType || __("Custom");
+        return __("Default");
+    }
+
+    function edgeTone(side, locked) {
+        if (locked) return "is-locked";
+        if (!side.selected) return "is-none";
+        return side.custom ? "is-custom" : "is-default";
+    }
+
+    function edgeMark(side, definition) {
+        const mark = el("span", "dco-mobile-smart-edge-mark");
+        mark.setAttribute("aria-label", side.label);
+        mark.setAttribute("title", side.label);
+        const glyph = text("span", "dco-mobile-smart-edge-glyph", definition ? definition.glyph : "");
+        glyph.setAttribute("aria-hidden", "true");
+        mark.appendChild(glyph);
+        mark.appendChild(text("span", "dco-mobile-smart-edge-short", __(definition ? definition.mark : "")));
+        return mark;
+    }
+
+    function edgeChooser() {
+        const choose = actionButton("edge-type", "", "dco-mobile-smart-edge-choose");
+        choose.setAttribute("aria-label", __("Choose edge type"));
+        choose.setAttribute("title", __("Choose edge type"));
+        const icon = el("span", "dco-mobile-smart-edge-choose-icon");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" focusable="false" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><circle cx="9" cy="7" r="2.1"></circle><circle cx="15" cy="12" r="2.1"></circle><circle cx="8" cy="17" r="2.1"></circle></svg>';
+        choose.appendChild(icon);
+        return choose;
     }
 
     function actionButton(action, label, extraClass) {
@@ -435,9 +459,9 @@
             const definition = SIDE_DEFS.find(item => item.side === side.side);
             const field = definition ? definition.field : "";
             const isLocked = locked.has(field);
-            const line = el("div", "dco-mobile-smart-edge-row");
+            const line = el("div", `dco-mobile-smart-edge-row ${edgeTone(side, isLocked)}`);
             if (editable) {
-                const toggle = actionButton("edge", side.selected ? "✓" : "○");
+                const toggle = actionButton("edge", side.selected ? "✓" : "○", "dco-mobile-smart-edge-toggle");
                 toggle.dataset.field = field;
                 toggle.dataset.side = side.side;
                 toggle.classList.toggle("is-on", side.selected);
@@ -445,10 +469,10 @@
                 if (isLocked) toggle.disabled = true;
                 line.appendChild(toggle);
             }
-            line.appendChild(text("span", "dco-mobile-smart-edge-label", side.label));
+            line.appendChild(edgeMark(side, definition));
             line.appendChild(text("span", "dco-mobile-smart-edge-state", edgeStateText(side, isLocked)));
             if (canProfile && side.selected && !isLocked) {
-                const choose = actionButton("edge-type", side.custom ? __("Custom") : __("Use default"));
+                const choose = edgeChooser();
                 choose.dataset.side = side.side;
                 line.appendChild(choose);
             }

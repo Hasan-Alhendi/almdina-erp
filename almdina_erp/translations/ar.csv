@@ -44,7 +44,7 @@ Incidents & Replacements,الأخطاء والقطع التعويضية
 Incidents and Replacements,الأخطاء والقطع التعويضية
 Home,الرئيسية
 Naming Series,تسلسل الترقيم
-Customer,العميل
+Customer,العميلimage.png
 Order,الطلب
 Order Cost,تكلفة الطلب
 Order Cost and Customer Invoice,تكلفة الطلب وفاتورة الزبون
@@ -4718,3 +4718,4 @@ Line and add-on guide,دليل الخطوط والإضافات
 The cutting plan was not updated.,لم تُحدَّث خطة القص.
 Can be rotated,قابلة للتدوير
 Edit edge sides,تعديل جهات القشاط
+Choose edge type,اختيار نوع القشاط

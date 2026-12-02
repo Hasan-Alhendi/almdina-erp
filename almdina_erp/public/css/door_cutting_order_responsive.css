@@ -2129,6 +2129,106 @@
     justify-content: space-between;
 }
 
+.dco-mobile-piece-smart-table .dco-mobile-smart-actions > .dco-mobile-smart-edge-editor {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    align-self: stretch;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    align-self: stretch;
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    margin: 0 0 6px;
+    padding: 4px 6px;
+    border: 1px solid color-mix(in srgb, var(--alm-primary, #172033) 14%, var(--border-color, #d7dee6));
+    border-radius: 10px;
+    background: var(--alm-card, var(--card-bg, #fff));
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+    overflow: hidden;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom {
+    border-color: color-mix(in srgb, #16834a 42%, var(--border-color, #d7dee6));
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-none {
+    background: color-mix(in srgb, var(--text-muted, #526072) 5%, var(--alm-card, #fff));
+    box-shadow: none;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-mark {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    color: var(--text-color, #172033);
+    font-size: 0.72rem;
+    font-weight: 750;
+    line-height: 1;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-glyph {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-short {
+    white-space: nowrap;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-state {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted, #526072);
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom .dco-mobile-smart-edge-state {
+    color: #16834a;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-none .dco-mobile-smart-edge-state,
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-none .dco-mobile-smart-edge-mark {
+    color: var(--text-muted, #526072);
+    font-weight: 650;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-toggle,
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-choose {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+}
+
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-choose-icon,
+.dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-choose-icon svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+}
+
 .dco-mobile-smart-edge-state,
 .dco-mobile-smart-edge-label {
     min-width: 0;
@@ -2138,7 +2238,10 @@
 .dco-mobile-smart-type-edit {
     display: grid;
     gap: 4px;
+    box-sizing: border-box;
+    flex: 1 0 100%;
     width: 100%;
+    max-width: 100%;
 }
 
 .dco-mobile-smart-type-select {
@@ -2318,4 +2421,13 @@
 [data-theme="dark"] .dco-mobile-piece-smart-table .dco-mobile-smart-action.dco-mobile-smart-edge-edit {
     background: color-mix(in srgb, var(--alm-text-strong, #f2f4f7) 8%, var(--alm-card, #111418));
     border-color: color-mix(in srgb, var(--alm-text-strong, #f2f4f7) 18%, transparent);
+}
+
+[data-theme="dark"] .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row {
+    background: color-mix(in srgb, var(--alm-text-strong, #f2f4f7) 6%, var(--alm-card, #111418));
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="dark"] .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom .dco-mobile-smart-edge-state {
+    color: #3ddb86;
 }
