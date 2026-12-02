@@ -274,9 +274,9 @@ body:not(.full-width) .new-timeline .timeline-item .timeline-content:has(> .dco-
 }
 
 .dco-activity-filter__chip.is-active {
-    background: var(--alm-brand, var(--primary, #2490ef));
-    border-color: var(--alm-brand, var(--primary, #2490ef));
-    color: var(--alm-on-brand, #fff);
+    background: var(--alm-action, #172033);
+    border-color: var(--alm-action, #172033);
+    color: var(--alm-on-action, #ffffff);
 }
 
 .dco-activity-coverage {
@@ -331,9 +331,9 @@ body:not(.full-width) .new-timeline .timeline-item .timeline-content:has(> .dco-
 
 [data-theme="dark"] .dco-activity-filter__chip.is-active,
 .frappe-dark .dco-activity-filter__chip.is-active {
-    background: var(--primary, #2490ef);
-    border-color: var(--primary, #2490ef);
-    color: #fff;
+    background: var(--alm-action, #172033);
+    border-color: var(--alm-action, #172033);
+    color: var(--alm-on-action, #ffffff);
 }
 
 /* Phase 4.2 — long detail collapse (presentation only). */
@@ -348,7 +348,7 @@ body:not(.full-width) .new-timeline .timeline-item .timeline-content:has(> .dco-
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--alm-brand, var(--primary, #2490ef));
+    color: var(--alm-action, #172033);
     font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1.3;

@@ -59,6 +59,7 @@
             !presenter
             || typeof presenter.layoutBoardGallery !== "function"
             || typeof presenter.installInteractions !== "function"
+            || typeof presenter.ensureOriginalBoardEdges !== "function"
         ) {
             throw new Error("AlmdinaPlanBoardPresenter must load before AlmdinaPlanContentUX");
         }
@@ -342,58 +343,12 @@
         }
     }
 
-    function originalEdgeLabel(edge) {
-        const labels = {
-            right: "Original edge · right",
-            left: "Original edge · left",
-            top: "Original edge · top",
-            bottom: "Original edge · bottom",
-        };
-        return translate(labels[edge] || "Original edge");
-    }
-
-    function orderedOriginalEdges(edges) {
-        const present = new Set(edges || []);
-        return ["top", "bottom", "right", "left"].filter(edge => present.has(edge));
-    }
-
-    function buildOriginalEdgeCaption(edges) {
-        const ordered = orderedOriginalEdges(edges);
-        const caption = document.createElement("div");
-        caption.className = "dco-board-original-edges";
-        caption.setAttribute("aria-hidden", "true");
-        ordered.forEach(edge => {
-            const marker = document.createElement("span");
-            marker.className = `dco-board-original-edge dco-board-original-edge--${edge}`;
-            marker.textContent = originalEdgeLabel(edge);
-            caption.appendChild(marker);
-        });
-        return caption;
-    }
-
     function originalEdgesForSheet(plan, sheet) {
         const render = renderApi();
         if (sheet && render && typeof render.originalEdges === "function") {
             return render.originalEdges(plan, sheet);
         }
         return zeroMarginEdges((plan && plan.margin_policy) || {});
-    }
-
-    function ensureOriginalBoardEdges(planRoot, plan) {
-        const sheets = (plan && plan.sheets) || [];
-        const cards = [...planRoot.querySelectorAll(".dco-sheet-card")];
-        cards.forEach((card, index) => {
-            const board = card.querySelector(":scope > .dco-sheet-board");
-            if (!board) return;
-            const edges = originalEdgesForSheet(plan, sheets[index]);
-            const signature = edges.join("|");
-            const caption = card.querySelector(":scope > .dco-board-original-edges");
-            if (board.dataset.originalEdgeSignature === signature && (!edges.length || caption)) return;
-            if (caption) caption.remove();
-            board.querySelectorAll(":scope > .dco-board-original-edge").forEach(marker => marker.remove());
-            if (edges.length) card.insertBefore(buildOriginalEdgeCaption(edges), board);
-            board.dataset.originalEdgeSignature = signature;
-        });
     }
 
     function cleanRenderedPlan(frm) {
@@ -438,7 +393,7 @@
 
             ensureMarginPolicyAlert(planRoot, plan);
             presenter.layoutBoardGallery(planRoot);
-            ensureOriginalBoardEdges(planRoot, plan);
+            presenter.ensureOriginalBoardEdges(planRoot, plan, originalEdgesForSheet);
         });
 
         root.querySelectorAll(

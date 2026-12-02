@@ -223,6 +223,12 @@
             return translate("The cutting plan failed geometric validation and cannot be approved.");
         }
         if (row.validation.needs_recalculation) {
+            const mismatches = row.settings_alignment && row.settings_alignment.tool_mismatches;
+            if (tab === "Custom" && Array.isArray(mismatches) && mismatches.length) {
+                return translate(
+                    "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+                );
+            }
             return tab === "BoardEditor"
                 ? translate("The order data changed. Re-apply the board-editor layout before approving the edited plan.")
                 : tab === "Custom"
@@ -253,6 +259,8 @@
             && row.validation
             && row.validation.status === "Valid"
             && !row.validation.needs_recalculation
+            && !(row.settings_alignment && Array.isArray(row.settings_alignment.tool_mismatches)
+                && row.settings_alignment.tool_mismatches.length)
         );
     }
 

@@ -82,7 +82,7 @@ assert.ok(catalog.includes("Cutting plans,خطط القص"));
 assert.ok(catalog.includes("Production,الإنتاج"));
 assert.ok(
     catalog.includes(
-        "Older door, edge banding, and calculation history can be loaded with Show more events.,يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث»."
+        '"Older door, edge banding, and calculation history can be loaded with Show more events.",يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».'
     )
 );
 assert.ok(
@@ -107,6 +107,13 @@ assert.ok(
         "No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج."
     )
 );
+// Commas within a message must remain inside the quoted CSV key.
+assert.ok(catalog.includes(
+    '"the piece in table row {0} (row order, not the original piece number)",القطعة في الصف {0} (ترتيب الصف وليس رقم الدرفة الأصلي)'
+));
+assert.ok(catalog.includes(
+    `"Comments and messages use Frappe's own timeline loading, including Load More Communications.",تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».`
+));
 assert.ok(catalog.includes("m²,م²"));
 assert.match(source, /dco-version-activity--card/);
 assert.match(source, /relocateAdapterTimestamp/);

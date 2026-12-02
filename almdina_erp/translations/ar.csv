@@ -645,7 +645,7 @@ Cut Size (CM),مقاس القص (سم)
 Board Length (CM),طول اللوح (سم)
 Board Width (CM),عرض اللوح (سم)
 door piece no. {0},الدرفة رقم {0}
-the piece in table row {0} (row order, not the original piece number),القطعة في الصف {0} (ترتيب الصف وليس رقم الدرفة الأصلي)
+"the piece in table row {0} (row order, not the original piece number)",القطعة في الصف {0} (ترتيب الصف وليس رقم الدرفة الأصلي)
 a door piece,درفة
 Updated dimensions for {0},تم تعديل مقاسات {0}
 Updated data for {0},تم تعديل بيانات {0}
@@ -687,7 +687,6 @@ Cutting plan approval was cancelled,تم إلغاء اعتماد خطة القص
 Cutting plan approval ended,انتهى اعتماد خطة القص
 Approved cutting plan was superseded,تم استبدال الخطة المعتمدة
 Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص
-Approved by,اعتمدها
 Cancelled by,ألغى الاعتماد
 This plan is no longer the approved production plan.,لم تعد هذه الخطة هي خطة الإنتاج المعتمدة.
 Approval was cleared automatically because order inputs no longer match this plan.,أُبطل الاعتماد تلقائياً لأن بيانات الطلب لم تعد تطابق هذه الخطة.
@@ -701,7 +700,7 @@ Activity filters,تصفية سجل النشاط
 Show more events,عرض المزيد من الأحداث
 Loading…,جارٍ التحميل…
 Retry loading older events,إعادة محاولة تحميل الأحداث الأقدم
-Older door, edge banding, and calculation history can be loaded with Show more events.,يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».
+"Older door, edge banding, and calculation history can be loaded with Show more events.",يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».
 Looking for older matching events…,جارٍ البحث عن أحداث أقدم مطابقة…
 No records for this category.,لا توجد سجلات لهذا التصنيف.
 No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج.
@@ -710,7 +709,7 @@ Show less details,عرض تفاصيل أقل
 Unknown user,مستخدم غير معروف
 System,النظام
 Version author,مؤلف الإصدار
-Comments and messages use Frappe's own timeline loading, including Load More Communications.,تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».
+"Comments and messages use Frappe's own timeline loading, including Load More Communications.",تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».
 Order was sent to production,تم إرسال الطلب إلى الإنتاج
 Production route,مسار الإنتاج
 First stage,أول مرحلة
@@ -727,9 +726,7 @@ Work was handed to the next stage,تم تسليم العمل إلى المرحل
 Receiving stage,المرحلة المستلمة
 Receiving worker,العامل المستلم
 Responsible worker was changed,تم تغيير العامل المسؤول
-Stage,المرحلة
 Work was returned to an earlier stage,تمت إعادة العمل إلى مرحلة سابقة
-Reason,السبب
 Production stage was cancelled,تم إلغاء مرحلة الإنتاج
 Stage {0} was paused,تم إيقاف مرحلة {0} مؤقتاً
 Stage {0} was resumed,تم استئناف مرحلة {0}
@@ -750,14 +747,12 @@ Handle recess tool diameter,قطر ريشة فرزة المقبض
 Rear groove tool diameter,قطر ريشة فرزة الظهر
 Deduct edge banding thickness,خصم سماكة القشاط
 Cutting machine type,نوع آلة القص
-Optimization time limit,المهلة الزمنية للحساب
 Board packing algorithm,خوارزمية توزيع الألواح
 Not enabled,غير مفعّل
 empty,فارغ
 sec,ث
 Updated edge banding for {0},تم تعديل قشاط {0}
 Order default edge banding was changed,تم تغيير القشاط الافتراضي للطلب
-Default edge banding,القشاط الافتراضي
 default edge banding,قشاط افتراضي
 selected edge banding {0},قشاط محدد {0}
 from default edge banding to {0},من قشاط افتراضي إلى {0}
@@ -789,9 +784,7 @@ Removed Recessed Handle Cutout from {0},تمت إزالة فرزة المقبض 
 Updated Recessed Handle Cutout for {0},تم تعديل فرزة المقبض لـ {0}
 Full Door Double,دبل كامل الدرفة
 Previous sides,الجهات السابقة
-Side,الجهة
 Offset,الإزاحة
-Start,البداية
 Face,الوجه
 front face,الوجه الأمامي
 back face,الوجه الخلفي
@@ -807,14 +800,10 @@ side from {0} to {1}{2},الجهة من {0} إلى {1}{2}
 {0} liner path(s),{0} مسار/مسارات لاينر
 enabled,مفعّل
 disabled,ملغى
-Status,الحالة
 Break side,جهة الكسر
 Break-only side,جهة الكسر فقط
-Sides,الجهات
 Width,العرض
 Length,الطول
-Back Groove,فرزة الظهر
-Recessed Handle Cutout,فرزة المقبض
 m²,م²
 m,م
 board(s),لوح
@@ -891,7 +880,6 @@ Left,طول يسار
 Break only,قشاط الكسر فقط
 Piece preview on the board,معاينة الدرفة داخل اللوح
 Outer size,المقاس الخارجي
-cm,سم
 Real cut path,مسار قص حقيقي
 1. Choose the corner,1. اختر مكان الزاوية
 2. Enter the remaining length of each side,2. أدخل الجزء المتبقي من كل ضلع
@@ -941,8 +929,6 @@ Non-default edge banding,قشاط غير افتراضي
 Mixed edge banding,قشاطات متعددة
 Delete row,حذف السطر
 Fast entry:,إدخال سريع:
-Width,العرض
-Length,الطول
 next width immediately,العرض التالي فورًا
 Edges and rotation toggle in one click without activating a row.,القشاط والتدوير: نقرة واحدة مباشرة دون تفعيل السطر.
 "For a special door, edge sides are disabled in the table; banding is handled via the special price.",في الدرفة الخاصة: جهات القشاط معطّلة من الجدول؛ يُدار القشاط عبر السعر الخاص.
@@ -1040,7 +1026,6 @@ selected sides,الأضلاع المحددة
 Select at least one side for Double Edge.,اختر ضلعًا واحدًا على الأقل لدبل الضلع.
 Choose one or more sides.,اختر ضلعًا واحدًا أو أكثر.
 Double Edge is shown as two purple lines on each selected side.,يظهر دبل الضلع بخطين بنفسجيين على كل ضلع محدد.
-Full Door Double,دبل كامل الدرفة
 Full Double,دبل كامل
 Liner,لاينر
 Liner Settings,إعدادات اللاينر
@@ -1120,7 +1105,6 @@ Top left,أعلى اليسار
 Bottom right,أسفل اليمين
 Bottom left,أسفل اليسار
 Order details,بيانات الطلب
-Cutting machine type,نوع آلة القص
 Material and edge banding,المادة والقشاط
 Board length (cm),طول اللوح (سم)
 Board width (cm),عرض اللوح (سم)
@@ -1253,13 +1237,11 @@ Default type,النوع الافتراضي
 Not specified,غير محدد
 Type,النوع
 Custom edge banding,القشاط المخصص
-Add-ons,الإضافات
 Door piece add-ons,إضافات الدرفة
 Add-on enabled,مفعّلة
 Piece preview,معاينة الدرفة
 Apply,تطبيق
 Saving,جارٍ الحفظ
-Size,المقاس
 Remove {0},إزالة {0}
 {0}: {1},{0}: {1}
 This removal is saved when you press Apply.,تُحفظ الإزالة عند الضغط على تطبيق.
@@ -1413,7 +1395,6 @@ Inner opening,فتحة داخلية
 Slanted edge,حافة مائلة
 Special door documentation,توثيق الدرفة الخاصة
 Door {0},الدرفة {0}
-{0} × {1} cm,{0} × {1} سم
 Saved,محفوظ
 Save documentation,حفظ التوثيق
 Start here,ابدأ من هنا
@@ -1977,7 +1958,6 @@ MDF boards,ألواح MDF
 Board cutting and preparation,أجور قص وتجهيز الألواح
 Edge banding — {0},قشاط — {0}
 Edge banding — unspecified,قشاط — غير محدد
-Edge banding,القشاط
 Special door number {0},درفة خاصة رقم {0}
 Door,درفة
 Waiting for the inclusive special price,بانتظار إدخال السعر الخاص الشامل
@@ -2285,7 +2265,6 @@ Order status summary,ملخص حالات الطلبات
 Orders that enter your operational role will appear here.,ستظهر هنا الطلبات التي أصبحت ضمن دورك التشغيلي.
 Preparing the shop floor...,جاري تجهيز صالة الإنتاج...
 Production board,لوحة الإنتاج
-Production route,مسار الإنتاج
 Qualified departments,الأقسام المؤهل لها
 Quick search,بحث سريع
 Re-approve the drawing,إعادة اعتماد الرسم
@@ -4716,10 +4695,58 @@ The official order version changed.,تغير إصدار الطلب الرسمي.
 Copied the local cost inputs.,تم نسخ مدخلات التكلفة المحلية.
 Could not copy the local cost inputs.,تعذر نسخ مدخلات التكلفة المحلية.
 Review cost differences,مراجعة فروقات التكلفة
-Back Groove,فرزة الظهر
-Recessed Handle Cutout,فرزة المقبض
-Sides,الجهات
 "{0}: reference side length is {1} cm, start is {2} cm, entered length is {3} cm; maximum allowed length is {4} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","{0}: طول الجهة المرجعية {1} سم، البداية {2} سم، الطول المدخل {3} سم؛ الحد الأقصى المسموح {4} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
 "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
 "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم حسب مقاس القص الحالي. قصّر الإضافة حتى تتسع."
 "Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size.","الدرفة رقم {0} — {1}: هذه الإضافة لا تتسع ضمن مقاس القص ({2}). صحّح موضعها أو مقاسها."
+special door,درفة خاصة
+regular door,درفة عادية
+glass door,درفة بلور
+"Order: {0}",الطلب: {0}
+"Door: {0}",الدرفة: {0}
+"Door: {0} — {1} × {2}",الدرفة: {0} — {1} × {2}
+"Door: {0} — {1}, {2} × {3}","الدرفة: {0} — {1}، {2} × {3}"
+"Add-on: {0}",الإضافة: {0}
+"Tool diameter: {0}",قطر الريشة: {0}
+"Tool radius: {0}",نصف قطر الريشة: {0}
+"Allowed extension: {0}",الامتداد المسموح: {0}
+"Actual extension: {0}",الامتداد الفعلي: {0}
+"Excess: {0}",مقدار التجاوز: {0}
+"Neighboring door: {0}",الدرفة المجاورة: {0}
+"Overlap: {0}",مقدار التداخل: {0}
+"The cutting plan was rejected because the {0} machining path extends past the allowed boundary.",تعذر اعتماد خطة القص لأن مسار تشغيل {0} يتجاوز الحدود المسموح بها.
+"Review the drawing and the tool diameter in the add-on settings, then upload the cutting plan again.",راجع الرسم وقطر الريشة في إعدادات الإضافة، ثم أعد رفع خطة القص.
+"Reason: the machining path extends past the boundary allowed for this door.",السبب: يتجاوز مسار التشغيل الحدود المسموح بها لهذه الدرفة.
+"The cutting plan was rejected because the {0} machining path cuts into a neighboring door.",تعذر اعتماد خطة القص لأن مسار تشغيل {0} يتداخل مع درفة مجاورة.
+"Review the door spacing and the machining path, then upload the cutting plan again.",راجع توزيع الدرف والمسافات بينها ومسار التشغيل، ثم أعد رفع خطة القص.
+"Reason: the cutter body enters a neighboring door.",السبب: يدخل جسم الريشة في درفة مجاورة.
+"The {0} mark is not tied to this door.",علامة {0} غير مرتبطة بهذه الدرفة.
+"Place the mark on its own door, then upload the cutting plan again.",ضع العلامة على درفتها، ثم أعد رفع خطة القص.
+"The {0} tool diameter is not set.",لم يتم تحديد قطر ريشة {0}.
+"The {0} tool diameter is not valid.",قطر ريشة {0} غير صالح.
+Set the tool diameter in the add-on settings before uploading the cutting plan.,حدد قطر الريشة في إعدادات الإضافة قبل رفع خطة القص.
+"The {0} geometry cannot be manufactured.",هندسة {0} غير صالحة للتصنيع.
+Affected door,الدرفة المعنية
+Affected item,العنصر المعني
+the liner,اللاينر
+the rear groove,فرزة الظهر
+the plunge handle,مسكة الغطس
+the add-on,الإضافة
+Affected piece,القطعة المعنية
+Problem location,موضع المشكلة
+cutting tool,ريشة القص
+liner tool,ريشة اللاينر
+plunge handle tool,ريشة مسكة الغطس
+rear groove tool,ريشة الحز الخلفي
+tool,ريشة
+not set,غير محدد
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF.
+"{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.","{0}: القطر عند رفع الخطة {1} مم، والقطر الحالي {2} مم."
+"Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"Cutting plan {0} on order {1}.",خطة القص {0} في الطلب {1}.
+"Cutting plan {0}.",خطة القص {0}.
+"The cutting plan could not be approved",تعذر اعتماد خطة القص
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated. {0} Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF. {0} أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"The {0} path does not match the current {1} mm tool. The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm.","مسار {0} لا يطابق الريشة الحالية بقطر {1} مم. مركز الريشة لهذا القطر يمتد {2} مم خارج طرف القطعة، والمسار المرسوم يمتد {3} مم."
+"Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter.","أعد تصدير DXF بقطر الريشة الحالي، أو اضبط قطر الريشة الذي أُنتج به هذا الرسم. الملف لا يسجّل ذلك القطر."
+"Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
