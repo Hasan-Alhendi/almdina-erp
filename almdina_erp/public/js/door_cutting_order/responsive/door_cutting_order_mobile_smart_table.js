@@ -86,6 +86,7 @@
         const defaultEdge = String(frm && frm.doc && frm.doc.default_edge_type || "");
         const parts = [String(index), defaultEdge];
         SIGNATURE_FIELDS.forEach(field => parts.push(signaturePart(row && row[field])));
+        parts.push(surfaceEditable(frm) ? "edit" : "read");
         return parts.join("\u001f");
     }
 
@@ -180,6 +181,15 @@
             && typeof api.beginMeasurementEdit === "function"
             && typeof api.previewMeasurementEdit === "function"
             && typeof api.commitMeasurementEdit === "function"
+        );
+    }
+
+    function canChooseEdgeProfile(frm) {
+        const banding = window.AlmdinaMultiEdgeBanding;
+        return Boolean(
+            banding
+            && typeof banding.canChooseEdgeProfile === "function"
+            && banding.canChooseEdgeProfile(frm)
         );
     }
 
@@ -340,6 +350,30 @@
         return button;
     }
 
+    function addonCount(row) {
+        return ADDONS.reduce((count, [field]) => count + (edgeFlag(row && row[field]) ? 1 : 0), 0);
+    }
+
+    function addonsAction(row) {
+        const button = actionButton("addons", "", "dco-mobile-smart-addons");
+        const icon = el("span", "dco-mobile-smart-addons-icon");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false" aria-hidden="true"><path d="M2.5 2.5h4.2v4.2H2.5zm6.8 0h4.2v4.2H9.3zM2.5 9.3h4.2v4.2H2.5zM10.2 8.6v2.1H8.1v1.6h2.1v2.1h1.6v-2.1h2.1v-1.6h-2.1V8.6z"/></svg>';
+        const label = text("span", "dco-mobile-smart-addons-label", __("Add-ons and grooves"));
+        button.appendChild(icon);
+        button.appendChild(label);
+        const count = addonCount(row);
+        if (count) {
+            const badge = text("span", "dco-mobile-smart-addons-count", String(count));
+            badge.setAttribute("aria-hidden", "true");
+            button.appendChild(badge);
+        }
+        const arrow = el("span", "dco-mobile-smart-addons-arrow");
+        arrow.setAttribute("aria-hidden", "true");
+        button.appendChild(arrow);
+        return button;
+    }
+
     function pieceTypeControl(frm, row) {
         const wrap = el("label", "dco-mobile-smart-type-edit");
         wrap.appendChild(text("span", "dco-mobile-smart-k", __("Piece type")));
@@ -377,15 +411,64 @@
         return type === "Special" || type === "Glass" || type === "Clipped Corner" || type === "L-Shaped Corner";
     }
 
+    function edgeEditor(frm, row, editable, canProfile) {
+        const edges = el("div", "dco-mobile-smart-group dco-mobile-smart-edge-editor");
+        addGroupTitle(edges, __("Edge sides"));
+        if ((row.piece_type || "Regular") === "Special") {
+            edges.appendChild(text("p", "dco-mobile-smart-note", __("Unavailable")));
+            return edges;
+        }
+        const locked = lockedEdgeFields(row);
+        sideModels(frm, row).forEach(side => {
+            const definition = SIDE_DEFS.find(item => item.side === side.side);
+            const field = definition ? definition.field : "";
+            const isLocked = locked.has(field);
+            const line = el("div", "dco-mobile-smart-edge-row");
+            if (editable) {
+                const toggle = actionButton("edge", side.selected ? "✓" : "○");
+                toggle.dataset.field = field;
+                toggle.dataset.side = side.side;
+                toggle.classList.toggle("is-on", side.selected);
+                toggle.setAttribute("aria-pressed", side.selected ? "true" : "false");
+                if (isLocked) toggle.disabled = true;
+                line.appendChild(toggle);
+            }
+            line.appendChild(text("span", "dco-mobile-smart-edge-label", side.label));
+            line.appendChild(text("span", "dco-mobile-smart-edge-state", edgeStateText(side, isLocked)));
+            if (canProfile && side.selected && !isLocked) {
+                const choose = actionButton("edge-type", side.custom ? __("Custom") : __("Use default"));
+                choose.dataset.side = side.side;
+                line.appendChild(choose);
+            }
+            edges.appendChild(line);
+        });
+        return edges;
+    }
+
+    function edgeEditAction() {
+        const button = actionButton("edge-editor", "", "dco-mobile-smart-edge-edit");
+        const label = text("span", "dco-mobile-smart-addons-label", __("Edit edge sides"));
+        button.appendChild(label);
+        const arrow = el("span", "dco-mobile-smart-addons-arrow");
+        arrow.setAttribute("aria-hidden", "true");
+        button.appendChild(arrow);
+        return button;
+    }
+
+    function revealEdgeEditor(host, key, button) {
+        const frm = host && host._frm;
+        if (!surfaceEditable(frm)) return;
+        const found = frm ? rowForKey(frm, key) : null;
+        if (!found || !button || !button.parentElement) return;
+        const editor = edgeEditor(frm, found.row, true, canChooseEdgeProfile(frm));
+        button.parentElement.insertBefore(editor, button);
+        if (typeof button.remove === "function") button.remove();
+    }
+
     function appendPieceActions(body, frm, row) {
         const editable = surfaceEditable(frm);
-        const banding = window.AlmdinaMultiEdgeBanding;
-        const canProfile = Boolean(
-            banding
-            && typeof banding.canChooseEdgeProfile === "function"
-            && banding.canChooseEdgeProfile(frm)
-        );
-        if (!editable && !canProfile) return;
+        const showShape = needsShape(row) && (editable || canChooseEdgeProfile(frm));
+        if (!editable && !showShape) return;
         const actions = el("div", "dco-mobile-smart-actions");
         actions.dataset.pieceKey = row.name || "";
         if (row.__virtual) {
@@ -394,39 +477,9 @@
             return;
         }
         if (editable) actions.appendChild(pieceTypeControl(frm, row));
-        const edges = el("div", "dco-mobile-smart-group");
-        addGroupTitle(edges, __("Edge sides"));
-        if ((row.piece_type || "Regular") === "Special") {
-            edges.appendChild(text("p", "dco-mobile-smart-note", __("Unavailable")));
-        } else {
-            const locked = lockedEdgeFields(row);
-            sideModels(frm, row).forEach(side => {
-                const definition = SIDE_DEFS.find(item => item.side === side.side);
-                const field = definition ? definition.field : "";
-                const isLocked = locked.has(field);
-                const line = el("div", "dco-mobile-smart-edge-row");
-                if (editable) {
-                    const toggle = actionButton("edge", side.selected ? "✓" : "○");
-                    toggle.dataset.field = field;
-                    toggle.dataset.side = side.side;
-                    toggle.classList.toggle("is-on", side.selected);
-                    toggle.setAttribute("aria-pressed", side.selected ? "true" : "false");
-                    if (isLocked) toggle.disabled = true;
-                    line.appendChild(toggle);
-                }
-                line.appendChild(text("span", "dco-mobile-smart-edge-label", side.label));
-                line.appendChild(text("span", "dco-mobile-smart-edge-state", edgeStateText(side, isLocked)));
-                if (canProfile && side.selected && !isLocked) {
-                    const choose = actionButton("edge-type", side.custom ? __("Custom") : __("Use default"));
-                    choose.dataset.side = side.side;
-                    line.appendChild(choose);
-                }
-                edges.appendChild(line);
-            });
-        }
-        actions.appendChild(edges);
-        actions.appendChild(actionButton("addons", __("Add-ons and grooves")));
-        if (needsShape(row)) actions.appendChild(actionButton("shape", __("Shape and drawing")));
+        if (editable) actions.appendChild(edgeEditAction());
+        if (editable) actions.appendChild(addonsAction(row));
+        if (showShape) actions.appendChild(actionButton("shape", __("Shape and drawing")));
         if (editable) actions.appendChild(actionButton("notes", __("Edit piece notes")));
         if (editable) actions.appendChild(actionButton("delete", __("Delete door piece"), "is-danger"));
         body.appendChild(actions);
@@ -487,11 +540,14 @@
             return;
         }
         if (action === "edge" && api && typeof api.togglePieceCheck === "function") {
+            if (!surfaceEditable(frm)) return;
             api.togglePieceCheck(frm, key, dataset.field || "");
             refreshSmart(host);
             return;
         }
+        if (action === "edge-editor") return;
         if (action === "edge-type") {
+            if (!surfaceEditable(frm)) return;
             const banding = window.AlmdinaMultiEdgeBanding;
             const tr = api && typeof api.pieceSourceRow === "function" ? api.pieceSourceRow(frm, key) : null;
             if (banding && typeof banding.openSideDialog === "function" && tr) {
@@ -550,32 +606,40 @@
         }
     }
 
+    function appendRotationStatus(body, row) {
+        if (!edgeFlag(row && row.allow_rotation)) return;
+        const line = el("p", "dco-mobile-smart-rotation");
+        const mark = text("span", "dco-mobile-smart-rotation-mark", "↻");
+        mark.setAttribute("aria-hidden", "true");
+        line.appendChild(mark);
+        line.appendChild(text("span", "dco-mobile-smart-rotation-label", __("Can be rotated")));
+        body.appendChild(line);
+    }
+
+    function appendCustomEdgeSummary(body, frm, row) {
+        if ((row && row.piece_type) === "Special") return;
+        const customSides = sideModels(frm, row).filter(side => side.selected && side.custom);
+        if (!customSides.length) return;
+        const edges = el("div", "dco-mobile-smart-group dco-mobile-smart-custom-edges");
+        addGroupTitle(edges, __("Custom edge banding"));
+        customSides.forEach(side => {
+            const line = addPair(edges, side.label, side.edgeType || "");
+            line.classList.add("is-custom");
+        });
+        body.appendChild(edges);
+    }
+
     function fillDetail(cell, frm, row, index) {
         cell.textContent = "";
         const body = el("div", "dco-mobile-smart-detail-body");
-        if (!surfaceEditable(frm)) {
-        const edges = el("div", "dco-mobile-smart-group");
-        addGroupTitle(edges, __("Edge sides"));
-        sideModels(frm, row).forEach(side => {
-            let value = __("No banding");
-            if (side.selected) {
-                const kind = side.custom
-                    ? __("Custom")
-                    : (side.edgeType ? __("Default edge banding") : __("Not specified"));
-                value = side.edgeType ? `${side.edgeType} — ${kind}` : kind;
-            }
-            const line = addPair(edges, side.label, value);
-            if (side.selected && side.custom) line.classList.add("is-custom");
-        });
-        body.appendChild(edges);
-        }
+        if (!surfaceEditable(frm)) appendCustomEdgeSummary(body, frm, row);
+        appendRotationStatus(body, row);
         appendPieceActions(body, frm, row);
 
         const extras = [];
         ADDONS.forEach(([field, label]) => {
             if (edgeFlag(row && row[field])) extras.push(__(label));
         });
-        if (edgeFlag(row && row.allow_rotation)) extras.push(__("Allow rotation"));
         if (edgeFlag(row && row.edge_break)) extras.push(__("Break"));
         if (edgeFlag(row && row.edge_break_only)) extras.push(__("Break only"));
         if (extras.length) {
@@ -1053,7 +1117,12 @@
             if (actionNode && typeof host.contains === "function" && host.contains(actionNode)) {
                 if (actionNode.dataset.smartAction === "piece-type") return;
                 if (typeof event.preventDefault === "function") event.preventDefault();
-                runPieceAction(host, actionNode.dataset.smartAction, actionPieceKey(actionNode), actionNode.dataset);
+                const pieceKeyForAction = actionPieceKey(actionNode);
+                if (actionNode.dataset.smartAction === "edge-editor") {
+                    revealEdgeEditor(host, pieceKeyForAction, actionNode);
+                    return;
+                }
+                runPieceAction(host, actionNode.dataset.smartAction, pieceKeyForAction, actionNode.dataset);
                 return;
             }
             const edit = target.closest(".dco-mobile-smart-edit");

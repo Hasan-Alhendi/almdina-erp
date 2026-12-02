@@ -315,6 +315,12 @@ assert.equal(oneSide.find(side => side.side === "long_left").custom, true);
 assert.equal(oneSide.find(side => side.side === "long_left").edgeType, "ABS Wood");
 assert.equal(oneSide.find(side => side.side === "long_right").selected, false);
 assert.equal(oneSide.find(side => side.side === "width_top").selected, false);
+const explicitDefault = api.sideModels(
+    { doc: { default_edge_type: "PVC White" } },
+    { edge_width_top: 1, edge_width_top_type_override: "PVC White" }
+);
+assert.equal(explicitDefault.find(side => side.side === "width_top").custom, true);
+assert.equal(explicitDefault.find(side => side.side === "width_top").edgeType, "PVC White");
 
 function setViewport(width, screenWidth, screenHeight) {
     context.viewportWidth = width;
@@ -372,7 +378,7 @@ setViewport(390, 390, 844);
 const view = mount();
 const longNote = `ملاحظة طويلة ${"خامة".repeat(40)}`;
 view.frm.doc.pieces = [
-    piece("regular-1", { idx: 1, width_cm: "120.50", length_cm: 10.125, qty: 2 }),
+    piece("regular-1", { idx: 1, width_cm: "120.50", length_cm: 10.125, qty: 2, allow_rotation: 1 }),
     piece("plain", { idx: 2, width_cm: null, length_cm: "", qty: undefined, notes: longNote }),
     piece("one-edge", { idx: 3, edge_width_top: 1, width_cm: 88.5, cut_width_cm: 1, length_cm: 40 }),
     piece("custom-edge", {
@@ -424,15 +430,43 @@ assert.equal(first.textContent.includes("120.50"), true);
 assert.equal(first.textContent.includes("10.125"), true);
 assert.equal(first.querySelectorAll(".dco-mobile-smart-line").length, 0);
 assert.equal(first.textContent.includes(longNote), false);
+assert.equal(first.querySelector(".dco-mobile-smart-rotation"), null);
+assert.equal(first.textContent.includes("↻"), false);
+first.click();
+const firstDetail = first.nextElementSibling;
+const rotate = firstDetail.querySelector(".dco-mobile-smart-rotation");
+assert.equal(rotate !== null, true);
+assert.equal(rotate.tagName, "P");
+assert.equal(rotate.textContent.includes("↻"), true);
+assert.equal(rotate.textContent.includes("Can be rotated"), true);
+rotate.click();
+assert.equal(view.frm.doc.pieces[0].allow_rotation, 1);
+assert.equal(view.frm._dirtyCalls, 0);
+assert.equal(documentElement.scrollTop, 140);
+assert.equal(firstDetail.textContent.includes("Allow rotation"), false);
+assert.equal(firstDetail.textContent.includes("Edit edge sides"), false);
+assert.equal(firstDetail.textContent.includes("No banding"), false);
+assert.equal(firstDetail.textContent.includes("Default edge banding"), false);
+assert.equal(firstDetail.textContent.includes("Use default"), false);
 
 const plain = summaries(view.root)[1];
 assert.equal(plain.textContent.includes("—"), true);
 assert.equal(plain.textContent.includes(longNote), false);
+assert.equal(plain.querySelector(".dco-mobile-smart-rotation"), null);
+assert.equal(plain.textContent.includes("↻"), false);
 plain.click();
 const plainDetail = plain.nextElementSibling;
 assert.equal(plain.classList.contains("is-open"), true);
 assert.equal(plainDetail.hidden, false);
 assert.equal(plainDetail.textContent.includes(longNote), true);
+assert.equal(plainDetail.textContent.includes("Custom edge banding"), false);
+assert.equal(plainDetail.textContent.includes("Edge sides"), false);
+assert.equal(plainDetail.textContent.includes("No banding"), false);
+assert.equal(plainDetail.textContent.includes("Default edge banding"), false);
+assert.equal(plainDetail.textContent.includes("Use default"), false);
+assert.equal(plainDetail.textContent.includes("Edit edge sides"), false);
+assert.equal(plainDetail.textContent.includes("Can be rotated"), false);
+assert.equal(plainDetail.querySelector(".dco-mobile-smart-addons"), null);
 assert.equal(documentElement.scrollTop, 140);
 assert.equal(first === summaries(view.root)[0], true);
 
@@ -451,7 +485,13 @@ oneEdge.click();
 assert.equal(plainDetail.hidden, true);
 assert.equal(plain.classList.contains("is-open"), false);
 assert.equal(oneEdge.nextElementSibling.hidden, false);
-assert.equal(oneEdge.nextElementSibling.textContent.includes("No banding"), true);
+const oneText = oneEdge.nextElementSibling.textContent;
+assert.equal(oneText.includes("Custom edge banding"), false);
+assert.equal(oneText.includes("Edge sides"), false);
+assert.equal(oneText.includes("No banding"), false);
+assert.equal(oneText.includes("Default edge banding"), false);
+assert.equal(oneText.includes("Use default"), false);
+assert.equal(oneText.includes("Edit edge sides"), false);
 oneEdge.click();
 assert.equal(oneEdge.nextElementSibling.hidden, true);
 
@@ -459,10 +499,16 @@ const custom = summaries(view.root)[3];
 assert.equal(custom.textContent.includes("1234567.89"), true);
 custom.click();
 const customText = custom.nextElementSibling.textContent;
-assert.equal(customText.includes("ABS Wood — Custom"), true);
-assert.equal(customText.includes("Right length side"), true);
-assert.equal(customText.includes("No banding"), true);
+assert.equal(customText.includes("Custom edge banding"), true);
+assert.equal(customText.includes("Left length side"), true);
+assert.equal(customText.includes("ABS Wood"), true);
+assert.equal(customText.includes("Right length side"), false);
+assert.equal(customText.includes("No banding"), false);
+assert.equal(customText.includes("Edge sides"), false);
+assert.equal(customText.includes("Edit edge sides"), false);
 assert.equal((customText.match(/ABS Wood/g) || []).length, 1);
+assert.equal(custom.nextElementSibling.querySelectorAll(".dco-mobile-smart-custom-edges").length, 1);
+assert.equal(custom.nextElementSibling.querySelector(".dco-mobile-smart-addons"), null);
 
 const allEdges = summaries(view.root)[4];
 const allWidth = allEdges.querySelectorAll(".dco-mobile-smart-measure")
@@ -473,8 +519,12 @@ assert.equal(allWidth.querySelectorAll(".dco-mobile-smart-line").length, 2);
 assert.equal(allLength.querySelectorAll(".dco-mobile-smart-line").length, 2);
 allEdges.click();
 const allText = allEdges.nextElementSibling.textContent;
-assert.equal(allText.includes("PVC White — Default edge banding"), true);
-assert.equal(allText.includes("Custom"), false);
+assert.equal(allText.includes("Default edge banding"), false);
+assert.equal(allText.includes("Custom edge banding"), false);
+assert.equal(allText.includes("Edge sides"), false);
+assert.equal(allText.includes("No banding"), false);
+assert.equal(allText.includes("Use default"), false);
+assert.equal(allText.includes("Edit edge sides"), false);
 assert.equal(allText.includes("Liner"), true);
 assert.equal(allText.includes("Back groove"), true);
 
@@ -496,6 +546,84 @@ assert.equal(summaries(view.root)[0] === first, true);
 assert.equal(view.frm._dirtyCalls, 0);
 assert.equal(JSON.stringify(view.frm.doc.pieces), snapshot);
 assert.equal(documentElement.scrollTop, 140);
+
+view.frm.doc.pieces[3].edge_width_top = 1;
+view.frm.doc.pieces[3].edge_width_top_type_override = "PVC White";
+refresh(view.frm);
+const twoSides = summaries(view.root)[3];
+twoSides.click();
+const twoText = twoSides.nextElementSibling.textContent;
+assert.equal(twoText.includes("Custom edge banding"), true);
+assert.equal(twoText.includes("Top width side"), true);
+assert.equal(twoText.includes("PVC White"), true);
+assert.equal(twoText.includes("Left length side"), true);
+assert.equal(twoText.includes("ABS Wood"), true);
+assert.equal(twoText.includes("Bottom width side"), false);
+assert.equal(twoText.includes("Right length side"), false);
+assert.equal(twoSides.nextElementSibling.querySelectorAll(".dco-mobile-smart-group-title").filter(node => node.textContent === "Custom edge banding").length, 1);
+assert.equal(view.frm._dirtyCalls, 0);
+assert.equal(documentElement.scrollTop, 140);
+
+view.frm.doc.pieces[3] = piece("named-default", {
+    idx: 4,
+    edge_long_left: 1,
+    edge_long_left_type_override: "ABS Wood",
+    length_cm: 50,
+});
+context.window.AlmdinaMultiEdgeBanding = {
+    canChooseEdgeProfile() { return false; },
+    details(frm, row) {
+        if (!row || row.name !== "named-default") return [];
+        return [{
+            side: "long_left",
+            side_label: "Left length side",
+            custom: true,
+            edge_type: frm.doc.default_edge_type,
+        }];
+    },
+};
+refresh(view.frm);
+const namedDefault = summaries(view.root)[3];
+namedDefault.click();
+const namedText = namedDefault.nextElementSibling.textContent;
+assert.equal(namedText.includes("Custom edge banding"), true);
+assert.equal(namedText.includes("Left length side"), true);
+assert.equal(namedText.includes("PVC White"), true);
+assert.equal(namedText.includes("Top width side"), false);
+assert.equal(namedDefault.nextElementSibling.querySelector(".dco-mobile-smart-action") === null, true);
+
+view.frm.doc.pieces[3] = piece("profile-only", {
+    idx: 4,
+    edge_long_left: 1,
+    edge_long_left_type_override: "ABS Wood",
+    edge_width_top: 1,
+    length_cm: 50,
+});
+const profileDialogs = [];
+context.window.AlmdinaMultiEdgeBanding = {
+    canChooseEdgeProfile() { return true; },
+    openSideDialog(frm, tr, side) { profileDialogs.push(side); },
+};
+refresh(view.frm);
+const profileRow = summaries(view.root)[3];
+profileRow.click();
+const profileDetail = profileRow.nextElementSibling;
+const profileText = profileDetail.textContent;
+assert.equal(profileText.includes("Custom edge banding"), true);
+assert.equal(profileText.includes("Left length side"), true);
+assert.equal(profileText.includes("ABS Wood"), true);
+assert.equal(profileText.includes("Top width side"), false);
+assert.equal(profileText.includes("Edge sides"), false);
+assert.equal(profileText.includes("Edit edge sides"), false);
+assert.equal(profileText.includes("No banding"), false);
+assert.equal(profileText.includes("Default edge banding"), false);
+assert.equal(profileText.includes("Use default"), false);
+assert.equal(profileDetail.querySelector(".dco-mobile-smart-action") === null, true);
+assert.equal(profileDialogs.length, 0);
+assert.equal(view.frm.doc.pieces[3].edge_long_left_type_override, "ABS Wood");
+assert.equal(view.frm.doc.pieces[3].edge_width_top, 1);
+assert.equal(view.frm._dirtyCalls, 0);
+delete context.window.AlmdinaMultiEdgeBanding;
 
 for (const count of [13, 50]) {
     view.frm.doc.pieces = Array.from({ length: count }, (_, index) => piece(`count-${count}-${index + 1}`, {
@@ -576,7 +704,18 @@ assert.equal(view.root.classList.contains("dco-mobile-piece-read-table"), false,
 orderCanEdit = true;
 setViewport(390, 390, 844);
 view.frm.doc.pieces = [
-    piece("editable", { idx: 1, width_cm: "120.50", length_cm: 90, qty: 2, extra_liner: 1 }),
+    piece("editable", {
+        idx: 1,
+        width_cm: "120.50",
+        length_cm: 90,
+        qty: 2,
+        extra_liner: 1,
+        extra_back_groove: 1,
+        allow_rotation: 1,
+        edge_break: 1,
+        notes: "keep this note",
+        special_shape_drawing_json: "{\"kind\":\"doc\"}",
+    }),
     piece("second", { idx: 2, width_cm: 40, length_cm: 70, qty: 1 }),
 ];
 const editCalls = [];
@@ -721,6 +860,36 @@ const detail = current.nextElementSibling;
 assert.equal(detail.querySelector(".dco-mobile-smart-type-select") !== null, true);
 assert.equal(detail.textContent.includes("Add-ons and grooves"), true);
 assert.equal(detail.textContent.includes("Delete door piece"), true);
+assert.equal(detail.textContent.includes("Allow rotation"), false);
+assert.equal(detail.textContent.includes("Liner"), true);
+assert.equal(detail.textContent.includes("Back groove"), true);
+assert.equal(detail.textContent.includes("keep this note"), true);
+assert.equal(current.querySelector(".dco-mobile-smart-rotation"), null);
+assert.equal(current.textContent.includes("↻"), false);
+const editRotate = detail.querySelector(".dco-mobile-smart-rotation");
+assert.equal(editRotate !== null, true);
+assert.equal(editRotate.textContent.includes("Can be rotated"), true);
+editRotate.click();
+assert.equal(view.frm.doc.pieces[0].allow_rotation, 1);
+assert.equal(editCalls.some(call => call[2] === "allow_rotation"), false);
+const addons = detail.querySelector(".dco-mobile-smart-addons");
+const deleteButton = [...detail.querySelectorAll(".dco-mobile-smart-action")]
+    .find(button => button.dataset.smartAction === "delete");
+assert.equal(addons !== null, true);
+assert.equal(addons.classList.contains("is-danger"), false);
+assert.equal(addons.querySelector(".dco-mobile-smart-addons-count").textContent, "2");
+assert.equal(deleteButton !== null && deleteButton !== addons, true);
+const addonCalls = [];
+fast.openPieceAddonsFor = (frm, rowName) => {
+    addonCalls.push(rowName);
+};
+addons.click();
+assert.equal(JSON.stringify(addonCalls), JSON.stringify(["editable"]));
+const edgeEdit = [...detail.querySelectorAll(".dco-mobile-smart-action")]
+    .find(button => button.dataset.smartAction === "edge-editor");
+assert.equal(edgeEdit !== undefined, true);
+assert.equal(edgeEdit.textContent.includes("Edit edge sides"), true);
+edgeEdit.click();
 const edgeToggle = [...detail.querySelectorAll(".dco-mobile-smart-action")].find(button => button.dataset.smartAction === "edge");
 edgeToggle.click();
 assert.equal(editCalls.some(call => call[0] === "edge"), true);
@@ -736,6 +905,72 @@ const selectAll = [...view.root.querySelectorAll(".dco-mobile-smart-action")].fi
 selectAll.click();
 assert.equal(selected.has("editable") && selected.has("second"), true);
 assert.equal(context.window.scrollY, scrollBeforeDetails);
+
+view.frm.doc.pieces[1].allow_rotation = 1;
+view.frm.doc.pieces[1].edge_long_left = 1;
+view.frm.doc.pieces[1].edge_long_left_type_override = "ABS Wood";
+view.frm.doc.pieces[1].edge_width_top = 1;
+const modeDialogs = [];
+fast.pieceSourceRow = () => ({ name: "second" });
+context.window.AlmdinaMultiEdgeBanding = {
+    canChooseEdgeProfile() { return true; },
+    openSideDialog(frm, tr, side) { modeDialogs.push(side); },
+};
+orderCanEdit = true;
+refresh(view.frm);
+const modeRow = summaries(view.root).find(row => row.dataset.pieceKey === "second");
+modeRow.click();
+const modeDetail = modeRow.nextElementSibling;
+const modeButton = [...modeDetail.querySelectorAll(".dco-mobile-smart-action")]
+    .find(button => button.dataset.smartAction === "edge-editor");
+assert.equal(modeButton !== undefined, true);
+assert.equal(modeDetail.querySelector(".dco-mobile-smart-rotation") !== null, true);
+assert.equal([...modeDetail.querySelectorAll(".dco-mobile-smart-action")]
+    .some(button => button.dataset.smartAction === "edge-type"), false);
+const dirtyBeforeMode = view.frm._dirtyCalls;
+modeButton.click();
+const modeChoose = [...modeDetail.querySelectorAll(".dco-mobile-smart-action")]
+    .find(button => button.dataset.smartAction === "edge-type" && button.dataset.side === "width_top");
+assert.equal(modeChoose !== undefined, true);
+modeChoose.click();
+assert.equal(JSON.stringify(modeDialogs), JSON.stringify(["width_top"]));
+assert.equal(view.frm.doc.pieces[1].edge_long_left_type_override, "ABS Wood");
+assert.equal(view.frm.doc.pieces[1].edge_width_top, 1);
+assert.equal(view.frm._dirtyCalls, dirtyBeforeMode);
+
+fast.isEditable = () => false;
+orderCanEdit = true;
+refresh(view.frm);
+const permittedRead = summaries(view.root).find(row => row.dataset.pieceKey === "second");
+if (permittedRead.nextElementSibling.hidden) permittedRead.click();
+assert.equal(permittedRead.nextElementSibling.textContent.includes("Edit edge sides"), false);
+assert.equal(permittedRead.nextElementSibling.textContent.includes("ABS Wood"), true);
+assert.equal(view.frm._dirtyCalls, dirtyBeforeMode);
+fast.isEditable = () => orderCanEdit;
+
+orderCanEdit = false;
+refresh(view.frm);
+const readAgain = summaries(view.root).find(row => row.dataset.pieceKey === "second");
+readAgain.click();
+const readDetail = readAgain.nextElementSibling;
+assert.equal(readDetail.textContent.includes("Edit edge sides"), false);
+assert.equal(readDetail.textContent.includes("Use default"), false);
+assert.equal(readDetail.textContent.includes("Default edge banding"), false);
+assert.equal(readDetail.textContent.includes("ABS Wood"), true);
+assert.equal(readDetail.querySelector(".dco-mobile-smart-rotation") !== null, true);
+assert.equal(readDetail.querySelector(".dco-mobile-smart-action") === null, true);
+assert.equal(view.frm.doc.pieces[1].edge_width_top, 1);
+assert.equal(view.frm._dirtyCalls, dirtyBeforeMode);
+
+orderCanEdit = true;
+refresh(view.frm);
+const editAgain = summaries(view.root).find(row => row.dataset.pieceKey === "second");
+editAgain.click();
+assert.equal([...editAgain.nextElementSibling.querySelectorAll(".dco-mobile-smart-action")]
+    .some(button => button.dataset.smartAction === "edge-editor"), true);
+assert.equal([...editAgain.nextElementSibling.querySelectorAll(".dco-mobile-smart-action")]
+    .some(button => button.dataset.smartAction === "edge-type"), false);
+delete context.window.AlmdinaMultiEdgeBanding;
 orderCanEdit = false;
 
 setViewport(390, 390, 844);
@@ -769,6 +1004,12 @@ assert.equal(tabTokens.includes("--dco-tab-card-inset-inline: 44px"), true);
 assert.equal(tabTokens.includes("--dco-tab-card-inset-inline: 32px"), true);
 assert.equal(tabTokens.includes("--dco-tab-content-gutter: 12px"), true);
 assert.equal(layoutCss.includes("padding-inline: var(--dco-mobile-measurements-inset, 20px)"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-action.dco-mobile-smart-addons"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-action.dco-mobile-smart-edge-edit"), true);
+assert.equal(layoutCss.includes(".dco-mobile-smart-rotation"), true);
+assert.equal(layoutCss.includes("[dir=\"rtl\"] .dco-mobile-smart-addons-arrow"), true);
+assert.equal(layoutCss.includes("[data-theme=\"dark\"] .dco-mobile-piece-smart-table .dco-mobile-smart-action.dco-mobile-smart-addons"), true);
+assert.equal(layoutCss.includes(".dco-mobile-piece-smart-table {\n    box-sizing: border-box;") || layoutCss.includes("overflow-x: hidden !important"), true);
 
 function pageGutter(viewport) {
     if (viewport <= 720) return 12;
@@ -791,6 +1032,7 @@ const widthCases = [
     [320, 286],
     [360, 326],
     [374, 340],
+    [375, 341],
     [390, 356],
     [430, 396],
     [600, 566],
