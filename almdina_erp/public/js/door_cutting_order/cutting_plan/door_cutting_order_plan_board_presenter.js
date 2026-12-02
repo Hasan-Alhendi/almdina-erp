@@ -93,10 +93,20 @@
         });
     }
 
+    function isPhoneGallery() {
+        const device = window.AlmdinaResponsiveDevice;
+        if (device && typeof device.isPhoneDevice === "function") {
+            return Boolean(device.isPhoneDevice());
+        }
+        const viewport = Number(window.innerWidth || 0);
+        return viewport <= MOBILE_VIEWPORT_MAX_PX;
+    }
+
     function desiredBoardColumns(width) {
         const available = Number(width || 0);
         const viewport = Number(window.innerWidth || available || 0);
-        if (viewport <= MOBILE_VIEWPORT_MAX_PX || available < TWO_COLUMN_MIN_PX) return 1;
+        if (isPhoneGallery()) return 2;
+        if (available < TWO_COLUMN_MIN_PX) return 1;
         if (viewport <= TABLET_VIEWPORT_MAX_PX || available < THREE_COLUMN_MIN_PX) return 2;
         if (available >= FOUR_COLUMN_MIN_PX) return 4;
         return 3;
@@ -152,10 +162,17 @@
 
         const rootWidth = planRoot.clientWidth || gallery.clientWidth || 0;
         const columns = desiredBoardColumns(rootWidth);
+        const phone = isPhoneGallery();
         planRoot.dataset.boardColumns = String(columns);
+        if (phone) planRoot.dataset.phoneGallery = "1";
+        else delete planRoot.dataset.phoneGallery;
 
+        const gap = phone ? 6 : BOARD_GAP_PX;
+        const rawColumnWidth = rootWidth > 0
+            ? (rootWidth - gap * Math.max(0, columns - 1)) / columns - BOARD_CARD_CHROME_PX
+            : 300;
         const availableColumnWidth = rootWidth > 0
-            ? Math.max(150, (rootWidth - BOARD_GAP_PX * Math.max(0, columns - 1)) / columns - BOARD_CARD_CHROME_PX)
+            ? Math.max(phone ? 0 : 150, rawColumnWidth)
             : 300;
         const viewportHeight = Math.max(480, window.innerHeight || 720);
 
@@ -169,7 +186,8 @@
                 board.style.removeProperty("--dco-board-screen-max-width");
             } else {
                 const viewportWidthCap = viewportHeight * BOARD_VIEWPORT_HEIGHT_RATIO * aspect;
-                const widthCap = Math.max(145, Math.min(availableColumnWidth, viewportWidthCap));
+                const fitted = Math.min(availableColumnWidth, viewportWidthCap);
+                const widthCap = phone ? Math.max(0, fitted) : Math.max(145, fitted);
                 board.style.setProperty("--dco-board-screen-max-width", `${Math.round(widthCap)}px`);
             }
             ensureBoardFocusButton(card);
