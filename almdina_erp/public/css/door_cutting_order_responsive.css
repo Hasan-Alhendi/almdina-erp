@@ -2196,6 +2196,14 @@
     background: var(--text-color, #172033);
 }
 
+.dco-mobile-smart-line.is-default-edge {
+    background: var(--text-color, #172033);
+}
+
+.dco-mobile-smart-line.is-custom-edge {
+    background: #16834a;
+}
+
 .dco-mobile-smart-detail-cell {
     padding: 8px 10px 12px;
     background: color-mix(in srgb, var(--alm-primary, #172033) 4%, var(--alm-card, #fff));
@@ -2291,8 +2299,13 @@
     border: 0;
 }
 
-[data-theme="dark"] .dco-mobile-smart-line {
+[data-theme="dark"] .dco-mobile-smart-line,
+[data-theme="dark"] .dco-mobile-smart-line.is-default-edge {
     background: var(--alm-text-strong, var(--text-color, #f2f4f7));
+}
+
+[data-theme="dark"] .dco-mobile-smart-line.is-custom-edge {
+    background: #3ddb86;
 }
 
 [data-theme="dark"] .dco-mobile-smart-grid thead th,

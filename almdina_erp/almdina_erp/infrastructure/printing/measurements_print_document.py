@@ -93,6 +93,7 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .dimension b{font-size:9pt;font-weight:900}
 .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}
 .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#172033}
+.dimension-edge-line.is-custom-edge{background:#16834A}
 .dimension-lines-0{visibility:hidden}
 .custom-edge-empty{display:block;min-height:2mm}
 .custom-edge-summary{display:grid;gap:.8mm}
@@ -360,12 +361,30 @@ def _custom_edge_html(row: Mapping[str, Any], translator: Any = None, *, directi
     return f'<div class="custom-edge-summary">{lines}</div>'
 
 
-def _dimension_mark(value: object, count: int) -> str:
-    safe_count = max(0, min(2, int(count or 0)))
-    lines = "".join('<span class="dimension-edge-line"></span>' for _ in range(safe_count))
+def _explicit_edge_override(value: object) -> bool:
+    return bool(str(value or "").strip())
+
+
+def _edge_line_states(row: Mapping[str, Any], fields: Sequence[tuple[str, str]]) -> list[str]:
+    states: list[str] = []
+    for selected_field, override_field in fields:
+        if not _truthy(row.get(selected_field)):
+            continue
+        states.append("custom" if _explicit_edge_override(row.get(override_field)) else "default")
+    return states[:2]
+
+
+def _dimension_mark(value: object, states: Sequence[str]) -> str:
+    marks = [state for state in list(states or []) if state in {"default", "custom"}][:2]
+    lines = "".join(
+        '<span class="dimension-edge-line is-custom-edge"></span>'
+        if state == "custom"
+        else '<span class="dimension-edge-line"></span>'
+        for state in marks
+    )
     return (
         f'<span class="dimension"><b>{_quantity(value)}</b>'
-        f'<span class="dimension-lines dimension-lines-{safe_count}">{lines}</span></span>'
+        f'<span class="dimension-lines dimension-lines-{len(marks)}">{lines}</span></span>'
     )
 
 
@@ -731,16 +750,28 @@ def _row_html(
     *,
     direction: str = "rtl",
 ) -> str:
-    long_count = int(_truthy(row.get("edge_long_right"))) + int(_truthy(row.get("edge_long_left")))
-    width_count = int(_truthy(row.get("edge_width_top"))) + int(_truthy(row.get("edge_width_bottom")))
+    long_states = _edge_line_states(
+        row,
+        (
+            ("edge_long_right", "edge_long_right_type_override"),
+            ("edge_long_left", "edge_long_left_type_override"),
+        ),
+    )
+    width_states = _edge_line_states(
+        row,
+        (
+            ("edge_width_top", "edge_width_top_type_override"),
+            ("edge_width_bottom", "edge_width_bottom_type_override"),
+        ),
+    )
     drawing = bool(_drawing_svg(row, index, translator))
     row_class = ' class="row-with-drawing"' if drawing else ""
     notes_class = " notes-with-drawing" if drawing else ""
     return f"""<tr{row_class}>
                 <td><b>{index}</b></td>
                 <td>{_esc(_piece_type_label(row.get("piece_type"), translator))}</td>
-                <td class="ltr">{_dimension_mark(row.get("width_cm"), width_count)}</td>
-                <td class="ltr">{_dimension_mark(row.get("length_cm"), long_count)}</td>
+                <td class="ltr">{_dimension_mark(row.get("width_cm"), width_states)}</td>
+                <td class="ltr">{_dimension_mark(row.get("length_cm"), long_states)}</td>
                 <td>{_qty(row)}</td>
                 <td class="right custom-edge-cell">{_custom_edge_html(row, translator, direction=direction)}</td>
                 <td class="right notes-cell{notes_class}">{_notes_cell(row, index, translator, direction=direction)}</td>

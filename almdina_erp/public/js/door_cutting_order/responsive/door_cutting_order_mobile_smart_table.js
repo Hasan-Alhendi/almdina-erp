@@ -38,10 +38,21 @@
         return value === true || value === 1 || value === "1";
     }
 
+    function explicitOverride(row, field) {
+        return String(row && row[field] || "").trim() !== "";
+    }
+
+    function dimensionEdgeMarks(row, kind) {
+        return SIDE_DEFS
+            .filter(def => (kind === "width" ? def.field.indexOf("width") !== -1 : def.field.indexOf("long") !== -1))
+            .filter(def => edgeFlag(row && row[def.field]))
+            .map(def => (explicitOverride(row, def.override) ? "custom" : "default"));
+    }
+
     function dimensionEdgeCounts(row) {
         return {
-            width: SIDE_DEFS.filter(def => def.field.indexOf("width") !== -1 && edgeFlag(row && row[def.field])).length,
-            length: SIDE_DEFS.filter(def => def.field.indexOf("long") !== -1 && edgeFlag(row && row[def.field])).length,
+            width: dimensionEdgeMarks(row, "width").length,
+            length: dimensionEdgeMarks(row, "length").length,
         };
     }
 
@@ -210,7 +221,7 @@
         return button;
     }
 
-    function measureCell(dimension, value, count, fieldname, editable) {
+    function measureCell(dimension, value, marks, fieldname, editable) {
         const cell = el("td", "dco-mobile-smart-measure");
         cell.dataset.dimension = dimension;
         const box = el("span", "dco-mobile-smart-dimension");
@@ -221,12 +232,14 @@
             valueNode.setAttribute("dir", "ltr");
             box.appendChild(valueNode);
         }
-        const safe = Math.max(0, Math.min(2, Number(count) || 0));
+        const states = (Array.isArray(marks) ? marks : []).slice(0, 2);
+        const safe = states.length;
         const lines = el("span", `dco-mobile-smart-lines dco-mobile-smart-lines-${safe}`);
         lines.setAttribute("aria-hidden", "true");
-        for (let mark = 0; mark < safe; mark += 1) {
-            lines.appendChild(el("span", "dco-mobile-smart-line"));
-        }
+        states.forEach(state => {
+            const tone = state === "custom" ? "is-custom-edge" : "is-default-edge";
+            lines.appendChild(el("span", `dco-mobile-smart-line ${tone}`));
+        });
         box.appendChild(lines);
         cell.appendChild(box);
         cell.appendChild(text("span", "dco-mobile-smart-sr", __("{0} edge sides", [String(safe)])));
@@ -235,7 +248,6 @@
 
     function fillSummary(summary, row, index, editable) {
         const display = displayIndex(row, index);
-        const counts = dimensionEdgeCounts(row);
         summary.textContent = "";
         const indexCell = el("th", "dco-mobile-smart-index-cell");
         indexCell.scope = "row";
@@ -250,8 +262,8 @@
         indexCell.appendChild(button);
         summary.appendChild(indexCell);
         summary.appendChild(text("td", "dco-mobile-smart-type", pieceTypeLabel(row && row.piece_type)));
-        summary.appendChild(measureCell("width", row && row.width_cm, counts.width, "width_cm", editable));
-        summary.appendChild(measureCell("length", row && row.length_cm, counts.length, "length_cm", editable));
+        summary.appendChild(measureCell("width", row && row.width_cm, dimensionEdgeMarks(row, "width"), "width_cm", editable));
+        summary.appendChild(measureCell("length", row && row.length_cm, dimensionEdgeMarks(row, "length"), "length_cm", editable));
         const qty = el("td", "dco-mobile-smart-qty");
         if (editable) qty.appendChild(editButton("qty", row && row.qty));
         else {
@@ -1248,6 +1260,7 @@
     window.AlmdinaMobileSmartTable = Object.freeze({
         reconcile,
         dimensionEdgeCounts,
+        dimensionEdgeMarks,
         measureText,
         sideModels,
         pieceTypeLabel,

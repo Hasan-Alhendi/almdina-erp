@@ -306,6 +306,23 @@ assert.equal(JSON.stringify(api.dimensionEdgeCounts({
     edge_long_right: 1,
 })), JSON.stringify({ width: 2, length: 2 }));
 assert.equal(JSON.stringify(api.dimensionEdgeCounts({ edge_long_left: 1, edge_long_right: 0 })), JSON.stringify({ width: 0, length: 1 }));
+assert.equal(JSON.stringify(api.dimensionEdgeMarks({
+    edge_width_top: 1,
+    edge_width_bottom: 1,
+    edge_width_bottom_type_override: "ABS Wood",
+}, "width")), JSON.stringify(["default", "custom"]));
+assert.equal(JSON.stringify(api.dimensionEdgeMarks({
+    edge_width_top: 0,
+    edge_width_top_type_override: "ABS Wood",
+    edge_width_bottom: 1,
+    edge_width_bottom_type_override: "PVC White",
+}, "width")), JSON.stringify(["custom"]));
+assert.equal(JSON.stringify(api.dimensionEdgeMarks({
+    edge_long_right: 1,
+    edge_long_right_type_override: "PVC White",
+    edge_long_left: 1,
+    edge_long_left_type_override: "PVC White",
+}, "length")), JSON.stringify(["custom", "custom"]));
 
 const oneSide = api.sideModels(
     { doc: { default_edge_type: "PVC White" } },
@@ -359,6 +376,12 @@ function refresh(frm) {
 
 function summaries(root) {
     return root.querySelectorAll(".dco-mobile-smart-summary");
+}
+
+function lineTones(cell) {
+    return cell.querySelectorAll(".dco-mobile-smart-line").map(line => (
+        line.classList.contains("is-custom-edge") ? "custom" : "default"
+    ));
 }
 
 function piece(name, overrides = {}) {
@@ -477,6 +500,7 @@ const lengthCell = oneEdge.querySelectorAll(".dco-mobile-smart-measure")
     .find(cell => cell.dataset.dimension === "length");
 assert.equal(widthCell.querySelectorAll(".dco-mobile-smart-line").length, 1);
 assert.equal(lengthCell.querySelectorAll(".dco-mobile-smart-line").length, 0);
+assert.equal(JSON.stringify(lineTones(widthCell)), JSON.stringify(["default"]));
 assert.equal(widthCell.textContent.includes("88.5"), true);
 assert.equal(widthCell.textContent.includes("1 edge sides") || widthCell.textContent.startsWith("88.5"), true);
 assert.equal(oneEdge.textContent.includes("cut"), false);
@@ -509,6 +533,12 @@ assert.equal(customText.includes("Edit edge sides"), false);
 assert.equal((customText.match(/ABS Wood/g) || []).length, 1);
 assert.equal(custom.nextElementSibling.querySelectorAll(".dco-mobile-smart-custom-edges").length, 1);
 assert.equal(custom.nextElementSibling.querySelector(".dco-mobile-smart-addons"), null);
+const customLength = custom.querySelectorAll(".dco-mobile-smart-measure")
+    .find(cell => cell.dataset.dimension === "length");
+const customWidth = custom.querySelectorAll(".dco-mobile-smart-measure")
+    .find(cell => cell.dataset.dimension === "width");
+assert.equal(JSON.stringify(lineTones(customLength)), JSON.stringify(["custom"]));
+assert.equal(JSON.stringify(lineTones(customWidth)), JSON.stringify([]));
 
 const allEdges = summaries(view.root)[4];
 const allWidth = allEdges.querySelectorAll(".dco-mobile-smart-measure")
@@ -517,6 +547,8 @@ const allLength = allEdges.querySelectorAll(".dco-mobile-smart-measure")
     .find(cell => cell.dataset.dimension === "length");
 assert.equal(allWidth.querySelectorAll(".dco-mobile-smart-line").length, 2);
 assert.equal(allLength.querySelectorAll(".dco-mobile-smart-line").length, 2);
+assert.equal(JSON.stringify(lineTones(allWidth)), JSON.stringify(["default", "default"]));
+assert.equal(JSON.stringify(lineTones(allLength)), JSON.stringify(["default", "default"]));
 allEdges.click();
 const allText = allEdges.nextElementSibling.textContent;
 assert.equal(allText.includes("Default edge banding"), false);
@@ -546,6 +578,34 @@ assert.equal(summaries(view.root)[0] === first, true);
 assert.equal(view.frm._dirtyCalls, 0);
 assert.equal(JSON.stringify(view.frm.doc.pieces), snapshot);
 assert.equal(documentElement.scrollTop, 140);
+
+const toneRow = view.frm.doc.pieces[2];
+const toneWidth = toneRow.width_cm;
+toneRow.edge_width_top_type_override = "PVC White";
+refresh(view.frm);
+const toned = summaries(view.root)[2];
+const tonedWidth = toned.querySelectorAll(".dco-mobile-smart-measure")
+    .find(cell => cell.dataset.dimension === "width");
+assert.equal(JSON.stringify(lineTones(tonedWidth)), JSON.stringify(["custom"]));
+assert.equal(tonedWidth.textContent.includes(String(toneWidth)), true);
+assert.equal(view.frm._dirtyCalls, 0);
+toneRow.edge_width_top_type_override = "";
+refresh(view.frm);
+assert.equal(JSON.stringify(lineTones(summaries(view.root)[2].querySelectorAll(".dco-mobile-smart-measure")
+    .find(cell => cell.dataset.dimension === "width"))), JSON.stringify(["default"]));
+toneRow.edge_width_top = 0;
+toneRow.edge_width_top_type_override = "PVC White";
+refresh(view.frm);
+assert.equal(JSON.stringify(lineTones(summaries(view.root)[2].querySelectorAll(".dco-mobile-smart-measure")
+    .find(cell => cell.dataset.dimension === "width"))), JSON.stringify([]));
+toneRow.edge_width_top = 1;
+toneRow.edge_width_top_type_override = "ABS Wood";
+toneRow.edge_width_bottom = 1;
+refresh(view.frm);
+assert.equal(JSON.stringify(lineTones(summaries(view.root)[2].querySelectorAll(".dco-mobile-smart-measure")
+    .find(cell => cell.dataset.dimension === "width"))), JSON.stringify(["custom", "default"]));
+assert.equal(view.frm.doc.pieces[2].width_cm, toneWidth);
+assert.equal(view.frm._dirtyCalls, 0);
 
 view.frm.doc.pieces[3].edge_width_top = 1;
 view.frm.doc.pieces[3].edge_width_top_type_override = "PVC White";
