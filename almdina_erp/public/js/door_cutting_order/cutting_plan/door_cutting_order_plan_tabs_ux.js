@@ -632,7 +632,11 @@
 		// that tree, but a failed or refreshed preview must not end the edit
 		// session or discard the values the operator just typed.
 		if (!isPlanEditing(frm) || !wrapper || typeof wrapper.find !== "function") return null;
-		const card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		let card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		if ((!card || !card.length) && typeof document !== "undefined" && document.querySelector) {
+			const parked = document.querySelector(".dco-plan-settings-dialog .dco-plan-settings-editor");
+			if (parked && window.jQuery) card = window.jQuery(parked);
+		}
 		if (!card || !card.length || typeof card.detach !== "function") return null;
 		const focus = rememberSettingsFocus();
 		const detached = card.detach();
@@ -650,6 +654,8 @@
 		if (controls && typeof controls.syncRecalculateButton === "function") {
 			controls.syncRecalculateButton(frm);
 		}
+		const dialog = window.AlmdinaPlanSettingsDialogUX;
+		if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
 		return true;
 	}
 

@@ -1172,6 +1172,8 @@
             if (event.currentTarget && event.currentTarget.disabled) return false;
             return runUpload(frm);
         });
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
         return true;
     }
 

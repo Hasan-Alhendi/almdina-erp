@@ -602,7 +602,29 @@
             more.textContent = translate("Cutting settings — hide details");
         }
         bindDetailsToggle(summary);
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
         return true;
+    }
+
+    function readPresentation(frm) {
+        const settings = displayedSettings(frm);
+        if (!settings) return null;
+        const fields = visibleSummaryFields(frm, settings);
+        const rows = [...fields.primary, ...fields.extra].map((spec) => ({
+            fieldname: spec.fieldname,
+            label: translate(spec.shortLabel || spec.label),
+            value: displayValue(spec, settings),
+            suffix: spec.suffix ? translate(spec.suffix) : "",
+        }));
+        const note = settings.trim_matches === false
+            && settings.validated_trim_margin_mm != null
+            && settings.validated_trim_margin_mm !== ""
+            ? translate("Uploaded plan was validated with {0} mm trim margin.", [
+                String(settings.validated_trim_margin_mm),
+            ])
+            : "";
+        return { rows, note };
     }
 
     function schedule(frm) {
@@ -644,5 +666,6 @@
         restorePlanToolbar,
         render,
         schedule,
+        readPresentation,
     });
 })();

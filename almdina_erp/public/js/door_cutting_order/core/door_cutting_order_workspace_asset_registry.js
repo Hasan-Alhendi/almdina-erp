@@ -33,6 +33,7 @@
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_presenter.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_edit_ux.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_settings_summary_ux.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_settings_dialog_ux.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_field_access_adapter.js`,
             ]),
             readyGlobals: Object.freeze([

@@ -1072,7 +1072,13 @@
 
     function editorHost(frm) {
         // Prefer the workspace settings slot so edit chips replace the read chips
-        // in the same place. Fall back to the actions surface for unit harnesses.
+        // in the same place. While the phone dialog is open, the same editor
+        // node is hosted there so the draft is not copied into a second form.
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.editingHost === "function") {
+            const adopted = dialog.editingHost(frm);
+            if (adopted && adopted.length) return adopted;
+        }
         return settingsSlotHost(frm) || actionSurface(frm);
     }
 
@@ -1217,15 +1223,20 @@
         if (fastSave && typeof fastSave.renderStaleState === "function") {
             fastSave.renderStaleState(frm);
         }
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
     }
 
     function unmountDraftControls(frm) {
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.releaseEditor === "function") dialog.releaseEditor(frm);
         const hosts = [settingsSlotHost(frm), actionSurface(frm)].filter(Boolean);
         hosts.forEach((wrapper) => {
             wrapper.children(EDITOR_SELECTOR).remove();
             // Also clear nested editors if a previous paint left one deeper.
             wrapper.find(EDITOR_SELECTOR).remove();
         });
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
     }
 
     function focusDraftControl(frm, fieldname) {

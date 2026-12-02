@@ -154,6 +154,7 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
         paths = (
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_edit_session_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_settings_summary_ux.js",
+            PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_settings_dialog_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_fast_save_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_workspace_api.js",
         )

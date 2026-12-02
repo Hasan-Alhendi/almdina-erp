@@ -347,6 +347,7 @@ jobs:
           node almdina_erp/tests/js/dco_mobile_header_layout.test.js
           node almdina_erp/tests/js/dco_mobile_tab_strip.test.js
           node almdina_erp/tests/js/dco_mobile_plan_workspace.test.js
+          node almdina_erp/tests/js/dco_plan_settings_dialog.test.js
           node almdina_erp/tests/js/desk_sidebar_token_bridge.test.js
           node almdina_erp/tests/js/dco_form_presentation_owner.test.js
           node almdina_erp/tests/js/dco_version_timeline_adapter.test.js
