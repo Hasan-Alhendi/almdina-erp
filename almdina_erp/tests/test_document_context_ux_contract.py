@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import runpy
 import unittest
 from pathlib import Path
 
@@ -75,54 +76,55 @@ CUTTING_PLAN = ROOT / "public" / "js" / "door_cutting_order" / "cutting_plan"
 
 class TestDocumentContextUxContract(unittest.TestCase):
     def test_document_context_loads_before_every_active_order_feature(self) -> None:
-        manifest = MANIFEST.read_text(encoding="utf-8")
+        asset_manifest = runpy.run_path(str(MANIFEST))
+        critical = asset_manifest["doctype_js"]["Door Cutting Order"]
+        bundle = asset_manifest["door_cutting_order_form_bundle_sources"]
         registry = WORKSPACE_ASSET_REGISTRY.read_text(encoding="utf-8")
-        context = '"public/js/door_cutting_order/core/door_cutting_order_document_context.js"'
+        context = "public/js/door_cutting_order/core/door_cutting_order_document_context.js"
 
-        self.assertIn(context, manifest)
+        self.assertEqual(critical[0], context)
         for feature in (
-            '"public/js/door_cutting_order/order_entry/door_cutting_order_defaults.js"',
-            '"public/js/door_cutting_order/printing/door_cutting_order_document_print_presenter.js"',
-            '"public/js/door_cutting_order/production/shop_floor_order_ux.js"',
-            '"public/js/door_cutting_order/core/order_lifecycle.js"',
-            '"public/js/input_stability.js"',
+            "public/js/door_cutting_order/order_entry/door_cutting_order_defaults.js",
+            "public/js/door_cutting_order/printing/door_cutting_order_document_print_presenter.js",
+            "public/js/door_cutting_order/production/shop_floor_order_ux.js",
+            "public/js/door_cutting_order/core/order_lifecycle.js",
+            "public/js/input_stability.js",
         ):
-            self.assertLess(manifest.index(context), manifest.index(feature))
+            self.assertIn(feature, bundle)
 
         # Heavy Plan UI is active product code but no longer part of the first-open
         # form manifest. The eager document context and feature registry establish
         # lifecycle ownership before the Plan bundle can ever be activated.
         drawing_plan = "door_cutting_order_drawing_plan_ux.js"
         self.assertIn(drawing_plan, registry)
-        self.assertNotIn(drawing_plan, manifest)
-        self.assertLess(
-            manifest.index(context),
-            manifest.index(
-                '"public/js/door_cutting_order/core/door_cutting_order_workspace_asset_registry.js"'
-            ),
+        self.assertFalse(any(drawing_plan in asset for asset in [*critical, *bundle]))
+        asset_registry = (
+            "public/js/door_cutting_order/core/"
+            "door_cutting_order_workspace_asset_registry.js"
+        )
+        activation_lifecycle = (
+            "public/js/door_cutting_order/core/"
+            "door_cutting_order_workspace_activation_lifecycle.js"
         )
         self.assertLess(
-            manifest.index(
-                '"public/js/door_cutting_order/core/door_cutting_order_workspace_asset_registry.js"'
-            ),
-            manifest.index(
-                '"public/js/door_cutting_order/core/door_cutting_order_workspace_activation_lifecycle.js"'
-            ),
+            critical.index(context),
+            len(critical) + bundle.index(asset_registry),
+        )
+        self.assertLess(
+            bundle.index(asset_registry),
+            bundle.index(activation_lifecycle),
         )
 
         # The context owns the surface-readiness registry that the permission
         # bundle registers into.
-        self.assertLess(
-            manifest.index(context),
-            manifest.index('"public/js/permission_context.js"'),
-        )
+        self.assertIn("public/js/permission_context.js", bundle)
 
         for retired in (
-            '"public/js/door_cutting_order_workflow.js"',
-            '"public/js/door_cutting_order_cost_invoice_ux.js"',
-            '"public/js/production_stage.js"',
+            "public/js/door_cutting_order_workflow.js",
+            "public/js/door_cutting_order_cost_invoice_ux.js",
+            "public/js/production_stage.js",
         ):
-            self.assertNotIn(retired, manifest)
+            self.assertNotIn(retired, [*critical, *bundle])
 
     def test_identity_transition_clears_every_document_owned_html_region(self) -> None:
         source = DOCUMENT_CONTEXT.read_text(encoding="utf-8")

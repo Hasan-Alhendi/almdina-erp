@@ -32,7 +32,7 @@ def test_door_cutting_order_dual_loads_are_an_explicit_small_allowlist():
     global_assets = {_normalize_global_asset(path) for path in manifest["app_include_js"]}
     order_assets = {
         _normalize_doctype_asset(path)
-        for path in manifest["doctype_js"]["Door Cutting Order"]
+        for path in manifest["door_cutting_order_form_bundle_sources"]
     }
 
     # P2 removes heavy Plan modules from both global and form-eager ownership.
@@ -57,7 +57,7 @@ def test_global_drawing_primitives_are_not_re_evaluated_by_doctype_js():
     global_assets = {_normalize_global_asset(path) for path in manifest["app_include_js"]}
     order_assets = {
         _normalize_doctype_asset(path)
-        for path in manifest["doctype_js"]["Door Cutting Order"]
+        for path in manifest["door_cutting_order_form_bundle_sources"]
     }
     primitives = {
         "door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",

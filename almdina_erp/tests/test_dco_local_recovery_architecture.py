@@ -14,7 +14,9 @@ MANIFEST = ROOT / "frontend_assets.py"
 
 class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
     def test_recovery_assets_are_ordered_after_existing_owners(self) -> None:
-        manifest = runpy.run_path(str(MANIFEST))["doctype_js"]["Door Cutting Order"]
+        assets = runpy.run_path(str(MANIFEST))
+        critical = assets["doctype_js"]["Door Cutting Order"]
+        manifest = assets["door_cutting_order_form_bundle_sources"]
         document_context = "public/js/door_cutting_order/core/door_cutting_order_document_context.js"
         workspace_store = "public/js/door_cutting_order/core/door_cutting_order_workspace_store.js"
         plan_state = "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_workspace_state.js"
@@ -69,7 +71,7 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             integration,
         ):
             self.assertEqual(manifest.count(asset), 1)
-        self.assertLess(manifest.index(document_context), manifest.index(workspace_store))
+        self.assertIn(document_context, critical)
         self.assertLess(manifest.index(plan_state), manifest.index(projection))
         self.assertLess(manifest.index(cost_state), manifest.index(projection))
         self.assertLess(manifest.index(projection), manifest.index(indexed_db))

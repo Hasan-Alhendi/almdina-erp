@@ -105,7 +105,7 @@ DOCUMENT_UX_PATH = (
     / "door_cutting_order_multi_edge_documents_ux.js"
 )
 EDGE_UX_PATH = ROOT / "public" / "js" / "edge_banding_type_ux.js"
-HOOKS_PATH = ROOT / "hooks.py"
+HOOKS_PATH = ROOT / "frontend_assets.py"
 REGISTRY_PATH = (
     ROOT
     / "public"
@@ -215,7 +215,7 @@ class TestCutDimensionsArchitecture(unittest.TestCase):
 
     def test_live_ux_aligns_edge_controls_and_uses_one_print_presenter(self) -> None:
         hooks = runpy.run_path(str(HOOKS_PATH))
-        scripts = hooks["doctype_js"]["Door Cutting Order"]
+        scripts = hooks["door_cutting_order_form_bundle_sources"]
         registry = REGISTRY_PATH.read_text(encoding="utf-8")
         performance_index = scripts.index(
             "public/js/door_cutting_order/order_entry/measurements/door_cutting_order_table_performance_ux.js"

@@ -19,6 +19,15 @@ PERMISSION_CONTEXT = "public/js/permission_context.js"
 PRINT_IDENTITY = "public/js/door_cutting_order/printing/door_cutting_order_print_identity.js"
 INPUT_STABILITY = "/assets/almdina_erp/js/input_stability.js"
 SECURE_DXF = "/assets/almdina_erp/js/door_cutting_order/cutting_plan/secure_dxf_export.js"
+DRAWING_PLAN = "door_cutting_order_drawing_plan_ux.js"
+REGISTRY = (
+    ROOT
+    / "public"
+    / "js"
+    / "door_cutting_order"
+    / "core"
+    / "door_cutting_order_workspace_asset_registry.js"
+)
 
 
 def test_drawing_primitives_keep_existing_entry_contexts_and_load_order():
@@ -29,7 +38,8 @@ def test_drawing_primitives_keep_existing_entry_contexts_and_load_order():
 
     manifest = runpy.run_path(str(MANIFEST))
     global_assets = manifest["app_include_js"]
-    form_assets = manifest["doctype_js"]["Door Cutting Order"]
+    form_assets = manifest["door_cutting_order_form_bundle_sources"]
+    registry = REGISTRY.read_text(encoding="utf-8")
 
     assert global_assets.count(GLOBAL_GEOMETRY) == 1
     assert global_assets.count(GLOBAL_OUTPUT_CONTRACT) == 1
@@ -37,12 +47,11 @@ def test_drawing_primitives_keep_existing_entry_contexts_and_load_order():
     assert RETIRED_GLOBAL_OUTPUT_CONTRACT not in global_assets
     assert global_assets.index(GLOBAL_GEOMETRY) == global_assets.index(INPUT_STABILITY) + 1
     assert global_assets.index(GLOBAL_OUTPUT_CONTRACT) == global_assets.index(GLOBAL_GEOMETRY) + 1
-    assert global_assets.index(SECURE_DXF) == global_assets.index(GLOBAL_OUTPUT_CONTRACT) + 1
+    assert SECURE_DXF not in global_assets
 
-    assert form_assets.count(GEOMETRY) == 1
-    assert form_assets.count(OUTPUT_CONTRACT) == 1
+    assert GEOMETRY not in form_assets
+    assert OUTPUT_CONTRACT not in form_assets
     assert RETIRED_GEOMETRY not in form_assets
     assert RETIRED_OUTPUT_CONTRACT not in form_assets
-    assert form_assets.index(GEOMETRY) == form_assets.index(PERMISSION_CONTEXT) + 1
-    assert form_assets.index(OUTPUT_CONTRACT) == form_assets.index(GEOMETRY) + 1
-    assert form_assets.index(PRINT_IDENTITY) == form_assets.index(OUTPUT_CONTRACT) + 1
+    assert form_assets.index(PERMISSION_CONTEXT) < form_assets.index(PRINT_IDENTITY)
+    assert registry.index(DRAWING_PLAN) < registry.index(Path(SECURE_DXF).name)

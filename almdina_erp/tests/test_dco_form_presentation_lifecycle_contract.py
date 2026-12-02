@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import runpy
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +41,9 @@ def split_selectors(value: str) -> list[str]:
 def test_form_presentation_has_one_lifecycle_owner_and_current_dom_probe():
     owner = text(OWNER)
     context = text(CONTEXT)
-    assets = text(ASSETS)
+    manifest = runpy.run_path(str(ASSETS))
+    pre_form_assets = manifest["doctype_js"]["Door Cutting Order"]
+    bundle_assets = manifest["door_cutting_order_form_bundle_sources"]
 
     assert 'const SURFACE_NAME = "dco-form-presentation"' in owner
     assert 'context.registerSurface(SURFACE_NAME' in owner
@@ -58,9 +61,14 @@ def test_form_presentation_has_one_lifecycle_owner_and_current_dom_probe():
     assert "frm.refresh(" not in owner
     assert '"dco-form-presentation"' in owner
     assert "registerSurface," in context
-    assert assets.index('door_cutting_order_document_context.js') < assets.index(
-        'door_cutting_order_form_sidebar_controller.js'
-    ) < assets.index('door_cutting_order_form_presentation_owner.js')
+    assert pre_form_assets.index(
+        "public/js/door_cutting_order/core/door_cutting_order_document_context.js"
+    ) < pre_form_assets.index(
+        "public/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js"
+    )
+    assert bundle_assets[0] == (
+        "public/js/door_cutting_order/core/door_cutting_order_form_sidebar_controller.js"
+    )
 
 
 def test_shell_ownership_is_separate_from_operator_and_action_permissions():

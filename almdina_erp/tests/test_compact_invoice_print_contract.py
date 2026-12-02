@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOKS_PATH = ROOT / "hooks.py"
+HOOKS_PATH = ROOT / "frontend_assets.py"
 REGISTRY_PATH = (
     ROOT
     / "public"
@@ -68,7 +68,7 @@ COST_DOCUMENTS_PATH = (
 class TestCompactInvoicePrintContract(unittest.TestCase):
     def test_one_presenter_owns_both_customer_prints_with_shared_theme(self) -> None:
         hooks = runpy.run_path(str(HOOKS_PATH))
-        scripts = hooks["doctype_js"]["Door Cutting Order"]
+        scripts = hooks["door_cutting_order_form_bundle_sources"]
         registry = REGISTRY_PATH.read_text(encoding="utf-8")
 
         shape = scripts.index(
