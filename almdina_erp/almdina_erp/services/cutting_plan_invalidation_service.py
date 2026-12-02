@@ -11,8 +11,13 @@ from almdina_erp.almdina_erp.application.cutting.plan_lifecycle_activity import 
 from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     decide_approved_plan_freshness,
     decide_draft_plan_freshness,
+    decide_uploaded_manufacturing_tool_mismatch,
     decide_uploaded_manufacturing_trim_mismatch,
     decide_uploaded_plan_mismatch,
+)
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    TOOL_DIAMETER_FIELDS,
+    compare_manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     BOARD_EDITOR,
@@ -25,6 +30,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_activity_reposit
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     manufacturing_plan_settings,
+    manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_workspace import (
     manufacturing_baseline_v4,
@@ -272,17 +278,17 @@ def invalidate_stale_draft_plans(order: Any) -> tuple[str, ...]:
 
 
 def sync_uploaded_draft_manufacturing_trim(order: Any) -> str | None:
-    """Keep Uploaded DXF Draft staleness aligned with manufacturing trim.
+    """Keep Uploaded DXF Draft staleness aligned with manufacturing settings.
 
-    System plan fingerprints include that plan's own trim, so editing System
-    trim never stale-marks an Uploaded Draft through the order-input path.
-    This sync compares manufacturing trim to the trim stored on the Uploaded
-    Draft (the value used at DXF validation) and only flips
+    System plan fingerprints include that plan's own trim, and add-on tool
+    diameters stay out of the packing fingerprint. This sync compares the
+    trim and the effective tool diameters stored on the Uploaded Draft with
+    the current manufacturing settings. It only flips
     ``plan_needs_recalculation``. It never rewrites uploaded geometry, trim,
-    or Approved/historical revisions.
+    tool diameters, or Approved/historical revisions.
 
-    When trim rematches, the stale flag clears only if fingerprint freshness
-    still allows it — restoring trim alone does not waive other staleness.
+    The stale flag clears only when trim, every tool diameter, and the
+    packing fingerprint are all fresh. Restoring one does not clear another.
     """
 
     if not getattr(order, "name", None) or getattr(order, "is_new", lambda: False)():
@@ -296,7 +302,16 @@ def sync_uploaded_draft_manufacturing_trim(order: Any) -> str | None:
             "source_type": UPLOADED_DXF,
             "status": DRAFT,
         },
-        fields=["name", "status", "source_type", "trim_margin_mm", "input_fingerprint", "plan_needs_recalculation"],
+        fields=[
+            "name",
+            "status",
+            "source_type",
+            "trim_margin_mm",
+            "kerf_mm",
+            *TOOL_DIAMETER_FIELDS,
+            "input_fingerprint",
+            "plan_needs_recalculation",
+        ],
         order_by="revision desc, creation desc",
         limit_page_length=1,
     )
@@ -315,9 +330,17 @@ def sync_uploaded_draft_manufacturing_trim(order: Any) -> str | None:
         uploaded_trim_mm=row.get("trim_margin_mm"),
         manufacturing_trim_mm=manufacturing.preferred_trim_mm,
     )
+    tool_decision = decide_uploaded_manufacturing_tool_mismatch(
+        source_type=str(row.get("source_type") or ""),
+        status=str(row.get("status") or ""),
+        mismatches=compare_manufacturing_tool_diameters(
+            row,
+            manufacturing_tool_diameters(order.name),
+        ),
+    )
     already_stale = bool(cint(row.get("plan_needs_recalculation")))
 
-    if decision.should_invalidate:
+    if decision.should_invalidate or tool_decision.should_invalidate:
         if not already_stale:
             _mark_plan_needs_recalculation(plan_name)
         return plan_name

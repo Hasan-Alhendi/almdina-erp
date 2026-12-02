@@ -127,6 +127,7 @@
             settings.trim_margin_mm = alignment.manufacturing_trim_margin_mm;
             settings.validated_trim_margin_mm = alignment.validated_trim_margin_mm;
             settings.trim_matches = alignment.trim_matches;
+            settings.tool_mismatches = alignment.tool_mismatches || [];
         }
         return settings;
     }
@@ -480,6 +481,27 @@
         return `<span class="dco-plan-settings-readonly__chip"><span>${label}</span><b>${value}${suffix}</b></span>`;
     }
 
+    function validatedToolNote(settings) {
+        const rows = settings && settings.tool_mismatches;
+        if (!Array.isArray(rows) || !rows.length) return "";
+        const lines = rows.map((row) => frappe.utils.escape_html(translate(
+            "{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.",
+            [
+                translate(row.tool_label || row.kind || "tool"),
+                row.validated_mm == null ? translate("not set") : String(row.validated_mm),
+                row.current_mm == null ? translate("not set") : String(row.current_mm),
+            ]
+        )));
+        return `
+            <div class="dco-plan-settings-readonly__trim-note" role="alert">
+                ${frappe.utils.escape_html(translate(
+                    "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+                ))}
+                <div>${lines.join("<br>")}</div>
+            </div>
+        `;
+    }
+
     function validatedTrimNote(settings) {
         if (!settings || settings.trim_matches !== false) return "";
         if (
@@ -566,6 +588,7 @@
             ${more}
             ${extra}
             ${validatedTrimNote(settings)}
+            ${validatedToolNote(settings)}
         `;
     }
 

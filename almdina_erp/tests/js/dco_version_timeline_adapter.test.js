@@ -57,7 +57,10 @@ assert.match(source, /buildOperationsTimelineItems/);
 assert.match(source, /order_operations_activity_service\.get_order_operations_activity/);
 assert.match(source, /department_status/);
 assert.match(source, /sync_order_status/);
-assert.match(assets, /door_cutting_order_version_timeline\.css\?v=6/);
+assert.match(assets, /door_cutting_order_version_timeline\.css\?v=7/);
+assert.match(source, /refreshActivityFooterActors/);
+assert.match(source, /data-dco-actor/);
+assert.match(source, /dco-version-activity__footer-actor/);
 assert.match(source, /ACTIVITY_FILTERS/);
 assert.match(source, /Show more events/);
 assert.match(source, /before_event_id/);
@@ -86,12 +89,18 @@ assert.ok(
     catalog.includes("Looking for older matching events…,جارٍ البحث عن أحداث أقدم مطابقة…")
 );
 assert.ok(catalog.includes("No records for this category.,لا توجد سجلات لهذا التصنيف."));
+assert.ok(catalog.includes("Unknown user,مستخدم غير معروف"));
+assert.ok(catalog.includes("System,النظام"));
+assert.ok(catalog.includes("Version author,مؤلف الإصدار"));
 assert.ok(catalog.includes("Show {0} more details,عرض {0} تفاصيل إضافية"));
 assert.ok(catalog.includes("Show less details,عرض تفاصيل أقل"));
 assert.match(source, /reserveTimelineItemsHeight/);
 assert.match(source, /findActivityScrollParent/);
 assert.match(source, /shouldShowCategoryEmptyMessage/);
 assert.match(source, /No records for this category/);
+assert.match(source, /resolveUserDisplayName/);
+assert.match(source, /rewriteSystemCommentActor/);
+assert.match(source, /rememberActivityUserLabels/);
 assert.doesNotMatch(source, /scrollIntoView/);
 assert.ok(
     catalog.includes(
@@ -293,6 +302,9 @@ const AR = {
     "Retry loading older events": "إعادة محاولة تحميل الأحداث الأقدم",
     "Older door, edge banding, and calculation history can be loaded with Show more events.":
         "يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».",
+    "Unknown user": "مستخدم غير معروف",
+    System: "النظام",
+    "Version author": "مؤلف الإصدار",
     "Comments and messages use Frappe's own timeline loading, including Load More Communications.":
         "تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».",
 };
@@ -537,6 +549,18 @@ function createMiniDocument() {
             return Object.prototype.hasOwnProperty.call(this.attrs, key)
                 ? this.attrs[key]
                 : null;
+        }
+        removeAttribute(key) {
+            delete this.attrs[key];
+        }
+        closest(selector) {
+            let node = this;
+            const want = String(selector || "").replace(/^\./, "");
+            while (node) {
+                if (node.classList && node.classList.contains(want)) return node;
+                node = node.parentElement || node.parentNode;
+            }
+            return null;
         }
         querySelector(selector) {
             if (selector !== ".frappe-timestamp") return null;
@@ -1172,7 +1196,15 @@ function financialHtml(changed, sandboxOptions) {
 
 // DOM relocate moves the real .frappe-timestamp node into the card footer
 {
-    const { api: localApi } = createSandbox();
+    const { api: localApi, window: sandboxWindow } = createSandbox();
+    sandboxWindow.cur_frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-1" },
+        _dcoActivityUserLabels: {
+            orderName: "DCO-1",
+            map: { "me@example.com": "أحمد محمد" },
+        },
+    };
     const doc = createMiniDocument();
     const itemEl = doc.createElement("div");
     itemEl.className = "timeline-item";
@@ -1182,6 +1214,8 @@ function financialHtml(changed, sandboxOptions) {
 
     const cardEl = doc.createElement("div");
     cardEl.className = "dco-version-activity dco-version-activity--card";
+    cardEl.setAttribute("data-dco-actor", "me@example.com");
+    cardEl.setAttribute("data-dco-actor-kind", "user");
     contentEl.appendChild(cardEl);
 
     const stampWrap = doc.createElement("span");
@@ -1203,6 +1237,9 @@ function financialHtml(changed, sandboxOptions) {
     assert.equal(ts.parentNode, footer);
     assert.equal(ts.getAttribute("data-timestamp"), "2026-01-01 10:00:00");
     assert.equal(ts.textContent, "قبل 30 دقيقة");
+    assert.match(footer.textContent, /أحمد محمد/);
+    assert.match(footer.textContent, /·/);
+    assert.doesNotMatch(footer.textContent, /me@example\.com/);
     assert.doesNotMatch(footer.textContent, /&lt;span/);
     assert.equal(localApi.relocateAdapterTimestamp(itemEl), false);
 }
@@ -1734,8 +1771,24 @@ function pieceEditHtml(changes, frmPieces) {
     });
     assert.match(approved, /تم اعتماد خطة القص/);
     assert.match(approved, /خطة النظام/);
-    assert.match(approved, /اعتمدها/);
+    assert.match(approved, /data-dco-actor="Administrator"/);
+    assert.doesNotMatch(approved, /اعتمدها/);
     assert.match(approved, /data-icon="solid-success"/);
+
+    const approvedDistinct = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_approved",
+        event_id: "v-ad:plan_approved",
+        version_name: "v-ad",
+        creation: "2026-11-30 10:05:00",
+        owner: "author@example.com",
+        approved_by: "approver@example.com",
+        plan_name: "CP-A",
+        source_type: "System",
+        can_open_version: true,
+    });
+    assert.match(approvedDistinct, /data-dco-actor="approver@example\.com"/);
+    assert.match(approvedDistinct, /مؤلف الإصدار/);
+    assert.match(approvedDistinct, /author@example\.com|Me|author/);
 
     const cancelled = api.buildPlanLifecycleActivityHtml({
         event_type: "plan_cancelled",
@@ -1749,7 +1802,8 @@ function pieceEditHtml(changes, frmPieces) {
     });
     assert.match(cancelled, /تم إلغاء اعتماد خطة القص/);
     assert.match(cancelled, /الخطة المرفوعة/);
-    assert.match(cancelled, /ألغى الاعتماد/);
+    assert.match(cancelled, /data-dco-actor="me@example\.com"/);
+    assert.doesNotMatch(cancelled, /ألغى الاعتماد/);
     assert.doesNotMatch(cancelled, /\/app\/Version\/v-c/);
 
     const superseded = api.buildPlanLifecycleActivityHtml({
@@ -1764,6 +1818,8 @@ function pieceEditHtml(changes, frmPieces) {
     });
     assert.match(superseded, /تم استبدال الخطة المعتمدة/);
     assert.match(superseded, /لم تعد هذه الخطة هي خطة الإنتاج المعتمدة/);
+    assert.match(superseded, /data-dco-actor-kind="system"/);
+    assert.doesNotMatch(superseded, /data-dco-actor="/);
 
     const auto = api.buildPlanLifecycleActivityHtml({
         event_type: "plan_auto_invalidated",
@@ -1779,6 +1835,7 @@ function pieceEditHtml(changes, frmPieces) {
     assert.match(auto, /تم إبطال اعتماد خطة القص/);
     assert.match(auto, /خطة محرر الألواح/);
     assert.match(auto, /أُبطل الاعتماد تلقائياً/);
+    assert.match(auto, /data-dco-actor-kind="system"/);
     assert.doesNotMatch(auto, /ألغى الاعتماد/);
 
     const neutralCancel = api.buildPlanLifecycleActivityHtml({
@@ -1795,6 +1852,7 @@ function pieceEditHtml(changes, frmPieces) {
     assert.match(neutralCancel, /انتهى اعتماد خطة القص/);
     assert.doesNotMatch(neutralCancel, /تم إلغاء اعتماد خطة القص/);
     assert.doesNotMatch(neutralCancel, /ألغى الاعتماد/);
+    assert.match(neutralCancel, /data-dco-actor-kind="system"/);
 }
 
 // Phase 3.4 — production / operations activity cards + merge/dedupe
@@ -2501,6 +2559,105 @@ function pieceEditHtml(changes, frmPieces) {
     items.appendChild(again);
     api.fitReservedTimelineHeight(frm);
     assert.equal(items.style.minHeight, "");
+}
+
+// Full-name display for activity actors (never show email as the visible label)
+{
+    const { api, window: sandboxWindow } = createSandbox();
+    sandboxWindow.cur_frm = null;
+    const frm = {
+        doctype: "Door Cutting Order",
+        doc: { name: "DCO-NAMES" },
+        timeline: {
+            doc_info: {
+                user_info: {
+                    "cached@example.com": { fullname: "من الكاش" },
+                },
+                info_logs: [
+                    {
+                        owner: "ahmad@example.com",
+                        content: "تم اعتماد خطة القص بواسطة ahmad@example.com من المصدر System.",
+                    },
+                ],
+                comments: [
+                    {
+                        content: "Please email billing@example.com about payment.",
+                    },
+                ],
+            },
+        },
+    };
+
+    assert.equal(api.resolveUserDisplayName("ahmad@example.com", frm), "مستخدم غير معروف");
+    api.rememberActivityUserLabels(frm, {
+        "ahmad@example.com": "أحمد محمد",
+        "jane@example.com": "Jane Doe",
+        "evil@example.com": '<img src=x onerror=alert(1)>',
+        "mailish@example.com": "still@an.email",
+    });
+    // Email-like labels from the API are ignored.
+    assert.equal(api.resolveUserDisplayName("mailish@example.com", frm), "مستخدم غير معروف");
+    assert.equal(api.resolveUserDisplayName("ahmad@example.com", frm), "أحمد محمد");
+    assert.equal(api.resolveUserDisplayName("jane@example.com", frm), "Jane Doe");
+    assert.equal(api.resolveUserDisplayName("cached@example.com", frm), "من الكاش");
+    assert.equal(api.resolveUserDisplayName("shop-floor-1", frm), "shop-floor-1");
+    assert.equal(
+        api.resolveUserDisplayName("evil@example.com", frm),
+        '<img src=x onerror=alert(1)>'
+    );
+
+    const linked = api.userLink("ahmad@example.com", frm);
+    assert.match(linked, /أحمد محمد/);
+    assert.doesNotMatch(linked, />ahmad@example\.com</);
+    const linkedEvil = api.userLink("evil@example.com", frm);
+    assert.match(linkedEvil, /&lt;img/);
+    assert.doesNotMatch(linkedEvil, /<img src=x/);
+
+    sandboxWindow.cur_frm = frm;
+    const approvedWithFrm = api.buildPlanLifecycleActivityHtml({
+        event_type: "plan_approved",
+        event_id: "v1:plan_approved",
+        version_name: "v1",
+        creation: "2026-12-01 10:00:00",
+        owner: "ahmad@example.com",
+        approved_by: "ahmad@example.com",
+        plan_name: "CP-1",
+        source_type: "System",
+        can_open_version: true,
+    });
+    assert.match(approvedWithFrm, /data-dco-actor="ahmad@example\.com"/);
+    assert.doesNotMatch(approvedWithFrm, /اعتمدها/);
+    // Visible full name is rendered in the shared footer beside the timestamp.
+    const pieceHtml = api.buildPieceContentsForVersion(
+        versionDoc(
+            {
+                row_changed: [["pieces", 0, "row-a", [["length_cm", 10, 11]]]],
+            },
+            { owner: "ahmad@example.com" }
+        ),
+        frm
+    )[0];
+    assert.match(pieceHtml, /data-dco-actor="ahmad@example\.com"/);
+
+    const rewritten = api.rewriteSystemCommentActor(
+        "تم اعتماد خطة القص بواسطة ahmad@example.com من المصدر System.",
+        frm
+    );
+    assert.equal(rewritten, "تم اعتماد خطة القص بواسطة أحمد محمد من المصدر System.");
+    assert.equal(
+        api.rewriteSystemCommentActor(
+            "Please email billing@example.com about payment.",
+            frm
+        ),
+        "Please email billing@example.com about payment."
+    );
+    assert.equal(
+        api.rewriteSystemCommentActor(
+            "Order cancelled by ghost@example.com on 2026-12-01.",
+            frm
+        ),
+        "Order cancelled by ghost@example.com on 2026-12-01."
+    );
 }
 
 // Phase 4.2 — category seek uses filtered API without moving all-stream cursor

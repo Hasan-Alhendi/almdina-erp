@@ -963,6 +963,14 @@ def _apply_snapshot(
             )
 
 
+def _trusted_overlay_radii_mm(plan: Any) -> dict[str, float]:
+    """Radii from the plan document. Snapshot JSON is not a diameter source."""
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import overlay_radii_mm
+
+    return overlay_radii_mm(plan, kerf_mm=flt(getattr(plan, "kerf_mm", 0)))
+
+
 def apply_calculation_outcome(
     order: Any,
     plan: Any,
@@ -970,7 +978,10 @@ def apply_calculation_outcome(
     *,
     fingerprint: str,
 ) -> None:
-    snapshot = sanitize_plan_snapshot(outcome.snapshot)
+    snapshot = sanitize_plan_snapshot(
+        outcome.snapshot,
+        tool_radii_mm=_trusted_overlay_radii_mm(plan),
+    )
     _apply_snapshot(
         order,
         plan,
@@ -988,7 +999,10 @@ def apply_validated_dxf_snapshot(
 ) -> None:
     """Map one already-validated DXF snapshot into the Draft Cutting Plan."""
 
-    snapshot = sanitize_plan_snapshot(raw_snapshot)
+    snapshot = sanitize_plan_snapshot(
+        raw_snapshot,
+        tool_radii_mm=_trusted_overlay_radii_mm(plan),
+    )
     validation = snapshot.get("validation") or {}
     if not snapshot.get("sheets") or not validation.get("is_valid"):
         frappe.throw(
@@ -1020,7 +1034,10 @@ def apply_board_editor_snapshot(
     Does not mutate the source plan, order approval, or generate CUT_PATH.
     """
 
-    snapshot = sanitize_plan_snapshot(raw_snapshot)
+    snapshot = sanitize_plan_snapshot(
+        raw_snapshot,
+        tool_radii_mm=_trusted_overlay_radii_mm(plan),
+    )
     validation = snapshot.get("validation") or {}
     if not snapshot.get("sheets") or not validation.get("is_valid"):
         frappe.throw(

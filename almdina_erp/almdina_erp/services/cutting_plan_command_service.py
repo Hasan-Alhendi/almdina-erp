@@ -12,7 +12,7 @@ from almdina_erp.almdina_erp.application.cutting.plan_revisions import (
     update_settings,
 )
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
-    sanitize_plan_snapshot_json,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     APPROVED,
@@ -44,8 +44,13 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_command_reposito
 from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     decide_uploaded_manufacturing_trim_mismatch,
 )
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    compare_manufacturing_tool_diameters,
+)
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+    manufacturing_plan_document,
     manufacturing_plan_settings,
+    manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.services.cutting_plan_invalidation_service import (
     sync_uploaded_draft_manufacturing_trim,
@@ -383,6 +388,54 @@ def _assert_system_plan_special_outline_approval(plan: Any) -> None:
         )
 
 
+def _assert_manufacturing_tool_compatibility(order: Any, plan: Any) -> None:
+    """Reject approval when the uploaded DXF was validated with other tools.
+
+    Current diameters are read again here. A saved compatibility flag is not
+    the authority, and the uploaded plan's stored diameters are not replaced.
+    """
+
+    mismatches = compare_manufacturing_tool_diameters(
+        plan,
+        manufacturing_tool_diameters(order.name),
+    )
+    if not mismatches:
+        return
+    from almdina_erp.almdina_erp.domain.cutting.dxf_issue import (
+        CATEGORY_WORKFLOW,
+        MANUFACTURING_TOOL_DIAMETERS_MISMATCH,
+        issue,
+    )
+    from almdina_erp.almdina_erp.infrastructure.frappe.error_response import (
+        attach_error_response,
+    )
+    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
+        public_dxf_issues,
+        render_error_cards_html,
+    )
+
+    found = issue(
+        MANUFACTURING_TOOL_DIAMETERS_MISMATCH,
+        CATEGORY_WORKFLOW,
+        params={
+            "order_name": str(getattr(order, "name", "") or ""),
+            "cutting_plan": str(getattr(plan, "name", "") or ""),
+            "mismatches": [item.as_payload() for item in mismatches],
+        },
+    )
+    attach_error_response(
+        operation="plan_approval",
+        title=_("The cutting plan could not be approved"),
+        issues=public_dxf_issues([found]),
+        outcome="rejected",
+        validation_coverage="complete",
+    )
+    frappe.throw(
+        render_error_cards_html([found], context="save"),
+        title=_("The cutting plan could not be approved"),
+    )
+
+
 def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
     if str(plan.status or "") != DRAFT:
         frappe.throw(_("يمكن اعتماد خطة قص في حالة المسودة فقط."), frappe.ValidationError)
@@ -396,17 +449,15 @@ def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
             _("خطة القص غير موجودة أو لم تنجح في التحقق الهندسي."),
             frappe.ValidationError,
         )
-    if cint(plan.plan_needs_recalculation):
-        frappe.throw(
-            _("خطة القص قديمة. أعد حسابها أو ارفع DXF جديدًا ثم راجع النتيجة قبل الاعتماد."),
-            frappe.ValidationError,
-        )
     if cint(getattr(plan, "cost_snapshot_version", 0)) < COST_SNAPSHOT_VERSION:
         frappe.throw(
             _("تكلفة خطة القص قديمة. حدّث الخطة أو احفظ إعدادات التكلفة ثم راجع النتيجة قبل الاعتماد."),
             frappe.ValidationError,
         )
 
+    # Uploaded geometry was checked against specific trim and tool diameters.
+    # Those comparisons identify the stale setting. The shared recalculation
+    # flag is only a fallback for a packing or order-data change.
     if str(plan.source_type or SYSTEM) == UPLOADED_DXF:
         manufacturing = manufacturing_plan_settings(order.name)
         trim_decision = decide_uploaded_manufacturing_trim_mismatch(
@@ -425,6 +476,13 @@ def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
                 ),
                 frappe.ValidationError,
             )
+        _assert_manufacturing_tool_compatibility(order, plan)
+
+    if cint(plan.plan_needs_recalculation):
+        frappe.throw(
+            _("خطة القص قديمة. أعد حسابها أو ارفع DXF جديدًا ثم راجع النتيجة قبل الاعتماد."),
+            frappe.ValidationError,
+        )
 
     expected_fingerprint = freshness_expected_fingerprint(
         order,
@@ -503,8 +561,8 @@ def plan_payload(plan: Any, order: Any | None = None) -> dict[str, Any]:
         "handle_recess_tool_diameter_mm": getattr(plan, "handle_recess_tool_diameter_mm", None),
         "rear_groove_tool_diameter_mm": getattr(plan, "rear_groove_tool_diameter_mm", None),
         "plan_needs_recalculation": int(plan.plan_needs_recalculation or 0),
-        "cutting_plan_json": sanitize_plan_snapshot_json(snapshot_json),
-        "system_plan_json": sanitize_plan_snapshot_json(snapshot_json),
+        "cutting_plan_json": sanitize_stored_plan_snapshot_json(snapshot_json, plan),
+        "system_plan_json": sanitize_stored_plan_snapshot_json(snapshot_json, plan),
     }
     if order is not None:
         payload["total_area_m2"] = getattr(order, "total_area_m2", 0)
@@ -529,6 +587,28 @@ def current_uploaded_dxf_file(order_name: str) -> str:
     return str(getattr(plan, "dxf_file", None) or "") if plan else ""
 
 
+def _apply_manufacturing_tool_diameters(order: Any, plan: Any) -> None:
+    """Store the manufacturing plan's layer bits on the uploaded draft.
+
+    An explicit liner, handle, or rear-groove diameter is copied as itself.
+    A blank layer is stored as zero so validation inherits ``kerf_mm`` instead
+    of keeping a stale diameter from an older uploaded copy.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import TOOL_DIAMETER_FIELDS
+
+    source = manufacturing_plan_document(order.name)
+    for fieldname in TOOL_DIAMETER_FIELDS:
+        raw = getattr(source, fieldname, None) if source is not None else None
+        try:
+            number = float(raw)
+        except (TypeError, ValueError):
+            number = 0.0
+        if number != number or number in {float("inf"), float("-inf")} or number <= 0:
+            number = 0.0
+        setattr(plan, fieldname, number)
+
+
 def _apply_manufacturing_settings_to_uploaded_draft(order: Any, plan: Any) -> None:
     """Align a successful Uploaded DXF Draft with System manufacturing settings.
 
@@ -544,6 +624,9 @@ def _apply_manufacturing_settings_to_uploaded_draft(order: Any, plan: Any) -> No
     plan.kerf_mm = settings.kerf_mm
     plan.trim_margin_mm = settings.preferred_trim_mm
     plan.deduct_edge_thickness = 1 if settings.deduct_edge_thickness else 0
+    # Snapshot validation reads this draft. Copy the manufacturing plan's layer
+    # bits first, or a stale uploaded copy keeps the saw diameter.
+    _apply_manufacturing_tool_diameters(order, plan)
 
 
 def save_uploaded_dxf_plan(

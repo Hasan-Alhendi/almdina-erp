@@ -358,14 +358,21 @@ def build_order_plan_settings_activity(
     next_before = events[-1]["creation"] if events and has_more else None
     next_before_event_id = events[-1]["event_id"] if events and has_more else None
 
-    return {
-        "order_name": order.name,
-        "events": events,
-        "has_more": bool(has_more),
-        "next_before": next_before,
-        "next_before_event_id": next_before_event_id,
-        "limit": page_limit,
-    }
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        attach_user_labels,
+    )
+
+    return attach_user_labels(
+        {
+            "order_name": order.name,
+            "events": events,
+            "has_more": bool(has_more),
+            "next_before": next_before,
+            "next_before_event_id": next_before_event_id,
+            "limit": page_limit,
+        },
+        events,
+    )
 
 
 @frappe.whitelist()

@@ -32,6 +32,7 @@ def attach_error_response(
     *, operation: str, title: str, issues: Sequence[Mapping[str, Any]],
     outcome: str = "unknown",
     exception: Exception | None = None,
+    validation_coverage: str = "partial",
 ) -> None:
     """Attach safe JSON before raising the original Frappe exception.
 
@@ -97,7 +98,9 @@ def attach_error_response(
         "outcome": outcome if outcome in {"rejected", "unknown", "partial"} else "unknown",
         "issues": public,
         "has_more": truncated,
-        "validation_coverage": "partial",
+        "validation_coverage": (
+            validation_coverage if validation_coverage in {"partial", "complete"} else "partial"
+        ),
         "request_reference": reference,
     }
 
