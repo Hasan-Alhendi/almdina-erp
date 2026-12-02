@@ -15,7 +15,7 @@ business-logic rewrites.
 - `costing/`: cost presentation, cost capabilities and customer financial actions.
 - `printing/`: print identity/theme/presenters and printable shape/document composition.
 - `production/`: shop-floor behavior owned by the order form.
-- `responsive/`: order header/mobile-card adaptations.
+- `responsive/`: order header, phone measurement table (read and piece editing), and list-card adaptations.
 - `drawing/`: facade/integration for special-shape drawing and clipped-corner behavior.
 - `recovery/`: bounded local recovery overlay split into application projections/session,
   IndexedDB repositories, and presentation integration. It reads existing owners and

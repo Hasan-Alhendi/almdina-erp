@@ -666,7 +666,11 @@
 		// that tree, but a failed or refreshed preview must not end the edit
 		// session or discard the values the operator just typed.
 		if (!isPlanEditing(frm) || !wrapper || typeof wrapper.find !== "function") return null;
-		const card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		let card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		if ((!card || !card.length) && typeof document !== "undefined" && document.querySelector) {
+			const parked = document.querySelector(".dco-plan-settings-dialog .dco-plan-settings-editor");
+			if (parked && window.jQuery) card = window.jQuery(parked);
+		}
 		if (!card || !card.length || typeof card.detach !== "function") return null;
 		const focus = rememberSettingsFocus();
 		const detached = card.detach();
@@ -684,6 +688,8 @@
 		if (controls && typeof controls.syncRecalculateButton === "function") {
 			controls.syncRecalculateButton(frm);
 		}
+		const dialog = window.AlmdinaPlanSettingsDialogUX;
+		if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
 		return true;
 	}
 
@@ -764,7 +770,25 @@
 		});
 		lockSourceTabs(frm, wrapper);
 		reattachEditingSettingsCard(frm, wrapper, retainedSettingsCard);
+		revealActivePlanTab(wrapper);
 		return true;
+	}
+
+	function revealActivePlanTab(wrapper) {
+		const root = wrapper && wrapper[0] ? wrapper[0] : wrapper;
+		if (!root || typeof root.querySelector !== "function") return;
+		const list = root.querySelector(".dco-plan-tabs");
+		const active = list && list.querySelector('[role="tab"][aria-selected="true"]');
+		if (!list || !active || typeof list.getBoundingClientRect !== "function" || typeof active.getBoundingClientRect !== "function") return;
+		const view = list.getBoundingClientRect();
+		if (!view || !view.width) return;
+		const rect = active.getBoundingClientRect();
+		const before = rect.left - view.left;
+		const after = rect.right - view.right;
+		if (before >= -1 && after <= 1) return;
+		const delta = before < -1 ? before : after;
+		if (typeof list.scrollBy === "function") list.scrollBy({ left: delta, top: 0, behavior: "auto" });
+		else list.scrollLeft = (Number(list.scrollLeft) || 0) + delta;
 	}
 
 	function printActivePlan(frm) {
@@ -804,6 +828,7 @@
 		displayedPlanForTab,
 		ensureApprovedPlanLoaded,
 		renderDualTabs,
+		revealActivePlanTab,
 		printActivePlan,
 		afterRender(frm) {
 			if (shouldShowPlanTabs(frm)) {

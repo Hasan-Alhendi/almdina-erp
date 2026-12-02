@@ -344,6 +344,10 @@ jobs:
           node almdina_erp/tests/js/dco_form_sidebar_controller.test.js
           node almdina_erp/tests/js/dco_form_hang_behavioral.test.js
           node almdina_erp/tests/js/dco_toolbar_observer_frame.test.js
+          node almdina_erp/tests/js/dco_mobile_header_layout.test.js
+          node almdina_erp/tests/js/dco_mobile_tab_strip.test.js
+          node almdina_erp/tests/js/dco_mobile_plan_workspace.test.js
+          node almdina_erp/tests/js/dco_plan_settings_dialog.test.js
           node almdina_erp/tests/js/desk_sidebar_token_bridge.test.js
           node almdina_erp/tests/js/dco_form_presentation_owner.test.js
           node almdina_erp/tests/js/dco_version_timeline_adapter.test.js
@@ -398,6 +402,8 @@ jobs:
           node almdina_erp/tests/js/input_stability.test.js
           node almdina_erp/tests/js/shape_output_contract.test.js
           node almdina_erp/tests/js/mobile_piece_cards.test.js
+          node almdina_erp/tests/js/mobile_smart_piece_table.test.js
+          node almdina_erp/tests/js/mobile_smart_piece_edit.test.js
           node almdina_erp/tests/js/order_list_cards.test.js
           node almdina_erp/tests/js/shop_floor_quick_actions.test.js
           node almdina_erp/tests/js/shop_floor_worker_display.test.js

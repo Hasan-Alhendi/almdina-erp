@@ -232,30 +232,45 @@
             </div>`).join("")}</div>`;
     }
 
-    function dimensionMark(value, count) {
-        const safeCount = Math.max(0, Math.min(2, Number(count || 0)));
-        const lines = Array.from(
-            { length: safeCount },
-            () => '<span class="dimension-edge-line"></span>'
-        ).join("");
-        return `<span class="dimension"><b>${quantity(value)}</b><span class="dimension-lines dimension-lines-${safeCount}">${lines}</span></span>`;
+    const WIDTH_EDGE_FIELDS = Object.freeze([
+        ["edge_width_top", "edge_width_top_type_override"],
+        ["edge_width_bottom", "edge_width_bottom_type_override"],
+    ]);
+    const LENGTH_EDGE_FIELDS = Object.freeze([
+        ["edge_long_right", "edge_long_right_type_override"],
+        ["edge_long_left", "edge_long_left_type_override"],
+    ]);
+
+    function edgeLineStates(source, fields) {
+        return fields
+            .filter(([selectedField]) => Boolean(source && source[selectedField]))
+            .map(([, overrideField]) => (
+                String(source && source[overrideField] || "").trim() ? "custom" : "default"
+            ))
+            .slice(0, 2);
+    }
+
+    function dimensionMark(value, states) {
+        const marks = Array.isArray(states) ? states.slice(0, 2) : [];
+        const lines = marks.map(state => (
+            state === "custom"
+                ? '<span class="dimension-edge-line is-custom-edge"></span>'
+                : '<span class="dimension-edge-line"></span>'
+        )).join("");
+        return `<span class="dimension"><b>${quantity(value)}</b><span class="dimension-lines dimension-lines-${marks.length}">${lines}</span></span>`;
     }
 
     function measurementRowsHtmlWithPayload(frm, payload) {
         return rows(frm, payload).map(row => {
-            const longCount = Number(Boolean(row.source.edge_long_right))
-                + Number(Boolean(row.source.edge_long_left));
-            const widthCount = Number(Boolean(row.source.edge_width_top))
-                + Number(Boolean(row.source.edge_width_bottom));
             const drawing = rowHasDrawing(row);
             return `<tr class="${drawing ? "row-with-drawing" : ""}">
                 <td><b>${row.index}</b></td>
                 <td>${esc(pieceTypeLabel(row.pieceType))}</td>
-                <td>${dimensionMark(row.width, widthCount)}</td>
-                <td>${dimensionMark(row.length, longCount)}</td>
+                <td>${dimensionMark(row.width, edgeLineStates(row.source, WIDTH_EDGE_FIELDS))}</td>
+                <td>${dimensionMark(row.length, edgeLineStates(row.source, LENGTH_EDGE_FIELDS))}</td>
                 <td>${row.qty}</td>
-                <td class="right custom-edge-cell">${customEdgeDetailsHtml(row.details)}</td>
                 <td class="right notes-cell ${drawing ? "notes-with-drawing" : ""}">${notesCellHtml(row)}</td>
+                <td class="right custom-edge-cell">${customEdgeDetailsHtml(row.details)}</td>
             </tr>`;
         }).join("");
     }
@@ -302,7 +317,7 @@
 
     function measurementTableWithPayload(frm, payload) {
         return `<table class="table measurements">
-            <thead><tr><th>#</th><th>${esc(__("Type"))}</th><th>${esc(__("Width"))}</th><th>${esc(__("Length"))}</th><th>${esc(__("Qty"))}</th><th>${esc(__("Custom edge banding"))}</th><th>${esc(__("Notes"))}</th></tr></thead>
+            <thead><tr><th>#</th><th>${esc(__("Type"))}</th><th>${esc(__("Width"))}</th><th>${esc(__("Length"))}</th><th>${esc(__("Qty"))}</th><th>${esc(__("Notes"))}</th><th>${esc(__("Custom edge banding"))}</th></tr></thead>
             <tbody>${measurementRowsHtmlWithPayload(frm, payload)}</tbody>
         </table>`;
     }

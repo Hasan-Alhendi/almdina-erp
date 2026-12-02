@@ -16,6 +16,14 @@ MOBILE_CARDS_UX = (
     / "responsive"
     / "door_cutting_order_mobile_cards_ux.js"
 )
+MOBILE_SMART_TABLE = (
+    ROOT
+    / "public"
+    / "js"
+    / "door_cutting_order"
+    / "responsive"
+    / "door_cutting_order_mobile_smart_table.js"
+)
 OPERATOR_UX = (
     ROOT
     / "public"
@@ -92,9 +100,11 @@ def test_layout_has_explicit_desktop_tablet_phone_and_small_phone_breakpoints():
     assert "orientation: landscape" in css
 
 
-def test_phone_read_only_measurements_use_print_like_scroll_table():
+def test_phone_read_only_measurements_use_smart_table_and_edit_keeps_scroll_table():
     css = source(RESPONSIVE_CSS)
     cards = source(MOBILE_CARDS_UX)
+    smart = source(MOBILE_SMART_TABLE)
+    hooks = source(HOOKS)
 
     assert ".dco-mobile-piece-read-table .dco-fast-entry-scroll" in css
     assert ".dco-mobile-piece-read-table .dco-fast-table thead" in css
@@ -109,6 +119,51 @@ def test_phone_read_only_measurements_use_print_like_scroll_table():
     assert 'classList.toggle("dco-mobile-piece-read-table", useScrollTable)' in cards
     assert "mobile-piece-layout" in cards
     assert "almdina_edit_session_changed" in cards
+    assert "function shouldUseSmartReadTable" in cards
+    assert "isReadOnly(frm) || !isPhoneSurface(root)" not in cards
+    operator = source(OPERATOR_UX)
+    assert "function beginMeasurementEdit" in operator
+    assert "function previewMeasurementEdit" in operator
+    assert "function commitMeasurementEdit" in operator
+    assert "function cancelMeasurementEdit" in operator
+    assert "function changePieceType" in operator
+    assert "function togglePieceCheck" in operator
+    assert "function deletePiece" in operator
+    assert "function prepareNewPiece" in operator
+    assert "changePieceType" in smart
+    assert "togglePieceCheck" in smart
+    assert "prepareNewPiece" in smart
+    assert "AlmdinaBulkPieceRows" in smart
+    assert "frm.save" not in smart
+    assert "commitCornerResizeIfNeeded" in operator
+    assert "beginMeasurementEdit" in smart
+    assert "previewMeasurementEdit" in smart
+    assert "commitMeasurementEdit" in smart
+    assert "frm.dirty" not in smart
+    assert "set_value" not in smart
+    assert "isPhoneDevice" in cards
+    assert 'classList.toggle("dco-mobile-piece-smart-table", useSmartTable)' in cards
+    assert ".dco-mobile-piece-smart-table" in css
+    assert ".dco-measurements-card.form-section.dco-measurements-mobile-smart" in css
+    assert "--dco-mobile-smart-card-inset: 8px" in css
+    assert "--dco-mobile-smart-outer-inset: 8px" in css
+    assert "width: 100vw" not in css[css.index("--dco-mobile-smart-card-inset") :]
+    assert ".dco-mobile-smart-grid" in css
+    assert "font-variant-numeric: tabular-nums" in css
+    assert "overflow-wrap: anywhere" in css
+    assert "mobile-piece-smart-table" in smart
+    assert "edge_width_top" in smart and "edge_width_bottom" in smart
+    assert "edge_long_left" in smart and "edge_long_right" in smart
+    assert "cut_width_cm" not in smart
+    assert "frm.dirty" not in smart
+    assert "set_value" not in smart
+    assert "scrollIntoView" not in smart
+    assert "ResizeObserver" not in smart
+    assert "MutationObserver" not in smart
+    smart_asset = '"public/js/door_cutting_order/responsive/door_cutting_order_mobile_smart_table.js"'
+    cards_asset = '"public/js/door_cutting_order/responsive/door_cutting_order_mobile_cards_ux.js"'
+    assert smart_asset in hooks
+    assert hooks.index(cards_asset) < hooks.index(smart_asset)
 
 
 def test_phone_inline_measurements_prefer_scroll_table_over_cards():
@@ -183,9 +238,9 @@ def test_order_header_tabs_dialogs_and_list_are_viewport_safe():
 
     assert ".page-head.dco-responsive-head .page-actions" in css
     assert ".page-head.dco-responsive-head .standard-items-section" in css
-    assert 'data-dco-mobile-slot="primary-left"' in css
+    assert 'data-dco-mobile-slot="primary"' in css
     assert 'data-dco-mobile-slot="utility-menu"' in css
-    assert "grid-template-columns: repeat(6, minmax(0, 1fr))" in css
+    assert "data-dco-mobile-header" in toolbar
     assert "function applyMobileActionSlots" in toolbar
     assert "function reconcileSearchPlacement" in toolbar
     assert "utility-notes" in toolbar

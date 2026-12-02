@@ -158,9 +158,9 @@
     }
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
-    // Keep in sync with AlmdinaEdgeDisplay: teal non-default bands on cyan fills.
-    const EDGE_BAND_CUSTOM_COLOR = "#0f766e";
-    // Keep in sync with AlmdinaEdgeDisplay: non-default bands are solid teal.
+    // Keep in sync with AlmdinaEdgeDisplay: accent-blue non-default bands.
+    const EDGE_BAND_CUSTOM_COLOR = "#2563eb";
+    // Keep in sync with AlmdinaEdgeDisplay: non-default bands stay solid.
     const EDGE_BAND_CUSTOM_DASHARRAY = "";
     const EDGE_BAND_DEFAULT_VIEWBOX_INSET = 1;
     const EDGE_BAND_CUSTOM_VIEWBOX_INSET = 4;
@@ -2686,7 +2686,7 @@ ${printHeaderCss()}
 }
 .dco-edge-line-svg.dco-edge-line--custom,
 .dco-piece-edge-svg .dco-edge-line-svg.dco-edge-line--custom {
-    stroke: #0f766e !important;
+    stroke: #2563eb !important;
     stroke-dasharray: none !important;
     stroke-linecap: round !important;
     -webkit-print-color-adjust: exact !important;

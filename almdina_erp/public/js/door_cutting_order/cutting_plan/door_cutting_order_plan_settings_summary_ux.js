@@ -5,14 +5,20 @@
 
     const SUMMARY_CLASS = "dco-plan-settings-readonly";
     const OWNER_ATTR = "data-almdina-plan-settings-summary-owner";
-    const STYLE_ID = "dco-plan-settings-summary-owner-css-v6";
+    const STYLE_ID = "dco-plan-settings-summary-owner-css-v7";
     const LEGACY_STYLE_IDS = [
         "dco-plan-settings-summary-owner-css",
         "dco-plan-settings-summary-owner-css-v2",
         "dco-plan-settings-summary-owner-css-v3",
         "dco-plan-settings-summary-owner-css-v4",
         "dco-plan-settings-summary-owner-css-v5",
+        "dco-plan-settings-summary-owner-css-v6",
     ];
+    const PRIMARY_SUMMARY_FIELDS = Object.freeze([
+        "kerf_mm",
+        "trim_margin_mm",
+        "cutting_machine_type",
+    ]);
     const TOOL_SETTING_FIELDS = Object.freeze([
         "kerf_mm",
         "liner_tool_diameter_mm",
@@ -214,7 +220,8 @@
                 box-shadow:none !important;
                 overflow:visible !important;
             }
-            .${SUMMARY_CLASS} .dco-plan-settings-readonly__chips {
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__chips,
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__extra {
                 display:inline-flex !important;
                 flex-wrap:wrap !important;
                 align-items:center !important;
@@ -225,6 +232,31 @@
                 background:transparent !important;
                 pointer-events:none !important;
                 cursor:default !important;
+            }
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__more {
+                display:none;
+            }
+            @media (max-width:720px) {
+                .${SUMMARY_CLASS} .dco-plan-settings-readonly__extra {
+                    display:none !important;
+                }
+                .${SUMMARY_CLASS}.is-details-open .dco-plan-settings-readonly__extra {
+                    display:inline-flex !important;
+                }
+                .${SUMMARY_CLASS} .dco-plan-settings-readonly__more {
+                    display:inline-flex;
+                    align-items:center;
+                    min-height:32px;
+                    margin:0;
+                    padding:0 2px;
+                    border:0;
+                    background:transparent;
+                    color:var(--alm-accent, #2563eb);
+                    font-size:12px;
+                    font-weight:750;
+                    cursor:pointer;
+                    pointer-events:auto;
+                }
             }
             .${SUMMARY_CLASS} .dco-plan-settings-readonly__chip {
                 display:inline-flex !important;
@@ -488,13 +520,13 @@
         `;
     }
 
-    function summaryMarkup(frm, settings) {
+    function visibleSummaryFields(frm, settings) {
         const groups = groupSettingSpecs(settingSpecs(frm, settings));
         const allSpecs = [...(groups.plan || []), ...(groups.tools || [])];
         const compactFields = [];
         const preferred = [
-            "trim_margin_mm",
             "kerf_mm",
+            "trim_margin_mm",
             "cutting_machine_type",
             "deduct_edge_thickness",
             "liner_tool_diameter_mm",
@@ -515,10 +547,46 @@
         if (!compactFields.length) {
             compactFields.push(...(groups.plan || []).slice(0, 3));
         }
+        const primary = PRIMARY_SUMMARY_FIELDS
+            .map((fieldname) => compactFields.find((spec) => spec.fieldname === fieldname))
+            .filter(Boolean);
+        const extra = compactFields.filter((spec) => !primary.includes(spec));
+        return {
+            primary: primary.length ? primary : compactFields.slice(0, 3),
+            extra: primary.length ? extra : compactFields.slice(3),
+        };
+    }
+
+    function bindDetailsToggle(summary) {
+        if (!summary || summary._dcoMoreBound || typeof summary.addEventListener !== "function") return;
+        summary._dcoMoreBound = true;
+        summary.addEventListener("click", (event) => {
+            const button = event.target && event.target.closest
+                ? event.target.closest(".dco-plan-settings-readonly__more")
+                : null;
+            if (!button || !summary.contains(button) || !summary.classList) return;
+            const open = summary.classList.toggle("is-details-open");
+            button.setAttribute("aria-expanded", open ? "true" : "false");
+            button.textContent = translate(open
+                ? "Cutting settings — hide details"
+                : "Cutting settings — show details");
+        });
+    }
+
+    function summaryMarkup(frm, settings) {
+        const fields = visibleSummaryFields(frm, settings);
+        const more = fields.extra.length
+            ? `<button type="button" class="dco-plan-settings-readonly__more" aria-expanded="false">${frappe.utils.escape_html(translate("Cutting settings — show details"))}</button>`
+            : "";
+        const extra = fields.extra.length
+            ? `<div class="dco-plan-settings-readonly__extra">${fields.extra.map((spec) => compactChip(spec, settings)).join("")}</div>`
+            : "";
         return `
             <div class="dco-plan-settings-readonly__chips" role="group" aria-label="${frappe.utils.escape_html(translate("Cutting settings"))}">
-                ${compactFields.map((spec) => compactChip(spec, settings)).join("")}
+                ${fields.primary.map((spec) => compactChip(spec, settings)).join("")}
             </div>
+            ${more}
+            ${extra}
             ${validatedTrimNote(settings)}
             ${validatedToolNote(settings)}
         `;
@@ -551,7 +619,35 @@
         summary.setAttribute("data-almdina-order", String(frm.doc.name || ""));
         summary.setAttribute("dir", uiDirection());
         summary.innerHTML = summaryMarkup(frm, settings);
+        const more = summary.querySelector && summary.querySelector(".dco-plan-settings-readonly__more");
+        if (more && summary.classList && summary.classList.contains("is-details-open")) {
+            more.setAttribute("aria-expanded", "true");
+            more.textContent = translate("Cutting settings — hide details");
+        }
+        bindDetailsToggle(summary);
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
         return true;
+    }
+
+    function readPresentation(frm) {
+        const settings = displayedSettings(frm);
+        if (!settings) return null;
+        const fields = visibleSummaryFields(frm, settings);
+        const rows = [...fields.primary, ...fields.extra].map((spec) => ({
+            fieldname: spec.fieldname,
+            label: translate(spec.shortLabel || spec.label),
+            value: displayValue(spec, settings),
+            suffix: spec.suffix ? translate(spec.suffix) : "",
+        }));
+        const note = settings.trim_matches === false
+            && settings.validated_trim_margin_mm != null
+            && settings.validated_trim_margin_mm !== ""
+            ? translate("Uploaded plan was validated with {0} mm trim margin.", [
+                String(settings.validated_trim_margin_mm),
+            ])
+            : "";
+        return { rows, note };
     }
 
     function schedule(frm) {
@@ -593,5 +689,6 @@
         restorePlanToolbar,
         render,
         schedule,
+        readPresentation,
     });
 })();

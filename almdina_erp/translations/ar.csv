@@ -4699,6 +4699,28 @@ Review cost differences,مراجعة فروقات التكلفة
 "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
 "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم حسب مقاس القص الحالي. قصّر الإضافة حتى تتسع."
 "Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size.","الدرفة رقم {0} — {1}: هذه الإضافة لا تتسع ضمن مقاس القص ({2}). صحّح موضعها أو مقاسها."
+Show details for door piece {0},إظهار تفاصيل الدرفة {0}
+Hide details for door piece {0},إخفاء تفاصيل الدرفة {0}
+No door pieces,لا توجد درفات
+{0} edge sides,{0} جهات قشاط
+Edit width,تعديل العرض
+Edit length,تعديل الطول
+Edit quantity,تعديل العدد
+Add door piece,إضافة درفة
+Select door pieces,تحديد الدرفات
+Delete selected door pieces,حذف الدرفات المحددة
+Delete door piece,حذف الدرفة
+Add-ons and grooves,الإضافات والفرزات
+Edit piece notes,تعديل الملاحظات
+Save the edits,حفظ التعديلات
+Cancel the edit,إلغاء التعديل
+Cutting settings — show details,إعدادات القص — عرض التفاصيل
+Cutting settings — hide details,إعدادات القص — إخفاء التفاصيل
+Line and add-on guide,دليل الخطوط والإضافات
+The cutting plan was not updated.,لم تُحدَّث خطة القص.
+Can be rotated,قابلة للتدوير
+Edit edge sides,تعديل جهات القشاط
+Choose edge type,اختيار نوع القشاط
 special door,درفة خاصة
 regular door,درفة عادية
 glass door,درفة بلور
@@ -4728,7 +4750,6 @@ Set the tool diameter in the add-on settings before uploading the cutting plan.,
 "The {0} geometry cannot be manufactured.",هندسة {0} غير صالحة للتصنيع.
 Affected door,الدرفة المعنية
 Affected item,العنصر المعني
-the liner,اللاينر
 the rear groove,فرزة الظهر
 the plunge handle,مسكة الغطس
 the add-on,الإضافة

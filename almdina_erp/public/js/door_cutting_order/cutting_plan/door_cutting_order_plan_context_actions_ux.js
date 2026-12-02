@@ -771,6 +771,29 @@
                     margin-inline-start: 0;
                 }
             }
+            @media (max-width:720px) {
+                .dco-plan-context-primary {
+                    flex-wrap:wrap;
+                    width:100%;
+                    min-width:0;
+                }
+                .dco-plan-context-tools {
+                    flex-wrap:nowrap;
+                    overflow-x:auto;
+                    overflow-y:hidden;
+                    overscroll-behavior-x:contain;
+                    touch-action:pan-x;
+                    max-width:100%;
+                    min-width:0;
+                }
+                .dco-plan-tool-btn {
+                    flex:0 0 40px;
+                }
+                .dco-plan-context-chip.is-blocked {
+                    flex:1 1 100%;
+                    white-space:normal;
+                }
+            }
         `;
         document.head.appendChild(style);
     }
@@ -1157,6 +1180,8 @@
             if (event.currentTarget && event.currentTarget.disabled) return false;
             return runUpload(frm);
         });
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
         return true;
     }
 

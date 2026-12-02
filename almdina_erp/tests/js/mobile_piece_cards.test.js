@@ -12,6 +12,10 @@ const source = fs.readFileSync(
     "almdina_erp/public/js/door_cutting_order/responsive/door_cutting_order_mobile_cards_ux.js",
     "utf8"
 );
+const smartSource = fs.readFileSync(
+    "almdina_erp/public/js/door_cutting_order/responsive/door_cutting_order_mobile_smart_table.js",
+    "utf8"
+);
 const cardCss = fs.readFileSync(
     "almdina_erp/public/css/door_cutting_order_responsive.css",
     "utf8"
@@ -94,15 +98,21 @@ const context = {
     },
     AlmdinaMeasurementLifecycle: {
         registerFeature(key, owner) {
-            assert.strictEqual(key, "mobile-piece-layout");
-            assert.equal(typeof owner, "function");
+            const reconcile = typeof owner === "function" ? owner : owner && owner.reconcile;
+            assert.equal(typeof reconcile, "function");
+            context.featureKeys.push(key);
         },
     },
 };
+context.featureKeys = [];
+context.window.AlmdinaMeasurementLifecycle = context.AlmdinaMeasurementLifecycle;
 context.window.window = context.window;
 vm.createContext(context);
 vm.runInContext(responsiveSource, context);
+vm.runInContext(smartSource, context);
 vm.runInContext(source, context);
+assert(context.featureKeys.includes("mobile-piece-smart-table"));
+assert(context.featureKeys.includes("mobile-piece-layout"));
 
 const frm = {
     fields_dict: {
@@ -140,15 +150,20 @@ orderCanEdit = true;
 resetPhoneLayout();
 handlers.refresh(frm);
 assert(!rootClasses.has("dco-mobile-piece-cards"), "inline phone must not use card rows anymore");
-assert(rootClasses.has("dco-mobile-piece-read-table"), "inline phone must use the print-like scroll table");
-assert(sectionClasses.has("dco-measurements-mobile-scroll"), "measurements section must expand full width on phone");
+assert(!rootClasses.has("dco-mobile-piece-read-table"), "editable phone leaves the wide scroll table");
+assert(rootClasses.has("dco-mobile-piece-smart-table"), "editable phone keeps the smart table");
+assert(!sectionClasses.has("dco-measurements-mobile-scroll"));
+assert(sectionClasses.has("dco-measurements-mobile-smart"), "measurements section keeps the smart inset");
 assert(!rootClasses.has("dco-measurement-readonly-surface"), "editable phone keeps edit affordances");
 
 orderCanEdit = false;
 rootClasses.clear();
 handlers.refresh(frm);
-assert(rootClasses.has("dco-mobile-piece-read-table"), "read-only phone must keep the scroll table");
-assert(rootClasses.has("dco-measurement-readonly-surface"), "read-only phone must hide edit chrome");
+assert(!rootClasses.has("dco-mobile-piece-read-table"), "read-only phone leaves the 1180px scroll table");
+assert(rootClasses.has("dco-mobile-piece-smart-table"), "read-only phone uses the smart measurement table");
+assert(!rootClasses.has("dco-measurement-readonly-surface"));
+assert(!sectionClasses.has("dco-measurements-mobile-scroll"));
+assert(sectionClasses.has("dco-measurements-mobile-smart"));
 
 orderCanEdit = true;
 context.document.documentElement.clientWidth = 700;
@@ -173,7 +188,8 @@ context.window.screen.height = 844;
 rootWidth = 760;
 rootClasses.clear();
 context.window.AlmdinaMobilePieceCardsUX.apply(frm);
-assert(rootClasses.has("dco-mobile-piece-read-table"), "a phone in landscape must use the scroll table");
+assert(rootClasses.has("dco-mobile-piece-smart-table"), "a phone in landscape keeps the smart table");
+assert(!rootClasses.has("dco-mobile-piece-read-table"), "a phone in landscape leaves the wide scroll table");
 
 orderCanEdit = true;
 context.document.documentElement.clientWidth = 700;
@@ -185,6 +201,7 @@ rootClasses.clear();
 context.window.AlmdinaMobilePieceCardsUX.apply(frm);
 assert(!rootClasses.has("dco-mobile-piece-read-table"), "a tablet or laptop must retain the fast table");
 
+assert(cardCss.includes(".dco-mobile-piece-smart-table"), "phone reading has its own table class");
 assert(cardCss.includes(".dco-mobile-piece-read-table .dco-fast-entry-scroll"), "mobile scroll css must enable horizontal scroll");
 assert(cardCss.includes("overflow-x: auto !important"), "mobile scroll css must expose sideways scrolling");
 assert(cardCss.includes("dco-measurement-readonly-surface"), "readonly mobile chrome must stay scoped");
