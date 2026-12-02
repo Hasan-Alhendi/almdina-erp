@@ -87,8 +87,8 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .measurements th:nth-child(2),.measurements td:nth-child(2){width:8%}
 .measurements th:nth-child(3),.measurements td:nth-child(3),.measurements th:nth-child(4),.measurements td:nth-child(4){width:9%}
 .measurements th:nth-child(5),.measurements td:nth-child(5){width:6%}
-.measurements th:nth-child(6),.measurements td:nth-child(6){width:28%}
-.measurements th:nth-child(7),.measurements td:nth-child(7){width:36%}
+.measurements th:nth-child(6),.measurements td:nth-child(6){width:36%}
+.measurements th:nth-child(7),.measurements td:nth-child(7){width:28%}
 .dimension{display:inline-flex;min-width:12mm;flex-direction:column;align-items:center;gap:.35mm;line-height:1}
 .dimension b{font-size:9pt;font-weight:900}
 .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}
@@ -773,8 +773,8 @@ def _row_html(
                 <td class="ltr">{_dimension_mark(row.get("width_cm"), width_states)}</td>
                 <td class="ltr">{_dimension_mark(row.get("length_cm"), long_states)}</td>
                 <td>{_qty(row)}</td>
-                <td class="right custom-edge-cell">{_custom_edge_html(row, translator, direction=direction)}</td>
                 <td class="right notes-cell{notes_class}">{_notes_cell(row, index, translator, direction=direction)}</td>
+                <td class="right custom-edge-cell">{_custom_edge_html(row, translator, direction=direction)}</td>
             </tr>"""
 
 
@@ -786,7 +786,7 @@ def _table_html(pieces: Sequence[Any], translator: Any = None, *, direction: str
     ]
     body = "".join(rows)
     return f"""<table class="table measurements">
-            <thead><tr><th>#</th><th>{_esc(_label("Type", translator))}</th><th>{_esc(_label("Width", translator))}</th><th>{_esc(_label("Length", translator))}</th><th>{_esc(_label("Qty", translator))}</th><th>{_esc(_label("Custom edge banding", translator))}</th><th>{_esc(_label("Notes", translator))}</th></tr></thead>
+            <thead><tr><th>#</th><th>{_esc(_label("Type", translator))}</th><th>{_esc(_label("Width", translator))}</th><th>{_esc(_label("Length", translator))}</th><th>{_esc(_label("Qty", translator))}</th><th>{_esc(_label("Notes", translator))}</th><th>{_esc(_label("Custom edge banding", translator))}</th></tr></thead>
             <tbody>{body}</tbody>
         </table>"""
 

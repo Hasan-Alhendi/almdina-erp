@@ -113,8 +113,8 @@
             .measurements th:nth-child(2),.measurements td:nth-child(2){width:8%}
             .measurements th:nth-child(3),.measurements td:nth-child(3),.measurements th:nth-child(4),.measurements td:nth-child(4){width:9%}
             .measurements th:nth-child(5),.measurements td:nth-child(5){width:6%}
-            .measurements th:nth-child(6),.measurements td:nth-child(6){width:28%}
-            .measurements th:nth-child(7),.measurements td:nth-child(7){width:36%}
+            .measurements th:nth-child(6),.measurements td:nth-child(6){width:36%}
+            .measurements th:nth-child(7),.measurements td:nth-child(7){width:28%}
             .dimension{display:inline-flex;min-width:12mm;flex-direction:column;align-items:center;gap:.35mm;line-height:1}
             .dimension b{font-size:${measurements ? "9pt" : "9.35pt"};font-weight:900}
             .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}

@@ -269,8 +269,8 @@
                 <td>${dimensionMark(row.width, edgeLineStates(row.source, WIDTH_EDGE_FIELDS))}</td>
                 <td>${dimensionMark(row.length, edgeLineStates(row.source, LENGTH_EDGE_FIELDS))}</td>
                 <td>${row.qty}</td>
-                <td class="right custom-edge-cell">${customEdgeDetailsHtml(row.details)}</td>
                 <td class="right notes-cell ${drawing ? "notes-with-drawing" : ""}">${notesCellHtml(row)}</td>
+                <td class="right custom-edge-cell">${customEdgeDetailsHtml(row.details)}</td>
             </tr>`;
         }).join("");
     }
@@ -317,7 +317,7 @@
 
     function measurementTableWithPayload(frm, payload) {
         return `<table class="table measurements">
-            <thead><tr><th>#</th><th>${esc(__("Type"))}</th><th>${esc(__("Width"))}</th><th>${esc(__("Length"))}</th><th>${esc(__("Qty"))}</th><th>${esc(__("Custom edge banding"))}</th><th>${esc(__("Notes"))}</th></tr></thead>
+            <thead><tr><th>#</th><th>${esc(__("Type"))}</th><th>${esc(__("Width"))}</th><th>${esc(__("Length"))}</th><th>${esc(__("Qty"))}</th><th>${esc(__("Notes"))}</th><th>${esc(__("Custom edge banding"))}</th></tr></thead>
             <tbody>${measurementRowsHtmlWithPayload(frm, payload)}</tbody>
         </table>`;
     }

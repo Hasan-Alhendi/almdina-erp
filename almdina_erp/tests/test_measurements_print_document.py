@@ -200,6 +200,13 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("Cutting machine", html)
         self.assertIn("CNC", html)
         self.assertIn("Custom edge banding", html)
+        header = html.split("<thead>", 1)[1].split("</thead>", 1)[0]
+        self.assertLess(header.index("Notes"), header.index("Custom edge banding"))
+        self.assertIn(".measurements th:nth-child(6),.measurements td:nth-child(6){width:36%}", html)
+        self.assertIn(".measurements th:nth-child(7),.measurements td:nth-child(7){width:28%}", html)
+        first_row = html.split("<tbody>", 1)[1].split("</tr>", 1)[0]
+        self.assertLess(first_row.index("notes-cell"), first_row.index("custom-edge-cell"))
+        self.assertLess(first_row.index("مقبض"), first_row.index("PVC 1mm"))
         self.assertIn("PVC 1mm", html)
         self.assertIn("Add-ons: Liner", html)
         self.assertIn("مقبض", html)
