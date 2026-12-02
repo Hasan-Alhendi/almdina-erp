@@ -1,0 +1,30 @@
+/* rtl:begin:ignore */
+/* Resolved from the Frappe app directory during bench build. */
+@import "../almdina_erp/almdina_erp/public/css/almdina_design_tokens.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_components.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_patterns.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_page_templates.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_desk_theme.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_desk_sidebar.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_workspace_home.css";
+@import "../almdina_erp/almdina_erp/public/css/almdina_list_table.css";
+@import "../almdina_erp/almdina_erp/public/css/edge_banding_type_form.css";
+@import "../almdina_erp/almdina_erp/public/css/role_form.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_measurement_structure.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_responsive.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_recovery.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_form_tab_layout.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_plan_workspace_layout.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_plan_workspace_shell.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_form_presentation.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_version_timeline.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_form_sidebar.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_list.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_list_rtl_subject.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_extra_addons.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_glass_shape.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_final_price_approval.css";
+@import "../almdina_erp/almdina_erp/public/css/door_cutting_order_operational_files.css";
+@import "../almdina_erp/almdina_erp/public/css/notes.css";
+@import "../almdina_erp/almdina_erp/public/css/notes_interactions.css";
+/* rtl:end:ignore */

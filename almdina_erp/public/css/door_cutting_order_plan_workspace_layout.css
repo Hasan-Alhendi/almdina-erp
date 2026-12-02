@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Cutting Plan — layout overrides while plan settings edit session is active
  * and while the Cutting Plan tab is active.
@@ -399,3 +400,4 @@ body.dco-plan-results-tab-active .dco-order-tab-layout .layout-main-section-wrap
         justify-content: space-between;
     }
 }
+/* rtl:end:ignore */

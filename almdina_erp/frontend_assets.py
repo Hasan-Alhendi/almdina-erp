@@ -1,13 +1,15 @@
 """Central frontend asset manifest for Almdina ERP.
 
-The ordering in these lists is runtime-significant. Keep feature ownership here and
-change ordering only with an explicit dependency/behavior change and regression
-coverage.
+The ordering in the source lists is runtime-significant. Desk receives those
+sources through two Frappe content-hashed bundles, not as one request per file.
+Keep feature ownership here and change ordering only with an explicit
+dependency/behavior change and regression coverage.
 """
 
-app_include_css = [
-    # Raw /assets paths are not content-fingerprinted by Frappe; bump when the
-    # Light/Dark token boards or shared component/pattern paint contracts change.
+app_include_css_sources = [
+    # Source order is the cascade order inside almdina_global.bundle.css.
+    # The delivered stylesheet is content-hashed; these revisions stay so
+    # existing source contracts can see which file changed.
     "/assets/almdina_erp/css/almdina_design_tokens.css?v=3",
     "/assets/almdina_erp/css/almdina_components.css?v=3",
     "/assets/almdina_erp/css/almdina_patterns.css",
@@ -34,7 +36,7 @@ app_include_css = [
     # inherit page direction so the checkbox stays at the logical start, and
     # isolate only ID text as LTR.
     "/assets/almdina_erp/css/door_cutting_order_list_rtl_subject.css?v=2",
-    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=d5f79a37c7cf",
+    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=a0c50db409c4",
     "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
     "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
     "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=23",
@@ -42,7 +44,14 @@ app_include_css = [
     "/assets/almdina_erp/css/notes_interactions.css?v=1",
 ]
 
-app_include_js = [
+# Logical name only. include_style resolves it through assets.json. Do not add a
+# timestamp: the build hash is the cache key. Arabic Desk receives the rtl_ twin,
+# which the bundle entry forces to stay byte-identical to this authored CSS.
+app_include_css = [
+    "almdina_global.bundle.css",
+]
+
+app_include_js_sources = [
     "/assets/almdina_erp/js/almdina_locale.js",
     "/assets/almdina_erp/js/cnc/cnc_field_labels.js?v=6",
     "/assets/almdina_erp/js/cnc/cnc_tool_picker.js?v=3",
@@ -67,6 +76,12 @@ app_include_js = [
     "/assets/almdina_erp/js/input_stability.js",
     "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",
     "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js",
+]
+
+# Logical name only. include_script resolves it through assets.json. The form
+# bundle stays on its own require() path and must not be added here.
+app_include_js = [
+    "almdina_global.bundle.js",
 ]
 
 door_cutting_order_form_bundle_sources = [

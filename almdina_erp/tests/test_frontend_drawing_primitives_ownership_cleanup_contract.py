@@ -37,7 +37,7 @@ def test_drawing_primitives_keep_existing_entry_contexts_and_load_order():
     assert not (ROOT / RETIRED_OUTPUT_CONTRACT).exists()
 
     manifest = runpy.run_path(str(MANIFEST))
-    global_assets = manifest["app_include_js"]
+    global_assets = manifest["app_include_js_sources"]
     form_assets = manifest["door_cutting_order_form_bundle_sources"]
     registry = REGISTRY.read_text(encoding="utf-8")
 

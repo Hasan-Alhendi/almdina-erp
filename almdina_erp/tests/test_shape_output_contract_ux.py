@@ -97,7 +97,7 @@ def test_contract_loads_before_active_shape_output_consumers():
 def test_order_form_uses_global_shape_dependencies_without_re_evaluating_them():
     hooks = runpy.run_path(str(HOOKS))
     registry = _source(REGISTRY)
-    global_scripts = hooks["app_include_js"]
+    global_scripts = hooks["app_include_js_sources"]
     form_scripts = hooks["door_cutting_order_form_bundle_sources"]
     geometry_global = "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js"
     contract_global = "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js"

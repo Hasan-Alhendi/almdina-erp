@@ -24,8 +24,10 @@ def test_hooks_delegate_frontend_assets_to_one_manifest():
 
 def test_global_asset_order_is_frozen_during_manifest_extraction():
     manifest = runpy.run_path(str(MANIFEST))
-    css = manifest["app_include_css"]
-    js = manifest["app_include_js"]
+    css = manifest["app_include_css_sources"]
+    js = manifest["app_include_js_sources"]
+    assert manifest["app_include_css"] == ["almdina_global.bundle.css"]
+    assert manifest["app_include_js"] == ["almdina_global.bundle.js"]
     responsive = "/assets/almdina_erp/css/door_cutting_order_responsive.css"
     presentation = "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"
     version_timeline = "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=6"
@@ -43,7 +45,7 @@ def test_addons_modal_stylesheet_url_tracks_css_content() -> None:
     raw = css_file.read_bytes()
     git_blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
     url = "/assets/almdina_erp/css/door_cutting_order_extra_addons.css"
-    css = runpy.run_path(str(MANIFEST))["app_include_css"]
+    css = runpy.run_path(str(MANIFEST))["app_include_css_sources"]
     matches = [asset for asset in css if asset.split("?")[0] == url]
     assert matches == [f"{url}?v={git_blob[:12]}"], (
         "Add-ons CSS must use its content fingerprint to avoid stale browser styles."

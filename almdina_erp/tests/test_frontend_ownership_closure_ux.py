@@ -29,7 +29,7 @@ def _normalize_doctype_asset(path: str) -> str:
 
 def test_door_cutting_order_dual_loads_are_an_explicit_small_allowlist():
     manifest = runpy.run_path(str(MANIFEST))
-    global_assets = {_normalize_global_asset(path) for path in manifest["app_include_js"]}
+    global_assets = {_normalize_global_asset(path) for path in manifest["app_include_js_sources"]}
     order_assets = {
         _normalize_doctype_asset(path)
         for path in manifest["door_cutting_order_form_bundle_sources"]
@@ -54,7 +54,7 @@ def test_door_cutting_order_dual_loads_are_an_explicit_small_allowlist():
 
 def test_global_drawing_primitives_are_not_re_evaluated_by_doctype_js():
     manifest = runpy.run_path(str(MANIFEST))
-    global_assets = {_normalize_global_asset(path) for path in manifest["app_include_js"]}
+    global_assets = {_normalize_global_asset(path) for path in manifest["app_include_js_sources"]}
     order_assets = {
         _normalize_doctype_asset(path)
         for path in manifest["door_cutting_order_form_bundle_sources"]

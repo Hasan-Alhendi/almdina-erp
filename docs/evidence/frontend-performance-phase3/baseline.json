@@ -1,0 +1,29 @@
+{
+  "branch": "edit-to-improve-performance",
+  "base_commit": "bf53c0d06520f5ba4a8a6bbe9397b00a7b9d4844",
+  "measurement": "local file sizes and production esbuild output, not an HTTP capture",
+  "before": {
+    "javascript_files": 21,
+    "css_files": 27,
+    "javascript_source_bytes": 287805,
+    "css_source_bytes": 321523,
+    "javascript_sum_of_gzip_bytes": 68033,
+    "css_sum_of_gzip_bytes": 55962,
+    "javascript_concatenated_gzip_bytes": 58674,
+    "css_concatenated_gzip_bytes": 44623,
+    "minified": false
+  },
+  "after": {
+    "javascript_requests": 1,
+    "css_requests": 1,
+    "javascript_bundle": "/assets/almdina_erp/dist/js/almdina_global.bundle.ZMSZFKQ3.js",
+    "javascript_bytes": 140170,
+    "javascript_gzip_bytes": 41107,
+    "css_bundle": "/assets/almdina_erp/dist/css/almdina_global.bundle.LATBWCK6.css",
+    "css_bytes": 257321,
+    "css_gzip_bytes": 34452,
+    "rtl_css_bundle": "/assets/almdina_erp/dist/css-rtl/almdina_global.bundle.VAE37ZPB.css",
+    "rtl_css_rules_identical_except_sourcemap_comment": true,
+    "form_bundle_unchanged": "/assets/almdina_erp/dist/js/door_cutting_order_form.bundle.MMOQWTJQ.js"
+  }
+}

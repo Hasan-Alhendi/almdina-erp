@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Almdina ERP — shared design tokens.
  * Scope: presentation only. Feature CSS may read these variables but must not
@@ -239,3 +240,4 @@
     --alm-surface: var(--fg-color, #ffffff);
     --alm-border: var(--border-color, #dfe3e8);
 }
+/* rtl:end:ignore */

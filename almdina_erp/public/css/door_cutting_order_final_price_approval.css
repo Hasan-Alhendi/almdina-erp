@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 .dco-price-approval-panel{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
 .dco-price-approval-copy{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:min(280px,100%)}
 .dco-price-approval-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -72,3 +73,4 @@
     .dco-invoice-total-card .dco-approve-final-price,
     .dco-invoice-total-card .dco-cancel-final-price{flex:0 1 auto}
 }
+/* rtl:end:ignore */

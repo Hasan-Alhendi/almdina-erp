@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Shared desk list/table chrome (Type A — Native List).
  * Reads global --alm-* scales; the list canvas is owned by almdina_page_templates.css.
@@ -46,3 +47,4 @@
 .layout-main-section .frappe-list .list-paging .btn-paging {
     border-radius: var(--alm-radius-xs);
 }
+/* rtl:end:ignore */

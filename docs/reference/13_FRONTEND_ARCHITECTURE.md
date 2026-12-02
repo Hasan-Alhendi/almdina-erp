@@ -421,3 +421,9 @@ asset paths أو timestamps: الاسم المنطقي يحل عبر Frappe إل
 
 Plan وCost وOperational Files تبقى lazy خلف Workspace Asset Registry. Form bundle
 يحمل تكاملها الخفيف فقط، ولا يمنح تحميله حق تحميل workspace groups قبل activation.
+
+ملفات Desk العامة التي كانت تُطلب فرديًا تبقى مصادرها مستقلة في
+`app_include_js_sources` و`app_include_css_sources`. النقل إلى المتصفح يتم عبر
+`almdina_global.bundle.js` و`almdina_global.bundle.css` فقط، وبالترتيب نفسه.
+لا يُنقل Form bundle إلى هذا المسار. CSS العام مكتوب للعربية والإنجليزية معًا،
+لذلك entry الخاص به يمنع `rtlcss` من قلبه مرة ثانية.

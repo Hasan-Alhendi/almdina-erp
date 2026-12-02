@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Door Cutting Order responsive presentation.
  *
@@ -1656,3 +1657,4 @@
         animation-iteration-count: 1 !important;
     }
 }
+/* rtl:end:ignore */

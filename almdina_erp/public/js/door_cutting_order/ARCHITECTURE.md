@@ -206,13 +206,15 @@ Only their lightweight integration/state modules are in the form bundle; the exi
 workspace groups remain lazy and activation-driven.
 
 The special-shape geometry module and shape-output contract are global drawing
-primitives. They are loaded once through `app_include_js` and are intentionally not
-re-evaluated through the Door Cutting Order form bundle.
+primitives. They are loaded once through `app_include_js_sources`, which Desk
+delivers as the content-hashed `almdina_global.bundle.js`. They are intentionally
+not re-evaluated through the Door Cutting Order form bundle.
 
 ## Explicit dual-load allowlist
 
-A path may exist in both `app_include_js` and the Door Cutting Order form source set
-only when the duplication is intentional and covered by a regression contract. The
+A path may exist in both `app_include_js_sources` and the Door Cutting Order form
+source set only when the duplication is intentional and covered by a regression
+contract. The Desk hook `app_include_js` itself stays the global bundle name. The
 current allowlist is exactly:
 
 - `permission_context.js`: global permission bootstrap plus form-level refresh safety.

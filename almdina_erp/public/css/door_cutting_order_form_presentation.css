@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /* Extracted from door_cutting_order_header_ux.js to load DCO shell styles before first render. */
 .dco-form-presentation-shell {
     /* Mirror tab-shell tokens so page-head nav can share the same end inset as Edit. */
@@ -802,3 +803,4 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
         font-size: 12px !important;
     }
 }
+/* rtl:end:ignore */
