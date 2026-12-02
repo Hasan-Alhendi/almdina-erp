@@ -1,0 +1,235 @@
+/* Desktop experiment: one header row. Disable the JS flag to stop moving nodes.
+   The parked tab strip is the former 70px row (20px padding + 40px tab + 8px margin + 2px border). */
+
+.page-head:not(.dco-unified-desktop-header) .dco-unified-desktop-tabs {
+    display: none !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header {
+    z-index: 1020 !important;
+    background: var(--alm-card, var(--card-bg, #fff));
+    overflow: visible !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .page-head-content {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    min-height: 56px !important;
+    height: auto !important;
+    column-gap: 12px !important;
+    row-gap: 0 !important;
+    overflow: visible !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .page-title,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .title-area {
+    flex: 0 1 18rem !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs > .form-tabs {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .standard-items-section,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head.dco-unified-desktop-header .page-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .custom-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .custom-mobile-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .standard-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .page-icon-group,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .menu-btn-group,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-tab-edit-toolbar,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-tab-edit-toolbar__actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tabs > li {
+    display: flex !important;
+    flex: 0 1 auto !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-link,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tab {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: 36px !important;
+    padding: 6px 12px !important;
+    border: 1px solid transparent !important;
+    border-radius: var(--alm-radius-button, 10px) !important;
+    background: transparent !important;
+    color: var(--alm-text-strong, #101828) !important;
+    font-weight: 800 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-link.active,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tab.active,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .nav-link,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .form-tab {
+    background: var(--alm-primary, #172033) !important;
+    border-color: var(--alm-primary, #172033) !important;
+    color: var(--alm-on-primary, #fff) !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .page-actions {
+    max-height: none !important;
+    margin-inline-start: 0 !important;
+    gap: 0 !important;
+    overflow: visible !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions .custom-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions .dco-tab-edit-toolbar,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions .dco-tab-edit-toolbar__actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .standard-actions,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .page-icon-group,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .menu-btn-group {
+    gap: 2px !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions .btn,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions .es-button,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .btn,
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .es-button {
+    margin: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions {
+    margin-inline-start: 22px !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .btn.btn-danger:not(:disabled):not(.disabled) {
+    color: #fff !important;
+    background: var(--danger, var(--alm-danger, #e24c4c)) !important;
+    border-color: var(--danger, var(--alm-danger, #e24c4c)) !important;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .btn.btn-danger:hover:not(:disabled):not(.disabled),
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .btn.btn-danger:active:not(:disabled):not(.disabled) {
+    color: #fff !important;
+    background: color-mix(in srgb, var(--danger, #e24c4c) 78%, #000) !important;
+    border-color: color-mix(in srgb, var(--danger, #e24c4c) 78%, #000) !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .btn.btn-danger:focus-visible:not(:disabled):not(.disabled) {
+    color: #fff !important;
+    outline: none !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #fff 65%, var(--danger, #e24c4c)) !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .dco-dispatch-toolbar-button:not(:disabled):not(.disabled) {
+    color: var(--alm-accent, #2563eb) !important;
+    background: var(--alm-accent-soft, #eff6ff) !important;
+    border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 35%, var(--alm-card, #ffffff)) !important;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .dco-dispatch-toolbar-button:hover:not(:disabled):not(.disabled) {
+    color: var(--alm-accent, #1d4ed8) !important;
+    background: color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-accent-soft, #eff6ff)) !important;
+    border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 55%, var(--alm-card, #ffffff)) !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .dco-dispatch-toolbar-button:focus-visible:not(:disabled):not(.disabled) {
+    color: var(--alm-accent, #1d4ed8) !important;
+    outline: none !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--alm-accent, #2563eb) 28%, transparent) !important;
+}
+
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .dco-dispatch-toolbar-button:not(:disabled):not(.disabled) {
+    color: var(--alm-accent, #93c5fd) !important;
+    background: color-mix(in srgb, var(--alm-accent, #60a5fa) 18%, transparent) !important;
+    border-color: color-mix(in srgb, var(--alm-accent, #93c5fd) 40%, transparent) !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-with-icon,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-start {
+    position: relative !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+    padding-inline: 8px !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-label,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-start__label,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-toolbar__identity {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-toolbar-slot,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-toolbar,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-toolbar__actions {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-save,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-cancel,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-start {
+    display: inline-flex !important;
+    visibility: visible !important;
+}
+
+.dco-operator-form .form-tabs-list.dco-unified-tabs-parked,
+.dco-operator-form .dco-sticky-tabs.dco-unified-tabs-parked {
+    display: none !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+}
+
+@media (max-width: 1366px) {
+    .dco-form-presentation-shell .page-head.dco-unified-desktop-header .page-head-content {
+        column-gap: 8px !important;
+    }
+}
+
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header {
+    background: var(--alm-card, #111418);
+}

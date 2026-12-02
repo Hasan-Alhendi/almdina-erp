@@ -40,9 +40,16 @@
                 frm.set_df_property(fieldname, "label", label);
             }
 
-            const direct = tabs.querySelector(`[data-fieldname="${fieldname}"]`);
-            if (direct) {
-                const labelNode = direct.querySelector(".nav-link, .form-tab, .tab-label, span") || direct;
+            const direct = typeof tabs.querySelector === "function"
+                ? tabs.querySelector(`[data-fieldname="${fieldname}"]`)
+                : null;
+            const head = frm && frm._dco_presentation_head;
+            const hosted = !direct && head && typeof head.querySelector === "function"
+                ? head.querySelector(`[data-fieldname="${fieldname}"]`)
+                : null;
+            const source = direct || hosted;
+            if (source) {
+                const labelNode = source.querySelector(".nav-link, .form-tab, .tab-label, span") || source;
                 labelNode.textContent = label;
             }
         });
@@ -224,7 +231,17 @@
         if (!tabs || !placeholder || !tabs.isConnected || !placeholder.isConnected) return;
 
         forceRenderedTabLabels(frm, tabs);
+        const unified = window.AlmdinaDcoUnifiedDesktopHeader;
+        if (unified && typeof unified.sync === "function") unified.sync(frm);
         syncMobileTabStrip(tabs);
+        if (tabs.classList.contains("dco-unified-tabs-parked")) {
+            placeholder.style.height = "0px";
+            tabs.classList.remove("dco-tabs-is-fixed");
+            tabs.style.removeProperty("top");
+            tabs.style.removeProperty("left");
+            tabs.style.removeProperty("width");
+            return;
+        }
 
         const top = currentFixedTop(frm);
         const anchorRect = placeholder.getBoundingClientRect();

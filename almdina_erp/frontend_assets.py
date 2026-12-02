@@ -24,7 +24,8 @@ app_include_css = [
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=10",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=15",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5",
+        "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5",
+        "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=5",
     "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=6",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
     # Raw /assets paths are not content-fingerprinted by Frappe; bump the bounded
@@ -179,6 +180,7 @@ doctype_js = {
         "public/js/door_cutting_order/core/door_cutting_order_tab_permissions_ux.js",
         "public/js/door_cutting_order/core/door_cutting_order_permission_refresh_ux.js",
         "public/js/door_cutting_order/responsive/door_cutting_order_header_ux.js",
+        "public/js/door_cutting_order/responsive/door_cutting_order_unified_desktop_header.js",
         # Idempotent leading icons for DCO page actions (notes / WhatsApp / dispatch / cancel).
         "public/js/door_cutting_order/core/door_cutting_order_page_action_icons.js",
         # Collaboration is independent from the DCO save/revision lifecycle. This
