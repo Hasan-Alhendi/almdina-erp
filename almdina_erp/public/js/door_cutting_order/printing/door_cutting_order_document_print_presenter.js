@@ -80,7 +80,7 @@
     async function resolvePrintIdentity() {
         const api = printIdentityApi();
         if (api && typeof api.get === "function") {
-            return Promise.resolve(api.get());
+            return Promise.resolve(api.get({ force: true }));
         }
         return api && typeof api.fallback === "function" ? api.fallback() : {};
     }
@@ -380,6 +380,14 @@
         return lines.reduce((sum, line) => sum + number(line.amount_usd), 0);
     }
 
+    function factoryTermsHtml(identity) {
+        const api = printIdentityApi();
+        if (!api || typeof api.sanitize !== "function") return "";
+        const html = api.sanitize(identity && identity.print_factory_terms_html);
+        if (!html) return "";
+        return `<section class="factory-print-terms"><h2 class="factory-print-terms-title">${esc(__("Factory Print Terms and Instructions"))}</h2><div class="factory-print-terms-body">${html}</div></section>`;
+    }
+
     function quoteDetailsHtml(payload) {
         return `<section class="quote-details">
             <div class="title quote-title">${esc(__("Quotation details"))}</div>
@@ -417,6 +425,7 @@
                 ? measurementDocumentBodyWithPayload(frm, quotePayload, customerPhone)
                 : measurementDocumentBody(frm, customerPhone)}
             ${invoice ? quoteDetailsHtml(quotePayload || {}) : ""}
+            ${factoryTermsHtml(identity)}
             <div class="footer"><span>${esc(__("Order number:"))} ${esc(frm.doc.name || __("Draft"))}</span><span>${esc(__("Printed on:"))} ${esc(generated)}</span></div>
         </body></html>`;
     }

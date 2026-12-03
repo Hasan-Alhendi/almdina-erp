@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from html import escape
-import json
 from typing import Any
 
 from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
     printable_corner_edge_paths_cm,
     printable_corner_outline_cm,
     printable_remaining_dimension_anchors_cm,
+)
+from almdina_erp.almdina_erp.domain.printing.factory_print_terms import (
+    sanitize_factory_print_terms,
 )
 
 
@@ -124,6 +127,15 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .dco-piece-type-metrics{display:grid;gap:.2mm;margin:.7mm 0 0;padding:0;font-size:6.7pt;line-height:1.35;font-weight:650;color:#344054;break-inside:avoid;text-align:start}
 .dco-piece-type-metrics b{font-weight:800;font-variant-numeric:tabular-nums}
 .dco-piece-sketch em{display:block;margin-top:3px;color:#92400e;font-size:6px;font-style:normal;text-align:center}
+.factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
+.factory-print-terms-title{margin:0 0 1.2mm;font-size:9pt;font-weight:900;line-height:1.3;color:#172033;break-after:avoid;page-break-after:avoid}
+.factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
+.factory-print-terms-title + .factory-print-terms-body > :first-child{break-before:avoid;page-break-before:avoid}
+.factory-print-terms-body p{margin:0 0 1mm}
+.factory-print-terms-body p:last-child{margin-bottom:0}
+.factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}
+.factory-print-terms-body li{margin:0 0 .4mm}
+.factory-print-terms-body strong,.factory-print-terms-body b{font-weight:800}
 @media print{a{color:inherit;text-decoration:none}}
 """
 
@@ -234,6 +246,21 @@ def _contact_lines(value: object) -> list[str]:
 def _identity_value(identity: Mapping[str, Any], fieldname: str) -> str:
     stored = str(identity.get(fieldname) or "").strip()
     return stored or PRINT_IDENTITY_DEFAULTS[fieldname]
+
+
+def _factory_terms_html(identity: Mapping[str, Any] | None, translator: Any = None) -> str:
+    cleaned = sanitize_factory_print_terms(
+        (identity or {}).get("print_factory_terms_html")
+    )
+    if not cleaned:
+        return ""
+    title = _esc(_label("Factory Print Terms and Instructions", translator))
+    return (
+        '<section class="factory-print-terms">'
+        f'<h2 class="factory-print-terms-title">{title}</h2>'
+        f'<div class="factory-print-terms-body">{cleaned}</div>'
+        "</section>"
+    )
 
 
 def _header_html(identity: Mapping[str, Any], *, reference: str, date: str, translator: Any = None) -> str:
@@ -888,6 +915,7 @@ def _print_body_html(
             {_table_html(pieces if isinstance(pieces, Sequence) else [], translator, direction=direction)}
             {notes_html}
             {extra_html}
+            {_factory_terms_html(identity, translator)}
             <div class="footer"><span>{_esc(_label("Order number:", translator))} {_esc(reference)}</span><span>{_esc(_label("Printed on:", translator))} {_esc(printed_on)}</span></div>
         </body></html>"""
 

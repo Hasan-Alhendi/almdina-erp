@@ -141,6 +141,15 @@
             .total{display:flex;justify-content:space-between;align-items:center;width:42%;margin:2.4mm 0 0 auto;padding:2mm 2.5mm;border:1.4pt solid #172033;border-radius:1.8mm;font-size:11pt;font-weight:900}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
             .footer{display:flex;justify-content:space-between;margin-top:2.2mm;padding-top:1.1mm;border-top:.65pt solid #c4cad0;color:#6c7781;font-size:6.5pt}
+            .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
+            .factory-print-terms-title{margin:0 0 1.2mm;font-size:9pt;font-weight:900;line-height:1.3;color:#172033;break-after:avoid;page-break-after:avoid}
+            .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
+            .factory-print-terms-title + .factory-print-terms-body > :first-child{break-before:avoid;page-break-before:avoid}
+            .factory-print-terms-body p{margin:0 0 1mm}
+            .factory-print-terms-body p:last-child{margin-bottom:0}
+            .factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}
+            .factory-print-terms-body li{margin:0 0 .4mm}
+            .factory-print-terms-body strong,.factory-print-terms-body b{font-weight:800}
             ${shapeCss}
             .dco-piece-notes{gap:1.1mm}
             .dco-piece-notes-text{font-size:${measurements ? "7.6pt" : "7.9pt"};font-weight:650;line-height:1.4}

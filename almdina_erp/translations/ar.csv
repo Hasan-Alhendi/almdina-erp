@@ -2640,6 +2640,8 @@ Preparing the restore request...,جاري تجهيز طلب الاستعادة..
 Preview,معاينة
 Preview updates immediately without auto-save.,تُحدَّث المعاينة فورًا دون حفظ تلقائي.
 Print sheet identity,هوية أوراق الطباعة
+Factory Print Terms and Instructions,تعليمات وشروط المعمل
+These instructions appear below the measurements table and the customer invoice when printed.,تظهر هذه التعليمات أسفل جداول القياسات وفاتورة العميل عند الطباعة.
 Processing fee added per original door leaf when full door leaf double is selected.,أجرة معالجة تُضاف لكل درفة أصلية عند اختيار دبل كامل الدرفة.
 Production controls,ضوابط الإنتاج
 Production flow story,قصة سير الإنتاج

@@ -35,6 +35,10 @@ from almdina_erp.almdina_erp.domain.cnc.tool_preset import (
     tool_delete_blockers,
     tool_delete_reason,
 )
+from almdina_erp.almdina_erp.domain.printing.factory_print_terms import (
+    PRINT_TERMS_MAX_LENGTH,
+    sanitize_factory_print_terms,
+)
 from almdina_erp.almdina_erp.domain.cutting.catalog import (
     DEFAULT_OPTIMIZATION_MODE_ID,
     MACHINE_TYPES as CANONICAL_MACHINE_TYPES,
@@ -83,11 +87,13 @@ from almdina_erp.almdina_erp.infrastructure.frappe.optimization_mode_validation 
 
 
 MACHINE_OPTIONS = tuple(machine.id for machine in CANONICAL_MACHINE_TYPES)
+PRINT_FACTORY_TERMS_FIELD = "print_factory_terms_html"
 PRINT_IDENTITY_DEFAULTS = {
     "print_factory_name": "مجمع المدينة المنورة التجاري",
     "print_factory_description": "الواح هايغلوس - فورميكا - cnc - ليزر - قشر",
     "print_factory_address": "دمشق - ببيلا - طريق السيدة زينب",
     "print_factory_contacts": "",
+    PRINT_FACTORY_TERMS_FIELD: "",
 }
 _PRINT_IDENTITY_FIELDS = tuple(PRINT_IDENTITY_DEFAULTS)
 WHATSAPP_MESSAGE_DEFAULTS = {
@@ -487,7 +493,7 @@ def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
         "print_factory_contacts": 1000,
     }
     for fieldname in _PRINT_IDENTITY_FIELDS:
-        if fieldname not in payload:
+        if fieldname == PRINT_FACTORY_TERMS_FIELD or fieldname not in payload:
             continue
         settings.set(
             fieldname,
@@ -497,6 +503,11 @@ def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
                 print_limits[fieldname],
                 required=fieldname != "print_factory_contacts",
             ),
+        )
+    if PRINT_FACTORY_TERMS_FIELD in payload:
+        settings.set(
+            PRINT_FACTORY_TERMS_FIELD,
+            _normalized_print_terms(payload[PRINT_FACTORY_TERMS_FIELD]),
         )
 
     whatsapp_labels = {
@@ -703,10 +714,26 @@ def _validate_backup_settings(settings: Any) -> None:
         frappe.throw(_("The selected SSH credential is required before enabling External Backup."), frappe.ValidationError)
 
 
+def _normalized_print_terms(value: Any) -> str:
+    cleaned = sanitize_factory_print_terms(value)
+    if len(cleaned) > PRINT_TERMS_MAX_LENGTH:
+        frappe.throw(
+            _("{0} is too long (maximum {1} characters).").format(
+                _("Factory Print Terms and Instructions"),
+                PRINT_TERMS_MAX_LENGTH,
+            ),
+            frappe.ValidationError,
+        )
+    return cleaned
+
+
 def _print_identity_values(settings: Any) -> dict[str, str]:
     values: dict[str, str] = {}
     for fieldname in _PRINT_IDENTITY_FIELDS:
         stored = str(settings.get(fieldname) or "").strip()
+        if fieldname == PRINT_FACTORY_TERMS_FIELD:
+            values[fieldname] = sanitize_factory_print_terms(stored or _single_text(fieldname))
+            continue
         values[fieldname] = stored or PRINT_IDENTITY_DEFAULTS[fieldname]
     return values
 
@@ -738,6 +765,16 @@ def _write_single_text(fieldname: str, value: str) -> None:
         "insert into `tabSingles` (doctype, field, value) values (%s, %s, %s)",
         ("Almdina ERP Settings", fieldname, value),
     )
+
+
+def _persist_print_terms_single(value: str) -> None:
+    """Keep terms in tabSingles when a Single save runs before DocType meta refreshes."""
+
+    _write_single_text(PRINT_FACTORY_TERMS_FIELD, value)
+    frappe.clear_document_cache("Almdina ERP Settings", "Almdina ERP Settings")
+    cache = getattr(frappe.db, "value_cache", None)
+    if isinstance(cache, dict):
+        cache.pop("Almdina ERP Settings", None)
 
 
 def _persist_whatsapp_message_singles(settings: Any, payload: dict[str, Any]) -> None:
@@ -989,12 +1026,21 @@ def update_production_settings(values: str | dict[str, Any]) -> dict[str, Any]:
     )
     settings = frappe.get_single("Almdina ERP Settings")
     before = document_snapshot(settings)
+    preserved_terms = str(settings.get(PRINT_FACTORY_TERMS_FIELD) or "").strip() or _single_text(
+        PRINT_FACTORY_TERMS_FIELD
+    )
     _apply_values(settings, payload)
     # Section-scoped updates must not fail because unrelated Single-DocType
     # mandatory fields (print identity) are empty. Payload fields are already
     # validated in _apply_values; this service is the only allowed writer.
     settings.flags.ignore_mandatory = True
+    submitted_terms = (
+        str(settings.get(PRINT_FACTORY_TERMS_FIELD) or "")
+        if PRINT_FACTORY_TERMS_FIELD in payload
+        else None
+    )
     settings.save(ignore_permissions=True)
+    _persist_print_terms_single(preserved_terms if submitted_terms is None else submitted_terms)
     _persist_whatsapp_message_singles(settings, payload)
     after = document_snapshot(settings)
     record_master_data_audit(

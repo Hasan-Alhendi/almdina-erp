@@ -155,6 +155,7 @@
                     { fieldname: "print_factory_description", fieldtype: "Small Text", label: t("Factory brief overview"), default: values.print_factory_description, reqd: 1 },
                     { fieldname: "print_factory_address", fieldtype: "Small Text", label: t("Address"), default: values.print_factory_address, reqd: 1 },
                     { fieldname: "print_factory_contacts", fieldtype: "Small Text", label: t("Contact numbers"), description: t("One separate line for each number: landline / mobile / WhatsApp."), default: values.print_factory_contacts || "" },
+                    { fieldname: "print_factory_terms_html", fieldtype: "Text Editor", label: t("Factory Print Terms and Instructions"), description: t("These instructions appear below the measurements table and the customer invoice when printed."), default: values.print_factory_terms_html || "" },
                 ];
             }
             if (section === "whatsapp_messages") {
