@@ -1225,9 +1225,14 @@ Skyline - Bottom Left,ترتيب خط الأفق - من أسفل اليسار
 Skyline - Best Fit,ترتيب خط الأفق - أفضل موضع
 Order measurements table,جدول قياسات الطلب
 Measurements table,جدول القياسات
+Measurement details,تفاصيل القياسات
+Cost details,تفاصيل التكلفة
+Board specifications,مواصفات اللوح
+Manufacturing information,معلومات التصنيع
 Order measurements,قياسات الطلب
 Customer invoice for order,فاتورة الزبون الطلب
 Customer invoice,فاتورة الزبون
+Customer invoice document,فاتورة العميل
 Measurements,قياسات
 Phone,الهاتف
 Edge color,لون القشاط

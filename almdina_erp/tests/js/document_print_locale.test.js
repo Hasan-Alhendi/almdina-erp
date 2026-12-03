@@ -34,6 +34,11 @@ const french = {
     "Customer": "Client",
     "Phone": "Téléphone",
     "Board": "Panneau",
+    "Board specifications": "Spécifications du panneau",
+    "Manufacturing information": "Informations de fabrication",
+    "Measurement details": "Détails des mesures",
+    "Cost details": "Détails du coût",
+    "Customer invoice document": "Facture client",
     "Edge color": "Couleur de chant",
     "Cutting machine": "Machine de coupe",
     "Door count": "Nombre de portes",
@@ -77,7 +82,10 @@ const arabic = {
     "Side": "ضلع",
     "Custom": "مخصص",
     "Measurements table": "جدول القياسات",
+    "Measurement details": "تفاصيل القياسات",
     "Order measurements table": "جدول قياسات الطلب",
+    "Board specifications": "مواصفات اللوح",
+    "Manufacturing information": "معلومات التصنيع",
     "Length": "الطول",
     "Width": "العرض",
     "cm": "سم",
@@ -225,17 +233,23 @@ assert.match(frenchHtml, /dir="ltr"/);
 assert.match(frenchHtml, /direction:ltr/);
 assert.match(frenchHtml, /Client/);
 assert.match(frenchHtml, /Téléphone/);
-assert.match(frenchHtml, /Panneau/);
+assert.match(frenchHtml, /Spécifications du panneau/);
+assert.match(frenchHtml, /Informations de fabrication/);
+assert.match(frenchHtml, /Facture client/);
 assert.match(frenchHtml, /Couleur de chant/);
+assert.match(frenchHtml, /\.dco-unified-print-reference\{[^}]*color:#2563eb/);
+assert.match(frenchHtml, /shared-info-customer/);
+assert.match(frenchHtml, /shared-info-board/);
+assert.match(frenchHtml, /shared-info-production/);
 assert.match(frenchHtml, /Porte spéciale/);
 assert.match(frenchHtml, /<em>Sur mesure<\/em>/);
 assert.match(frenchHtml, /Dessin 1/);
 assert.match(frenchHtml, /Options: Doublure, Rainure/);
 assert.match(frenchHtml, /Côté, Côté/);
-assert.match(frenchHtml, /Tableau des mesures/);
+assert.match(frenchHtml, /Détails des mesures/);
 assert.match(frenchHtml, /Notes de commande :/);
 assert.match(frenchHtml, /Personnalisation exceptionnelle/);
-assert.match(frenchHtml, /Détails du devis/);
+assert.match(frenchHtml, /Détails du coût/);
 assert.match(frenchHtml, /أحمد/);
 assert.match(frenchHtml, /لوح أبيض/);
 assert.match(frenchHtml, /أسود/);
@@ -245,15 +259,12 @@ assert.match(frenchHtml, /ألواح MDF/);
 assert.match(frenchHtml, /ملاحظة السعر/);
 assert.match(frenchHtml, /PVC 1mm/);
 assert.match(frenchHtml, /CNC/);
-assert.match(frenchHtml, /Longueur:/);
-assert.match(frenchHtml, /Largeur:/);
 assert.match(frenchHtml, /class="shared-info-metric" dir="ltr">244</);
 assert.match(frenchHtml, /class="shared-info-metric" dir="ltr">122\.5</);
 assert.doesNotMatch(frenchHtml, /244\.000|122\.500/);
 assert.match(frenchHtml, /Type par défaut:/);
 assert.match(frenchHtml, /PVC glossy 1mm/);
 assert.match(frenchHtml, /\$ 29\.00/);
-assert.match(frenchHtml, /Détails du devis/);
 assert.doesNotMatch(frenchHtml, /،/);
 assert.doesNotMatch(frenchHtml, /خاصة|إضافات|على الداير|لا يوجد تخصيص|جدول القياسات|الزبون|الهاتف|لون القشاط|عدد الدرف|ملاحظات الطلب|غير محدد|ضلع|مسودة|تفاصيل عرض السعر|من القشاط الافتراضي|يتضمن أطرافًا مخصصة|تخصيص استثنائي/);
 
@@ -274,7 +285,9 @@ assert.match(arabicHtml, /direction:rtl/);
 assert.match(arabicHtml, /<b>الزبون<\/b>/);
 assert.match(arabicHtml, /<em>مخصص<\/em>/);
 assert.match(arabicHtml, /إضافات: لاينر، فرزة ظهر/);
-assert.match(arabicHtml, /جدول القياسات/);
+assert.match(arabicHtml, /تفاصيل القياسات/);
+assert.match(arabicHtml, /مواصفات اللوح/);
+assert.match(arabicHtml, /معلومات التصنيع/);
 assert.match(arabicHtml, /مقبض/);
 assert.match(arabicHtml, /PVC 1mm/);
 const arabicHead = arabicHtml.split("<thead>")[1].split("</thead>")[0];
@@ -287,8 +300,7 @@ assert.match(arabicHtml, /\.measurements th:nth-child\(7\),\.measurements td:nth
 const frenchHead = frenchHtml.split("<thead>")[1].split("</thead>")[0];
 assert.ok(frenchHead.indexOf("Notes") < frenchHead.indexOf("Chant personnalisé"));
 assert.doesNotMatch(arabicHtml, /<em>Custom<\/em>/);
-assert.match(arabicHtml, /<span class="shared-info-detail-label">الطول:<\/span>/);
-assert.match(arabicHtml, /<span class="shared-info-detail-label">العرض:<\/span>/);
+assert.match(arabicHtml, /<span class="shared-info-detail-sep">×<\/span>/);
 assert.match(arabicHtml, /<span class="shared-info-detail-unit">سم<\/span>/);
 assert.match(arabicHtml, /<span class="shared-info-detail-label">النوع الافتراضي:<\/span>/);
 assert.match(arabicHtml, /class="shared-info-metric" dir="ltr">244</);

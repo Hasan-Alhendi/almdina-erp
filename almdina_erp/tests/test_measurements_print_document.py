@@ -50,6 +50,9 @@ _ARABIC_LABELS = {
     "Back groove": "فرزة ظهر",
     "Order measurements table": "جدول قياسات الطلب",
     "Measurements table": "جدول القياسات",
+    "Measurement details": "تفاصيل القياسات",
+    "Board specifications": "مواصفات اللوح",
+    "Manufacturing information": "معلومات التصنيع",
     "Exceptional customization": "تخصيص استثنائي",
     "Length": "الطول",
     "Width": "العرض",
@@ -190,7 +193,15 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         )
 
         self.assertIn("Order measurements table", html)
-        self.assertIn("Measurements table", html)
+        self.assertIn("Measurement details", html)
+        self.assertIn("shared-info-customer", html)
+        self.assertIn("shared-info-board", html)
+        self.assertIn("shared-info-production", html)
+        self.assertIn(".dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#2563eb;", html)
+        self.assertIn(".dco-unified-print-factory-name{font-size:12.8pt;font-weight:950;line-height:1.05;color:#172033}", html)
+        self.assertIn(".dco-unified-print-document h1{margin:0;font-size:10.8pt;font-weight:900;line-height:1.08;letter-spacing:-.05pt;color:#394550}", html)
+        self.assertIn(".dco-unified-print-brand{min-width:0;text-align:right;", html)
+        self.assertIn(".dco-unified-print-document{min-width:0;text-align:left}", html)
         self.assertIn('lang="en"', html)
         self.assertIn('dir="ltr"', html)
         self.assertIn("direction:ltr", html)
@@ -216,7 +227,7 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("زبون &lt;تجريبي&gt;", html)
         self.assertNotIn("زبون <تجريبي>", html)
         self.assertNotIn("quote-details", html)
-        self.assertNotIn("Customer invoice", html)
+        self.assertNotIn("Customer invoice document", html)
         self.assertNotIn("سعر الوحدة", html)
         self.assertNotIn("default_edge_type", html)
         self.assertNotIn("نوع القشاط", html)
@@ -225,6 +236,32 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn('class="shared-info-detail-value">PVC 0.8</span>', html)
         self.assertNotIn("244.000", html)
         self.assertNotIn("122.500", html)
+
+    def test_long_measurements_document_keeps_a_single_flowing_header(self) -> None:
+        order = _sample_order()
+        order["pieces"] = [
+            {
+                "piece_type": "Regular",
+                "width_cm": 40,
+                "length_cm": 80,
+                "qty": 1,
+            }
+            for _ in range(40)
+        ]
+        html = measurements_print_html(
+            order,
+            language="en",
+            translator=_identity_translator,
+        )
+        self.assertEqual(html.count('class="dco-unified-print-header"'), 1)
+        self.assertEqual(html.count('<table class="table measurements">'), 1)
+        self.assertEqual(html.count("<tr"), 41)
+        self.assertNotIn("page-break-before:always", html)
+        self.assertIn("display:table-header-group", html)
+        self.assertEqual(html.count('class="footer"'), 1)
+        self.assertNotIn("Order number:", html)
+        self.assertNotIn("Printed on:", html)
+        self.assertIn("@page{size:A4 portrait;margin:6mm}", html)
 
     def test_selected_edge_without_override_is_not_custom(self) -> None:
         html = measurements_print_html(
@@ -597,7 +634,8 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("FrappeInvoicePdfAdapter", adapter)
         self.assertNotIn("get_print", adapter)
         self.assertNotIn("Door Cutting Measurements", adapter)
-        self.assertIn('title: __("Order measurements table")', presenter)
+        self.assertIn('__("Order measurements table")', presenter)
+        self.assertIn('__("Customer invoice document")', presenter)
         self.assertIn('__("Cutting machine")', presenter)
         self.assertIn("shared-info-phone", presenter)
         self.assertIn("translator=frappe._", adapter)
@@ -624,9 +662,11 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("مقبض", arabic)
         self.assertNotIn("<em>Custom</em>", arabic)
         self.assertIn('class="ltr"', arabic)
-        self.assertIn("الطول:", arabic)
-        self.assertIn("العرض:", arabic)
+        self.assertIn("تفاصيل القياسات", arabic)
+        self.assertIn("مواصفات اللوح", arabic)
+        self.assertIn("معلومات التصنيع", arabic)
         self.assertIn(">سم</span>", arabic)
+        self.assertIn(">×</span>", arabic)
         self.assertIn("النوع الافتراضي:", arabic)
         self.assertIn('dir="ltr">244</span>', arabic)
         self.assertIn('dir="ltr">122.5</span>', arabic)
@@ -762,10 +802,11 @@ class CustomerInvoicePrintDocumentTests(unittest.TestCase):
             translator=_identity_translator,
         )
         self.assertIn("Customer invoice for order", html)
-        self.assertIn("Order measurements table", html)
-        self.assertIn("Measurements table", html)
+        self.assertIn("Customer invoice document", html)
+        self.assertNotIn("Order measurements table", html)
+        self.assertIn("Measurement details", html)
         self.assertIn("quote-details", html)
-        self.assertIn("Quotation details", html)
+        self.assertIn("Cost details", html)
         self.assertIn("ألواح MDF — لوح أبيض", html)
         self.assertIn("ملاحظة السعر", html)
         self.assertIn("Exceptional customization", html)
