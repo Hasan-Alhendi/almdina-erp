@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Almdina ERP — main workspace home (reference layout v1).
  * Presentation only; scoped to body.almdina-workspace-home.
@@ -289,3 +290,4 @@ body.almdina-workspace-home .codex-editor__redactor {
         padding: 10px 12px;
     }
 }
+/* rtl:end:ignore */

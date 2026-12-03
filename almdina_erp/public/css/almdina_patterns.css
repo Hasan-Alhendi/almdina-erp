@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Almdina ERP — shared presentation patterns.
  * Scope: composition chrome only (page intro, toolbar, summary, section header).
@@ -250,3 +251,4 @@
         grid-template-columns: 1fr;
     }
 }
+/* rtl:end:ignore */

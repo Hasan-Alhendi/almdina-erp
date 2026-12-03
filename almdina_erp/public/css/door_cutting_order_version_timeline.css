@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Door Cutting Order — scoped Version activity cards (Phase 2.1 / 2.2).
  * Does not restyle Frappe timeline chrome outside adapter-owned nodes.
@@ -378,3 +379,4 @@ body:not(.full-width) .new-timeline .timeline-item .timeline-content:has(> .dco-
     border-top-color: var(--border-color, #3a4450);
     color: var(--text-muted, #98a2b3);
 }
+/* rtl:end:ignore */

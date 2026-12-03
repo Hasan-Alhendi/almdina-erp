@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /* Almadina collaborative notes: reusable drawer + DCO list/mobile projection. */
 
 body.almdina-notes-open {
@@ -681,3 +682,4 @@ body.almdina-notes-open {
         transition-duration: .001ms !important;
     }
 }
+/* rtl:end:ignore */

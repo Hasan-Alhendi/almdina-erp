@@ -4779,3 +4779,5 @@ not set,غير محدد
 "The {0} path does not match the current {1} mm tool. The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm.","مسار {0} لا يطابق الريشة الحالية بقطر {1} مم. مركز الريشة لهذا القطر يمتد {2} مم خارج طرف القطعة، والمسار المرسوم يمتد {3} مم."
 "Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter.","أعد تصدير DXF بقطر الريشة الحالي، أو اضبط قطر الريشة الذي أُنتج به هذا الرسم. الملف لا يسجّل ذلك القطر."
 "Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
+Unable to load the order form,تعذر تحميل نموذج الطلب
+The order form resources could not be loaded. Check the connection and open the order again to retry.,تعذر تحميل موارد نموذج الطلب. تحقق من الاتصال وافتح الطلب مرة أخرى لإعادة المحاولة.

@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /* DCO-only presentation correction; Frappe owns sidebar visibility and content. */
 @media (min-width: 991px) {
     .almadina-dco-form-sidebar-host.almadina-dco-form-sidebar-native-collapsed .layout-main-section-wrapper {
@@ -21,3 +22,4 @@
 .almadina-dco-form-sidebar-host .almadina-dco-form-sidebar-toggle {
     flex: 0 0 auto;
 }
+/* rtl:end:ignore */

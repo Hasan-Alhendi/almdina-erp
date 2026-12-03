@@ -3,7 +3,6 @@
 
     if (window.AlmdinaPlanSettingsDialogUX) return;
 
-    const STYLE_ID = "dco-plan-settings-dialog-css-v1";
     const SUCCESS_MESSAGE = "A new preview was created. Review it, then press “Save” to apply this change to the plan.";
     const state = {
         frm: null,
@@ -68,148 +67,6 @@
         if (tab === "Approved") return translate("Approved plan");
         if (tab === "BoardEditor") return translate("Edited plan");
         return translate("System plan");
-    }
-
-    function installStyles() {
-        if (typeof document === "undefined" || document.getElementById(STYLE_ID)) return;
-        const style = document.createElement("style");
-        style.id = STYLE_ID;
-        style.textContent = `
-            .dco-plan-settings-phone [data-fieldname="cutting_plan_html"] .dco-plan-workspace-settings-slot,
-            .dco-plan-settings-phone [data-fieldname="cutting_plan_html"] .dco-plan-workspace-boards-slot {
-                display:none !important;
-                margin:0 !important;
-                padding:0 !important;
-                gap:0 !important;
-                min-height:0 !important;
-                height:0 !important;
-            }
-            .dco-plan-settings-phone [data-fieldname="cutting_plan_html"] .dco-drawing-guide,
-            .dco-plan-settings-phone [data-fieldname="cutting_plan_html"] .dco-drawing-guide.is-open,
-            .dco-plan-settings-phone [data-fieldname="cutting_plan_html"] .dco-drawing-guide .dco-drawing-guide__toggle,
-            .dco-plan-settings-phone [data-fieldname="cutting_plan_html"] .dco-drawing-guide .dco-drawing-guide__card {
-                display:none !important;
-                margin:0 !important;
-                padding:0 !important;
-                gap:0 !important;
-                min-height:0 !important;
-                height:0 !important;
-                border:0 !important;
-            }
-            .dco-plan-settings-dialog-btn.dco-plan-tool-btn {
-                width:40px;
-                min-width:40px;
-                height:40px;
-                min-height:40px;
-                flex:0 0 40px;
-            }
-            .dco-plan-settings-dialog {
-                --dco-plan-settings-dialog-height: calc(100dvh - 16px - env(safe-area-inset-bottom, 0px));
-            }
-            .dco-plan-settings-dialog .modal-dialog,
-            .dco-plan-settings-dialog.dco-plan-settings-dialog--local {
-                width:calc(100vw - 16px);
-                max-width:calc(100vw - 16px);
-                max-height:var(--dco-plan-settings-dialog-height);
-                margin:8px auto;
-            }
-            .dco-plan-settings-dialog--local {
-                position:fixed;
-                inset:0;
-                z-index:1050;
-                display:flex;
-                align-items:flex-end;
-                justify-content:center;
-                padding:8px;
-                padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px));
-                background:rgba(16, 24, 40, .45);
-                box-sizing:border-box;
-            }
-            .dco-plan-settings-dialog--local[hidden] { display:none !important; }
-            .dco-plan-settings-dialog__layout {
-                display:flex;
-                flex-direction:column;
-                max-height:var(--dco-plan-settings-dialog-height);
-                min-height:0;
-                background:var(--alm-card, #fff);
-                color:var(--alm-text-strong, #101828);
-            }
-            .dco-plan-settings-dialog__source {
-                margin:0 0 8px;
-                color:var(--alm-text-muted, #667085);
-                font-size:13px;
-                font-weight:700;
-            }
-            .dco-plan-settings-dialog__status:empty { display:none; }
-            .dco-plan-settings-dialog__status {
-                margin:0 0 8px;
-                padding:8px 10px;
-                border-radius:8px;
-                background:var(--alm-surface-muted, #f4f6f8);
-                color:var(--alm-text-strong, #101828);
-                font-size:13px;
-                line-height:1.4;
-            }
-            .dco-plan-settings-dialog__fields {
-                min-height:0;
-                overflow:auto;
-                display:flex;
-                flex-direction:column;
-                gap:8px;
-                padding-bottom:8px;
-            }
-            .dco-plan-settings-dialog__row {
-                display:flex;
-                flex-direction:column;
-                gap:4px;
-                min-height:44px;
-                padding:8px 10px;
-                border:1px solid var(--alm-border, #d7dde4);
-                border-radius:10px;
-                background:var(--alm-surface-muted, #f8fafc);
-            }
-            .dco-plan-settings-dialog__label {
-                font-size:13px;
-                font-weight:700;
-                color:var(--alm-text-muted, #667085);
-            }
-            .dco-plan-settings-dialog__value {
-                font-size:16px;
-                font-weight:750;
-                color:var(--alm-text-strong, #101828);
-            }
-            .dco-plan-settings-dialog__note {
-                margin:0;
-                font-size:13px;
-                line-height:1.4;
-            }
-            .dco-plan-settings-dialog__footer {
-                display:flex;
-                flex-direction:row;
-                align-items:stretch;
-                gap:8px;
-                position:sticky;
-                bottom:0;
-                z-index:2;
-                padding-top:8px;
-                background:var(--alm-card, #fff);
-            }
-            .dco-plan-settings-dialog__close,
-            .dco-plan-settings-dialog__footer .dco-recalculate-plan,
-            .dco-plan-settings-dialog__footer .dco-plan-settings-editor__recalc-btn.btn {
-                flex:1 1 0;
-                width:auto !important;
-                min-height:44px !important;
-                height:auto !important;
-                font-size:14px !important;
-            }
-            .dco-plan-settings-dialog .dco-plan-settings-editor__footer,
-            .dco-plan-settings-dialog .dco-plan-settings-editor__lead {
-                display:none !important;
-            }
-            body.dco-plan-settings-dialog-open { overflow:hidden; }
-        `;
-        document.head.appendChild(style);
     }
 
     function settingsButton(tools) {
@@ -384,7 +241,6 @@
 
     function ensureShell() {
         if (state.shell) return state.shell;
-        installStyles();
         const canUseFrappe = Boolean(
             window.frappe
             && frappe.ui
@@ -538,7 +394,6 @@
     function sync(frm) {
         if (!frm || frm.doctype !== "Door Cutting Order") return false;
         state.frm = frm;
-        installStyles();
         const root = formRoot(frm);
         const phone = Boolean(root && isPhone(root));
         if (root && root.classList) root.classList.toggle("dco-plan-settings-phone", phone);

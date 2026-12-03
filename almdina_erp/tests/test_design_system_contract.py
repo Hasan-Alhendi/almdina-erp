@@ -241,6 +241,7 @@ def _presentation_asset_paths() -> list[Path]:
         for path in paths
         if path.name not in LEGACY_PRESENTATION_ALLOWLIST
         and "tests/" not in path.as_posix()
+        and "/dist/" not in path.as_posix()
     )
 
 
@@ -1195,7 +1196,8 @@ class TestDesignSystemContract(unittest.TestCase):
         builder_surfaces = sorted(
             path.resolve()
             for path in PUBLIC.rglob("*.js")
-            if "AlmdinaUi.button" in path.read_text(encoding="utf-8")
+            if "/dist/" not in path.as_posix()
+            and "AlmdinaUi.button" in path.read_text(encoding="utf-8")
         )
         missing = [path for path in builder_surfaces if path not in registered]
         self.assertFalse(

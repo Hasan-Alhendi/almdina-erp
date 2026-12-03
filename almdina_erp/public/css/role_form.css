@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Role (إدارة الأدوار) — compact top-field layout (presentation only).
  * Scoped to body.role-form-layout-active on Form/Role.
@@ -97,3 +98,4 @@ body.role-form-layout-active [id="page-Role"] .role-form-column-break-hidden {
         grid-template-columns: 1fr;
     }
 }
+/* rtl:end:ignore */

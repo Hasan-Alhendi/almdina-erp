@@ -405,3 +405,25 @@ one page file
 - هل فصلنا structural change عن visual/business change؟
 
 إذا لم توجد إجابة واضحة، فالمشكلة Architecture حتى لو بدا الـUI صحيحًا اليوم.
+
+## 14. Door Cutting Order form asset boundary
+
+JavaScript الخاص بنموذج Door Cutting Order لا يعيش كقائمة كبيرة داخل `__js`. يملك
+`frontend_assets.py` ثلاثة pre-form assets فقط: Document Context وForm Presentation
+Owner وlightweight asset bootstrap. يعيد bootstrap Promise من `before_load`، فينتظر
+Frappe اكتمال `door_cutting_order_form.bundle.js` قبل `onload` وrender و`refresh`.
+
+ملف الـbundle entry يجمع مصادر النموذج المعيارية بالترتيب المجمد في
+`door_cutting_order_form_bundle_sources`. لا يجوز إضافة handler من نوع `setup` أو
+`before_load` إلى مصدر داخل الـbundle؛ يجب أن يكون أي owner يحتاج تلك المرحلة ضمن
+pre-form boundary وبعقد صريح. لا يُنقل الـbundle إلى `app_include_js`، ولا تستخدم raw
+asset paths أو timestamps: الاسم المنطقي يحل عبر Frappe إلى content hash.
+
+Plan وCost وOperational Files تبقى lazy خلف Workspace Asset Registry. Form bundle
+يحمل تكاملها الخفيف فقط، ولا يمنح تحميله حق تحميل workspace groups قبل activation.
+
+ملفات Desk العامة التي كانت تُطلب فرديًا تبقى مصادرها مستقلة في
+`app_include_js_sources` و`app_include_css_sources`. النقل إلى المتصفح يتم عبر
+`almdina_global.bundle.js` و`almdina_global.bundle.css` فقط، وبالترتيب نفسه.
+لا يُنقل Form bundle إلى هذا المسار. CSS العام مكتوب للعربية والإنجليزية معًا،
+لذلك entry الخاص به يمنع `rtlcss` من قلبه مرة ثانية.

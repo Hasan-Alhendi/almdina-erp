@@ -1,0 +1,438 @@
+{
+  "javascript": [
+    {
+      "path": "almdina_erp/public/js/almdina_locale.js",
+      "source_bytes": 3200,
+      "experimental_gzip_bytes": 1078,
+      "class": "critical",
+      "purpose": "لغة الصفحة واتجاهها",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/cnc/cnc_field_labels.js",
+      "source_bytes": 33886,
+      "experimental_gzip_bytes": 7091,
+      "class": "feature-kept-global",
+      "purpose": "تسميات CNC قبل فتح نماذجها",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/cnc/cnc_tool_picker.js",
+      "source_bytes": 12372,
+      "experimental_gzip_bytes": 2945,
+      "class": "feature-kept-global",
+      "purpose": "اختيار أداة CNC",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/cnc/cnc_profile_tool_binding.js",
+      "source_bytes": 11324,
+      "experimental_gzip_bytes": 2684,
+      "class": "feature-kept-global",
+      "purpose": "ربط بروفايل CNC بالأداة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/almdina_language_switcher.js",
+      "source_bytes": 7799,
+      "experimental_gzip_bytes": 2115,
+      "class": "critical",
+      "purpose": "تبديل اللغة في القائمة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/permission_context.js",
+      "source_bytes": 9985,
+      "experimental_gzip_bytes": 2580,
+      "class": "critical",
+      "purpose": "سياق الصلاحيات، ويُعاد داخل Form bundle عمدًا",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/frontend_foundation.js",
+      "source_bytes": 17020,
+      "experimental_gzip_bytes": 4781,
+      "class": "critical",
+      "purpose": "خدمات الواجهة المشتركة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/almdina_ui.js",
+      "source_bytes": 21275,
+      "experimental_gzip_bytes": 4973,
+      "class": "critical",
+      "purpose": "مكوّنات التصميم",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/notes/notes_panel.js",
+      "source_bytes": 32742,
+      "experimental_gzip_bytes": 6479,
+      "class": "feature-kept-global",
+      "purpose": "لوحة الملاحظات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/notes/notes_dco_list_integration.js",
+      "source_bytes": 17116,
+      "experimental_gzip_bytes": 4175,
+      "class": "feature-kept-global",
+      "purpose": "ملاحظات قائمة الطلبات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/door_cutting_order/list_view/door_cutting_order_compact_list_ux.js",
+      "source_bytes": 3513,
+      "experimental_gzip_bytes": 1165,
+      "class": "page-kept-global",
+      "purpose": "عرض قائمة الطلبات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/page_revisit_refresh.js",
+      "source_bytes": 4815,
+      "experimental_gzip_bytes": 1517,
+      "class": "critical",
+      "purpose": "تحديث الصفحة عند الرجوع",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/responsive_device.js",
+      "source_bytes": 2776,
+      "experimental_gzip_bytes": 983,
+      "class": "critical",
+      "purpose": "حجم الشاشة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/shop_floor_quick_actions.js",
+      "source_bytes": 21798,
+      "experimental_gzip_bytes": 4607,
+      "class": "shared-kept-global",
+      "purpose": "إجراءات الورشة المشتركة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/shared_shell.js",
+      "source_bytes": 19856,
+      "experimental_gzip_bytes": 4599,
+      "class": "critical",
+      "purpose": "الشريط والتنقل",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/almdina_shortcut_presentation.js",
+      "source_bytes": 11983,
+      "experimental_gzip_bytes": 2943,
+      "class": "critical",
+      "purpose": "عرض الاختصارات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/almdina_workspace_home_ux.js",
+      "source_bytes": 21400,
+      "experimental_gzip_bytes": 4739,
+      "class": "critical",
+      "purpose": "صفحة مساحات العمل",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/almdina_desk_sidebar_ux.js",
+      "source_bytes": 7299,
+      "experimental_gzip_bytes": 1950,
+      "class": "critical",
+      "purpose": "الشريط الجانبي",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/input_stability.js",
+      "source_bytes": 8051,
+      "experimental_gzip_bytes": 1832,
+      "class": "critical",
+      "purpose": "حماية الإدخال، ويُعاد داخل Form bundle عمدًا",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",
+      "source_bytes": 14940,
+      "experimental_gzip_bytes": 3653,
+      "class": "shared-kept-global",
+      "purpose": "هندسة الأشكال، عقد عام",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js",
+      "source_bytes": 4655,
+      "experimental_gzip_bytes": 1144,
+      "class": "shared-kept-global",
+      "purpose": "عقد مخرجات الشكل، عقد عام",
+      "kept_global": true,
+      "deferred": false
+    }
+  ],
+  "css": [
+    {
+      "path": "almdina_erp/public/css/almdina_design_tokens.css",
+      "source_bytes": 8605,
+      "experimental_gzip_bytes": 2472,
+      "class": "critical",
+      "purpose": "متغيرات التصميم",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_components.css",
+      "source_bytes": 11752,
+      "experimental_gzip_bytes": 2101,
+      "class": "critical",
+      "purpose": "مكوّنات التصميم",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_patterns.css",
+      "source_bytes": 7291,
+      "experimental_gzip_bytes": 1447,
+      "class": "critical",
+      "purpose": "أنماط الصفحات المشتركة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_page_templates.css",
+      "source_bytes": 2105,
+      "experimental_gzip_bytes": 803,
+      "class": "critical",
+      "purpose": "قوالب الصفحات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_desk_theme.css",
+      "source_bytes": 4897,
+      "experimental_gzip_bytes": 1241,
+      "class": "critical",
+      "purpose": "سمة Desk والوضع الفاتح/الداكن",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_desk_sidebar.css",
+      "source_bytes": 6117,
+      "experimental_gzip_bytes": 1047,
+      "class": "critical",
+      "purpose": "الشريط الجانبي",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_workspace_home.css",
+      "source_bytes": 8473,
+      "experimental_gzip_bytes": 1741,
+      "class": "critical",
+      "purpose": "مساحات العمل",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/almdina_list_table.css",
+      "source_bytes": 1579,
+      "experimental_gzip_bytes": 541,
+      "class": "shared-kept-global",
+      "purpose": "جداول القوائم",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/edge_banding_type_form.css",
+      "source_bytes": 7575,
+      "experimental_gzip_bytes": 1565,
+      "class": "page-kept-global",
+      "purpose": "نموذج نوع القشاط",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/role_form.css",
+      "source_bytes": 3069,
+      "experimental_gzip_bytes": 662,
+      "class": "page-kept-global",
+      "purpose": "نموذج الدور",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_measurement_structure.css",
+      "source_bytes": 2660,
+      "experimental_gzip_bytes": 951,
+      "class": "page-kept-global",
+      "purpose": "قياسات الطلب",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_responsive.css",
+      "source_bytes": 52073,
+      "experimental_gzip_bytes": 6899,
+      "class": "page-kept-global",
+      "purpose": "تجاوب نموذج الطلب",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_recovery.css",
+      "source_bytes": 698,
+      "experimental_gzip_bytes": 312,
+      "class": "page-kept-global",
+      "purpose": "استرداد الطلب",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_form_tab_layout.css",
+      "source_bytes": 13782,
+      "experimental_gzip_bytes": 2741,
+      "class": "page-kept-global",
+      "purpose": "تبويبات النموذج",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_plan_workspace_layout.css",
+      "source_bytes": 19735,
+      "experimental_gzip_bytes": 3097,
+      "class": "feature-kept-global",
+      "purpose": "تخطيط خطة القص",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_plan_workspace_shell.css",
+      "source_bytes": 21817,
+      "experimental_gzip_bytes": 2678,
+      "class": "feature-kept-global",
+      "purpose": "غلاف خطة القص",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_form_presentation.css",
+      "source_bytes": 30667,
+      "experimental_gzip_bytes": 3955,
+      "class": "page-kept-global",
+      "purpose": "عرض النموذج",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_version_timeline.css",
+      "source_bytes": 8180,
+      "experimental_gzip_bytes": 1819,
+      "class": "page-kept-global",
+      "purpose": "خط النسخ",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_form_sidebar.css",
+      "source_bytes": 678,
+      "experimental_gzip_bytes": 257,
+      "class": "page-kept-global",
+      "purpose": "جانب النموذج",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_list.css",
+      "source_bytes": 12836,
+      "experimental_gzip_bytes": 2604,
+      "class": "page-kept-global",
+      "purpose": "قائمة الطلبات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_list_rtl_subject.css",
+      "source_bytes": 1001,
+      "experimental_gzip_bytes": 484,
+      "class": "page-kept-global",
+      "purpose": "اتجاه معرف القائمة",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_extra_addons.css",
+      "source_bytes": 21441,
+      "experimental_gzip_bytes": 3162,
+      "class": "page-kept-global",
+      "purpose": "إضافات الطلب",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_glass_shape.css",
+      "source_bytes": 5205,
+      "experimental_gzip_bytes": 1278,
+      "class": "page-kept-global",
+      "purpose": "شكل الزجاج",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_final_price_approval.css",
+      "source_bytes": 5591,
+      "experimental_gzip_bytes": 1410,
+      "class": "page-kept-global",
+      "purpose": "اعتماد السعر",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/door_cutting_order_operational_files.css",
+      "source_bytes": 44003,
+      "experimental_gzip_bytes": 6788,
+      "class": "feature-kept-global",
+      "purpose": "الملفات التشغيلية",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/notes.css",
+      "source_bytes": 16390,
+      "experimental_gzip_bytes": 2971,
+      "class": "feature-kept-global",
+      "purpose": "الملاحظات",
+      "kept_global": true,
+      "deferred": false
+    },
+    {
+      "path": "almdina_erp/public/css/notes_interactions.css",
+      "source_bytes": 3303,
+      "experimental_gzip_bytes": 936,
+      "class": "feature-kept-global",
+      "purpose": "تفاعل الملاحظات",
+      "kept_global": true,
+      "deferred": false
+    }
+  ]
+}

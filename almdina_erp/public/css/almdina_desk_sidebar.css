@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Almdina shared-shell desk sidebar polish (presentation only).
  * Scoped to body.almdina-shared-shell; Frappe owns sidebar data and expand state.
@@ -132,3 +133,4 @@ body.almdina-shared-shell .dock .dock-utilities .dock-item[aria-expanded="true"]
     background-color: var(--sidebar-active-color);
     color: var(--dock-ink-active);
 }
+/* rtl:end:ignore */

@@ -24,11 +24,13 @@ def test_hooks_delegate_frontend_assets_to_one_manifest():
 
 def test_global_asset_order_is_frozen_during_manifest_extraction():
     manifest = runpy.run_path(str(MANIFEST))
-    css = manifest["app_include_css"]
-    js = manifest["app_include_js"]
+    css = manifest["app_include_css_sources"]
+    js = manifest["app_include_js_sources"]
+    assert manifest["app_include_css"] == ["almdina_global.bundle.css"]
+    assert manifest["app_include_js"] == ["almdina_global.bundle.js"]
     responsive = "/assets/almdina_erp/css/door_cutting_order_responsive.css"
     presentation = "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"
-    version_timeline = "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=3"
+    version_timeline = "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7"
     sidebar = "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css"
     assert css.count(presentation) == 1
     assert css.count(version_timeline) == 1
@@ -43,7 +45,7 @@ def test_addons_modal_stylesheet_url_tracks_css_content() -> None:
     raw = css_file.read_bytes()
     git_blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
     url = "/assets/almdina_erp/css/door_cutting_order_extra_addons.css"
-    css = runpy.run_path(str(MANIFEST))["app_include_css"]
+    css = runpy.run_path(str(MANIFEST))["app_include_css_sources"]
     matches = [asset for asset in css if asset.split("?")[0] == url]
     assert matches == [f"{url}?v={git_blob[:12]}"], (
         "Add-ons CSS must use its content fingerprint to avoid stale browser styles."
@@ -52,18 +54,21 @@ def test_addons_modal_stylesheet_url_tracks_css_content() -> None:
 
 def test_door_cutting_order_asset_order_is_frozen_during_manifest_extraction():
     manifest = runpy.run_path(str(MANIFEST))
-    assets = manifest["doctype_js"]["Door Cutting Order"]
+    critical = manifest["doctype_js"]["Door Cutting Order"]
+    bundled = manifest["door_cutting_order_form_bundle_sources"]
     context = "public/js/door_cutting_order/core/door_cutting_order_document_context.js"
     sidebar = "public/js/door_cutting_order/core/door_cutting_order_form_sidebar_controller.js"
     owner = "public/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js"
+    bootstrap = "public/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js"
     edit = "public/js/door_cutting_order/core/door_cutting_order_edit_session_coordinator.js"
     header = "public/js/door_cutting_order/responsive/door_cutting_order_header_ux.js"
     action_icons = "public/js/door_cutting_order/core/door_cutting_order_page_action_icons.js"
     toolbar = "public/js/door_cutting_order/core/door_cutting_order_toolbar_stability_ux.js"
-    for asset in (context, sidebar, owner, edit, header, action_icons, toolbar):
-        assert assets.count(asset) == 1, asset
-    assert assets.index(context) < assets.index(sidebar) < assets.index(owner) < assets.index(edit)
-    assert assets.index(owner) < assets.index(header) < assets.index(action_icons) < assets.index(toolbar)
+    assert critical == [context, owner, bootstrap]
+    for asset in (sidebar, edit, header, action_icons, toolbar):
+        assert bundled.count(asset) == 1, asset
+    assert bundled.index(sidebar) < bundled.index(edit)
+    assert bundled.index(edit) < bundled.index(header) < bundled.index(action_icons) < bundled.index(toolbar)
     assert manifest["doctype_js"]["Edge Banding Type"] == "public/js/edge_banding_type_ux.js"
     assert manifest["doctype_js"]["Production Routing"] == "public/js/production_routing_ux.js"
     assert manifest["doctype_js"]["Role"] == "public/js/role_form_ux.js"

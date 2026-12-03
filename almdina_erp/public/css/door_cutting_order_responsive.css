@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Door Cutting Order responsive presentation.
  *
@@ -2431,3 +2432,4 @@
 [data-theme="dark"] .dco-mobile-piece-smart-table .dco-mobile-smart-edge-editor .dco-mobile-smart-edge-row.is-custom .dco-mobile-smart-edge-state {
     color: var(--alm-accent, #2563eb);
 }
+/* rtl:end:ignore */

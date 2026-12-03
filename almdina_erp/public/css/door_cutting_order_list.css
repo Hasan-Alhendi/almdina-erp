@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Door Cutting Order desktop ListView compact presentation.
  *
@@ -395,3 +396,4 @@
         background-color: var(--alm-surface-muted, #f4f6f8) !important;
     }
 }
+/* rtl:end:ignore */

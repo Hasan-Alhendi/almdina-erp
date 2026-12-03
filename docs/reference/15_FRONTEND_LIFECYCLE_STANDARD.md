@@ -491,3 +491,15 @@ Static source markers لا تثبت async correctness ولا cleanup semantics �
 behavior، ولا ترحّل Shop Floor أو Factory Master Data أو Door Drawing أو DCO أو List
 أو Report أو global observers، ولا تغير CSS أو Backend أو Business Logic أو
 Authorization أو Design System.
+
+## 12. DCO awaited form-bundle gate
+
+الـDCO Form يستخدم seam موجودًا في Frappe: Promise المعاد من `before_load` يُنتظر قبل
+`onload` وrender و`refresh`. لا يستخدم `setup` لأنه ينفذ ضمن ScriptManager دون انتظار
+async handler، ولا يستخدم `refresh` لأنه متأخر عن التسجيل الآمن لأول زيارة.
+
+Document Context وForm Presentation Owner يظلان متاحين قبل gate. bootstrap singleton
+ويشارك الطلب المتزامن، وreadiness marker يمنع partial lifecycle. بعد النجاح لا يعاد
+تنفيذ الـbundle داخل الصفحة نفسها. فشل النقل يترك Form قبل onload ويتيح إعادة المحاولة
+عند فتح الطلب مجددًا؛ لا توجد timers عشوائية أو cache-busters. هذا gate هو transport
+boundary فقط ولا يغير document generation أو cleanup أو recovery ownership.
