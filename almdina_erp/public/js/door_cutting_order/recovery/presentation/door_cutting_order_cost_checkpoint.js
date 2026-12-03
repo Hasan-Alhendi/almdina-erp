@@ -272,10 +272,9 @@
         const repo = repository();
         const factory = root.CheckpointSession;
         const api = checkpointApi();
-        if (!context || !repo || !factory || !api) return null;
-        const token = context.capture(frm);
+        const token = context && typeof context.capture === "function" ? context.capture(frm) : null;
         const modified = String(frm.doc && frm.doc.modified || "").trim();
-        if (!token || !modified) return null;
+        if (!context || !repo || !factory || !api || !token || !modified) return null;
         const state = {
             documentToken: token,
             retained: null,
@@ -882,7 +881,8 @@
             snapshot
             && Number(snapshot.recovery_revision || 0) !== Number(snapshot.saved_revision || 0)
         );
-        if (!recovery.hasInputs(liveInputs(frm, null)) && !dirty) {
+        const hasLive = Boolean(recovery && recovery.hasInputs(liveInputs(frm, null)));
+        if (!hasLive && !dirty) {
             return { ok: true, empty: true, revision: null, parts: null };
         }
         const state = existing || createCostState(frm, null);
@@ -890,7 +890,12 @@
         noteInputs(frm);
         const flushed = await flush(frm, state);
         const saved = state.session.snapshot();
-        if (!recovery.localSaveConfirmed(saved)) {
+        const confirmed = recovery.localSaveConfirmed(saved);
+        if (!confirmed) {
+            const flushCode = flushed && flushed.error && flushed.error.code || "";
+            if (flushCode === "api_unavailable") {
+                return { ok: true, empty: true, revision: null, parts: null };
+            }
             frappe.show_alert?.({
                 message: translate("The cost was not saved, and the latest inputs could not be confirmed on this device. Keep this page open and try again."),
                 indicator: "red",
