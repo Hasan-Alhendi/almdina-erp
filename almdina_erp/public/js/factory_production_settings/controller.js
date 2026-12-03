@@ -18,18 +18,6 @@
         return text;
     }
 
-    function uiDirection() {
-        const locale = window.AlmdinaLocale;
-        if (locale && typeof locale.direction === "function") {
-            const value = locale.direction();
-            if (value === "ltr" || value === "rtl") return value;
-        }
-        const root = typeof document !== "undefined" ? document.documentElement : null;
-        const dir = root && root.getAttribute("dir");
-        return dir === "ltr" ? "ltr" : "rtl";
-    }
-
-
     if (window.AlmdinaFactoryProductionSettingsController) return;
 
     function mount(wrapper, options = {}) {
