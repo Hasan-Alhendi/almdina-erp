@@ -365,10 +365,16 @@
             return false;
         }
         frm.__almdinaRecalculateInflight = true;
+        let ok = false;
         try {
-            return await runRecalculationNow(frm);
+            ok = await runRecalculationNow(frm);
+            return ok;
         } finally {
             frm.__almdinaRecalculateInflight = false;
+            const dialog = window.AlmdinaPlanSettingsDialogUX;
+            if (dialog && typeof dialog.noteRecalculation === "function") {
+                dialog.noteRecalculation(frm, ok);
+            }
         }
     }
 
@@ -610,9 +616,17 @@
     function bindRecalculationAction(frm, button) {
         if (!button || !button.length) return;
         const firstPlan = !hasSystemDraft(frm);
+        const inPhoneDialog = Boolean(
+            button.closest
+            && button.closest(".dco-plan-settings-dialog").length
+        );
         setTextIfChanged(
             button,
-            translate(firstPlan ? "Calculate the cutting plan" : "Recalculate with the current settings")
+            translate(
+                inPhoneDialog
+                    ? "Recalculate the cutting plan"
+                    : (firstPlan ? "Calculate the cutting plan" : "Recalculate with the current settings")
+            )
         );
         const allowed = canCalculate(frm);
         if (button.prop("disabled") === allowed) button.prop("disabled", !allowed);
@@ -683,6 +697,10 @@
                     ).first();
                 }
             }
+            if (!slot.length && typeof document !== "undefined" && document.querySelector) {
+                const parked = document.querySelector(".dco-plan-settings-dialog [data-role=\"recalc\"]");
+                if (parked) slot = $(parked);
+            }
             return slot.length ? slot : null;
         }
         if (hasSystemDraft(frm)) {
@@ -717,6 +735,10 @@
         const scope = recalculateScope(frm, wrapper);
         bindRecalculateDelegation(frm, wrapper);
         bindRecalculateDelegation(frm, scope);
+        if (typeof document !== "undefined" && document.querySelector) {
+            const parked = document.querySelector(".dco-plan-settings-dialog");
+            if (parked) bindRecalculateDelegation(frm, $(parked));
+        }
         const host = buttonHost(frm, wrapper);
         if (host === false) {
             scope.find(".dco-recalculate-plan").remove();

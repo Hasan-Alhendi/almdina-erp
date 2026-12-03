@@ -67,6 +67,7 @@ import "./door_cutting_order/core/door_cutting_order_save_render_performance_ux.
 import "./door_cutting_order/core/door_cutting_order_tab_permissions_ux.js";
 import "./door_cutting_order/core/door_cutting_order_permission_refresh_ux.js";
 import "./door_cutting_order/responsive/door_cutting_order_header_ux.js";
+import "./door_cutting_order/responsive/door_cutting_order_unified_desktop_header.js";
 import "./door_cutting_order/core/door_cutting_order_page_action_icons.js";
 import "./door_cutting_order/notes/door_cutting_order_notes_ux.js";
 import "./door_cutting_order/production/shop_floor_order_ux.js";
@@ -78,6 +79,7 @@ import "./door_cutting_order/core/door_cutting_order_edit_save_intent_ux.js";
 import "./door_cutting_order/core/order_lifecycle.js";
 import "./input_stability.js";
 import "./door_cutting_order/responsive/door_cutting_order_mobile_cards_ux.js";
+import "./door_cutting_order/responsive/door_cutting_order_mobile_smart_table.js";
 import "./door_cutting_order/core/door_cutting_order_page_edit_action_ux.js";
 import "./door_cutting_order/core/door_cutting_order_tab_edit_lifecycle_guard.js";
 import "./door_cutting_order/core/door_cutting_order_plan_cost_workspace_visual_ux.js";

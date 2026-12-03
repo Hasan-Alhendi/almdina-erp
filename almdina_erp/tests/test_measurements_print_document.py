@@ -112,7 +112,73 @@ def _sample_order() -> dict[str, object]:
     }
 
 
+def _print_piece(piece: dict[str, object]) -> str:
+    return measurements_print_html(
+        {
+            "name": "26-00090",
+            "customer": "Tone",
+            "default_edge_type": "PVC White",
+            "pieces": [piece],
+        },
+        language="en",
+        translator=_identity_translator,
+    )
+
+
 class MeasurementsPrintDocumentTests(unittest.TestCase):
+    def test_dimension_lines_follow_explicit_edge_overrides(self) -> None:
+        mixed = _print_piece({
+            "width_cm": 88.5,
+            "length_cm": 200,
+            "qty": 1,
+            "edge_width_top": 1,
+            "edge_width_bottom": 1,
+            "edge_width_bottom_type_override": "ABS Wood",
+            "edge_long_right": 1,
+            "edge_long_right_type_override": "PVC White",
+            "edge_long_left": 1,
+            "edge_long_left_type_override": "PVC White",
+            "edge_width_top_type_override": "",
+        })
+        width = mixed.split('class="ltr">', 1)[1].split("</td>", 1)[0]
+        length = mixed.split('class="ltr">', 2)[2].split("</td>", 1)[0]
+        self.assertIn(">88.5<", width)
+        self.assertIn(">200<", length)
+        self.assertEqual(width.count("dimension-edge-line"), 2)
+        self.assertEqual(length.count("dimension-edge-line"), 2)
+        self.assertLess(
+            width.index('class="dimension-edge-line"'),
+            width.index("is-custom-edge"),
+        )
+        self.assertEqual(length.count("is-custom-edge"), 2)
+        self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", mixed)
+        self.assertIn("print-color-adjust:exact", mixed)
+        self.assertIn("-webkit-print-color-adjust:exact", mixed)
+
+        same_name = _print_piece({
+            "width_cm": 40,
+            "length_cm": 50,
+            "edge_width_top": 1,
+            "edge_width_top_type_override": "PVC White",
+        })
+        self.assertIn("is-custom-edge", same_name.split('class="ltr">', 1)[1].split("</td>", 1)[0])
+
+        inactive = _print_piece({
+            "width_cm": 40,
+            "length_cm": 50,
+            "edge_width_top": 0,
+            "edge_width_top_type_override": "ABS Wood",
+            "edge_width_bottom": 1,
+        })
+        inactive_width = inactive.split('class="ltr">', 1)[1].split("</td>", 1)[0]
+        self.assertEqual(inactive_width.count("dimension-edge-line"), 1)
+        self.assertNotIn("is-custom-edge", inactive_width)
+        self.assertIn('class="dimension-edge-line"', inactive_width)
+
+        none = _print_piece({"width_cm": 40, "length_cm": 50})
+        none_width = none.split('class="ltr">', 1)[1].split("</td>", 1)[0]
+        self.assertEqual(none_width.count("dimension-edge-line"), 0)
+        self.assertIn("dimension-lines-0", none_width)
     def test_html_matches_unified_measurements_print_markers(self) -> None:
         html = measurements_print_html(
             _sample_order(),
@@ -134,6 +200,13 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("Cutting machine", html)
         self.assertIn("CNC", html)
         self.assertIn("Custom edge banding", html)
+        header = html.split("<thead>", 1)[1].split("</thead>", 1)[0]
+        self.assertLess(header.index("Notes"), header.index("Custom edge banding"))
+        self.assertIn(".measurements th:nth-child(6),.measurements td:nth-child(6){width:36%}", html)
+        self.assertIn(".measurements th:nth-child(7),.measurements td:nth-child(7){width:28%}", html)
+        first_row = html.split("<tbody>", 1)[1].split("</tr>", 1)[0]
+        self.assertLess(first_row.index("notes-cell"), first_row.index("custom-edge-cell"))
+        self.assertLess(first_row.index("مقبض"), first_row.index("PVC 1mm"))
         self.assertIn("PVC 1mm", html)
         self.assertIn("Add-ons: Liner", html)
         self.assertIn("مقبض", html)

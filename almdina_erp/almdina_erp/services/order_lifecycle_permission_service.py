@@ -114,10 +114,14 @@ def submit_order_for_review(order_name: str) -> dict[str, Any]:
     order.flags.allow_status_transition = True
     order.status = "Pending Review"
     order.save(ignore_permissions=True)
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Comment",
         text=_("Order submitted for review by {0} on {1}.").format(
-            frappe.session.user,
+            actor_display_name(),
             now_datetime(),
         ),
     )

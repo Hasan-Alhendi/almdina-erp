@@ -24,10 +24,11 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_responsive.css",
     "/assets/almdina_erp/css/door_cutting_order_recovery.css",
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=10",
-    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=15",
+    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=16",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5",
-    "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=6",
+    "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=5",
+    "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
     # Raw /assets paths are not content-fingerprinted by Frappe; bump the bounded
     # DCO list revision when its presentation contract changes.
@@ -189,6 +190,7 @@ door_cutting_order_form_bundle_sources = [
     "public/js/door_cutting_order/core/door_cutting_order_tab_permissions_ux.js",
     "public/js/door_cutting_order/core/door_cutting_order_permission_refresh_ux.js",
     "public/js/door_cutting_order/responsive/door_cutting_order_header_ux.js",
+    "public/js/door_cutting_order/responsive/door_cutting_order_unified_desktop_header.js",
     # Idempotent leading icons for DCO page actions (notes / WhatsApp / dispatch / cancel).
     "public/js/door_cutting_order/core/door_cutting_order_page_action_icons.js",
     # Collaboration is independent from the DCO save/revision lifecycle. This
@@ -208,6 +210,9 @@ door_cutting_order_form_bundle_sources = [
     "public/js/door_cutting_order/core/order_lifecycle.js",
     "public/js/input_stability.js",
     "public/js/door_cutting_order/responsive/door_cutting_order_mobile_cards_ux.js",
+    # Phone read-only piece table. It derives a view from the saved rows and
+    # does not own inputs, save, or desktop/tablet layout.
+    "public/js/door_cutting_order/responsive/door_cutting_order_mobile_smart_table.js",
     # The page coordinator reads feature APIs dynamically. On Plan/Cost first
     # activation the workspace-updated event re-renders it after lazy assets load.
     "public/js/door_cutting_order/core/door_cutting_order_page_edit_action_ux.js",

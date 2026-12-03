@@ -81,11 +81,15 @@ def set_order_tracking(
 
 def record_delivery_comment(order_name: str) -> None:
     """Record the authorized delivery transition in the caller's transaction."""
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order = get_order(order_name)
     order.add_comment(
         "Comment",
         text=frappe._("Order marked as delivered by {0} on {1}.").format(
-            frappe.session.user,
+            actor_display_name(),
             frappe.utils.now_datetime(),
         ),
     )

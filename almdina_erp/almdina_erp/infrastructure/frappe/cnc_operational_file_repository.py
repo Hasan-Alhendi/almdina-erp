@@ -61,8 +61,8 @@ def placed_piece_views(order: Any) -> list[dict[str, Any]]:
         if not isinstance(parsed, dict):
             raise frappe.ValidationError("Approved plan snapshot is not an object.")
         snapshot = parsed
-    stored_by_identity: dict[tuple[int, int], Mapping[str, Any]] = {}
-    stored_by_instance: dict[str, Mapping[str, Any]] = {}
+    stored_by_identity: dict[tuple[int, int], Mapping[str, Any] | None] = {}
+    stored_by_instance: dict[tuple[int, str], Mapping[str, Any] | None] = {}
     for index, sheet in enumerate(snapshot.get("sheets") or [], start=1):
         if not isinstance(sheet, Mapping):
             continue
@@ -70,12 +70,18 @@ def placed_piece_views(order: Any) -> list[dict[str, Any]]:
         for piece in sheet.get("pieces") or []:
             if not isinstance(piece, Mapping):
                 continue
-            stored_by_identity[(sheet_no, cint(piece.get("id") or 0))] = piece
+            identity_key = (sheet_no, cint(piece.get("id") or 0))
+            stored_by_identity[identity_key] = (
+                piece if identity_key not in stored_by_identity else None
+            )
             instance = str(
                 piece.get("piece_instance_id") or piece.get("label") or ""
             ).strip()
-            if instance and instance not in stored_by_instance:
-                stored_by_instance[instance] = piece
+            if instance:
+                instance_key = (sheet_no, instance)
+                stored_by_instance[instance_key] = (
+                    piece if instance_key not in stored_by_instance else None
+                )
     views: list[dict[str, Any]] = []
     for piece in plan.placed_pieces or []:
         sheet_no = cint(piece.sheet_no)
@@ -84,7 +90,11 @@ def placed_piece_views(order: Any) -> list[dict[str, Any]]:
         if stored is None:
             instance = str(getattr(piece, "piece_instance_id", "") or "").strip()
             label = str(getattr(piece, "piece_label", "") or "").strip()
-            stored = stored_by_instance.get(instance) or stored_by_instance.get(label) or {}
+            stored = (
+                stored_by_instance.get((sheet_no, instance))
+                or stored_by_instance.get((sheet_no, label))
+                or {}
+            )
         overlays = stored.get("overlays") if isinstance(stored.get("overlays"), list) else []
         view = {
             "piece_instance_id": str(piece.piece_instance_id or ""),

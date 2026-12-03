@@ -777,7 +777,7 @@
         const inheritStroke = options.inheritStroke !== false;
         const color = options.color || "#d00000";
         const strokeWidth = options.strokeWidth || 3;
-        const customColor = options.customColor || "#0f766e";
+        const customColor = options.customColor || "#2563eb";
         // Empty/missing dash keeps non-default bands solid; only an explicit pattern dashes.
         const customDash = options.customDasharray == null
             ? ""

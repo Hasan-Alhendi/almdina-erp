@@ -73,8 +73,8 @@ def test_primary_tab_bar_is_fixed_on_scroll_and_labels_are_arabic():
         ROOT / "public" / "js" / "door_cutting_order" / "core" / "door_cutting_order_toolbar_stability_ux.js"
     )
     assert ".standard-items-section" in css
-    assert "grid-template-columns: repeat(6, minmax(0, 1fr))" in css
-    assert '[data-dco-mobile-slot="primary-left"]' in css
+    assert "flex-direction: column" in css
+    assert '[data-dco-mobile-slot="primary"]' in css
     assert '[data-dco-mobile-slot="utility-notes"]' in css
     assert "search-bar[data-dco-mobile-slot=\"utility-search\"]" in css
     # The responsive shell owns this native-control token after the CSS split.
@@ -127,16 +127,19 @@ def test_printed_width_and_length_keep_visual_edge_direction_marks():
     presenter = _source(PRINT_PRESENTER)
     theme = _source(PRINT_THEME)
 
-    assert "function dimensionMark(value, count)" in presenter
-    assert "row.source.edge_width_top" in presenter
-    assert "row.source.edge_width_bottom" in presenter
-    assert "row.source.edge_long_right" in presenter
-    assert "row.source.edge_long_left" in presenter
-    assert "dimensionMark(row.width, widthCount)" in presenter
-    assert "dimensionMark(row.length, longCount)" in presenter
-    assert "Array.from(" in presenter
+    assert "function dimensionMark(value, states)" in presenter
+    assert '["edge_width_top", "edge_width_top_type_override"]' in presenter
+    assert '["edge_width_bottom", "edge_width_bottom_type_override"]' in presenter
+    assert '["edge_long_right", "edge_long_right_type_override"]' in presenter
+    assert '["edge_long_left", "edge_long_left_type_override"]' in presenter
+    assert "edge_width_top_type_override" in presenter
+    assert "edge_long_left_type_override" in presenter
+    assert "dimensionMark(row.width, edgeLineStates(row.source, WIDTH_EDGE_FIELDS))" in presenter
+    assert "dimensionMark(row.length, edgeLineStates(row.source, LENGTH_EDGE_FIELDS))" in presenter
     assert 'class="dimension-edge-line"' in presenter
+    assert "is-custom-edge" in presenter
     assert ".dimension-edge-line" in theme
+    assert ".dimension-edge-line.is-custom-edge{background:#2563eb}" in theme
     assert ".dimension-lines-0{visibility:hidden}" in theme
 
 

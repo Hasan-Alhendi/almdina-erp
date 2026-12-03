@@ -14,6 +14,10 @@ from typing import Any
 from almdina_erp.almdina_erp.domain.cnc.operations import CNC_OPERATION_TYPES
 from almdina_erp.almdina_erp.domain.cnc.program import chain_line_paths
 from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import bbox, is_axis_aligned_rectangle
+from almdina_erp.almdina_erp.domain.cutting.dxf_text_labels import (
+    TEXT_LABEL_LAYER,
+    matches_text_label_layer,
+)
 from almdina_erp.almdina_erp.infrastructure.cutting.dxf_reader import (
     DxfReadError,
     read_dxf_geometry,
@@ -58,13 +62,11 @@ def _polyline(segments: list[dict[str, Any]]) -> tuple[list[tuple[float, float]]
     return points, bool(segments[0].get("closed"))
 
 
-def _sheet_frames(grouped: dict[tuple[int, str], list[dict[str, Any]]]) -> tuple[list[dict[str, float]], str]:
-    """Number closed rectangular outlines the same way plan import does.
-
-    Approved uploaded plans store ``sheet_no`` after sorting ``SHEET_OUTLINE``
-    by minimum Y, then minimum X. Coordinate order is used only because that
-    import contract is the numbering already stored on the approved plan.
-    """
+def _sheet_frames(
+    grouped: dict[tuple[int, str], list[dict[str, Any]]],
+    annotations: list[dict[str, Any]],
+) -> tuple[list[dict[str, float]], str]:
+    """Number closed rectangular outlines exactly as plan import does."""
 
     outline_segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
     for (_entity_id, layer), segments in grouped.items():
@@ -87,7 +89,42 @@ def _sheet_frames(grouped: dict[tuple[int, str], list[dict[str, Any]]]) -> tuple
                 "max_y": max_y,
             }
         )
-    frames.sort(key=lambda frame: (frame["min_y"], frame["min_x"]))
+    numbered: dict[int, int] = {}
+    conflicting_labels = False
+    for item in annotations:
+        if not matches_text_label_layer(item.get("layer")):
+            continue
+        label = str(item.get("text") or "").strip()
+        if (
+            not label.isascii()
+            or not label.isdecimal()
+            or label.startswith("0")
+            or len(label) > len(str(len(frames)))
+        ):
+            continue
+        try:
+            x, y = float(item["x"]), float(item["y"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        hosts = [
+            frame
+            for frame in frames
+            if frame["min_x"] <= x <= frame["max_x"]
+            and frame["max_y"] < y <= frame["max_y"] + 100
+        ]
+        if len(hosts) == 1:
+            key = id(hosts[0])
+            if key in numbered:
+                conflicting_labels = True
+            numbered[key] = int(label)
+    if (
+        not conflicting_labels
+        and len(numbered) == len(frames)
+        and set(numbered.values()) == set(range(1, len(frames) + 1))
+    ):
+        frames.sort(key=lambda frame: numbered[id(frame)])
+    else:
+        frames.sort(key=lambda frame: (frame["min_y"], frame["min_x"]))
     return frames, ""
 
 
@@ -142,7 +179,7 @@ def read_operational_dxf(
     units = _length_unit(file_path)
     geometry = read_dxf_geometry(
         file_path,
-        relevant_layers=set(_CANONICAL_LAYER) | {_OUTLINE},
+        relevant_layers=set(_CANONICAL_LAYER) | {_OUTLINE, TEXT_LABEL_LAYER},
     )
     grouped: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
     for segment in geometry.get("segments") or []:
@@ -156,7 +193,10 @@ def read_operational_dxf(
         for item in geometry.get("unsupported") or []
         if str(item.get("layer") or "").upper() in _CANONICAL_LAYER
     ]
-    frames, frame_error = _sheet_frames(grouped)
+    frames, frame_error = _sheet_frames(
+        grouped,
+        list(geometry.get("annotations") or []),
+    )
     requested = int(sheet_no)
     if frame_error or not (0 < requested <= len(frames)):
         return _empty_read(

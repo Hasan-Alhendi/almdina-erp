@@ -73,7 +73,14 @@ class GlobalAssetBundleContractTest(unittest.TestCase):
         for name in imports:
             file_path = ROOT / "public" / "css" / name
             self.assertTrue(file_path.is_file(), name)
-            self.assertNotIn("url(", file_path.read_text(encoding="utf-8").lower())
+            # Inline data URIs stay with the rule. Any other url() is a file
+            # reference that the global bundle would resolve from the wrong path.
+            css = re.sub(
+                r"""url\(\s*(?:"data:|'data:|data:)""",
+                "",
+                file_path.read_text(encoding="utf-8").lower(),
+            )
+            self.assertNotIn("url(", css, name)
 
     def test_form_bundle_sources_are_not_copied_into_the_global_bundle(self) -> None:
         manifest = _manifest()

@@ -39,6 +39,7 @@
     const ORDER_VERSION_LIMIT = 25;
     const ACTIVITY_FILTER_STATE = "_dcoActivityFilterState";
     const ACTIVITY_UI_FLAG = "_dcoActivityFilterUiBound";
+    const ACTIVITY_USER_LABELS = "_dcoActivityUserLabels";
     const CATEGORY_SEEK_MAX_ROUNDS = 4;
     const DETAILS_COLLAPSE_THRESHOLD = 3;
 
@@ -1665,14 +1666,168 @@
         };
     }
 
-    function userLink(user) {
+    function looksLikeEmail(value) {
+        return String(value || "").includes("@");
+    }
+
+    function rememberActivityUserLabels(frm, labels) {
+        if (!labels || typeof labels !== "object") return;
+        const orderName = frm && frm.doc ? cstr(frm.doc.name) : "";
+        if (!frm[ACTIVITY_USER_LABELS] || frm[ACTIVITY_USER_LABELS].orderName !== orderName) {
+            frm[ACTIVITY_USER_LABELS] = { orderName, map: Object.create(null) };
+        }
+        const map = frm[ACTIVITY_USER_LABELS].map;
+        const bootMap = Object.create(null);
+        Object.keys(labels).forEach((userId) => {
+            const id = cstr(userId);
+            const label = cstr(labels[userId]).trim();
+            if (!id || !label || looksLikeEmail(label)) return;
+            map[id] = label;
+            bootMap[id] = { fullname: label, email: id };
+        });
+        if (!Object.keys(bootMap).length) return;
+        const frappe = window.frappe;
+        if (frappe && typeof frappe.update_user_info === "function") {
+            frappe.update_user_info(bootMap);
+        } else if (frappe) {
+            frappe.boot = frappe.boot || {};
+            frappe.boot.user_info = Object.assign({}, frappe.boot.user_info || {}, bootMap);
+        }
+        // Labels may arrive after cards were rendered — refresh footer names only.
+        refreshActivityFooterActors(frm);
+    }
+
+    function docInfoUserFullName(frm, userId) {
+        const id = cstr(userId);
+        if (!id) return "";
+        const docInfo = frm && frm.timeline && frm.timeline.doc_info;
+        const info = docInfo && docInfo.user_info && docInfo.user_info[id];
+        if (!info) return "";
+        return cstr(info.fullname || info.full_name || "").trim();
+    }
+
+    function resolveUserDisplayName(user, frm) {
+        const id = cstr(user).trim();
+        if (!id) return translate("Unknown user");
+
+        const orderName = frm && frm.doc ? cstr(frm.doc.name) : "";
+        const cached =
+            frm
+            && frm[ACTIVITY_USER_LABELS]
+            && frm[ACTIVITY_USER_LABELS].orderName === orderName
+            && frm[ACTIVITY_USER_LABELS].map
+                ? cstr(frm[ACTIVITY_USER_LABELS].map[id] || "").trim()
+                : "";
+        if (cached && !looksLikeEmail(cached)) return cached;
+
+        const fromDocInfo = docInfoUserFullName(frm, id);
+        if (fromDocInfo && fromDocInfo !== id && !looksLikeEmail(fromDocInfo)) {
+            return fromDocInfo;
+        }
+
+        const frappe = window.frappe;
+        if (frappe && frappe.user && typeof frappe.user.full_name === "function") {
+            const fromUser = cstr(frappe.user.full_name(id) || "").trim();
+            if (fromUser && fromUser !== id && !looksLikeEmail(fromUser)) {
+                return fromUser;
+            }
+        }
+        if (frappe && typeof frappe.user_info === "function") {
+            const info = frappe.user_info(id) || {};
+            const fromInfo = cstr(info.fullname || info.full_name || "").trim();
+            if (fromInfo && fromInfo !== id && !looksLikeEmail(fromInfo)) {
+                return fromInfo;
+            }
+        }
+
+        // Non-email login ids remain usable; never fall back to an email address.
+        if (!looksLikeEmail(id)) return id;
+        return translate("Unknown user");
+    }
+
+    function activeActivityFrm(frm) {
+        if (frm && frm.doctype === DOCTYPE) return frm;
+        const cur = window.cur_frm;
+        if (cur && cur.doctype === DOCTYPE) return cur;
+        return frm || null;
+    }
+
+    function userLink(user, frm) {
+        const currentFrm = activeActivityFrm(frm);
+        const id = cstr(user).trim();
+        const label = escapeHtml(resolveUserDisplayName(id, currentFrm));
+        if (!id) return label;
         const frappe = window.frappe;
         if (frappe && frappe.utils && typeof frappe.utils.get_form_link === "function") {
-            const info = (frappe.user_info && frappe.user_info(user)) || {};
-            const label = escapeHtml(info.fullname || user || "");
-            return frappe.utils.get_form_link("User", user, true, label);
+            // Visible text is the full name; identity remains the User name for the link.
+            return frappe.utils.get_form_link("User", id, true, label);
         }
-        return escapeHtml(user || "");
+        return label;
+    }
+
+    function rewriteSystemCommentActor(content, frm) {
+        // Presentation-only rewrite for known system templates that embedded a
+        // user identity. Never rewrite free-form user comments.
+        const raw = cstr(content);
+        if (!raw) return raw;
+
+        const replaceActor = (actorRaw) => {
+            const actor = cstr(actorRaw).trim();
+            if (!actor || !looksLikeEmail(actor)) return null;
+            const label = resolveUserDisplayName(actor, frm);
+            // Keep historical text when we cannot resolve a trusted non-email name.
+            if (
+                !label
+                || label === actor
+                || looksLikeEmail(label)
+                || label === translate("Unknown user")
+            ) {
+                return null;
+            }
+            return label;
+        };
+
+        const patterns = [
+            /^(تم (?:إعادة اعتماد|اعتماد) خطة القص بواسطة )(.+?)( من المصدر .+)$/,
+            /^(تم إلغاء اعتماد خطة القص .+ بواسطة )(.+?)(\.)$/,
+            /^(Order submitted for review by )(.+?)( on .+)$/,
+            /^(Order cancelled by )(.+?)( on .+)$/,
+            /^(Order resumed by )(.+?)( on .+)$/,
+            /^(Order returned to draft by )(.+?)( on .+)$/,
+            /^(Returned to draft for editing by )(.+?)(\.)$/,
+            /^(Order marked as delivered by )(.+?)( on .+)$/,
+            /^(أُرسل الطلب للمراجعة بواسطة )(.+?)( في .+)$/,
+            /^(أُلغي الطلب بواسطة )(.+?)( في .+)$/,
+            /^(استُؤنف الطلب بواسطة )(.+?)( في .+)$/,
+            /^(أُعيد الطلب إلى المسودة بواسطة )(.+?)( في .+)$/,
+            /^(سُجّل تسليم الطلب بواسطة )(.+?)( في .+)$/,
+        ];
+
+        for (let i = 0; i < patterns.length; i += 1) {
+            const match = raw.match(patterns[i]);
+            if (!match) continue;
+            const label = replaceActor(match[2]);
+            if (!label) return raw;
+            // Plain text replacement; card/link paths escape separately.
+            return `${match[1]}${label}${match[3]}`;
+        }
+        return raw;
+    }
+
+    function rewriteDocInfoSystemComments(frm) {
+        const docInfo = frm && frm.timeline && frm.timeline.doc_info;
+        if (!docInfo) return;
+        ["comments", "info_logs"].forEach((key) => {
+            const rows = docInfo[key];
+            if (!Array.isArray(rows)) return;
+            rows.forEach((row) => {
+                if (!row || typeof row.content !== "string") return;
+                const next = rewriteSystemCommentActor(row.content, frm);
+                if (next !== row.content) {
+                    row.content = next;
+                }
+            });
+        });
     }
 
     function isCurrentUser(user) {
@@ -1846,15 +2001,26 @@
         let extraClass = "dco-version-plan-lifecycle-activity";
         const detailRows = [];
 
+        let actorUser = cstr(event.owner || "");
+        let actorKind = actorUser ? "user" : "";
+
         if (eventType === "plan_approved") {
             headingText = translate("Cutting plan was approved");
             icon = "solid-success";
             extraClass += " dco-version-plan-approved-activity";
-            if (event.approved_by) {
+            // Approver is the event performer when present; footer shows them.
+            actorUser = cstr(event.approved_by || event.owner || "");
+            actorKind = actorUser ? "user" : "";
+            // If approved_by and Version.owner differ, keep a distinct owner note.
+            if (
+                event.approved_by
+                && event.owner
+                && cstr(event.approved_by) !== cstr(event.owner)
+            ) {
                 detailRows.push(
                     `<div class="dco-version-activity__row">${renderLabeledValue(
-                        translate("Approved by"),
-                        userLink(event.approved_by)
+                        translate("Version author"),
+                        userLink(event.owner)
                     )}</div>`
                 );
             }
@@ -1866,18 +2032,17 @@
                 : translate("Cutting plan approval was cancelled");
             icon = "close";
             extraClass += " dco-version-plan-cancelled-activity";
-            if (!event.neutral && event.owner) {
-                detailRows.push(
-                    `<div class="dco-version-activity__row">${renderLabeledValue(
-                        translate("Cancelled by"),
-                        userLink(event.owner)
-                    )}</div>`
-                );
+            if (event.neutral) {
+                actorUser = "";
+                actorKind = "system";
             }
+            // Manual cancel performer belongs in the footer only (not a detail row).
         } else if (eventType === "plan_superseded") {
             headingText = translate("Approved cutting plan was superseded");
             icon = "change";
             extraClass += " dco-version-plan-superseded-activity";
+            actorUser = "";
+            actorKind = "system";
             detailRows.push(
                 `<div class="dco-version-activity__row"><span class="dco-version-activity__value">${escapeHtml(
                     translate("This plan is no longer the approved production plan.")
@@ -1887,6 +2052,8 @@
             headingText = translate("Cutting plan approval was invalidated");
             icon = "solid-warning";
             extraClass += " dco-version-plan-auto-invalidated-activity";
+            actorUser = "";
+            actorKind = "system";
             detailRows.push(
                 `<div class="dco-version-activity__row"><span class="dco-version-activity__value">${escapeHtml(
                     translate(
@@ -1912,6 +2079,8 @@
             linkVersion: event.can_open_version !== false,
             categories: [CAT_PLANS],
             eventId: cstr(event.event_id || `${event.version_name}:${eventType}`),
+            actorUser,
+            actorKind,
         });
     }
 
@@ -2046,14 +2215,7 @@
                     )}</div>`
                 );
             }
-            if (event.owner) {
-                detailRows.push(
-                    `<div class="dco-version-activity__row">${renderLabeledValue(
-                        translate("Completed by"),
-                        userLink(event.owner)
-                    )}</div>`
-                );
-            }
+            // Completing actor belongs in the shared footer beside the timestamp.
         } else if (eventType === "stage_ready_for_delivery") {
             headingText = translate("Order became ready for delivery");
             icon = "solid-success";
@@ -2535,6 +2697,8 @@
                         cacheKey === ORDER_VERSION_CACHE
                             ? true
                             : Boolean(cache && cache.allStreamProbed);
+                    rememberActivityUserLabels(frm, payload.user_labels);
+                    rewriteDocInfoSystemComments(frm);
                     frm[cacheKey] = {
                         orderName,
                         events,
@@ -2940,6 +3104,7 @@
         // Reserve height first; restore the real scroll parent after layout.
         captureActivityScroll(frm);
         reserveTimelineItemsHeight(frm);
+        rewriteDocInfoSystemComments(frm);
         frm[REFRESH_GUARD] = true;
         try {
             frm.timeline.refresh();
@@ -3067,6 +3232,8 @@
                         cache && cache.orderName === orderName ? cache.events || [] : [];
                     const events = mergeActivityEvents(previous, incoming);
                     const prior = cache && cache.orderName === orderName ? cache : null;
+                    rememberActivityUserLabels(frm, payload.user_labels);
+                    rewriteDocInfoSystemComments(frm);
                     frm[ORDER_VERSION_CACHE] = {
                         orderName,
                         events,
@@ -3320,6 +3487,9 @@
                 const items = Array.isArray(this.timeline_items) ? this.timeline_items : [];
                 items.forEach((item) => {
                     if (!item) return;
+                    if (typeof item.content === "string") {
+                        item.content = rewriteSystemCommentActor(item.content, frm);
+                    }
                     if (!item.dco_event_categories || !item.dco_event_categories.length) {
                         const inferred = categoriesFromContent(item.content).concat(
                             inferNativeCategories(item)
@@ -3385,9 +3555,22 @@
         const eventAttr = eventId
             ? ` data-dco-event-id="${escapeHtml(eventId)}"`
             : "";
+        let actorKind = cstr(options.actorKind || "");
+        let actorUser = cstr(options.actorUser || "");
+        if (!actorKind && !actorUser && options.versionDoc) {
+            actorUser = cstr(options.versionDoc.owner || "");
+        }
+        if (!actorKind && actorUser) actorKind = "user";
+        const actorAttr =
+            actorKind === "system"
+                ? ` data-dco-actor-kind="system"`
+                : actorKind === "user" && actorUser
+                    ? ` data-dco-actor="${escapeHtml(actorUser)}" data-dco-actor-kind="user"`
+                    : "";
         // Timestamp is owned by Frappe's get_timeline_item(); relocateAdapterTimestamp
         // moves that real DOM node into the card footer (keeps .frappe-timestamp live).
-        return `<div class="dco-version-activity dco-version-activity--card ${options.extraClass || ""}" data-dco-activity-card="1"${categoryAttr}${eventAttr}><div class="dco-version-activity__heading"><span class="dco-version-activity__icon" aria-hidden="true">${iconHtml}</span><span class="dco-version-activity__title">${heading}</span></div>${options.bodyHtml || ""}</div>`;
+        // Actor identity is a data attribute — the footer renders name beside the stamp.
+        return `<div class="dco-version-activity dco-version-activity--card ${options.extraClass || ""}" data-dco-activity-card="1"${categoryAttr}${eventAttr}${actorAttr}><div class="dco-version-activity__heading"><span class="dco-version-activity__icon" aria-hidden="true">${iconHtml}</span><span class="dco-version-activity__title">${heading}</span></div>${options.bodyHtml || ""}</div>`;
     }
 
     function getActivityFilterState(frm) {
@@ -3547,10 +3730,102 @@
         return found;
     }
 
+    function fillFooterActorNode(actorEl, card, frm) {
+        if (!actorEl || !card) return false;
+        const kind = cstr(card.getAttribute("data-dco-actor-kind") || "");
+        if (kind === "system") {
+            actorEl.removeAttribute("data-dco-actor-id");
+            actorEl.textContent = translate("System");
+            return true;
+        }
+        const actorId = cstr(card.getAttribute("data-dco-actor") || "");
+        if (!actorId) {
+            actorEl.textContent = "";
+            return false;
+        }
+        actorEl.setAttribute("data-dco-actor-id", actorId);
+        const label = resolveUserDisplayName(actorId, frm);
+        actorEl.textContent = "";
+        const doc = actorEl.ownerDocument;
+        const frappe = window.frappe;
+        if (
+            doc
+            && typeof doc.createElement === "function"
+            && frappe
+            && frappe.utils
+            && typeof frappe.utils.get_form_link === "function"
+        ) {
+            const anchor = doc.createElement("a");
+            anchor.setAttribute(
+                "href",
+                frappe.utils.get_form_link("User", actorId, false) || "#"
+            );
+            anchor.textContent = label;
+            actorEl.appendChild(anchor);
+            return true;
+        }
+        actorEl.textContent = label;
+        return true;
+    }
+
+    function appendFooterActor(footer, card, doc, frm) {
+        const kind = cstr(card.getAttribute("data-dco-actor-kind") || "");
+        const actorId = cstr(card.getAttribute("data-dco-actor") || "");
+        if (kind !== "system" && !actorId) return false;
+
+        const userIcon = activityIcon("user");
+        if (userIcon) {
+            const iconWrap = doc.createElement("span");
+            iconWrap.className = "dco-version-activity__footer-icon dco-version-activity__footer-actor-icon";
+            iconWrap.setAttribute("aria-hidden", "true");
+            iconWrap.innerHTML = userIcon;
+            footer.appendChild(iconWrap);
+        }
+
+        const actorEl = doc.createElement("span");
+        actorEl.className = "dco-version-activity__footer-actor";
+        if (!fillFooterActorNode(actorEl, card, frm)) {
+            return false;
+        }
+        footer.appendChild(actorEl);
+
+        const sep = doc.createElement("span");
+        sep.className = "dco-version-activity__footer-sep";
+        sep.setAttribute("aria-hidden", "true");
+        sep.textContent = "·";
+        footer.appendChild(sep);
+        return true;
+    }
+
+    function refreshActivityFooterActors(frm) {
+        const currentFrm = activeActivityFrm(frm);
+        const root =
+            (currentFrm
+                && currentFrm.timeline
+                && currentFrm.timeline.timeline_wrapper
+                && currentFrm.timeline.timeline_wrapper.get
+                && currentFrm.timeline.timeline_wrapper.get(0))
+            || null;
+        if (!root || typeof root.querySelectorAll !== "function") return 0;
+        const nodes = root.querySelectorAll(
+            ".dco-version-activity--card .dco-version-activity__footer-actor"
+        );
+        let updated = 0;
+        Array.prototype.forEach.call(nodes, (actorEl) => {
+            const card = actorEl.closest
+                ? actorEl.closest(".dco-version-activity--card")
+                : null;
+            if (!card) return;
+            if (fillFooterActorNode(actorEl, card, currentFrm)) updated += 1;
+        });
+        return updated;
+    }
+
     /**
      * Move Frappe's appended timestamp node into the adapter card footer.
      * Prefer relocating the real `.frappe-timestamp` element so relative refresh
      * and hover title keep working. Never parse/escape that HTML as text.
+     * Actor display name is placed on the same footer row beside that stamp.
      */
     function relocateAdapterTimestamp(timelineItemEl) {
         const itemEl = timelineItemEl && timelineItemEl.jquery
@@ -3574,6 +3849,12 @@
 
         const footer = doc.createElement("div");
         footer.className = "dco-version-activity__footer";
+
+        const frm = activeActivityFrm(
+            itemEl.__dcoFrm
+            || (window.cur_frm && window.cur_frm.doctype === DOCTYPE ? window.cur_frm : null)
+        );
+        appendFooterActor(footer, card, doc, frm);
 
         const clock = activityIcon("clock");
         if (clock) {
@@ -3962,6 +4243,12 @@
         fitReservedTimelineHeight,
         captureActivityScroll,
         restoreActivityScroll,
+        resolveUserDisplayName,
+        rememberActivityUserLabels,
+        refreshActivityFooterActors,
+        fillFooterActorNode,
+        rewriteSystemCommentActor,
+        userLink,
         wrapActivityCard,
         relocateAdapterTimestamp,
         bindTimelineItemEnhancer,

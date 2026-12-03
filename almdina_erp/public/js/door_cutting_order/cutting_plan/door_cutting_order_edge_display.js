@@ -8,8 +8,8 @@
     if (window.AlmdinaEdgeDisplay) return;
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
-    // Teal keeps non-default bands distinct from the cyan piece fill and red default.
-    const EDGE_BAND_CUSTOM_COLOR = "#0f766e";
+    // Adopted accent blue (--alm-accent). Default bands stay red.
+    const EDGE_BAND_CUSTOM_COLOR = "#2563eb";
     // Non-default bands stay solid like the default band; color alone distinguishes them.
     const EDGE_BAND_CUSTOM_DASHARRAY = "";
     const EDGE_BAND_CUSTOM_DASH = "";
