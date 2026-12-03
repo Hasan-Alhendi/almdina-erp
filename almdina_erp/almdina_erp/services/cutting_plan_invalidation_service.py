@@ -330,16 +330,7 @@ def sync_uploaded_draft_manufacturing_trim(order: Any) -> str | None:
         uploaded_trim_mm=row.get("trim_margin_mm"),
         manufacturing_trim_mm=manufacturing.preferred_trim_mm,
     )
-    # #region agent log
-    try:
-        with open("/home/yamen/frappe/frappe-bench/apps/almdina_erp/.cursor/debug-78015c.log", "a", encoding="utf-8") as _dbg:
-            _dbg.write(
-                '{"sessionId":"78015c","hypothesisId":"A","location":"cutting_plan_invalidation_service.py:331","message":"trim call parsed","data":{"shouldInvalidate":%s},"timestamp":%d,"runId":"post-fix"}\n'
-                % ("true" if decision.should_invalidate else "false", int(__import__("time").time() * 1000))
-            )
-    except Exception:
-        pass
-    # #endregion
+
     tool_decision = decide_uploaded_manufacturing_tool_mismatch(
         source_type=str(row.get("source_type") or ""),
         status=str(row.get("status") or ""),
