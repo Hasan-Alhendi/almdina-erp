@@ -197,6 +197,9 @@
             gap:6px !important;
             min-width:0 !important;
         }
+        [data-fieldname="cutting_plan_html"] .dco-plan-workspace-coverage-slot:empty {
+            display:none !important;
+        }
         [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row {
             display:flex !important;
             flex-wrap:nowrap !important;
@@ -372,11 +375,6 @@
             font-size:11px !important;
             font-weight:750 !important;
             line-height:1.3 !important;
-        }
-        [data-fieldname="cutting_plan_html"] .dco-special-raw-coverage.is-complete {
-            border-color:color-mix(in srgb, #c9a66b 55%, transparent) !important;
-            background:linear-gradient(135deg,#fff8e8,#fffdf8) !important;
-            color:#684117 !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-special-raw-coverage.is-incomplete {
             border-color:color-mix(in srgb, #dc7b72 55%, transparent) !important;

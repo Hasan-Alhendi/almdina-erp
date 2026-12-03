@@ -1767,7 +1767,7 @@ Upload a new DXF that matches the current order data before approval,ارفع DX
 Recalculate the plan before approving it,أعد حساب الخطة قبل اعتمادها
 "Approval is unavailable in the current order state, or you do not have permission",الاعتماد غير متاح في حالة الطلب الحالية أو لا توجد صلاحية
 Calculate the cutting plan,حساب خطة القص
-Recalculate with the current settings,إعادة الحساب بالإعدادات الحالية
+Recalculate with the current settings,إعادة الحساب
 Create and save the first cutting plan and update the cost automatically,إنشاء وحفظ أول خطة قص وتحديث التكلفة تلقائيًا
 Create a temporary preview with these settings before saving the change,إنشاء معاينة مؤقتة بهذه الإعدادات قبل حفظ التعديل
 Start with “Calculate the cutting plan”. You can edit the settings first or use the current factory settings. The plan will be saved and the cost updated automatically.,ابدأ بـ«حساب خطة القص». يمكنك تعديل الإعدادات أولًا أو استخدام إعدادات المصنع الحالية. سيتم حفظ الخطة وتحديث التكلفة تلقائيًا.
