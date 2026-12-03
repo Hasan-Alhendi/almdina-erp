@@ -69,6 +69,7 @@ SECTION_FIELDS = MappingProxyType(
                 "print_factory_description",
                 "print_factory_address",
                 "print_factory_contacts",
+                "print_factory_terms_html",
             }
         ),
         FactorySettingsSection.WHATSAPP_MESSAGES: frozenset(

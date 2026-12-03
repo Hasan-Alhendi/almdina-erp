@@ -1225,9 +1225,14 @@ Skyline - Bottom Left,ترتيب خط الأفق - من أسفل اليسار
 Skyline - Best Fit,ترتيب خط الأفق - أفضل موضع
 Order measurements table,جدول قياسات الطلب
 Measurements table,جدول القياسات
+Measurement details,تفاصيل القياسات
+Cost details,تفاصيل التكلفة
+Board specifications,مواصفات اللوح
+Manufacturing information,معلومات التصنيع
 Order measurements,قياسات الطلب
 Customer invoice for order,فاتورة الزبون الطلب
 Customer invoice,فاتورة الزبون
+Customer invoice document,فاتورة العميل
 Measurements,قياسات
 Phone,الهاتف
 Edge color,لون القشاط
@@ -1767,7 +1772,7 @@ Upload a new DXF that matches the current order data before approval,ارفع DX
 Recalculate the plan before approving it,أعد حساب الخطة قبل اعتمادها
 "Approval is unavailable in the current order state, or you do not have permission",الاعتماد غير متاح في حالة الطلب الحالية أو لا توجد صلاحية
 Calculate the cutting plan,حساب خطة القص
-Recalculate with the current settings,إعادة الحساب بالإعدادات الحالية
+Recalculate with the current settings,إعادة الحساب
 Create and save the first cutting plan and update the cost automatically,إنشاء وحفظ أول خطة قص وتحديث التكلفة تلقائيًا
 Create a temporary preview with these settings before saving the change,إنشاء معاينة مؤقتة بهذه الإعدادات قبل حفظ التعديل
 Start with “Calculate the cutting plan”. You can edit the settings first or use the current factory settings. The plan will be saved and the cost updated automatically.,ابدأ بـ«حساب خطة القص». يمكنك تعديل الإعدادات أولًا أو استخدام إعدادات المصنع الحالية. سيتم حفظ الخطة وتحديث التكلفة تلقائيًا.
@@ -2640,6 +2645,9 @@ Preparing the restore request...,جاري تجهيز طلب الاستعادة..
 Preview,معاينة
 Preview updates immediately without auto-save.,تُحدَّث المعاينة فورًا دون حفظ تلقائي.
 Print sheet identity,هوية أوراق الطباعة
+Factory Print Terms and Instructions,تعليمات وشروط المعمل
+This system was developed by Horizon Tech,تم تطوير هذا النظام بواسطة Horizon Tech
+These instructions appear below the measurements table and the customer invoice when printed.,تظهر هذه التعليمات أسفل جداول القياسات وفاتورة العميل عند الطباعة.
 Processing fee added per original door leaf when full door leaf double is selected.,أجرة معالجة تُضاف لكل درفة أصلية عند اختيار دبل كامل الدرفة.
 Production controls,ضوابط الإنتاج
 Production flow story,قصة سير الإنتاج

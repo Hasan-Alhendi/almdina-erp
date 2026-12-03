@@ -175,7 +175,9 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertEqual(
             presenter.count("const customerPhone = resolvedCustomer.phone;"), 2
         )
-        self.assertIn('title: __("Order measurements table")', presenter)
+        self.assertIn('__("Order measurements table")', presenter)
+        self.assertIn('__("Customer invoice document")', presenter)
+        self.assertIn("sharedHeader(frm, identity, mode)", presenter)
         self.assertIn("reference,", presenter)
         self.assertIn("date,", presenter)
         self.assertIn('class="shared-info-phone"', shared_info)
@@ -188,9 +190,10 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertIn("frm.doc.board_width_cm", shared_info)
         self.assertIn("frm.doc.default_edge_type", shared_info)
         self.assertIn('__("Default type")', shared_info)
-        self.assertIn('__("Length")', shared_info)
-        self.assertIn('__("Width")', shared_info)
+        self.assertIn('__("Board specifications")', shared_info)
+        self.assertIn('__("Manufacturing information")', shared_info)
         self.assertIn('__("cm")', shared_info)
+        self.assertIn("×", shared_info)
         self.assertNotIn("full_board_length_mm", shared_info)
         self.assertNotIn("usable_board", shared_info)
         self.assertIn('class="dco-unified-print-reference"', theme)
@@ -240,7 +243,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
             'const rowPadding = measurements ? "1.05mm 1.1mm"', source
         )
         self.assertIn(
-            "grid-template-columns:minmax(0,1.45fr) minmax(0,1.42fr) minmax(0,1.38fr) minmax(0,.64fr) minmax(0,.5fr)",
+            "grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)",
             source,
         )
         self.assertIn("table-layout:fixed", source)

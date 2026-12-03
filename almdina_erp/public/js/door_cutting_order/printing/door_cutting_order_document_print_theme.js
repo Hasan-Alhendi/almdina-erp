@@ -54,7 +54,7 @@
             .dco-unified-print-factory-contacts span{white-space:nowrap}
             .dco-unified-print-document{min-width:0;text-align:left}
             .dco-unified-print-document h1{margin:0;font-size:10.8pt;font-weight:900;line-height:1.08;letter-spacing:-.05pt;color:#394550}
-            .dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#172033;direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere}
+            .dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#2563eb;direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere}
             .dco-unified-print-date{margin-top:.75mm;font-size:6.7pt;font-weight:750;line-height:1.35;color:#5d6874;direction:ltr;unicode-bidi:plaintext}
             .dco-unified-print-meta{margin-top:.8mm;font-size:6.5pt;font-weight:700;line-height:1.4;color:#5d6874;overflow-wrap:anywhere}
             .dco-unified-print-badge{display:inline-block;margin-top:1.2mm;padding:.8mm 1.6mm;border:.75pt solid #8c1d1d;border-radius:1.6mm;background:#fff0f0;color:#8c1d1d;font-size:6.3pt;font-weight:900;line-height:1.2}
@@ -86,9 +86,9 @@
             body{font-size:${bodySize};line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
             ${headerCss()}
             .info{display:grid;gap:1.2mm;margin:0 0 2.2mm}
-            .shared-info{grid-template-columns:minmax(0,1.45fr) minmax(0,1.42fr) minmax(0,1.38fr) minmax(0,.64fr) minmax(0,.5fr)}
+            .shared-info{grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)}
             .financial-info{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:1.2mm}
-            .info>div{min-width:0;min-height:${measurements ? "10.5mm" : "11.5mm"};padding:1.35mm 1.55mm;border:.7pt solid #c7cdd3;border-radius:2.1mm;background:#fbfcfd;line-height:1.25;overflow-wrap:anywhere}
+            .info>div{min-width:0;padding:1.05mm 1.5mm;border:.55pt solid #e4e8ee;border-radius:1.5mm;background:#f4f6f8;line-height:1.25;overflow-wrap:anywhere}
             .info b{display:block;margin-bottom:.55mm;color:#5d6874;font-size:${measurements ? "6.35pt" : "6.65pt"};font-weight:800}
             .shared-info-primary{display:block;color:#172033;font-size:${measurements ? "8pt" : "8.3pt"};font-weight:850;line-height:1.2;overflow-wrap:anywhere}
             .shared-info-phone{display:flex;align-items:baseline;gap:1mm;margin-top:.65mm;color:#5d6874;font-size:${measurements ? "6.35pt" : "6.65pt"};font-weight:700;line-height:1.25}
@@ -98,7 +98,9 @@
             .shared-info-detail-label,.shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
             .shared-info-metric{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;white-space:nowrap}
             .shared-info-detail-value{overflow-wrap:anywhere}
-            .title{margin:${measurements ? "2.1mm" : "3mm"} 0 1.2mm;font-size:${measurements ? "9.2pt" : "9.8pt"};font-weight:900;color:#172033}
+            .shared-info-production-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);column-gap:2.2mm;row-gap:.35mm;margin-top:.35mm}
+            .shared-info-line{display:block;min-width:0;overflow-wrap:anywhere;color:#303a44;font-size:${measurements ? "6.55pt" : "6.8pt"};font-weight:750;line-height:1.3}
+            .title{margin:${measurements ? "1.4mm" : "1.8mm"} 0 1mm;font-size:${measurements ? "8pt" : "8.4pt"};font-weight:800;color:#394550}
             .table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:.75pt solid #98a2ac;border-radius:2mm;overflow:hidden}
             .table thead{display:table-header-group}
             .table th,.table td{padding:${rowPadding};text-align:center;vertical-align:middle;border-inline-start:.55pt solid #c5cbd1;border-bottom:.55pt solid #c5cbd1;line-height:1.2}
@@ -140,7 +142,18 @@
             .line-note{display:block;margin-top:.65mm;color:#66717c;font-size:6.8pt;font-weight:500;line-height:1.3}
             .total{display:flex;justify-content:space-between;align-items:center;width:42%;margin:2.4mm 0 0 auto;padding:2mm 2.5mm;border:1.4pt solid #172033;border-radius:1.8mm;font-size:11pt;font-weight:900}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-            .footer{display:flex;justify-content:space-between;margin-top:2.2mm;padding-top:1.1mm;border-top:.65pt solid #c4cad0;color:#6c7781;font-size:6.5pt}
+            .footer{display:flex;justify-content:center;align-items:center;gap:1.5mm;margin-top:2.2mm;padding-top:1.1mm;border-top:.45pt solid #e4e8ec;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
+            .developer-signature__logo{height:18px;width:auto;max-width:90px;object-fit:contain;background:transparent;box-shadow:none}
+            .developer-signature__fallback{color:#172033;font-size:8.5px;font-weight:800;letter-spacing:.03em}
+            .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
+            .factory-print-terms-title{margin:0 0 1.2mm;font-size:9pt;font-weight:900;line-height:1.3;color:#172033;break-after:avoid;page-break-after:avoid}
+            .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
+            .factory-print-terms-title + .factory-print-terms-body > :first-child{break-before:avoid;page-break-before:avoid}
+            .factory-print-terms-body p{margin:0 0 1mm}
+            .factory-print-terms-body p:last-child{margin-bottom:0}
+            .factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}
+            .factory-print-terms-body li{margin:0 0 .4mm}
+            .factory-print-terms-body strong,.factory-print-terms-body b{font-weight:800}
             ${shapeCss}
             .dco-piece-notes{gap:1.1mm}
             .dco-piece-notes-text{font-size:${measurements ? "7.6pt" : "7.9pt"};font-weight:650;line-height:1.4}

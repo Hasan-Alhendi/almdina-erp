@@ -80,7 +80,7 @@
     async function resolvePrintIdentity() {
         const api = printIdentityApi();
         if (api && typeof api.get === "function") {
-            return Promise.resolve(api.get());
+            return Promise.resolve(api.get({ force: true }));
         }
         return api && typeof api.fallback === "function" ? api.fallback() : {};
     }
@@ -279,18 +279,25 @@
         return measurementRowsHtmlWithPayload(frm, null);
     }
 
-    function sharedHeader(frm, printIdentity) {
+    function sharedHeader(frm, printIdentity, mode) {
         const theme = printThemeApi();
         if (!theme || typeof theme.headerHtml !== "function") {
             throw new Error("Unified factory print header is unavailable");
         }
         const reference = frm.doc.name || __("Draft");
         const date = String(frm.doc.order_date || "").trim();
+        const title = mode === "invoice"
+            ? __("Customer invoice document")
+            : __("Order measurements table");
         return theme.headerHtml(printIdentity, {
-            title: __("Order measurements table"),
+            title,
             reference,
             date,
         });
+    }
+
+    function productionLine(label, value) {
+        return `<span class="shared-info-line"><span class="shared-info-detail-label">${esc(label)}</span> <span class="shared-info-detail-value">${esc(value)}</span></span>`;
     }
 
     function sharedInfo(frm, customerPhone = "") {
@@ -308,10 +315,20 @@
                 <span class="shared-info-primary">${esc(frm.doc.customer || "—")}</span>
                 <span class="shared-info-phone"><span class="shared-info-phone-label">${esc(__("Phone"))}</span><span class="shared-info-phone-value">${esc(phone || "—")}</span></span>
             </div>
-            <div><b>${esc(__("Board"))}</b>${esc(frm.doc.board_description || "—")}<span class="shared-info-detail"><span class="shared-info-detail-label">${esc(__("Length"))}:</span> <span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">—</span> <span class="shared-info-detail-label">${esc(__("Width"))}:</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span></div>
-            <div><b>${esc(__("Edge color"))}</b>${esc(frm.doc.edge_color || __("Not specified"))}<span class="shared-info-detail"><span class="shared-info-detail-label">${esc(__("Default type"))}:</span> <span class="shared-info-detail-value">${esc(defaultEdgeType || "—")}</span></span></div>
-            <div><b>${esc(__("Cutting machine"))}</b>${esc(frm.doc.order_cutting_machine || "—")}</div>
-            <div><b>${esc(__("Door count"))}</b>${quantity(doorCount)}</div>
+            <div class="shared-info-board">
+                <b>${esc(__("Board specifications"))}</b>
+                <span class="shared-info-primary">${esc(frm.doc.board_description || "—")}</span>
+                <span class="shared-info-detail"><span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">×</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span>
+            </div>
+            <div class="shared-info-production">
+                <b>${esc(__("Manufacturing information"))}</b>
+                <div class="shared-info-production-grid">
+                    ${productionLine(__("Cutting machine"), frm.doc.order_cutting_machine || "—")}
+                    ${productionLine(__("Door count"), quantity(doorCount))}
+                    ${productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))}
+                    ${productionLine(`${__("Default type")}:`, defaultEdgeType || "—")}
+                </div>
+            </div>
         </div>`;
     }
 
@@ -335,7 +352,7 @@
     function measurementDocumentBodyWithPayload(frm, payload, customerPhone = "") {
         return `
             ${sharedInfo(frm, customerPhone)}
-            <div class="title">${esc(__("Measurements table"))}</div>
+            <div class="title">${esc(__("Measurement details"))}</div>
             ${measurementTableWithPayload(frm, payload)}
             ${orderNotesHtml(frm)}`;
     }
@@ -380,9 +397,17 @@
         return lines.reduce((sum, line) => sum + number(line.amount_usd), 0);
     }
 
+    function factoryTermsHtml(identity) {
+        const api = printIdentityApi();
+        if (!api || typeof api.sanitize !== "function") return "";
+        const html = api.sanitize(identity && identity.print_factory_terms_html);
+        if (!html) return "";
+        return `<section class="factory-print-terms"><h2 class="factory-print-terms-title">${esc(__("Factory Print Terms and Instructions"))}</h2><div class="factory-print-terms-body">${html}</div></section>`;
+    }
+
     function quoteDetailsHtml(payload) {
         return `<section class="quote-details">
-            <div class="title quote-title">${esc(__("Quotation details"))}</div>
+            <div class="title quote-title">${esc(__("Cost details"))}</div>
             <table class="table invoice"><thead><tr><th>#</th><th class="right">${esc(__("Description"))}</th><th>${esc(__("Quantity"))}</th><th>${esc(__("Unit"))}</th><th>${esc(__("Unit price $"))}</th><th>${esc(__("Total $"))}</th></tr></thead><tbody>${quoteRowsHtml(payload)}</tbody></table>
             <div class="total"><span>${esc(__("Final total"))}</span><span>$ ${money(quoteTotal(payload))}</span></div>
         </section>`;
@@ -405,20 +430,52 @@
         const api = printIdentityApi();
         const identity = printIdentity || (api && typeof api.fallback === "function" ? api.fallback() : {});
         const invoice = mode === "invoice";
-        const generated = frappe.datetime ? frappe.datetime.now_datetime() : new Date().toISOString();
         const locale = window.AlmdinaLocale;
         const language = locale ? locale.currentLanguage() : "ar";
         const direction = locale ? locale.direction() : "rtl";
         const documentTitle = invoice ? __("Customer invoice") : __("Measurements");
         const css = printCss();
         return `<!doctype html><html dir="${esc(direction)}" lang="${esc(language)}"><head><meta charset="utf-8"><title>${esc(documentTitle)} ${esc(frm.doc.name || "")}</title><style>${css}</style></head><body>
-            ${sharedHeader(frm, identity)}
+            ${sharedHeader(frm, identity, mode)}
             ${invoice
                 ? measurementDocumentBodyWithPayload(frm, quotePayload, customerPhone)
                 : measurementDocumentBody(frm, customerPhone)}
             ${invoice ? quoteDetailsHtml(quotePayload || {}) : ""}
-            <div class="footer"><span>${esc(__("Order number:"))} ${esc(frm.doc.name || __("Draft"))}</span><span>${esc(__("Printed on:"))} ${esc(generated)}</span></div>
+            ${factoryTermsHtml(identity)}
+            ${developerSignatureHtml()}
         </body></html>`;
+    }
+
+    function developerSignatureHtml() {
+        return `<div class="footer"><span class="developer-signature__label">${esc(__("This system was developed by Horizon Tech"))}</span><img class="developer-signature__logo" src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH"></div>`;
+    }
+
+    function replaceBrokenSignature(img) {
+        const fallback = img.ownerDocument.createElement("span");
+        fallback.className = "developer-signature__fallback";
+        fallback.textContent = "HORIZON TECH";
+        img.replaceWith(fallback);
+    }
+
+    function waitForPrintImages(win) {
+        const images = Array.from(win.document && win.document.images || []);
+        if (!images.length) return Promise.resolve();
+        return Promise.all(images.map((img) => new Promise((resolve) => {
+            if (img.complete && img.naturalWidth > 0) {
+                resolve();
+                return;
+            }
+            if (img.complete) {
+                replaceBrokenSignature(img);
+                resolve();
+                return;
+            }
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => {
+                replaceBrokenSignature(img);
+                resolve();
+            }, { once: true });
+        })));
     }
 
     function printHtml(html) {
@@ -438,7 +495,13 @@
                 const win = frame.contentWindow;
                 if (!win) throw new Error("Print window unavailable");
                 win.addEventListener("afterprint", cleanup, { once: true });
-                setTimeout(() => { win.focus(); win.print(); }, 100);
+                const imagesReady = waitForPrintImages(win);
+                const imageLimit = new Promise((resolve) => setTimeout(resolve, 1500));
+                Promise.race([imagesReady, imageLimit]).then(() => {
+                    if (cleaned || !frame.isConnected) return;
+                    win.focus();
+                    win.print();
+                });
             } catch (error) {
                 console.error("Unified order print failed", error);
                 cleanup();

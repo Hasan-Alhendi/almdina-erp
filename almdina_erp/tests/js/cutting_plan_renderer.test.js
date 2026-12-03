@@ -1477,3 +1477,55 @@ assert.match(
     styles,
     /\[data-fieldname="cutting_plan_html"\] \.dco-extra-addon-legend-item \{[^}]*white-space:nowrap !important;/
 );
+assert.doesNotMatch(styles, /\.dco-special-raw-coverage\.is-complete/);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-plan-workspace-coverage-slot:empty \{[^}]*display:\s*none !important;/
+);
+
+function specialCoverageHtml(summary, unplaced) {
+    const coveragePlan = {
+        usable_board_width_cm: 100,
+        usable_board_length_cm: 100,
+        full_board_width_cm: 100,
+        full_board_length_cm: 100,
+        used_area_m2: 0,
+        total_board_area_m2: 1,
+        waste_area_m2: 1,
+        method_label: "Auto Pro",
+        special_shape_raw_summary: summary,
+        sheets: [{ sheet_no: 1, resource_kind: "FULL_BOARD", pieces: [] }],
+        unplaced: unplaced || [],
+    };
+    const coverageFrm = {
+        doc: {
+            name: "DCO-COVERAGE",
+            pieces: [{
+                piece_type: "Special",
+                qty: summary.requested,
+                width_cm: 40,
+                length_cm: 60,
+            }],
+        },
+    };
+    return renderer.build(coverageFrm, coveragePlan);
+}
+
+const completeCoverage = specialCoverageHtml({ requested: 4, placed: 4, complete: true });
+assert.doesNotMatch(completeCoverage, /All special doors were placed in the cutting plan/);
+assert.doesNotMatch(completeCoverage, /dco-special-raw-coverage/);
+assert.doesNotMatch(completeCoverage, /is-complete/);
+
+const countedComplete = specialCoverageHtml({ requested: 2, placed: 2 });
+assert.doesNotMatch(countedComplete, /dco-special-raw-coverage/);
+
+const incompleteCoverage = specialCoverageHtml(
+    { requested: 4, placed: 1, complete: false },
+    [{ label: "unplaced" }]
+);
+assert.match(incompleteCoverage, /dco-special-raw-coverage is-incomplete/);
+assert.match(incompleteCoverage, /Warning: only/);
+assert.match(incompleteCoverage, /1 of 4/);
+assert.match(incompleteCoverage, /special doors were placed in the cutting plan/);
+assert.match(incompleteCoverage, /dco-unplaced-pieces-warning/);
+assert.doesNotMatch(incompleteCoverage, /All special doors were placed in the cutting plan/);

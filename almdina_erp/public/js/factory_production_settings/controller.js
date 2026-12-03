@@ -226,6 +226,13 @@
                     }
                     store.apply(data || {});
                     render();
+                    if (
+                        section === "print_identity"
+                        && window.AlmdinaFactoryPrintIdentity
+                        && typeof window.AlmdinaFactoryPrintIdentity.clear === "function"
+                    ) {
+                        window.AlmdinaFactoryPrintIdentity.clear();
+                    }
                     dialogs.showSaved();
                     return data;
                 }),
