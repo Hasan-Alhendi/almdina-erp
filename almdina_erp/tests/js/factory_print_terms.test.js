@@ -90,6 +90,11 @@ const measurements = fakeWindow.AlmdinaOrderDocumentPrint.html(frm, "measurement
 assert.equal(measurements.split('class="factory-print-terms"').length - 1, 1);
 assert.ok(measurements.indexOf("ملاحظة الطلب") < measurements.indexOf('class="factory-print-terms"'));
 assert.ok(measurements.indexOf('class="factory-print-terms"') < measurements.indexOf('class="footer"'));
+const measurementsFooter = measurements.split('class="footer"')[1];
+assert.match(measurementsFooter, /This system was developed by Horizon Tech/);
+assert.match(measurementsFooter, /horizon-tech-print\.png/);
+assert.doesNotMatch(measurementsFooter, /Order number:|Printed on:/);
+assert.equal(measurements.split('class="footer"').length - 1, 1);
 assert.match(measurements, /<strong>تأكد<\/strong>/);
 assert.doesNotMatch(measurements, /<script|bad\(\)/);
 const termsCss = measurements.split(".factory-print-terms{")[1].split("}")[0];
@@ -112,6 +117,7 @@ assert.equal(priceTable.includes('class="factory-print-terms"'), false);
 assert.equal(priceTable.includes("تأكد"), false);
 assert.ok(invoice.indexOf("Final total") < invoice.indexOf('class="factory-print-terms"'));
 assert.ok(invoice.indexOf('class="factory-print-terms"') < invoice.indexOf('class="footer"'));
+assert.doesNotMatch(invoice.split('class="footer"')[1], /\$ 12|Final total/);
 assert.match(invoice, /\$ 12\.00|\$ 12/);
 
 const cuttingPlan = fs.readFileSync(

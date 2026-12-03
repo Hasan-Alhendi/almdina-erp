@@ -106,6 +106,12 @@ def test_measurements_print_places_terms_once_after_the_table_and_notes() -> Non
     assert html.count('class="factory-print-terms"') == 1
     assert html.index("Keep the original order note") < html.index('class="factory-print-terms"')
     assert html.index('class="factory-print-terms"') < html.index('class="footer"')
+    footer = html.split('class="footer"', 1)[1]
+    assert "This system was developed by Horizon Tech" in footer
+    assert "horizon-tech-print.png" in footer
+    assert "Order number:" not in footer
+    assert "Printed on:" not in footer
+    assert 'class="dco-unified-print-reference"' in html
     assert "<strong>تأكد من القياسات</strong>" in html
     assert "<script" not in html
     assert html.count("<tr") >= 40

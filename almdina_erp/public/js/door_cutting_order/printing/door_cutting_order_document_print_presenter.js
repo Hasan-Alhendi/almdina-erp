@@ -413,7 +413,6 @@
         const api = printIdentityApi();
         const identity = printIdentity || (api && typeof api.fallback === "function" ? api.fallback() : {});
         const invoice = mode === "invoice";
-        const generated = frappe.datetime ? frappe.datetime.now_datetime() : new Date().toISOString();
         const locale = window.AlmdinaLocale;
         const language = locale ? locale.currentLanguage() : "ar";
         const direction = locale ? locale.direction() : "rtl";
@@ -426,8 +425,40 @@
                 : measurementDocumentBody(frm, customerPhone)}
             ${invoice ? quoteDetailsHtml(quotePayload || {}) : ""}
             ${factoryTermsHtml(identity)}
-            <div class="footer"><span>${esc(__("Order number:"))} ${esc(frm.doc.name || __("Draft"))}</span><span>${esc(__("Printed on:"))} ${esc(generated)}</span></div>
+            ${developerSignatureHtml()}
         </body></html>`;
+    }
+
+    function developerSignatureHtml() {
+        return `<div class="footer"><span class="developer-signature__label">${esc(__("This system was developed by Horizon Tech"))}</span><img class="developer-signature__logo" src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH"></div>`;
+    }
+
+    function replaceBrokenSignature(img) {
+        const fallback = img.ownerDocument.createElement("span");
+        fallback.className = "developer-signature__fallback";
+        fallback.textContent = "HORIZON TECH";
+        img.replaceWith(fallback);
+    }
+
+    function waitForPrintImages(win) {
+        const images = Array.from(win.document && win.document.images || []);
+        if (!images.length) return Promise.resolve();
+        return Promise.all(images.map((img) => new Promise((resolve) => {
+            if (img.complete && img.naturalWidth > 0) {
+                resolve();
+                return;
+            }
+            if (img.complete) {
+                replaceBrokenSignature(img);
+                resolve();
+                return;
+            }
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => {
+                replaceBrokenSignature(img);
+                resolve();
+            }, { once: true });
+        })));
     }
 
     function printHtml(html) {
@@ -447,7 +478,13 @@
                 const win = frame.contentWindow;
                 if (!win) throw new Error("Print window unavailable");
                 win.addEventListener("afterprint", cleanup, { once: true });
-                setTimeout(() => { win.focus(); win.print(); }, 100);
+                const imagesReady = waitForPrintImages(win);
+                const imageLimit = new Promise((resolve) => setTimeout(resolve, 1500));
+                Promise.race([imagesReady, imageLimit]).then(() => {
+                    if (cleaned || !frame.isConnected) return;
+                    win.focus();
+                    win.print();
+                });
             } catch (error) {
                 console.error("Unified order print failed", error);
                 cleanup();

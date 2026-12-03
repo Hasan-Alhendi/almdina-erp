@@ -140,7 +140,9 @@
             .line-note{display:block;margin-top:.65mm;color:#66717c;font-size:6.8pt;font-weight:500;line-height:1.3}
             .total{display:flex;justify-content:space-between;align-items:center;width:42%;margin:2.4mm 0 0 auto;padding:2mm 2.5mm;border:1.4pt solid #172033;border-radius:1.8mm;font-size:11pt;font-weight:900}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-            .footer{display:flex;justify-content:space-between;margin-top:2.2mm;padding-top:1.1mm;border-top:.65pt solid #c4cad0;color:#6c7781;font-size:6.5pt}
+            .footer{display:flex;justify-content:center;align-items:center;gap:1.5mm;margin-top:2.2mm;padding-top:1.1mm;border-top:.45pt solid #e4e8ec;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
+            .developer-signature__logo{height:18px;width:auto;max-width:90px;object-fit:contain;background:transparent;box-shadow:none}
+            .developer-signature__fallback{color:#172033;font-size:8.5px;font-weight:800;letter-spacing:.03em}
             .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
             .factory-print-terms-title{margin:0 0 1.2mm;font-size:9pt;font-weight:900;line-height:1.3;color:#172033;break-after:avoid;page-break-after:avoid}
             .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}

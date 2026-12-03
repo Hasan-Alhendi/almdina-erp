@@ -107,7 +107,9 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .notes-cell{font-size:7.35pt;line-height:1.35}
 .row-with-drawing td{padding-top:1.6mm;padding-bottom:1.6mm}
 .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-.footer{display:flex;justify-content:space-between;margin-top:2.2mm;padding-top:1.1mm;border-top:.65pt solid #c4cad0;color:#6c7781;font-size:6.5pt}
+.footer{display:flex;justify-content:center;align-items:center;gap:1.5mm;margin-top:2.2mm;padding-top:1.1mm;border-top:.45pt solid #e4e8ec;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
+.developer-signature__logo{height:18px;width:auto;max-width:90px;object-fit:contain;background:transparent;box-shadow:none}
+.developer-signature__fallback{color:#172033;font-size:8.5px;font-weight:800;letter-spacing:.03em}
 .invoice{font-size:8.05pt;break-inside:avoid;page-break-inside:avoid}
 .invoice th,.invoice td{padding:1.4mm 1.5mm}
 .invoice th:nth-child(1),.invoice td:nth-child(1){width:5%}
@@ -885,6 +887,17 @@ def order_print_payload(order: Any) -> dict[str, Any]:
     return payload
 
 
+def _developer_signature_html(translator: Any = None) -> str:
+    label = _esc(_label("This system was developed by Horizon Tech", translator))
+    return (
+        '<div class="footer">'
+        f'<span class="developer-signature__label">{label}</span>'
+        '<img class="developer-signature__logo" '
+        'src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH">'
+        "</div>"
+    )
+
+
 def _print_body_html(
     order: Mapping[str, Any],
     *,
@@ -897,6 +910,8 @@ def _print_body_html(
     translator: Any = None,
 ) -> str:
     language_code, direction = _require_print_locale(language, translator)
+    # Existing callers still pass the print timestamp. It stays out of the footer.
+    del printed_on
     reference = str(order.get("name") or "").strip() or _label("Draft", translator)
     date = str(order.get("order_date") or "").strip()
     notes = str(order.get("order_notes") or "").strip()
@@ -916,7 +931,7 @@ def _print_body_html(
             {notes_html}
             {extra_html}
             {_factory_terms_html(identity, translator)}
-            <div class="footer"><span>{_esc(_label("Order number:", translator))} {_esc(reference)}</span><span>{_esc(_label("Printed on:", translator))} {_esc(printed_on)}</span></div>
+            {_developer_signature_html(translator)}
         </body></html>"""
 
 

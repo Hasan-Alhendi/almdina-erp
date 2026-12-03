@@ -216,6 +216,10 @@ const frenchHtml = fakeWindow.AlmdinaOrderDocumentPrint.html(
     "0944123456"
 );
 
+assert.match(frenchHtml, /This system was developed by Horizon Tech/);
+assert.match(frenchHtml, /horizon-tech-print\.png/);
+assert.equal(frenchHtml.split('class="footer"').length - 1, 1);
+assert.doesNotMatch(frenchHtml.split('class="footer"')[1], /Order number:|Printed on:|Numéro|Imprimé/);
 assert.match(frenchHtml, /lang="fr"/);
 assert.match(frenchHtml, /dir="ltr"/);
 assert.match(frenchHtml, /direction:ltr/);
