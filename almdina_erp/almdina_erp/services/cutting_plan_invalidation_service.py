@@ -328,7 +328,7 @@ def sync_uploaded_draft_manufacturing_trim(order: Any) -> str | None:
         source_type=str(row.get("source_type") or ""),
         status=str(row.get("status") or ""),
         uploaded_trim_mm=row.get("trim_margin_mm"),
-        manufacturing_trim_mm=manufacturing.preferred_trim_mm,
+        manufacturing_trim_mm=manufacturing.preferred_trim_mm,//زيادة التعديل
     )
     tool_decision = decide_uploaded_manufacturing_tool_mismatch(
         source_type=str(row.get("source_type") or ""),
