@@ -44,6 +44,21 @@
             return value === undefined || value === null || value === "" ? fallback : value;
         }
 
+        function plainTerms(value) {
+            const text = String(value || "")
+                .replace(/<script[\s\S]*?<\/script>/gi, " ")
+                .replace(/<style[\s\S]*?<\/style>/gi, " ")
+                .replace(/<[^>]+>/g, " ")
+                .replace(/&nbsp;/gi, " ")
+                .replace(/&amp;/gi, "&")
+                .replace(/&lt;/gi, "<")
+                .replace(/&gt;/gi, ">")
+                .replace(/\s+/g, " ")
+                .trim();
+            if (!text) return "";
+            return text.length > 240 ? `${text.slice(0, 240)}…` : text;
+        }
+
         function catalogLabel(current, catalogName, value) {
             const normalized = String(value || "").trim();
             if (!normalized) return "—";
@@ -119,6 +134,7 @@
                     [t("Factory overview"), source.print_factory_description],
                     [t("Address"), source.print_factory_address],
                     [t("Contact numbers"), source.print_factory_contacts || "—", true],
+                    [t("Factory Print Terms and Instructions"), plainTerms(source.print_factory_terms_html) || "—", true],
                 ], current),
                 section("whatsapp_messages", t("WhatsApp messages"), `${t("The measurements text, its edits, and the invoice are attached with the PDF file in one message limited to 1024 characters. Stage completion messages remain text from the production route. Use")} {order_name} ${t("for the order number and")} {stage_label} ${t("for the stage name.")}`, [
                     [t("Measurements message"), source.whatsapp_measurements_text, true],

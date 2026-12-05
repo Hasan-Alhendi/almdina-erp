@@ -254,7 +254,11 @@ class BoardEditorApproveExportWiringContractTests(unittest.TestCase):
             'if (tab === "BoardEditor" || String((row && row.source_type) || "") === "Board Editor") {\n            return false;',
             context,
         )
-        self.assertIn('tab !== "BoardEditor" && canUpload(frm)', context)
+        self.assertIn('tab !== "BoardEditor" && uploadEligible(frm)', context)
+        self.assertIn("const uploadEnabled = canUpload(frm);", context)
+        self.assertIn("disabled: !uploadEnabled", context)
+        self.assertIn("uploadEligible(frm) && !isEditing(frm)", context)
+        self.assertIn("if (!canUpload(frm)) return false;", context)
         self.assertIn("Edited plan blocked", tabs)
         self.assertNotIn("Edited plan (view only)", tabs)
         self.assertIn("trustPosedOverlays", dxf)

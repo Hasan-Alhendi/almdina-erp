@@ -306,6 +306,7 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         plan.status, plan.validation_status = 'Draft', 'Valid'
         # Explicitly persist the trim already encoded in the historical hash.
         plan.trim_margin_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['trim_margin_mm']
+        plan.kerf_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['kerf_mm']
         plan.cost_snapshot_version = command.COST_SNAPSHOT_VERSION
         plan.dxf_file, plan.dxf_status, plan.saw_center_status = '/private/files/golden.dxf', 'Validated', 'Absent'
         plan.input_fingerprint = fixture['contracts']['v2_pre_oct22']['sha256']
@@ -320,6 +321,7 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
              patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)), \
              patch.object(query, 'manufacturing_tool_diameters', return_value=diameters_for_record(plan)):
             payload = query._plan_row_with_freshness(order, vars(plan), plan.snapshot_json)
+        self.assertEqual([], payload['settings_alignment']['tool_mismatches'])
         self.assertEqual('COMPATIBLE', payload['validation']['freshness_state'])
         self.assertFalse(payload['validation']['needs_recalculation'])
         self.assertEqual(before, (vars(order), vars(plan)))
@@ -331,7 +333,9 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         self.assertTrue(payload['validation']['needs_recalculation'])
         self.assertEqual('PERSISTED_STALE', payload['validation']['freshness_state'])
         import frappe
-        with self.assertRaises(frappe.ValidationError):
+        with patch.object(command, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)), \
+             patch.object(command, 'manufacturing_tool_diameters', return_value=diameters_for_record(plan)), \
+             self.assertRaises(frappe.ValidationError):
             command._assert_plan_ready_for_approval(order, plan)
         self.assertEqual(1, plan.plan_needs_recalculation)
 
@@ -341,6 +345,7 @@ class TestPlanFingerprintServiceIntegration(unittest.TestCase):
         fixture, order, plan = golden_case()
         plan.input_fingerprint = fixture['contracts']['v2_pre_oct22']['sha256']
         plan.trim_margin_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['trim_margin_mm']
+        plan.kerf_mm = fixture['contracts']['v2_pre_oct22']['payload']['settings']['kerf_mm']
         order.pieces[0].cut_width_cm = None
         with patch.object(query, '_prefer_original_upload_for_row', return_value=True), \
              patch.object(query, 'manufacturing_plan_settings', return_value=SimpleNamespace(preferred_trim_mm=plan.trim_margin_mm)), \

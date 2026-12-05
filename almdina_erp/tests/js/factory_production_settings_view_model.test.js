@@ -70,6 +70,7 @@ const current = {
         print_factory_description: "Factory",
         print_factory_address: "Address",
         print_factory_contacts: "111\n222",
+        print_factory_terms_html: "<p><strong>تأكد من القياسات</strong></p><script>alert(1)</script>",
         whatsapp_measurements_text: "قياسات {order_name}",
         whatsapp_measurement_amendments_text: "تعديلات {order_name}",
         whatsapp_invoice_text: "فاتورة {order_name}",
@@ -135,6 +136,9 @@ assert.equal(sections[2].rows[4].value, "1.25 USD");
 assert.equal(sections[3].rows[1].value, "Denied");
 assert.equal(sections[3].rows[2].value, "Allowed");
 assert.equal(sections[4].rows[3].multiline, true);
+assert.equal(sections[4].rows[4].label, "Factory Print Terms and Instructions");
+assert.equal(sections[4].rows[4].value, "تأكد من القياسات");
+assert.equal(sections[4].editable, false);
 assert.equal(sections[5].rows[0].multiline, true);
 assert.equal(sections[5].rows[0].value, "قياسات {order_name}");
 assert.equal(sections[5].rows[1].value, "تعديلات {order_name}");

@@ -29,6 +29,16 @@ on:
         required: true
         default: Recovery-test
         type: string
+  push:
+    branches: [Develop]
+    paths:
+      - "almdina_erp/**"
+      - "pyproject.toml"
+      - "setup.py"
+      - "setup.cfg"
+      - ".github/workflows/frappe-v16-integration.yml"
+      - "almdina_erp/tests/al128_desk_fixture.py"
+      - "tests/browser/test_dco_al128_frappe_desk.py"
   pull_request:
     paths:
       - "almdina_erp/**"
