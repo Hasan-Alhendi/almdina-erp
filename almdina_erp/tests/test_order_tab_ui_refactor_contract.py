@@ -171,6 +171,9 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "padding-inline: 16px !important" in desktop_layout
     assert 'dco-order-intake-card.form-section' in desktop_layout
     assert 'dco-material-edge-card.form-section' in desktop_layout
+    assert 'dco-measurements-card.form-section' in desktop_layout
+    assert 'dco-measurements-card .dco-fast-entry-toolbar' in layout
+    assert 'dco-measurements-card > .section-body' in layout
     assert "height: auto" in desktop_layout
     assert "align-self: start" in desktop_layout
     assert "white-space: nowrap" in desktop_layout

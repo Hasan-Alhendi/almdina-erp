@@ -390,6 +390,10 @@
                         height: auto;
                         align-self: start;
                     }
+                    .${ROOT_CLASS} .dco-measurements-card,
+                    .${ROOT_CLASS} .dco-measurements-card.form-section {
+                        padding-inline: 16px !important;
+                    }
                     .${ROOT_CLASS} .dco-intake-row--notes {
                         grid-template-columns: minmax(0, 1.2fr) minmax(210px, 1fr);
                     }
