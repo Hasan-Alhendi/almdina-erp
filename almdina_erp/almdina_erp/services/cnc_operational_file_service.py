@@ -170,6 +170,10 @@ _MESSAGES = {
     "side_unavailable": "This piece shape has no supported side for this milling operation.",
     "merged_mill_preset_ambiguous": "Overlapping milling cannot use a different preset for each path.",
     "mill_upload_mismatch": "The uploaded milling path does not match the approved milling geometry.",
+    "mill_overlay_owner_unresolved": (
+        "The uploaded milling path could not be assigned to exactly one door, "
+        "so it was not used."
+    ),
     "geometry_not_ready": "The machining geometry is not ready, so an NC file was not created.",
     "nc_verification_failed": "The generated NC file does not match the intermediate program.",
     "production_controller_not_confirmed": "A production controller is not confirmed for this factory profile.",

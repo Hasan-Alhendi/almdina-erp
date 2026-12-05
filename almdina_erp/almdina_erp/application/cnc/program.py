@@ -23,6 +23,10 @@ from almdina_erp.almdina_erp.domain.cnc.operations import (
     DEFAULT_MACHINING_ORDER,
     primary_operation_for_layer,
 )
+from almdina_erp.almdina_erp.domain.cnc.overlay_binding import (
+    OverlayHost,
+    bind_overlay_host,
+)
 from almdina_erp.almdina_erp.domain.cnc.perimeter import (
     PERIMETER_JOIN_CONNECTED,
     SHEET_PERIMETER_PATH_KEY,
@@ -49,7 +53,6 @@ from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
     cutter_center_segments,
     merge_collinear_segments,
 )
-from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import point_in_polygon
 from almdina_erp.almdina_erp.domain.cutting.finished_piece_geometry import (
     resolve_finished_geometry_mm,
 )
@@ -613,7 +616,12 @@ def compile_sheet_program(
         shapes.append((outer, [points for _key, points in hole_pairs]))
 
     uploaded_overlays = list((uploaded or {}).get("overlays") or []) if isinstance(uploaded, Mapping) else []
-    use_file_overlays = mode in {_PRESENT, _LEGACY, _UNKNOWN} and bool(uploaded_overlays)
+    # A modern uploaded drawing is authoritative even when its machining
+    # layers are empty. Falling back to parametric paths in that case would
+    # hide a genuinely missing uploaded path and bypass require_upload_match.
+    use_file_overlays = mode == _PRESENT or (
+        mode in {_LEGACY, _UNKNOWN} and bool(uploaded_overlays)
+    )
     if kerf == "conflict" or kerf is None:
         if mode in {_GENERATED, _PRESENT}:
             blocked_path("kerf_unknown", "")
@@ -722,7 +730,7 @@ def compile_sheet_program(
         blocked_path("dxf_unreadable", "")
 
     if use_file_overlays:
-        _append_file_overlays(entities, uploaded_overlays, hosts)
+        _append_file_overlays(entities, uploaded_overlays, hosts, blocked_path=blocked_path)
     else:
         _append_snapshot_overlays(entities, sheet_pieces, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
         _append_parametric_source_overlays(
@@ -889,8 +897,18 @@ def _append_file_overlays(
     entities: list[CncSourceEntity],
     overlays: Sequence[Mapping[str, Any]],
     hosts: Sequence[dict[str, Any]],
+    *,
+    blocked_path,
 ) -> None:
     grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    binding_hosts = tuple(
+        OverlayHost(
+            piece_instance_id=str(item["piece_id"]),
+            outer=tuple(item["outer"]),
+            holes=tuple(tuple(hole) for hole in item["holes"]),
+        )
+        for item in hosts
+    )
     for overlay in overlays:
         if not isinstance(overlay, Mapping):
             continue
@@ -901,8 +919,19 @@ def _append_file_overlays(
         points = overlay.get("points") or []
         if not isinstance(points, Sequence) or isinstance(points, (str, bytes)) or len(points) < 2:
             continue
-        midpoint = _midpoint([(float(point[0]), float(point[1])) for point in points])
-        host = next((item for item in hosts if point_in_polygon(midpoint, item["outer"])), None)
+        normalized = [(float(point[0]), float(point[1])) for point in points]
+        binding = bind_overlay_host(
+            normalized,
+            closed=bool(overlay.get("closed")),
+            hosts=binding_hosts,
+            tolerance_mm=_BIND_TOLERANCE_MM,
+        )
+        host = next(
+            (item for item in hosts if item["piece_id"] == binding.piece_instance_id),
+            None,
+        )
+        if binding.status != "bound":
+            blocked_path("mill_overlay_owner_unresolved", "")
         piece_id = host["piece_id"] if host else ""
         grouped.setdefault((kind, piece_id), []).append(overlay)
     for (kind, piece_id), rows in grouped.items():

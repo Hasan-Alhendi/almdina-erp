@@ -10,7 +10,8 @@ from pathlib import Path
 
 import ezdxf
 
-from almdina_erp.almdina_erp.application.cnc.program import compile_sheet_program
+from almdina_erp.almdina_erp.application.cnc.nc_export import build_simulation_nc
+from almdina_erp.almdina_erp.application.cnc.program import _midpoint, compile_sheet_program
 from almdina_erp.almdina_erp.application.cnc.machining_setup import calculation_preset_injection
 from almdina_erp.almdina_erp.domain.cnc.artcam_machining import (
     catalog_rows_from_program,
@@ -284,6 +285,229 @@ def test_cut_path_and_liner_use_the_existing_cutter_center():
     assert liner[0]["preset_name"] == "Finish"
     assert _same_sequence(liner[0]["points"], _expected_mill(piece, "liner", spec))
     assert len(_paths(program, "cut_path")) == 1
+
+
+def test_uploaded_rear_groove_with_outside_midpoint_keeps_its_piece_binding(tmp_path):
+    """A valid compensated zigzag must not be owned by one sampled point."""
+
+    spec = {
+        "side": "edge_width_top",
+        "offset_cm": 0.2,
+        "width_cm": 0.8,
+        "start_cm": 0,
+        "length_cm": 0,
+    }
+    piece = _mill_piece(
+        extra_back_groove=1,
+        back_groove_reference_side=spec["side"],
+        back_groove_offset_cm=spec["offset_cm"],
+        back_groove_width_cm=spec["width_cm"],
+    )
+    generated = _compile([piece])
+    cut_points = _paths(generated, "cut_path")[0]["points"]
+    cut_segments = list(zip(cut_points, cut_points[1:])) + [(cut_points[-1], cut_points[0])]
+    groove_points = _expected_mill(piece, "back_groove", spec)
+
+    document = ezdxf.new("R2010")
+    document.header["$INSUNITS"] = 4
+    for layer in ("SHEET_OUTLINE", "CUT_PATH", "Rear Groove"):
+        document.layers.add(layer)
+    modelspace = document.modelspace()
+    modelspace.add_lwpolyline(
+        _rect(0, 0, 1220, 2440),
+        close=True,
+        dxfattribs={"layer": "SHEET_OUTLINE"},
+    )
+    for start, end in cut_segments:
+        modelspace.add_line(start, end, dxfattribs={"layer": "CUT_PATH"})
+    modelspace.add_lwpolyline(groove_points, dxfattribs={"layer": "Rear Groove"})
+    target = tmp_path / "rear-groove-midpoint-outside.dxf"
+    document.saveas(target)
+    uploaded = read_operational_dxf(str(target), sheet_no=1, boundary_allowance_mm=2.5)
+    midpoint = _midpoint(uploaded["overlays"][0]["points"])
+
+    program = _compile(
+        [piece],
+        manufacturing_mode="uploaded_present",
+        uploaded=uploaded,
+    )
+
+    assert midpoint == (502.5, 2354.0)
+    assert midpoint[0] > max(point[0] for point in piece["geometry"]["outer"])
+    assert "toolpath_missing" not in _codes(program)
+    [groove] = _paths(program, "back_groove")
+    assert groove["path_key"] == "back_groove:piece-a:primary"
+    assert groove["ready"] is True
+    assert _same_sequence(groove["points"], groove_points)
+    package = build_simulation_nc(
+        program,
+        machine_profile={
+            "retract_z_mm": 20,
+            "production_approved": False,
+            "distance_mode": "G90",
+            "work_offset": "G54",
+        },
+        sheet_no=1,
+        settings_fingerprint="rear-groove-binding",
+    )
+    assert package["verification"]["ok"] is True
+
+
+def test_uploaded_overlay_binding_covers_liner_rear_groove_and_handle_recess():
+    cases = (
+        ("liner", "liner", "Liner"),
+        ("back_groove", "back_groove", "Rear Groove"),
+        ("recessed_handle_cutout", "recessed_handle", "Handle Recess"),
+    )
+    for kind, field_prefix, layer in cases:
+        piece = _mill_piece(**{
+            f"extra_{kind}": 1,
+            f"{field_prefix}_reference_side": "edge_width_top",
+            f"{field_prefix}_offset_cm": 0.2,
+            f"{field_prefix}_width_cm": 0.8,
+        })
+        spec = {
+            "side": "edge_width_top",
+            "offset_cm": 0.2,
+            "width_cm": 0.8,
+            "start_cm": 0,
+            "length_cm": 0,
+        }
+        generated = _compile([piece])
+        cut_points = _paths(generated, "cut_path")[0]["points"]
+        cut_segments = list(zip(cut_points, cut_points[1:])) + [(cut_points[-1], cut_points[0])]
+        overlay = _expected_mill(piece, kind, spec)
+        uploaded = _compile(
+            [piece],
+            manufacturing_mode="uploaded_present",
+            uploaded={
+                "units": "mm",
+                "origin": (0, 0),
+                "cut_segments": cut_segments,
+                "overlays": [{
+                    "layer": layer,
+                    "points": overlay,
+                    "closed": False,
+                    "entity_type": "LWPOLYLINE",
+                }],
+            },
+        )
+        assert uploaded["ready"] is True
+        assert "toolpath_missing" not in _codes(uploaded)
+        assert _same_sequence(_paths(uploaded, kind)[0]["points"], overlay)
+
+
+def test_uploaded_overlay_binding_uses_the_final_rotated_and_mirrored_geometry():
+    piece = _mill_piece(
+        rotated=1,
+        corner_mirrored=1,
+        extra_back_groove=1,
+        back_groove_reference_side="edge_width_top",
+        back_groove_offset_cm=0.2,
+        back_groove_width_cm=0.8,
+    )
+    # The approved finished geometry already includes the quarter turn.
+    piece["geometry"]["outer"] = _rect(100, 80, 800, 400)
+    generated = _compile([piece])
+    cut_points = _paths(generated, "cut_path")[0]["points"]
+    cut_segments = list(zip(cut_points, cut_points[1:])) + [(cut_points[-1], cut_points[0])]
+    approved_groove = _paths(generated, "back_groove")[0]["points"]
+
+    uploaded = _compile(
+        [piece],
+        manufacturing_mode="uploaded_present",
+        uploaded={
+            "units": "mm",
+            "origin": (0, 0),
+            "cut_segments": cut_segments,
+            "overlays": [{
+                "layer": "Rear Groove",
+                "points": approved_groove,
+                "closed": False,
+                "entity_type": "LWPOLYLINE",
+            }],
+        },
+    )
+
+    assert uploaded["ready"] is True
+    assert _same_sequence(_paths(uploaded, "back_groove")[0]["points"], approved_groove)
+
+
+def test_uploaded_mill_path_still_rejects_missing_and_mismatched_geometry():
+    spec = {
+        "side": "edge_width_top",
+        "offset_cm": 0.2,
+        "width_cm": 0.8,
+        "start_cm": 0,
+        "length_cm": 0,
+    }
+    piece = _mill_piece(
+        extra_back_groove=1,
+        back_groove_reference_side=spec["side"],
+        back_groove_offset_cm=spec["offset_cm"],
+        back_groove_width_cm=spec["width_cm"],
+    )
+    generated = _compile([piece])
+    cut_points = _paths(generated, "cut_path")[0]["points"]
+    cut_segments = list(zip(cut_points, cut_points[1:])) + [(cut_points[-1], cut_points[0])]
+    base = {"units": "mm", "origin": (0, 0), "cut_segments": cut_segments}
+
+    missing = _compile(
+        [piece],
+        manufacturing_mode="uploaded_present",
+        uploaded={**base, "overlays": []},
+    )
+    wrong = [(x, y - 10) for x, y in _expected_mill(piece, "back_groove", spec)]
+    mismatched = _compile(
+        [piece],
+        manufacturing_mode="uploaded_present",
+        uploaded={
+            **base,
+            "overlays": [{
+                "layer": "Rear Groove",
+                "points": wrong,
+                "closed": False,
+                "entity_type": "LWPOLYLINE",
+            }],
+        },
+    )
+
+    assert "toolpath_missing" in _codes(missing)
+    assert missing["ready"] is False
+    assert "mill_upload_mismatch" in _codes(mismatched)
+    assert mismatched["ready"] is False
+
+
+def test_uploaded_overlay_with_equal_coverage_of_adjacent_pieces_is_not_guessed():
+    left = _piece("piece-a", _rect(100, 80, 400, 800), label="1.1")
+    right = _piece("piece-b", _rect(510, 80, 400, 800), label="2.1")
+    generated = _compile([left, right])
+    cut_segments = []
+    for path in _paths(generated, "cut_path"):
+        points = path["points"]
+        cut_segments.extend(zip(points, points[1:]))
+        if path["closed"]:
+            cut_segments.append((points[-1], points[0]))
+
+    rejected = _compile(
+        [left, right],
+        manufacturing_mode="uploaded_present",
+        uploaded={
+            "units": "mm",
+            "origin": (0, 0),
+            "cut_segments": cut_segments,
+            # 50 mm lies in each door with a 10 mm gap between them.
+            "overlays": [{
+                "layer": "Rear Groove",
+                "points": [(450, 2000), (560, 2000)],
+                "closed": False,
+                "entity_type": "LINE",
+            }],
+        },
+    )
+
+    assert "mill_overlay_owner_unresolved" in _codes(rejected)
+    assert rejected["ready"] is False
 
 
 def test_parametric_source_vectors_stay_visible_without_layer_presets():
