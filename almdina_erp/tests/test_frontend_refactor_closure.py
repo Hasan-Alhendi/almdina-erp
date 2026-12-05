@@ -34,6 +34,7 @@ class FrontendRefactorClosureTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.manifest = asset_manifest()
         cls.dco_assets = cls.manifest["doctype_js"]["Door Cutting Order"]
+        cls.dco_bundle_sources = cls.manifest["door_cutting_order_form_bundle_sources"]
         cls.app_assets = cls.manifest["app_include_js"]
         cls.lazy_assets = REGISTRY.read_text(encoding="utf-8")
         cls.doc = CLOSURE_DOC.read_text(encoding="utf-8")
@@ -41,14 +42,22 @@ class FrontendRefactorClosureTest(unittest.TestCase):
     def test_frontend_asset_registrations_have_no_duplicates(self) -> None:
         self.assertEqual(len(self.app_assets), len(set(self.app_assets)))
         self.assertEqual(len(self.dco_assets), len(set(self.dco_assets)))
+        self.assertEqual(len(self.dco_bundle_sources), len(set(self.dco_bundle_sources)))
 
     def test_every_registered_local_dco_javascript_asset_exists(self) -> None:
-        missing = [asset for asset in self.dco_assets if not (ROOT / asset).is_file()]
+        missing = [
+            asset
+            for asset in [*self.dco_assets, *self.dco_bundle_sources]
+            if not (ROOT / asset).is_file()
+        ]
         self.assertEqual(missing, [], f"Missing DCO frontend assets: {missing}")
 
     def test_legacy_operator_patch_cannot_return_silently(self) -> None:
         self.assertFalse(LEGACY_OPERATOR_PATCH.exists())
-        self.assertFalse(any("door_cutting_order_operator_ux_patch.js" in asset for asset in self.dco_assets))
+        self.assertFalse(any(
+            "door_cutting_order_operator_ux_patch.js" in asset
+            for asset in [*self.dco_assets, *self.dco_bundle_sources]
+        ))
         self.assertIn("لا تعيد Patch القديم", self.doc)
 
     def test_required_final_owners_exist(self) -> None:
@@ -63,8 +72,11 @@ class FrontendRefactorClosureTest(unittest.TestCase):
             self.assertTrue(path.is_file(), str(path))
 
     def test_runtime_order_preserves_final_owner_dependencies(self) -> None:
-        def eager_index(suffix: str) -> int:
-            matches = [i for i, asset in enumerate(self.dco_assets) if asset.endswith(suffix)]
+        def form_bundle_index(suffix: str) -> int:
+            matches = [
+                i for i, asset in enumerate(self.dco_bundle_sources)
+                if asset.endswith(suffix)
+            ]
             self.assertEqual(len(matches), 1, suffix)
             return matches[0]
 
@@ -72,13 +84,13 @@ class FrontendRefactorClosureTest(unittest.TestCase):
             self.assertEqual(self.lazy_assets.count(suffix), 1, suffix)
             return self.lazy_assets.index(suffix)
 
-        self.assertLess(eager_index("door_cutting_order_operator_ux.js"), eager_index("door_cutting_order_fast_entry_keyboard_ux.js"))
-        self.assertLess(eager_index("door_cutting_order_fast_entry_keyboard_ux.js"), eager_index("door_cutting_order_measurement_lifecycle.js"))
+        self.assertLess(form_bundle_index("door_cutting_order_operator_ux.js"), form_bundle_index("door_cutting_order_fast_entry_keyboard_ux.js"))
+        self.assertLess(form_bundle_index("door_cutting_order_fast_entry_keyboard_ux.js"), form_bundle_index("door_cutting_order_measurement_lifecycle.js"))
 
-        self.assertLess(eager_index("door_cutting_order_multi_edge_ux.js"), eager_index("door_cutting_order_edge_profile_controls_ux.js"))
-        self.assertLess(eager_index("door_cutting_order_edge_profile_controls_ux.js"), eager_index("door_cutting_order_edge_profile_double_click_guard.js"))
-        self.assertLess(eager_index("door_cutting_order_edge_profile_double_click_guard.js"), eager_index("door_cutting_order_edge_render_owner.js"))
-        self.assertLess(eager_index("door_cutting_order_edge_render_owner.js"), eager_index("door_cutting_order_cut_dimensions_ux.js"))
+        self.assertLess(form_bundle_index("door_cutting_order_multi_edge_ux.js"), form_bundle_index("door_cutting_order_edge_profile_controls_ux.js"))
+        self.assertLess(form_bundle_index("door_cutting_order_edge_profile_controls_ux.js"), form_bundle_index("door_cutting_order_edge_profile_double_click_guard.js"))
+        self.assertLess(form_bundle_index("door_cutting_order_edge_profile_double_click_guard.js"), form_bundle_index("door_cutting_order_edge_render_owner.js"))
+        self.assertLess(form_bundle_index("door_cutting_order_edge_render_owner.js"), form_bundle_index("door_cutting_order_cut_dimensions_ux.js"))
 
         self.assertLess(lazy_index("door_cutting_order_plan_controls_ux.js"), lazy_index("door_cutting_order_plan_content_styles.js"))
         self.assertLess(lazy_index("door_cutting_order_plan_content_styles.js"), lazy_index("door_cutting_order_plan_board_presenter.js"))

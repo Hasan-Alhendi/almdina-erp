@@ -19,7 +19,8 @@ def setup_gallery(browser, origin, width):
         window.__=(text,args=[])=>args.reduce((s,v,i)=>s.split(`{${i}}`).join(String(v)),catalog[text]||text);
         window.frappe={utils:{escape_html:text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))},msgprint:()=>{throw Error('unexpected error dialog');}};
         window.calls={preview:0,select:0,commit:0,continue:0};
-        window.settings={packing_mode:'smart',cutting_machine_type:'CNC Router',kerf_mm:3,trim_margin_mm:0,optimization_time_limit_sec:1};
+        window.settings={packing_mode:'smart',cutting_machine_type:'CNC Router',kerf_mm:3,trim_margin_mm:0,optimization_time_limit_sec:1,
+            deduct_edge_thickness:1,liner_tool_diameter_mm:3,handle_recess_tool_diameter_mm:6,rear_groove_tool_diameter_mm:5};
         window.plans=plans.map((p,i)=>({...p,preview_candidate_id:'candidate-'+i}));
         window.candidates=plans.map((p,i)=>({candidate_id:'candidate-'+i,manufacturing_status:'Validated',summary:{
             settings,totals:{required_boards:p.sheets.length},quality:p.industrial_metrics,
@@ -106,5 +107,13 @@ def test_mobile_gallery_collapse_continue_and_single_plan(browser, origin):
     assert page.evaluate("calls.commit") == 0
     page.evaluate("candidates.splice(1);AlmdinaPlanPreviewSession.preview(frm,settings)")
     page.wait_for_function("document.querySelectorAll('.dco-candidate-card').length===1")
-    assert "واحدة" in page.locator(".dco-candidate-gallery__intro").inner_text()
+    # The compact gallery no longer renders explanatory intro copy.
+    # Verify the one remaining alternative is the selected, recommended plan.
+    only_card = page.locator(".dco-candidate-card")
+    assert only_card.get_attribute("data-candidate-id") == "candidate-0"
+    assert only_card.get_attribute("aria-pressed") == "true"
+    assert only_card.locator(".dco-candidate-card__badge.is-recommended").is_visible()
+    assert page.locator(".dco-candidate-card__badge.is-alternative").count() == 0
+    assert page.evaluate("frm.doc.cutting_plan_json===savedBefore")
+    assert page.evaluate("calls.commit") == 0
     page.close()

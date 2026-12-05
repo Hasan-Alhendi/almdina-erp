@@ -158,9 +158,9 @@
     }
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
-    // Keep in sync with AlmdinaEdgeDisplay: teal non-default bands on cyan fills.
-    const EDGE_BAND_CUSTOM_COLOR = "#0f766e";
-    // Keep in sync with AlmdinaEdgeDisplay: non-default bands are solid teal.
+    // Keep in sync with AlmdinaEdgeDisplay: accent-blue non-default bands.
+    const EDGE_BAND_CUSTOM_COLOR = "#2563eb";
+    // Keep in sync with AlmdinaEdgeDisplay: non-default bands stay solid.
     const EDGE_BAND_CUSTOM_DASHARRAY = "";
     const EDGE_BAND_DEFAULT_VIEWBOX_INSET = 1;
     const EDGE_BAND_CUSTOM_VIEWBOX_INSET = 4;
@@ -1907,14 +1907,14 @@
         if (!requested) return "";
 
         const complete = Boolean(snapshot.complete ?? (placed === requested));
+        // Completion stays a calculation fact. Only the incomplete warning is painted.
+        if (complete) return "";
+
         const counts = `<b>${escape_html(translate("{0} of {1}", [placed, requested]))}</b>`;
-        const message = complete
-            ? `${htmlText("All special doors were placed in the cutting plan:")} ${counts}`
-            : `${htmlText("Warning: only")} ${counts} ${htmlText("special doors were placed in the cutting plan. Review the measurements and the unplaced pieces.")}`;
-        const stateClass = complete ? "is-complete" : "is-incomplete";
+        const message = `${htmlText("Warning: only")} ${counts} ${htmlText("special doors were placed in the cutting plan. Review the measurements and the unplaced pieces.")}`;
 
         return `
-            <div class="dco-special-raw-coverage ${stateClass}" dir="${escape_html(uiDirection())}" role="status">
+            <div class="dco-special-raw-coverage is-incomplete" dir="${escape_html(uiDirection())}" role="status">
                 <span class="dco-special-raw-coverage__mark" aria-hidden="true">✦</span>
                 <span class="dco-special-raw-coverage__text">${message}</span>
             </div>
@@ -2686,7 +2686,7 @@ ${printHeaderCss()}
 }
 .dco-edge-line-svg.dco-edge-line--custom,
 .dco-piece-edge-svg .dco-edge-line-svg.dco-edge-line--custom {
-    stroke: #0f766e !important;
+    stroke: #2563eb !important;
     stroke-dasharray: none !important;
     stroke-linecap: round !important;
     -webkit-print-color-adjust: exact !important;

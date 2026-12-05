@@ -149,7 +149,7 @@ def test_edge_profile_repository_owns_batched_edge_master_reads():
 
 def test_fast_save_assets_use_feature_owned_manifest_paths_and_ordering():
     assets = runpy.run_path(str(FRONTEND_ASSETS))
-    scripts = assets["doctype_js"]["Door Cutting Order"]
+    scripts = assets["door_cutting_order_form_bundle_sources"]
     plan_path = (
         "public/js/door_cutting_order/cutting_plan/"
         "door_cutting_order_plan_ux.js"

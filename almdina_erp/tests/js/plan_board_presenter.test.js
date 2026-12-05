@@ -16,7 +16,11 @@ assert.ok(presenter, "Plan board presenter must be installed");
 assert.equal(Object.isFrozen(presenter), true, "Presenter API must be immutable");
 
 window.innerWidth = 500;
-assert.equal(presenter.desiredBoardColumns(1300), 1, "Mobile viewport stays one-column");
+assert.equal(presenter.desiredBoardColumns(320), 2, "Phone viewport uses two columns");
+assert.equal(presenter.desiredBoardColumns(1300), 2, "Phone classification is not overridden by a wide container");
+window.AlmdinaResponsiveDevice = { isPhoneDevice: () => false };
+assert.equal(presenter.desiredBoardColumns(500), 1, "Narrow desktop window stays one-column");
+delete window.AlmdinaResponsiveDevice;
 
 window.innerWidth = 800;
 assert.equal(presenter.desiredBoardColumns(800), 2, "Tablet viewport stays two-column");
@@ -35,8 +39,9 @@ class FakeElement {
         this.style = {
             width: "",
             height: "",
-            setProperty() {},
-            removeProperty() {},
+            props: {},
+            setProperty(name, value) { this.props[name] = value; },
+            removeProperty(name) { delete this.props[name]; },
         };
         this.dataset = {};
         this.clientWidth = 0;
@@ -65,6 +70,17 @@ class FakeElement {
         if (at < 0) this.children.push(child);
         else this.children.splice(at, 0, child);
         return child;
+    }
+
+    setAttribute(name, value) {
+        this[name] = value;
+    }
+
+    remove() {
+        if (!this.parent) return;
+        const siblings = this.parent.children;
+        siblings.splice(siblings.indexOf(this), 1);
+        this.parent = null;
     }
 
     querySelector(selector) {
@@ -132,5 +148,62 @@ placedPlan.clientWidth = 900;
 placedPlan.appendChild(new FakeElement("dco-sheet-card"));
 presenter.layoutBoardGallery(placedPlan);
 assert.deepEqual(childClasses(placedPlan), ["dco-board-gallery"]);
+
+window.innerWidth = 390;
+window.innerHeight = 800;
+window.AlmdinaResponsiveDevice = { isPhoneDevice: () => true };
+const phonePlan = new FakeElement("dco-cutting-plan");
+phonePlan.clientWidth = 320;
+["1", "2", "3"].forEach(() => {
+    const card = new FakeElement("dco-sheet-card");
+    const phoneBoard = new FakeElement("dco-sheet-board");
+    phoneBoard.style.width = "244";
+    phoneBoard.style.height = "122";
+    card.appendChild(phoneBoard);
+    phonePlan.appendChild(card);
+});
+const cardCount = phonePlan.querySelectorAll(".dco-sheet-card").length;
+presenter.layoutBoardGallery(phonePlan);
+assert.equal(phonePlan.dataset.boardColumns, "2");
+assert.equal(phonePlan.dataset.phoneGallery, "1");
+assert.equal(phonePlan.querySelectorAll(".dco-sheet-card").length, cardCount);
+assert.deepEqual(
+    phonePlan.querySelector(".dco-board-gallery").children.map(card => card.className),
+    ["dco-sheet-card", "dco-sheet-card", "dco-sheet-card"]
+);
+const phoneBoardNode = phonePlan.querySelector(".dco-sheet-board");
+assert.equal(phoneBoardNode.style.props["--dco-board-aspect"], "2 / 1");
+const columnCap = Number.parseFloat(phoneBoardNode.style.props["--dco-board-screen-max-width"]);
+assert.equal(columnCap <= ((320 - 6) / 2), true);
+window.innerWidth = 1400;
+window.AlmdinaResponsiveDevice = { isPhoneDevice: () => false };
+presenter.layoutBoardGallery(phonePlan);
+assert.equal(phonePlan.dataset.boardColumns, "1");
+assert.equal(phonePlan.dataset.phoneGallery, undefined);
+delete window.AlmdinaResponsiveDevice;
+
+// Original-edge captions are presentation only; never alter board geometry.
+const annotatedPlan = new FakeElement("dco-cutting-plan");
+const sheet = annotatedPlan.appendChild(new FakeElement("dco-sheet-card"));
+const board = sheet.appendChild(new FakeElement("dco-sheet-board"));
+const piece = board.appendChild(new FakeElement("dco-piece"));
+const plan = { sheets: [{ originalEdges: ["left", "top"] }] };
+const resolveEdges = (_plan, row) => row.originalEdges;
+presenter.ensureOriginalBoardEdges(annotatedPlan, plan, resolveEdges);
+const caption = sheet.querySelector(":scope > .dco-board-original-edges");
+assert.ok(caption);
+assert.deepEqual(childClasses(caption), [
+    "dco-board-original-edge dco-board-original-edge--top",
+    "dco-board-original-edge dco-board-original-edge--left",
+]);
+assert.equal(caption.children[0].textContent, "Original edge · top");
+assert.equal(sheet.children[0], caption);
+assert.equal(board.children[0], piece);
+presenter.ensureOriginalBoardEdges(annotatedPlan, plan, resolveEdges);
+assert.equal(sheet.querySelector(":scope > .dco-board-original-edges"), caption);
+plan.sheets[0].originalEdges = [];
+presenter.ensureOriginalBoardEdges(annotatedPlan, plan, resolveEdges);
+assert.equal(sheet.querySelector(":scope > .dco-board-original-edges"), null);
+assert.equal(board.children[0], piece);
 
 console.log("Cutting plan board presenter policy checks passed");

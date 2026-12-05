@@ -407,6 +407,29 @@
 		return false;
 	}
 
+	function toolMismatchLines(alignment) {
+		const rows = alignment && alignment.tool_mismatches;
+		return Array.isArray(rows) ? rows : [];
+	}
+
+	function toolMismatchSummary(rows) {
+		const heading = translate(
+			"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+		);
+		const lines = rows.map((row) => translate(
+			"{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.",
+			[
+				translate(row.tool_label || row.kind || "tool"),
+				row.validated_mm == null ? translate("not set") : String(row.validated_mm),
+				row.current_mm == null ? translate("not set") : String(row.current_mm),
+			]
+		));
+		const action = translate(
+			"Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with."
+		);
+		return [heading, ...lines, action].join(" ");
+	}
+
 	function mismatchBanner(frm, tab) {
         const owner = window.AlmdinaPlanWorkspaceState;
         const row = owner && typeof owner.planForTab === "function" ? owner.planForTab(frm, tab) : null;
@@ -416,7 +439,18 @@
         const review = state === "REVIEW_REQUIRED" || state === "PERSISTED_STALE";
         const title = review ? "Plan matching requires review" : "The plan does not match the order";
         let summary;
-        if (reason === "trim_margin_changed" && alignment) {
+        const toolLines = toolMismatchLines(alignment);
+        if (toolLines.length && reason === "trim_margin_changed" && alignment) {
+            summary = `${toolMismatchSummary(toolLines)} ${translate(
+                "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.",
+                [
+                    String(alignment.manufacturing_trim_margin_mm),
+                    String(alignment.validated_trim_margin_mm),
+                ]
+            )}`;
+        } else if (toolLines.length) {
+            summary = toolMismatchSummary(toolLines);
+        } else if (reason === "trim_margin_changed" && alignment) {
             summary = translate(
                 "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.",
                 [
@@ -632,7 +666,11 @@
 		// that tree, but a failed or refreshed preview must not end the edit
 		// session or discard the values the operator just typed.
 		if (!isPlanEditing(frm) || !wrapper || typeof wrapper.find !== "function") return null;
-		const card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		let card = firstMatch(wrapper.find(".dco-plan-workspace-settings-slot > .dco-plan-settings-editor"));
+		if ((!card || !card.length) && typeof document !== "undefined" && document.querySelector) {
+			const parked = document.querySelector(".dco-plan-settings-dialog .dco-plan-settings-editor");
+			if (parked && window.jQuery) card = window.jQuery(parked);
+		}
 		if (!card || !card.length || typeof card.detach !== "function") return null;
 		const focus = rememberSettingsFocus();
 		const detached = card.detach();
@@ -650,6 +688,8 @@
 		if (controls && typeof controls.syncRecalculateButton === "function") {
 			controls.syncRecalculateButton(frm);
 		}
+		const dialog = window.AlmdinaPlanSettingsDialogUX;
+		if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
 		return true;
 	}
 
@@ -730,7 +770,25 @@
 		});
 		lockSourceTabs(frm, wrapper);
 		reattachEditingSettingsCard(frm, wrapper, retainedSettingsCard);
+		revealActivePlanTab(wrapper);
 		return true;
+	}
+
+	function revealActivePlanTab(wrapper) {
+		const root = wrapper && wrapper[0] ? wrapper[0] : wrapper;
+		if (!root || typeof root.querySelector !== "function") return;
+		const list = root.querySelector(".dco-plan-tabs");
+		const active = list && list.querySelector('[role="tab"][aria-selected="true"]');
+		if (!list || !active || typeof list.getBoundingClientRect !== "function" || typeof active.getBoundingClientRect !== "function") return;
+		const view = list.getBoundingClientRect();
+		if (!view || !view.width) return;
+		const rect = active.getBoundingClientRect();
+		const before = rect.left - view.left;
+		const after = rect.right - view.right;
+		if (before >= -1 && after <= 1) return;
+		const delta = before < -1 ? before : after;
+		if (typeof list.scrollBy === "function") list.scrollBy({ left: delta, top: 0, behavior: "auto" });
+		else list.scrollLeft = (Number(list.scrollLeft) || 0) + delta;
 	}
 
 	function printActivePlan(frm) {
@@ -770,6 +828,7 @@
 		displayedPlanForTab,
 		ensureApprovedPlanLoaded,
 		renderDualTabs,
+		revealActivePlanTab,
 		printActivePlan,
 		afterRender(frm) {
 			if (shouldShowPlanTabs(frm)) {

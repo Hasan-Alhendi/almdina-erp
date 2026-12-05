@@ -365,10 +365,16 @@
             return false;
         }
         frm.__almdinaRecalculateInflight = true;
+        let ok = false;
         try {
-            return await runRecalculationNow(frm);
+            ok = await runRecalculationNow(frm);
+            return ok;
         } finally {
             frm.__almdinaRecalculateInflight = false;
+            const dialog = window.AlmdinaPlanSettingsDialogUX;
+            if (dialog && typeof dialog.noteRecalculation === "function") {
+                dialog.noteRecalculation(frm, ok);
+            }
         }
     }
 
@@ -479,6 +485,8 @@
             && !(row && row.can_approve === false)
             && !(row && row.manufacturing_blocked === true)
             && !(row && row.validation && row.validation.needs_recalculation)
+            && !(row && row.settings_alignment && Array.isArray(row.settings_alignment.tool_mismatches)
+                && row.settings_alignment.tool_mismatches.length)
         );
     }
 
@@ -491,19 +499,36 @@
                 frappe.msgprint(translate("Save or cancel the plan settings edit before approval."));
             } else if (row && row.validation && row.validation.needs_recalculation) {
                 const alignment = row.settings_alignment;
+                const toolRows = alignment && Array.isArray(alignment.tool_mismatches)
+                    ? alignment.tool_mismatches
+                    : [];
                 const trimMismatch = source === "Custom"
                     && row.validation
                     && row.validation.freshness_reason === "trim_margin_changed"
-                    && alignment;
+                    && alignment
+                    && !toolRows.length;
+                const toolMismatch = source === "Custom" && toolRows.length;
+                const toolText = toolRows.map((item) => translate(
+                    "{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.",
+                    [
+                        translate(item.tool_label || item.kind || "tool"),
+                        item.validated_mm == null ? translate("not set") : String(item.validated_mm),
+                        item.current_mm == null ? translate("not set") : String(item.current_mm),
+                    ]
+                )).join(" ");
                 frappe.msgprint(translate(
-                    trimMismatch
+                    toolMismatch
+                        ? "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated. {0} Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with."
+                        : trimMismatch
                         ? "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval."
                         : source === "Custom"
                             ? "The order data changed. Upload a new DXF that matches the current measurements, then approve the plan."
                             : source === "BoardEditor"
                                 ? "The order data changed. Re-apply the board-editor layout before approving the edited plan."
                                 : "Recalculate the cutting plan and review the new result before approval.",
-                    trimMismatch
+                    toolMismatch
+                        ? [toolText]
+                        : trimMismatch
                         ? [
                             String(alignment.manufacturing_trim_margin_mm),
                             String(alignment.validated_trim_margin_mm),
@@ -591,9 +616,17 @@
     function bindRecalculationAction(frm, button) {
         if (!button || !button.length) return;
         const firstPlan = !hasSystemDraft(frm);
+        const inPhoneDialog = Boolean(
+            button.closest
+            && button.closest(".dco-plan-settings-dialog").length
+        );
         setTextIfChanged(
             button,
-            translate(firstPlan ? "Calculate the cutting plan" : "Recalculate with the current settings")
+            translate(
+                inPhoneDialog
+                    ? "Recalculate the cutting plan"
+                    : (firstPlan ? "Calculate the cutting plan" : "Recalculate with the current settings")
+            )
         );
         const allowed = canCalculate(frm);
         if (button.prop("disabled") === allowed) button.prop("disabled", !allowed);
@@ -664,6 +697,10 @@
                     ).first();
                 }
             }
+            if (!slot.length && typeof document !== "undefined" && document.querySelector) {
+                const parked = document.querySelector(".dco-plan-settings-dialog [data-role=\"recalc\"]");
+                if (parked) slot = $(parked);
+            }
             return slot.length ? slot : null;
         }
         if (hasSystemDraft(frm)) {
@@ -698,6 +735,10 @@
         const scope = recalculateScope(frm, wrapper);
         bindRecalculateDelegation(frm, wrapper);
         bindRecalculateDelegation(frm, scope);
+        if (typeof document !== "undefined" && document.querySelector) {
+            const parked = document.querySelector(".dco-plan-settings-dialog");
+            if (parked) bindRecalculateDelegation(frm, $(parked));
+        }
         const host = buttonHost(frm, wrapper);
         if (host === false) {
             scope.find(".dco-recalculate-plan").remove();

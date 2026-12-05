@@ -197,6 +197,9 @@
             gap:6px !important;
             min-width:0 !important;
         }
+        [data-fieldname="cutting_plan_html"] .dco-plan-workspace-coverage-slot:empty {
+            display:none !important;
+        }
         [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row {
             display:flex !important;
             flex-wrap:nowrap !important;
@@ -242,6 +245,44 @@
                 margin-inline-start:0 !important;
                 width:100% !important;
                 justify-content:flex-start !important;
+            }
+        }
+        @media (max-width:720px) {
+            [data-fieldname="cutting_plan_html"] .dco-plan-workspace-title-meta {
+                gap:4px 6px !important;
+                margin:0 !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-plan-workspace-meta-end {
+                width:auto !important;
+                flex:0 1 auto !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-plan-workspace-status-meta {
+                flex:1 1 100% !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row {
+                gap:4px !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-plan-tabs,
+            [data-fieldname="cutting_plan_html"] .dco-plan-tabs.dco-plan-tabs--underline {
+                flex-direction:row !important;
+                flex-wrap:nowrap !important;
+                align-items:center !important;
+                overflow-x:auto !important;
+                overflow-y:hidden !important;
+                overscroll-behavior-x:contain !important;
+                touch-action:pan-x !important;
+                scrollbar-width:none !important;
+                max-width:100% !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn {
+                flex:0 0 auto !important;
+                white-space:nowrap !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-uploaded-plan-mismatch-banner,
+            [data-fieldname="cutting_plan_html"] .dco-plan-historical-banner,
+            [data-fieldname="cutting_plan_html"] .dco-margin-policy-alert {
+                margin-bottom:6px !important;
+                padding:8px 10px !important;
             }
         }
         /* Workspace chrome owns the screen title; keep renderer title for print. */
@@ -293,6 +334,9 @@
             background:var(--alm-card, #fff) !important;
             box-shadow:0 1px 2px rgba(15,23,42,.03) !important;
         }
+        [data-fieldname="cutting_plan_html"] .dco-drawing-guide__toggle {
+            display:none !important;
+        }
         [data-fieldname="cutting_plan_html"] .dco-drawing-guide__title {
             margin:0 !important;
             flex:0 0 auto !important;
@@ -331,11 +375,6 @@
             font-size:11px !important;
             font-weight:750 !important;
             line-height:1.3 !important;
-        }
-        [data-fieldname="cutting_plan_html"] .dco-special-raw-coverage.is-complete {
-            border-color:color-mix(in srgb, #c9a66b 55%, transparent) !important;
-            background:linear-gradient(135deg,#fff8e8,#fffdf8) !important;
-            color:#684117 !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-special-raw-coverage.is-incomplete {
             border-color:color-mix(in srgb, #dc7b72 55%, transparent) !important;
@@ -1071,8 +1110,13 @@
                 width:100%;
             }
             [data-fieldname="cutting_plan_html"] .dco-plan-tabs {
-                align-items:stretch !important;
-                flex-direction:column !important;
+                align-items:center !important;
+                flex-direction:row !important;
+                flex-wrap:nowrap !important;
+                overflow-x:auto !important;
+                overflow-y:hidden !important;
+                overscroll-behavior-x:contain !important;
+                touch-action:pan-x !important;
             }
             [data-fieldname="cutting_plan_html"] .dco-margin-policy-alert__row {
                 flex-wrap:wrap;
@@ -1098,6 +1142,97 @@
             .dco-board-focus__body { padding:8px; }
             .dco-board-focus__stats { font-size:10px; }
             .dco-board-focus__fit { display:none; }
+        }
+        @media (max-width:720px) {
+            [data-fieldname="cutting_plan_html"] .dco-board-gallery .dco-sheet-title {
+                min-height:36px;
+                font-size:13px !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-board-gallery .dco-sheet-title > :first-child {
+                font-size:14px !important;
+                white-space:normal;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-board-gallery .dco-sheet-title > :nth-child(2) {
+                font-size:12px !important;
+                white-space:normal;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-drawing-guide {
+                display:flex !important;
+                flex-direction:column !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-drawing-guide__toggle {
+                display:inline-flex !important;
+                align-items:center !important;
+                align-self:flex-start !important;
+                min-height:36px !important;
+                margin:0 0 4px !important;
+                padding:0 2px !important;
+                border:0 !important;
+                background:transparent !important;
+                color:var(--alm-accent, #2563eb) !important;
+                font-size:13px !important;
+                font-weight:800 !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-drawing-guide:not(.is-open) .dco-drawing-guide__card {
+                display:none !important;
+            }
+            .dco-board-focus__body { touch-action:none; }
+            .dco-board-focus__actions button,
+            .dco-board-focus__zoom button,
+            .dco-board-focus__fit {
+                display:inline-flex !important;
+                min-width:40px;
+                min-height:40px;
+            }
+            .dco-board-focus__identity strong { font-size:15px; }
+            .dco-board-focus__stats { font-size:13px; white-space:normal; }
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery {
+            display:grid !important;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:6px !important;
+            width:100%;
+            max-width:100%;
+            min-width:0;
+            overflow-x:hidden;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery > .dco-sheet-card {
+            width:100% !important;
+            max-width:100% !important;
+            min-width:0 !important;
+            overflow:hidden;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-board {
+            width:100% !important;
+            max-width:100% !important;
+            height:auto !important;
+            aspect-ratio:var(--dco-board-aspect,1 / 2) !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title {
+            grid-template-columns:minmax(0,1fr) auto auto;
+            min-height:28px !important;
+            margin-bottom:2px !important;
+            padding-bottom:3px !important;
+            font-size:11px !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title > :first-child {
+            min-width:0;
+            overflow:hidden;
+            text-overflow:ellipsis;
+            white-space:nowrap !important;
+            font-size:12px !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title > :nth-child(2) {
+            white-space:nowrap !important;
+            overflow:hidden;
+            text-overflow:ellipsis;
+            font-size:9px !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-cutting-plan[data-phone-gallery="1"] .dco-board-gallery .dco-board-focus-trigger {
+            width:32px;
+            min-width:32px;
+            height:32px;
+            min-height:32px;
         }
     `;
 

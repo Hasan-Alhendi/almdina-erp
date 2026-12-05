@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Cutting Plan — edit-session presentation shell.
  * Scoped to body.dco-plan-settings-edit-active only.
@@ -468,3 +469,4 @@ body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-section-card.dco
         justify-content: flex-start !important;
     }
 }
+/* rtl:end:ignore */

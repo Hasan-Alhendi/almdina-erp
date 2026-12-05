@@ -899,6 +899,102 @@
                     flex-wrap: wrap !important;
                 }
             }
+            @media (max-width: 720px) {
+                .dco-plan-settings-editor,
+                .dco-plan-settings-editor__sheet,
+                .dco-plan-settings-editor__settings-row,
+                .dco-plan-settings-editor__groups,
+                .dco-plan-settings-editor__footer,
+                .dco-plan-settings-editor__action-bar,
+                .dco-plan-settings-editor__action-bar.is-edit-layout,
+                .dco-plan-settings-editor__action-bar.is-stale,
+                .dco-plan-settings-editor__action-bar.is-calculating {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    align-items: stretch !important;
+                    width: 100% !important;
+                    gap: 8px !important;
+                }
+                .dco-plan-settings-editor__grid,
+                .dco-plan-settings-editor__tool-row,
+                .dco-plan-settings-editor__check-row {
+                    display: grid !important;
+                    grid-template-columns: 1fr !important;
+                    width: 100% !important;
+                    gap: 8px !important;
+                }
+                .dco-plan-settings-editor__field,
+                .dco-plan-settings-editor__field--check {
+                    display: flex !important;
+                    flex-direction: row !important;
+                    align-items: center !important;
+                    justify-content: space-between !important;
+                    width: 100% !important;
+                    min-height: 44px !important;
+                    padding: 6px 10px !important;
+                    border-radius: 10px !important;
+                    font-size: 14px !important;
+                    white-space: normal !important;
+                    gap: 10px !important;
+                }
+                .dco-plan-settings-editor__field > label,
+                .dco-plan-settings-editor__field--check label {
+                    flex: 1 1 auto !important;
+                    min-width: 0 !important;
+                    font-size: 14px !important;
+                    line-height: 1.35 !important;
+                    white-space: normal !important;
+                }
+                .dco-plan-settings-editor__field--check input[type="checkbox"] {
+                    width: 22px !important;
+                    height: 22px !important;
+                }
+                .dco-plan-settings-editor__input-wrap {
+                    flex: 0 0 auto !important;
+                }
+                .dco-plan-settings-editor .form-control,
+                .dco-plan-settings-editor input[type="number"].form-control,
+                .dco-plan-settings-editor select.form-control,
+                .dco-plan-settings-editor__field[data-tool-diameter] input[type="number"].form-control {
+                    min-height: 36px !important;
+                    min-width: 4.5rem !important;
+                    max-width: 9rem !important;
+                    padding: 4px 8px !important;
+                    border: 1px solid var(--alm-border, #d0d7de) !important;
+                    border-radius: 8px !important;
+                    background: var(--alm-card, #fff) !important;
+                    color: var(--alm-text-strong, #101828) !important;
+                    font-size: 16px !important;
+                    font-weight: 750 !important;
+                }
+                .dco-plan-settings-editor .form-control:focus {
+                    border: 1px solid var(--alm-accent, #2563eb) !important;
+                    box-shadow: none !important;
+                }
+                .dco-plan-settings-editor__suffix {
+                    font-size: 13px !important;
+                }
+                .dco-plan-settings-editor__stale-copy {
+                    max-width: 100% !important;
+                    font-size: 13px !important;
+                }
+                .dco-plan-settings-editor__recalc-slot,
+                .dco-plan-settings-editor__recalc-btn.btn {
+                    width: 100% !important;
+                    min-height: 44px !important;
+                    height: auto !important;
+                    font-size: 14px !important;
+                }
+            }
+            @media (min-width: 480px) and (max-width: 720px) {
+                .dco-plan-settings-editor__grid,
+                .dco-plan-settings-editor__tool-row {
+                    grid-template-columns: 1fr 1fr !important;
+                }
+                .dco-plan-settings-editor__check-row {
+                    grid-template-columns: 1fr !important;
+                }
+            }
         `;
     }
 
@@ -976,7 +1072,13 @@
 
     function editorHost(frm) {
         // Prefer the workspace settings slot so edit chips replace the read chips
-        // in the same place. Fall back to the actions surface for unit harnesses.
+        // in the same place. While the phone dialog is open, the same editor
+        // node is hosted there so the draft is not copied into a second form.
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.editingHost === "function") {
+            const adopted = dialog.editingHost(frm);
+            if (adopted && adopted.length) return adopted;
+        }
         return settingsSlotHost(frm) || actionSurface(frm);
     }
 
@@ -1121,15 +1223,20 @@
         if (fastSave && typeof fastSave.renderStaleState === "function") {
             fastSave.renderStaleState(frm);
         }
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
     }
 
     function unmountDraftControls(frm) {
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.releaseEditor === "function") dialog.releaseEditor(frm);
         const hosts = [settingsSlotHost(frm), actionSurface(frm)].filter(Boolean);
         hosts.forEach((wrapper) => {
             wrapper.children(EDITOR_SELECTOR).remove();
             // Also clear nested editors if a previous paint left one deeper.
             wrapper.find(EDITOR_SELECTOR).remove();
         });
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
     }
 
     function focusDraftControl(frm, fieldname) {

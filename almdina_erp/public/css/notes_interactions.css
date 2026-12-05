@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /* Collaborative note mutation controls. Loaded after notes.css. */
 
 .almdina-note-actions {
@@ -148,3 +149,4 @@
         scroll-behavior: auto;
     }
 }
+/* rtl:end:ignore */

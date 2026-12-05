@@ -15,7 +15,7 @@ business-logic rewrites.
 - `costing/`: cost presentation, cost capabilities and customer financial actions.
 - `printing/`: print identity/theme/presenters and printable shape/document composition.
 - `production/`: shop-floor behavior owned by the order form.
-- `responsive/`: order header/mobile-card adaptations.
+- `responsive/`: order header, phone measurement table (read and piece editing), and list-card adaptations.
 - `drawing/`: facade/integration for special-shape drawing and clipped-corner behavior.
 - `recovery/`: bounded local recovery overlay split into application projections/session,
   IndexedDB repositories, and presentation integration. It reads existing owners and
@@ -192,20 +192,37 @@ re-exports those Frappe hook variables; it must not duplicate their path lists.
 Asset ordering is runtime-significant. Ownership changes must preserve the intended
 runtime dependency order and must update the regression contracts that freeze it.
 
+The form transport boundary has three lightweight `doctype_js` sources: Document
+Context, Form Presentation Owner, and the form asset bootstrap. The bootstrap returns
+the native Frappe `frappe.require()` Promise from `before_load`; Frappe therefore waits
+for the content-hashed `door_cutting_order_form.bundle.js` before `onload`, render, and
+`refresh`. The ordered bundle sources remain canonical in
+`door_cutting_order_form_bundle_sources`; source modules and their owners are not
+flattened or moved. No bundled source may own `setup` or `before_load`, because those
+handlers would miss the first form visit.
+
+The workspace registry remains authoritative for Plan, Cost, and Operational Files.
+Only their lightweight integration/state modules are in the form bundle; the existing
+workspace groups remain lazy and activation-driven.
+
 The special-shape geometry module and shape-output contract are global drawing
-primitives. They are loaded once through `app_include_js` and are intentionally not
-re-evaluated through the Door Cutting Order `doctype_js` bundle.
+primitives. They are loaded once through `app_include_js_sources`, which Desk
+delivers as the content-hashed `almdina_global.bundle.js`. They are intentionally
+not re-evaluated through the Door Cutting Order form bundle.
 
 ## Explicit dual-load allowlist
 
-A path may exist in both `app_include_js` and the Door Cutting Order `doctype_js`
-only when the duplication is intentional and covered by a regression contract. The
+A path may exist in both `app_include_js_sources` and the Door Cutting Order form
+source set only when the duplication is intentional and covered by a regression
+contract. The Desk hook `app_include_js` itself stays the global bundle name. The
 current allowlist is exactly:
 
 - `permission_context.js`: global permission bootstrap plus form-level refresh safety.
 - `input_stability.js`: app-wide input protection plus the intentionally last order-form guard.
-- `door_cutting_order/cutting_plan/secure_dxf_export.js`: shared export availability; guarded by `__almdinaSecureDxfExportLoaded`.
-- `door_cutting_order/cutting_plan/door_cutting_order_drawing_plan_ux.js`: shared drawing-plan integration; guarded by `AlmdinaDrawingPlanUX`.
+
+`secure_dxf_export.js` and `door_cutting_order_drawing_plan_ux.js` are not dual-loaded;
+they remain inside the activation-driven Plan group. Their idempotency guards protect
+feature revisit/deploy compatibility, not global/form eager duplication.
 
 No additional dual-loaded asset may be introduced without an explicit architectural
 reason, idempotency where applicable, and a contract update.

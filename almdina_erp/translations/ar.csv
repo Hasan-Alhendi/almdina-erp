@@ -706,6 +706,9 @@ No records for this category.,لا توجد سجلات لهذا التصنيف.
 No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج.
 Show {0} more details,عرض {0} تفاصيل إضافية
 Show less details,عرض تفاصيل أقل
+Unknown user,مستخدم غير معروف
+System,النظام
+Version author,مؤلف الإصدار
 "Comments and messages use Frappe's own timeline loading, including Load More Communications.",تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».
 Order was sent to production,تم إرسال الطلب إلى الإنتاج
 Production route,مسار الإنتاج
@@ -1222,9 +1225,14 @@ Skyline - Bottom Left,ترتيب خط الأفق - من أسفل اليسار
 Skyline - Best Fit,ترتيب خط الأفق - أفضل موضع
 Order measurements table,جدول قياسات الطلب
 Measurements table,جدول القياسات
+Measurement details,تفاصيل القياسات
+Cost details,تفاصيل التكلفة
+Board specifications,مواصفات اللوح
+Manufacturing information,معلومات التصنيع
 Order measurements,قياسات الطلب
 Customer invoice for order,فاتورة الزبون الطلب
 Customer invoice,فاتورة الزبون
+Customer invoice document,فاتورة العميل
 Measurements,قياسات
 Phone,الهاتف
 Edge color,لون القشاط
@@ -1764,7 +1772,7 @@ Upload a new DXF that matches the current order data before approval,ارفع DX
 Recalculate the plan before approving it,أعد حساب الخطة قبل اعتمادها
 "Approval is unavailable in the current order state, or you do not have permission",الاعتماد غير متاح في حالة الطلب الحالية أو لا توجد صلاحية
 Calculate the cutting plan,حساب خطة القص
-Recalculate with the current settings,إعادة الحساب بالإعدادات الحالية
+Recalculate with the current settings,إعادة الحساب
 Create and save the first cutting plan and update the cost automatically,إنشاء وحفظ أول خطة قص وتحديث التكلفة تلقائيًا
 Create a temporary preview with these settings before saving the change,إنشاء معاينة مؤقتة بهذه الإعدادات قبل حفظ التعديل
 Start with “Calculate the cutting plan”. You can edit the settings first or use the current factory settings. The plan will be saved and the cost updated automatically.,ابدأ بـ«حساب خطة القص». يمكنك تعديل الإعدادات أولًا أو استخدام إعدادات المصنع الحالية. سيتم حفظ الخطة وتحديث التكلفة تلقائيًا.
@@ -2637,6 +2645,9 @@ Preparing the restore request...,جاري تجهيز طلب الاستعادة..
 Preview,معاينة
 Preview updates immediately without auto-save.,تُحدَّث المعاينة فورًا دون حفظ تلقائي.
 Print sheet identity,هوية أوراق الطباعة
+Factory Print Terms and Instructions,تعليمات وشروط المعمل
+This system was developed by Horizon Tech,تم تطوير هذا النظام بواسطة Horizon Tech
+These instructions appear below the measurements table and the customer invoice when printed.,تظهر هذه التعليمات أسفل جداول القياسات وفاتورة العميل عند الطباعة.
 Processing fee added per original door leaf when full door leaf double is selected.,أجرة معالجة تُضاف لكل درفة أصلية عند اختيار دبل كامل الدرفة.
 Production controls,ضوابط الإنتاج
 Production flow story,قصة سير الإنتاج
@@ -4696,3 +4707,77 @@ Review cost differences,مراجعة فروقات التكلفة
 "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
 "Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم حسب مقاس القص الحالي. قصّر الإضافة حتى تتسع."
 "Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size.","الدرفة رقم {0} — {1}: هذه الإضافة لا تتسع ضمن مقاس القص ({2}). صحّح موضعها أو مقاسها."
+Show details for door piece {0},إظهار تفاصيل الدرفة {0}
+Hide details for door piece {0},إخفاء تفاصيل الدرفة {0}
+No door pieces,لا توجد درفات
+{0} edge sides,{0} جهات قشاط
+Edit width,تعديل العرض
+Edit length,تعديل الطول
+Edit quantity,تعديل العدد
+Add door piece,إضافة درفة
+Select door pieces,تحديد الدرفات
+Delete selected door pieces,حذف الدرفات المحددة
+Delete door piece,حذف الدرفة
+Add-ons and grooves,الإضافات والفرزات
+Edit piece notes,تعديل الملاحظات
+Save the edits,حفظ التعديلات
+Cancel the edit,إلغاء التعديل
+Cutting settings — show details,إعدادات القص — عرض التفاصيل
+Cutting settings — hide details,إعدادات القص — إخفاء التفاصيل
+Line and add-on guide,دليل الخطوط والإضافات
+The cutting plan was not updated.,لم تُحدَّث خطة القص.
+Can be rotated,قابلة للتدوير
+Edit edge sides,تعديل جهات القشاط
+Choose edge type,اختيار نوع القشاط
+special door,درفة خاصة
+regular door,درفة عادية
+glass door,درفة بلور
+"Order: {0}",الطلب: {0}
+"Door: {0}",الدرفة: {0}
+"Door: {0} — {1} × {2}",الدرفة: {0} — {1} × {2}
+"Door: {0} — {1}, {2} × {3}","الدرفة: {0} — {1}، {2} × {3}"
+"Add-on: {0}",الإضافة: {0}
+"Tool diameter: {0}",قطر الريشة: {0}
+"Tool radius: {0}",نصف قطر الريشة: {0}
+"Allowed extension: {0}",الامتداد المسموح: {0}
+"Actual extension: {0}",الامتداد الفعلي: {0}
+"Excess: {0}",مقدار التجاوز: {0}
+"Neighboring door: {0}",الدرفة المجاورة: {0}
+"Overlap: {0}",مقدار التداخل: {0}
+"The cutting plan was rejected because the {0} machining path extends past the allowed boundary.",تعذر اعتماد خطة القص لأن مسار تشغيل {0} يتجاوز الحدود المسموح بها.
+"Review the drawing and the tool diameter in the add-on settings, then upload the cutting plan again.",راجع الرسم وقطر الريشة في إعدادات الإضافة، ثم أعد رفع خطة القص.
+"Reason: the machining path extends past the boundary allowed for this door.",السبب: يتجاوز مسار التشغيل الحدود المسموح بها لهذه الدرفة.
+"The cutting plan was rejected because the {0} machining path cuts into a neighboring door.",تعذر اعتماد خطة القص لأن مسار تشغيل {0} يتداخل مع درفة مجاورة.
+"Review the door spacing and the machining path, then upload the cutting plan again.",راجع توزيع الدرف والمسافات بينها ومسار التشغيل، ثم أعد رفع خطة القص.
+"Reason: the cutter body enters a neighboring door.",السبب: يدخل جسم الريشة في درفة مجاورة.
+"The {0} mark is not tied to this door.",علامة {0} غير مرتبطة بهذه الدرفة.
+"Place the mark on its own door, then upload the cutting plan again.",ضع العلامة على درفتها، ثم أعد رفع خطة القص.
+"The {0} tool diameter is not set.",لم يتم تحديد قطر ريشة {0}.
+"The {0} tool diameter is not valid.",قطر ريشة {0} غير صالح.
+Set the tool diameter in the add-on settings before uploading the cutting plan.,حدد قطر الريشة في إعدادات الإضافة قبل رفع خطة القص.
+"The {0} geometry cannot be manufactured.",هندسة {0} غير صالحة للتصنيع.
+Affected door,الدرفة المعنية
+Affected item,العنصر المعني
+the rear groove,فرزة الظهر
+the plunge handle,مسكة الغطس
+the add-on,الإضافة
+Affected piece,القطعة المعنية
+Problem location,موضع المشكلة
+cutting tool,ريشة القص
+liner tool,ريشة اللاينر
+plunge handle tool,ريشة مسكة الغطس
+rear groove tool,ريشة الحز الخلفي
+tool,ريشة
+not set,غير محدد
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF.
+"{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.","{0}: القطر عند رفع الخطة {1} مم، والقطر الحالي {2} مم."
+"Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"Cutting plan {0} on order {1}.",خطة القص {0} في الطلب {1}.
+"Cutting plan {0}.",خطة القص {0}.
+"The cutting plan could not be approved",تعذر اعتماد خطة القص
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated. {0} Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF. {0} أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"The {0} path does not match the current {1} mm tool. The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm.","مسار {0} لا يطابق الريشة الحالية بقطر {1} مم. مركز الريشة لهذا القطر يمتد {2} مم خارج طرف القطعة، والمسار المرسوم يمتد {3} مم."
+"Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter.","أعد تصدير DXF بقطر الريشة الحالي، أو اضبط قطر الريشة الذي أُنتج به هذا الرسم. الملف لا يسجّل ذلك القطر."
+"Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
+Unable to load the order form,تعذر تحميل نموذج الطلب
+The order form resources could not be loaded. Check the connection and open the order again to retry.,تعذر تحميل موارد نموذج الطلب. تحقق من الاتصال وافتح الطلب مرة أخرى لإعادة المحاولة.

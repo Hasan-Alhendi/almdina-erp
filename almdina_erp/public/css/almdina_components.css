@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Almdina ERP — shared UI components.
  * All selectors stay scoped under .almdina-ui (FE-ARCH-009).
@@ -391,3 +392,4 @@
     border-color: var(--alm-primary);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--alm-primary) 18%, transparent);
 }
+/* rtl:end:ignore */

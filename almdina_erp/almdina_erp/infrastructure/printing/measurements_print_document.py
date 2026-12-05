@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from html import escape
-import json
 from typing import Any
 
 from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
     printable_corner_edge_paths_cm,
     printable_corner_outline_cm,
     printable_remaining_dimension_anchors_cm,
+)
+from almdina_erp.almdina_erp.domain.printing.factory_print_terms import (
+    sanitize_factory_print_terms,
 )
 
 
@@ -58,11 +61,11 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .dco-unified-print-factory-contacts span{white-space:nowrap}
 .dco-unified-print-document{min-width:0;text-align:left}
 .dco-unified-print-document h1{margin:0;font-size:10.8pt;font-weight:900;line-height:1.08;letter-spacing:-.05pt;color:#394550}
-.dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#172033;direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere}
+.dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#2563eb;direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere}
 .dco-unified-print-date{margin-top:.75mm;font-size:6.7pt;font-weight:750;line-height:1.35;color:#5d6874;direction:ltr;unicode-bidi:plaintext}
 .info{display:grid;gap:1.2mm;margin:0 0 2.2mm}
-.shared-info{grid-template-columns:minmax(0,1.45fr) minmax(0,1.42fr) minmax(0,1.38fr) minmax(0,.64fr) minmax(0,.5fr)}
-.info>div{min-width:0;min-height:10.5mm;padding:1.35mm 1.55mm;border:.7pt solid #c7cdd3;border-radius:2.1mm;background:#fbfcfd;line-height:1.25;overflow-wrap:anywhere}
+.shared-info{grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)}
+.info>div{min-width:0;padding:1.05mm 1.5mm;border:.55pt solid #e4e8ee;border-radius:1.5mm;background:#f4f6f8;line-height:1.25;overflow-wrap:anywhere}
 .info b{display:block;margin-bottom:.55mm;color:#5d6874;font-size:6.35pt;font-weight:800}
 .shared-info-primary{display:block;color:#172033;font-size:8pt;font-weight:850;line-height:1.2;overflow-wrap:anywhere}
 .shared-info-phone{display:flex;align-items:baseline;gap:1mm;margin-top:.65mm;color:#5d6874;font-size:6.35pt;font-weight:700;line-height:1.25}
@@ -72,7 +75,9 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .shared-info-detail-label,.shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
 .shared-info-metric{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;white-space:nowrap}
 .shared-info-detail-value{overflow-wrap:anywhere}
-.title{margin:2.1mm 0 1.2mm;font-size:9.2pt;font-weight:900;color:#172033}
+.shared-info-production-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);column-gap:2.2mm;row-gap:.35mm;margin-top:.35mm}
+.shared-info-line{display:block;min-width:0;overflow-wrap:anywhere;color:#303a44;font-size:6.55pt;font-weight:750;line-height:1.3}
+.title{margin:1.4mm 0 1mm;font-size:8pt;font-weight:800;color:#394550}
 .table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:.75pt solid #98a2ac;border-radius:2mm;overflow:hidden}
 .table thead{display:table-header-group}
 .table th,.table td{padding:1.05mm 1.1mm;text-align:center;vertical-align:middle;border-inline-start:.55pt solid #c5cbd1;border-bottom:.55pt solid #c5cbd1;line-height:1.2}
@@ -87,12 +92,13 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .measurements th:nth-child(2),.measurements td:nth-child(2){width:8%}
 .measurements th:nth-child(3),.measurements td:nth-child(3),.measurements th:nth-child(4),.measurements td:nth-child(4){width:9%}
 .measurements th:nth-child(5),.measurements td:nth-child(5){width:6%}
-.measurements th:nth-child(6),.measurements td:nth-child(6){width:28%}
-.measurements th:nth-child(7),.measurements td:nth-child(7){width:36%}
+.measurements th:nth-child(6),.measurements td:nth-child(6){width:36%}
+.measurements th:nth-child(7),.measurements td:nth-child(7){width:28%}
 .dimension{display:inline-flex;min-width:12mm;flex-direction:column;align-items:center;gap:.35mm;line-height:1}
 .dimension b{font-size:9pt;font-weight:900}
 .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}
 .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#172033}
+.dimension-edge-line.is-custom-edge{background:#2563eb}
 .dimension-lines-0{visibility:hidden}
 .custom-edge-empty{display:block;min-height:2mm}
 .custom-edge-summary{display:grid;gap:.8mm}
@@ -103,7 +109,9 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .notes-cell{font-size:7.35pt;line-height:1.35}
 .row-with-drawing td{padding-top:1.6mm;padding-bottom:1.6mm}
 .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-.footer{display:flex;justify-content:space-between;margin-top:2.2mm;padding-top:1.1mm;border-top:.65pt solid #c4cad0;color:#6c7781;font-size:6.5pt}
+.footer{display:flex;justify-content:center;align-items:center;gap:1.5mm;margin-top:2.2mm;padding-top:1.1mm;border-top:.45pt solid #e4e8ec;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
+.developer-signature__logo{height:18px;width:auto;max-width:90px;object-fit:contain;background:transparent;box-shadow:none}
+.developer-signature__fallback{color:#172033;font-size:8.5px;font-weight:800;letter-spacing:.03em}
 .invoice{font-size:8.05pt;break-inside:avoid;page-break-inside:avoid}
 .invoice th,.invoice td{padding:1.4mm 1.5mm}
 .invoice th:nth-child(1),.invoice td:nth-child(1){width:5%}
@@ -123,6 +131,15 @@ body{font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-col
 .dco-piece-type-metrics{display:grid;gap:.2mm;margin:.7mm 0 0;padding:0;font-size:6.7pt;line-height:1.35;font-weight:650;color:#344054;break-inside:avoid;text-align:start}
 .dco-piece-type-metrics b{font-weight:800;font-variant-numeric:tabular-nums}
 .dco-piece-sketch em{display:block;margin-top:3px;color:#92400e;font-size:6px;font-style:normal;text-align:center}
+.factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
+.factory-print-terms-title{margin:0 0 1.2mm;font-size:9pt;font-weight:900;line-height:1.3;color:#172033;break-after:avoid;page-break-after:avoid}
+.factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
+.factory-print-terms-title + .factory-print-terms-body > :first-child{break-before:avoid;page-break-before:avoid}
+.factory-print-terms-body p{margin:0 0 1mm}
+.factory-print-terms-body p:last-child{margin-bottom:0}
+.factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}
+.factory-print-terms-body li{margin:0 0 .4mm}
+.factory-print-terms-body strong,.factory-print-terms-body b{font-weight:800}
 @media print{a{color:inherit;text-decoration:none}}
 """
 
@@ -235,7 +252,29 @@ def _identity_value(identity: Mapping[str, Any], fieldname: str) -> str:
     return stored or PRINT_IDENTITY_DEFAULTS[fieldname]
 
 
-def _header_html(identity: Mapping[str, Any], *, reference: str, date: str, translator: Any = None) -> str:
+def _factory_terms_html(identity: Mapping[str, Any] | None, translator: Any = None) -> str:
+    cleaned = sanitize_factory_print_terms(
+        (identity or {}).get("print_factory_terms_html")
+    )
+    if not cleaned:
+        return ""
+    title = _esc(_label("Factory Print Terms and Instructions", translator))
+    return (
+        '<section class="factory-print-terms">'
+        f'<h2 class="factory-print-terms-title">{title}</h2>'
+        f'<div class="factory-print-terms-body">{cleaned}</div>'
+        "</section>"
+    )
+
+
+def _header_html(
+    identity: Mapping[str, Any],
+    *,
+    reference: str,
+    date: str,
+    document_title: str,
+    translator: Any = None,
+) -> str:
     contacts = _contact_lines(_identity_value(identity, "print_factory_contacts"))
     contact_html = ""
     if contacts:
@@ -253,7 +292,7 @@ def _header_html(identity: Mapping[str, Any], *, reference: str, date: str, tran
                 {contact_html}
             </div>
             <div class="dco-unified-print-document">
-                <h1>{_esc(_label("Order measurements table", translator))}</h1>
+                <h1>{_esc(_label(document_title, translator))}</h1>
                 <div class="dco-unified-print-reference">{_esc(reference)}</div>
                 {date_html}
             </div>
@@ -265,22 +304,19 @@ def _board_size_detail(order: Mapping[str, Any], translator: Any = None) -> str:
     width = _optional_quantity(order.get("board_width_cm"))
     return (
         '<span class="shared-info-detail">'
-        f'<span class="shared-info-detail-label">{_esc(_label("Length", translator))}:</span> '
         f'<span class="shared-info-metric" dir="ltr">{_esc(length)}</span> '
-        '<span class="shared-info-detail-sep">—</span> '
-        f'<span class="shared-info-detail-label">{_esc(_label("Width", translator))}:</span> '
+        '<span class="shared-info-detail-sep">×</span> '
         f'<span class="shared-info-metric" dir="ltr">{_esc(width)}</span> '
         f'<span class="shared-info-detail-unit">{_esc(_label("cm", translator))}</span>'
         "</span>"
     )
 
 
-def _default_edge_detail(order: Mapping[str, Any], translator: Any = None) -> str:
-    edge_type = str(order.get("default_edge_type") or "").strip()
+def _production_line(label: str, value: str) -> str:
     return (
-        '<span class="shared-info-detail">'
-        f'<span class="shared-info-detail-label">{_esc(_label("Default type", translator))}:</span> '
-        f'<span class="shared-info-detail-value">{_esc(edge_type or "—")}</span>'
+        '<span class="shared-info-line">'
+        f'<span class="shared-info-detail-label">{label}</span> '
+        f'<span class="shared-info-detail-value">{value}</span>'
         "</span>"
     )
 
@@ -288,16 +324,29 @@ def _default_edge_detail(order: Mapping[str, Any], translator: Any = None) -> st
 def _shared_info(order: Mapping[str, Any], phone: str, translator: Any = None) -> str:
     pieces = order.get("pieces") or []
     door_count = sum(_qty(row) for row in pieces if isinstance(row, Mapping))
+    edge_type = str(order.get("default_edge_type") or "").strip()
+    machine = _esc(order.get("order_cutting_machine") or "—")
+    edge_color = _esc(order.get("edge_color") or _label("Not specified", translator))
     return f"""<div class="info shared-info">
             <div class="shared-info-customer">
                 <b>{_esc(_label("Customer", translator))}</b>
                 <span class="shared-info-primary">{_esc(order.get("customer") or "—")}</span>
                 <span class="shared-info-phone"><span class="shared-info-phone-label">{_esc(_label("Phone", translator))}</span><span class="shared-info-phone-value">{_esc(phone or "—")}</span></span>
             </div>
-            <div><b>{_esc(_label("Board", translator))}</b>{_esc(order.get("board_description") or "—")}{_board_size_detail(order, translator)}</div>
-            <div><b>{_esc(_label("Edge color", translator))}</b>{_esc(order.get("edge_color") or _label("Not specified", translator))}{_default_edge_detail(order, translator)}</div>
-            <div><b>{_esc(_label("Cutting machine", translator))}</b>{_esc(order.get("order_cutting_machine") or "—")}</div>
-            <div><b>{_esc(_label("Door count", translator))}</b>{_quantity(door_count)}</div>
+            <div class="shared-info-board">
+                <b>{_esc(_label("Board specifications", translator))}</b>
+                <span class="shared-info-primary">{_esc(order.get("board_description") or "—")}</span>
+                {_board_size_detail(order, translator)}
+            </div>
+            <div class="shared-info-production">
+                <b>{_esc(_label("Manufacturing information", translator))}</b>
+                <div class="shared-info-production-grid">
+                    {_production_line(_esc(_label("Cutting machine", translator)), machine)}
+                    {_production_line(_esc(_label("Door count", translator)), _quantity(door_count))}
+                    {_production_line(_esc(_label("Edge color", translator)), edge_color)}
+                    {_production_line(_esc(_label("Default type", translator)) + ":", _esc(edge_type or "—"))}
+                </div>
+            </div>
         </div>"""
 
 
@@ -360,12 +409,30 @@ def _custom_edge_html(row: Mapping[str, Any], translator: Any = None, *, directi
     return f'<div class="custom-edge-summary">{lines}</div>'
 
 
-def _dimension_mark(value: object, count: int) -> str:
-    safe_count = max(0, min(2, int(count or 0)))
-    lines = "".join('<span class="dimension-edge-line"></span>' for _ in range(safe_count))
+def _explicit_edge_override(value: object) -> bool:
+    return bool(str(value or "").strip())
+
+
+def _edge_line_states(row: Mapping[str, Any], fields: Sequence[tuple[str, str]]) -> list[str]:
+    states: list[str] = []
+    for selected_field, override_field in fields:
+        if not _truthy(row.get(selected_field)):
+            continue
+        states.append("custom" if _explicit_edge_override(row.get(override_field)) else "default")
+    return states[:2]
+
+
+def _dimension_mark(value: object, states: Sequence[str]) -> str:
+    marks = [state for state in list(states or []) if state in {"default", "custom"}][:2]
+    lines = "".join(
+        '<span class="dimension-edge-line is-custom-edge"></span>'
+        if state == "custom"
+        else '<span class="dimension-edge-line"></span>'
+        for state in marks
+    )
     return (
         f'<span class="dimension"><b>{_quantity(value)}</b>'
-        f'<span class="dimension-lines dimension-lines-{safe_count}">{lines}</span></span>'
+        f'<span class="dimension-lines dimension-lines-{len(marks)}">{lines}</span></span>'
     )
 
 
@@ -731,19 +798,31 @@ def _row_html(
     *,
     direction: str = "rtl",
 ) -> str:
-    long_count = int(_truthy(row.get("edge_long_right"))) + int(_truthy(row.get("edge_long_left")))
-    width_count = int(_truthy(row.get("edge_width_top"))) + int(_truthy(row.get("edge_width_bottom")))
+    long_states = _edge_line_states(
+        row,
+        (
+            ("edge_long_right", "edge_long_right_type_override"),
+            ("edge_long_left", "edge_long_left_type_override"),
+        ),
+    )
+    width_states = _edge_line_states(
+        row,
+        (
+            ("edge_width_top", "edge_width_top_type_override"),
+            ("edge_width_bottom", "edge_width_bottom_type_override"),
+        ),
+    )
     drawing = bool(_drawing_svg(row, index, translator))
     row_class = ' class="row-with-drawing"' if drawing else ""
     notes_class = " notes-with-drawing" if drawing else ""
     return f"""<tr{row_class}>
                 <td><b>{index}</b></td>
                 <td>{_esc(_piece_type_label(row.get("piece_type"), translator))}</td>
-                <td class="ltr">{_dimension_mark(row.get("width_cm"), width_count)}</td>
-                <td class="ltr">{_dimension_mark(row.get("length_cm"), long_count)}</td>
+                <td class="ltr">{_dimension_mark(row.get("width_cm"), width_states)}</td>
+                <td class="ltr">{_dimension_mark(row.get("length_cm"), long_states)}</td>
                 <td>{_qty(row)}</td>
-                <td class="right custom-edge-cell">{_custom_edge_html(row, translator, direction=direction)}</td>
                 <td class="right notes-cell{notes_class}">{_notes_cell(row, index, translator, direction=direction)}</td>
+                <td class="right custom-edge-cell">{_custom_edge_html(row, translator, direction=direction)}</td>
             </tr>"""
 
 
@@ -755,7 +834,7 @@ def _table_html(pieces: Sequence[Any], translator: Any = None, *, direction: str
     ]
     body = "".join(rows)
     return f"""<table class="table measurements">
-            <thead><tr><th>#</th><th>{_esc(_label("Type", translator))}</th><th>{_esc(_label("Width", translator))}</th><th>{_esc(_label("Length", translator))}</th><th>{_esc(_label("Qty", translator))}</th><th>{_esc(_label("Custom edge banding", translator))}</th><th>{_esc(_label("Notes", translator))}</th></tr></thead>
+            <thead><tr><th>#</th><th>{_esc(_label("Type", translator))}</th><th>{_esc(_label("Width", translator))}</th><th>{_esc(_label("Length", translator))}</th><th>{_esc(_label("Qty", translator))}</th><th>{_esc(_label("Notes", translator))}</th><th>{_esc(_label("Custom edge banding", translator))}</th></tr></thead>
             <tbody>{body}</tbody>
         </table>"""
 
@@ -827,6 +906,17 @@ def order_print_payload(order: Any) -> dict[str, Any]:
     return payload
 
 
+def _developer_signature_html(translator: Any = None) -> str:
+    label = _esc(_label("This system was developed by Horizon Tech", translator))
+    return (
+        '<div class="footer">'
+        f'<span class="developer-signature__label">{label}</span>'
+        '<img class="developer-signature__logo" '
+        'src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH">'
+        "</div>"
+    )
+
+
 def _print_body_html(
     order: Mapping[str, Any],
     *,
@@ -834,11 +924,14 @@ def _print_body_html(
     customer_phone: str,
     printed_on: str,
     title_prefix: str,
+    heading: str,
     extra_html: str = "",
     language: str | None = None,
     translator: Any = None,
 ) -> str:
     language_code, direction = _require_print_locale(language, translator)
+    # Existing callers still pass the print timestamp. It stays out of the footer.
+    del printed_on
     reference = str(order.get("name") or "").strip() or _label("Draft", translator)
     date = str(order.get("order_date") or "").strip()
     notes = str(order.get("order_notes") or "").strip()
@@ -851,13 +944,14 @@ def _print_body_html(
     title = f"{_esc(_label(title_prefix, translator))} {_esc(reference)}"
     css = MEASUREMENTS_PRINT_CSS.replace("direction:rtl", f"direction:{direction}", 1)
     return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{css}</style></head><body>
-            {_header_html(identity or {}, reference=reference, date=date, translator=translator)}
+            {_header_html(identity or {}, reference=reference, date=date, document_title=heading, translator=translator)}
             {_shared_info(order, customer_phone, translator)}
-            <div class="title">{_esc(_label("Measurements table", translator))}</div>
+            <div class="title">{_esc(_label("Measurement details", translator))}</div>
             {_table_html(pieces if isinstance(pieces, Sequence) else [], translator, direction=direction)}
             {notes_html}
             {extra_html}
-            <div class="footer"><span>{_esc(_label("Order number:", translator))} {_esc(reference)}</span><span>{_esc(_label("Printed on:", translator))} {_esc(printed_on)}</span></div>
+            {_factory_terms_html(identity, translator)}
+            {_developer_signature_html(translator)}
         </body></html>"""
 
 
@@ -882,6 +976,7 @@ def measurements_print_html(
         customer_phone=customer_phone,
         printed_on=printed_on,
         title_prefix="Order measurements",
+        heading="Order measurements table",
         language=language,
         translator=translator,
     )
@@ -962,7 +1057,7 @@ def _quote_rows_html(payload: Mapping[str, Any], translator: Any = None) -> str:
 
 def _quote_details_html(payload: Mapping[str, Any], translator: Any = None) -> str:
     return f"""<section class="quote-details">
-            <div class="title quote-title">{_esc(_label("Quotation details", translator))}</div>
+            <div class="title quote-title">{_esc(_label("Cost details", translator))}</div>
             <table class="table invoice"><thead><tr><th>#</th><th class="right">{_esc(_label("Description", translator))}</th><th>{_esc(_label("Quantity", translator))}</th><th>{_esc(_label("Unit", translator))}</th><th>{_esc(_label("Unit price $", translator))}</th><th>{_esc(_label("Total $", translator))}</th></tr></thead><tbody>{_quote_rows_html(payload, translator)}</tbody></table>
             <div class="total"><span>{_esc(_label("Final total", translator))}</span><span>$ {_quote_money(_quote_total(payload))}</span></div>
         </section>"""
@@ -1019,6 +1114,7 @@ def customer_invoice_print_html(
         customer_phone=customer_phone,
         printed_on=printed_on,
         title_prefix="Customer invoice for order",
+        heading="Customer invoice document",
         extra_html=_quote_details_html(payload, translator),
         language=language,
         translator=translator,

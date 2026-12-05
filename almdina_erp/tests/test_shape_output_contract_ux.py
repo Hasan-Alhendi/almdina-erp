@@ -97,8 +97,8 @@ def test_contract_loads_before_active_shape_output_consumers():
 def test_order_form_uses_global_shape_dependencies_without_re_evaluating_them():
     hooks = runpy.run_path(str(HOOKS))
     registry = _source(REGISTRY)
-    global_scripts = hooks["app_include_js"]
-    form_scripts = hooks["doctype_js"]["Door Cutting Order"]
+    global_scripts = hooks["app_include_js_sources"]
+    form_scripts = hooks["door_cutting_order_form_bundle_sources"]
     geometry_global = "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js"
     contract_global = "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js"
     geometry_form = "public/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js"
@@ -130,8 +130,12 @@ def test_special_shape_button_resolves_documentation_workspace_at_click_time():
     operator = _source(OPERATOR)
     editor = _source(EDITOR)
     assert 'event.target.closest(".dco-special-sketch-button, .dco-corner-edges-summary")' in operator
-    assert "if (!row || !requirePieceDimensions(currentFrm, row, tr)) return" in operator
-    assert "window.AlmdinaSpecialShapeEditor.open(currentFrm, row)" in operator
+    assert 'if (!row || !requirePieceDimensions(frm, row, tr)) return { ok: false, reason: "dimensions" };' in operator
+    assert 'openPieceShape(currentFrm, sketch.closest("tr[data-row-name]"))' in operator
+    shape = operator.split("function openPieceShape(frm, tr)", 1)[1].split("function openPieceShapeFor", 1)[0]
+    assert shape.index("requirePieceDimensions(frm, row, tr)") < shape.index("const special = window.AlmdinaSpecialShapeEditor")
+    assert 'if (editable && typeof special.open === "function") special.open(frm, row)' in shape
+    assert 'else if (typeof special.view === "function") special.view(frm, row)' in shape
     assert "window.AlmdinaSpecialShapeEditor = Object.freeze(facade);" in editor
     assert "__documentationOnly: true" in editor
     assert "__manufacturingGeometrySeparated: true" in editor

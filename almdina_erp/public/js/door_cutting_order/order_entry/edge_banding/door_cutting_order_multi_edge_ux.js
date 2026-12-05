@@ -719,6 +719,8 @@
         details,
         detailForSide,
         canChooseEdgeProfile,
+        commitSideOverride: commitOverride,
+        openSideDialog,
         schedule,
         format,
         money,

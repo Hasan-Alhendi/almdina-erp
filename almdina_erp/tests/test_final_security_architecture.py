@@ -89,10 +89,23 @@ def _literal_assignment(name: str, source_path: Path = HOOKS) -> Any:
     raise AssertionError(f"Missing assignment in {source_path.name}: {name}")
 
 
+def _public_js_from_asset(asset: str) -> Path | None:
+    bare = str(asset).split("?", 1)[0]
+    if bare.endswith(".bundle.js") and "/" not in bare:
+        return ROOT / "public" / "js" / bare
+    marker = "/js/"
+    if marker not in bare:
+        return ROOT / "public" / "js" / bare.rsplit("/", 1)[-1]
+    return ROOT / "public" / "js" / bare.split(marker, 1)[1]
+
+
 def _loaded_javascript_paths() -> list[Path]:
     paths: set[Path] = set()
-    for asset in _literal_assignment("app_include_js", MANIFEST):
-        paths.add(ROOT / "public" / "js" / str(asset).rsplit("/", 1)[-1])
+    for name in ("app_include_js", "app_include_js_sources"):
+        for asset in _literal_assignment(name, MANIFEST):
+            candidate = _public_js_from_asset(asset)
+            if candidate is not None:
+                paths.add(candidate)
     for configured in _literal_assignment("doctype_js", MANIFEST).values():
         values = configured if isinstance(configured, list) else [configured]
         for value in values:

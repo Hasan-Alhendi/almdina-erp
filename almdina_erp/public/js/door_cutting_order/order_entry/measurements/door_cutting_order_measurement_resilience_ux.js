@@ -257,6 +257,10 @@
                 input.value = value;
                 frm.dirty();
                 refreshNoteEditor(input.closest(".dco-notes-editor"));
+                const noteRoot = getRoot(frm);
+                if (noteRoot && typeof noteRoot.dispatchEvent === "function") {
+                    noteRoot.dispatchEvent(new CustomEvent("dco:piece-note-change", { bubbles: true }));
+                }
                 Promise.resolve(frm.script_manager.trigger("notes", row.doctype, row.name)).catch(error => console.error(error));
                 dialog.hide();
                 frappe.show_alert({
@@ -438,4 +442,22 @@
     if (measurementLifecycle && typeof measurementLifecycle.registerFeature === "function") {
         measurementLifecycle.registerFeature("measurement-resilience", enhance);
     }
+
+    function openForPiece(frm, rowName) {
+        const root = getRoot(frm);
+        if (!root || typeof root.querySelectorAll !== "function") return { ok: false, reason: "unavailable" };
+        const rows = root.querySelectorAll("tr[data-row-name]");
+        let tr = null;
+        for (let index = 0; index < rows.length; index += 1) {
+            if (rows[index].dataset && rows[index].dataset.rowName === rowName) tr = rows[index];
+        }
+        const input = tr && tr.querySelector("input[data-field='notes']");
+        if (!input) return { ok: false, reason: "unavailable" };
+        openNotesDialog(frm, input);
+        return { ok: true };
+    }
+
+    window.AlmdinaPieceNotes = Object.freeze({
+        open: openForPiece,
+    });
 })();

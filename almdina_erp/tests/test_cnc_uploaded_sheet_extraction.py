@@ -184,6 +184,46 @@ def test_each_uploaded_sheet_keeps_only_its_own_paths(tmp_path):
     assert identities[0][0] == ((40.0, 50.0), (180.0, 50.0))
 
 
+def test_numeric_sheet_labels_override_spatial_frame_order_like_import(tmp_path):
+    """Operational extraction must reuse the numbering accepted at import."""
+
+    document = ezdxf.new("R2010")
+    document.header["$INSUNITS"] = 4
+    for name in ("SHEET_OUTLINE", "CUT_PATH", "TEXT"):
+        document.layers.add(name)
+    modelspace = document.modelspace()
+    origins = [(0.0, 0.0), (1500.0, 0.0), (3000.0, 0.0)]
+    labels = (2, 3, 1)
+    for spatial_index, (origin, label) in enumerate(zip(origins, labels), start=1):
+        _outline(modelspace, origin)
+        x, y = origin
+        _line(
+            modelspace,
+            (x + (spatial_index * 10), y + 50),
+            (x + (spatial_index * 10) + 100, y + 50),
+            "CUT_PATH",
+        )
+        modelspace.add_text(
+            str(label),
+            height=25,
+            dxfattribs={"layer": "TEXT"},
+        ).set_placement((x + (SHEET_W / 2), y + SHEET_H + 40))
+
+    target = tmp_path / "numbered-sheets.dxf"
+    document.saveas(target)
+
+    first = _read(target, 1)
+    second = _read(target, 2)
+    third = _read(target, 3)
+
+    assert first["origin"] == origins[2]
+    assert second["origin"] == origins[0]
+    assert third["origin"] == origins[1]
+    assert first["cut_segments"] == [((30.0, 50.0), (130.0, 50.0))]
+    assert second["cut_segments"] == [((10.0, 50.0), (110.0, 50.0))]
+    assert third["cut_segments"] == [((20.0, 50.0), (120.0, 50.0))]
+
+
 def test_cutter_center_may_sit_outside_the_sheet_by_the_approved_allowance(tmp_path):
     document = ezdxf.new("R2010")
     document.header["$INSUNITS"] = 4

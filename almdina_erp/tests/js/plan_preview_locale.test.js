@@ -24,7 +24,7 @@ for (const relative of files) {
 const catalog = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 for (const row of [
     "Ready to try,جاهز للتجربة",
-    "Recalculate with the current settings,إعادة الحساب بالإعدادات الحالية",
+    "Recalculate with the current settings,إعادة الحساب",
     "{0} mm,{0} مم",
     "Width {0} mm / length {1} mm,عرض {0} مم / طول {1} مم",
     '"The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.",تعذر تأكيد حفظ خطة القص. تحقق من الخطة المحفوظة ثم أنشئ معاينة جديدة.',

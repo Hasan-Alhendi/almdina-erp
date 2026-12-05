@@ -223,15 +223,22 @@ def build_order_version_activity(
     else:
         next_before = None
         next_before_event_id = None
-    return {
-        "order_name": order.name,
-        "events": events,
-        "has_more": bool(has_more),
-        "next_before": next_before,
-        "next_before_event_id": next_before_event_id,
-        "limit": page_limit,
-        "category": selected,
-    }
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        attach_user_labels,
+    )
+
+    return attach_user_labels(
+        {
+            "order_name": order.name,
+            "events": events,
+            "has_more": bool(has_more),
+            "next_before": next_before,
+            "next_before_event_id": next_before_event_id,
+            "limit": page_limit,
+            "category": selected,
+        },
+        events,
+    )
 
 
 @frappe.whitelist()

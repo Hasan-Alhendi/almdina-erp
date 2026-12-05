@@ -316,6 +316,51 @@ def _addon_kind_label(kind: object) -> str:
     }.get(str(kind or ""), _("add-on"))
 
 
+def _setting_mm(value: object) -> str:
+    if value in (None, ""):
+        return _("not set")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return _("not set")
+    if number <= 0:
+        return _("not set")
+    return _millimetres(number)
+
+
+def _present_manufacturing_tool_mismatch(
+    issue: DxfValidationIssue,
+    target_text: str,
+) -> PresentedDxfError:
+    params = issue.params or {}
+    rows = [row for row in (params.get("mismatches") or ()) if isinstance(row, Mapping)]
+    lines = []
+    for row in rows:
+        lines.append(
+            _("{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.").format(
+                _(str(row.get("tool_label") or row.get("kind") or _("tool"))),
+                _setting_mm(row.get("validated_mm")),
+                _setting_mm(row.get("current_mm")),
+            )
+        )
+    detail = " ".join(lines)
+    problem = _(
+        "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+    )
+    if detail:
+        problem = f"{problem} {detail}"
+    plan_name = params.get("cutting_plan") or target_text
+    order_name = params.get("order_name")
+    if order_name:
+        shown = _("Cutting plan {0} on order {1}.").format(plan_name, order_name)
+    else:
+        shown = _("Cutting plan {0}.").format(plan_name)
+    action = _(
+        "Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with."
+    )
+    return PresentedDxfError(problem, shown, action, issue.code, issue.category)
+
+
 def _millimetres(value: object) -> str:
     try:
         number = float(value)
@@ -378,6 +423,28 @@ def _liner_side_label(value: object, piece_type: object) -> str:
     return _LINER_SIDE_AR.get(side, side or "؟")
 
 
+def _present_tool_end_mismatch(issue: DxfValidationIssue, target_text: str) -> PresentedDxfError:
+    """The path does not cover the current tool. The file's old diameter is not inferred."""
+
+    params = issue.params or {}
+    kind = {
+        "liner": _("the liner"),
+        "back_groove": _("the rear groove"),
+        "recessed_handle_cutout": _("the plunge handle"),
+    }.get(str(params.get("overlay_kind") or "liner"), _("the add-on"))
+    diameter = _millimetres(params.get("tool_diameter_mm"))
+    required = _millimetres(params.get("required_end_extension_mm"))
+    measured = _millimetres(params.get("measured_centerline_extension_mm"))
+    problem = _(
+        "The {0} path does not match the current {1} mm tool. "
+        "The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm."
+    ).format(kind, diameter, required, measured)
+    action = _(
+        "Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter."
+    )
+    return PresentedDxfError(problem, target_text, action, issue.code, issue.category)
+
+
 def _present_liner_mismatch(issue: DxfValidationIssue, target_text: str) -> PresentedDxfError:
     params = issue.params or {}
     piece_type = params.get("piece_type")
@@ -413,6 +480,8 @@ def _present_liner_mismatch(issue: DxfValidationIssue, target_text: str) -> Pres
             f"المطلوب {_liner_side_label(params.get('expected'), piece_type)}، "
             f"والمقاس من DXF {_liner_side_label(params.get('measured'), piece_type)}."
         )
+    elif str(params.get("reason_code") or "") in {"end_not_closed", "extension_short"}:
+        return _present_tool_end_mismatch(issue, target_text)
     else:
         problem = (
             f"مسار {name} لا يطابق الجهة المحددة "
@@ -656,6 +725,152 @@ def _group_size_cm(params: Mapping[str, Any]) -> tuple[str, str] | None:
     if width is None or height is None:
         return None
     return format_cm(width), format_cm(height)
+
+
+def _overlay_kind_name(kind: str) -> str:
+    names = {
+        "liner": _("liner"),
+        "back_groove": _("rear groove"),
+        "recessed_handle_cutout": _("recessed handle"),
+    }
+    return names.get(kind, kind or _("add-on"))
+
+
+def _piece_type_name(piece_type: str) -> str:
+    names = {
+        "Special": _("special door"),
+        "Regular": _("regular door"),
+        "Glass": _("glass door"),
+        "L-Shaped Corner": _("L-shaped corner"),
+        "Clipped Corner": _("Clipped corner"),
+    }
+    return names.get(piece_type, piece_type)
+
+
+def _signed_measure(value: Any, unit: str) -> str | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in {float("inf"), float("-inf")}:
+        return None
+    text = f"{number:.3f}".rstrip("0").rstrip(".") or "0"
+    return f"\u2066{text} {unit}\u2069"
+
+
+def _overlay_fact_lines(params: Mapping[str, Any]) -> tuple[str, ...]:
+    """Measured facts only. A missing value is left out rather than guessed."""
+
+    lines: list[str] = []
+
+    def add(line: str | None) -> None:
+        if line:
+            lines.append(line)
+
+    order_name = params.get("order_name")
+    if order_name:
+        add(_("Order: {0}").format(order_name))
+    door = str(params.get("piece_label") or params.get("label") or "")
+    if not door and params.get("source_piece_no") is not None:
+        door = str(params["source_piece_no"])
+    piece_type = str(params.get("piece_type") or "")
+    width = _signed_measure(params.get("piece_width_cm"), "cm")
+    length = _signed_measure(params.get("piece_length_cm"), "cm")
+    type_name = _piece_type_name(piece_type) if piece_type else ""
+    if door and type_name and width and length:
+        add(_("Door: {0} — {1}, {2} × {3}").format(door, type_name, width, length))
+    elif door and width and length:
+        add(_("Door: {0} — {1} × {2}").format(door, width, length))
+    elif door:
+        add(_("Door: {0}").format(door))
+    add(_("Add-on: {0}").format(_overlay_kind_name(str(params.get("overlay_kind") or ""))))
+    for label, key in (
+        (_("Tool diameter: {0}"), "tool_diameter_mm"),
+        (_("Tool radius: {0}"), "tool_radius_mm"),
+        (_("Allowed extension: {0}"), "allowed_extension_mm"),
+        (_("Actual extension: {0}"), "actual_extension_mm"),
+        (_("Excess: {0}"), "excess_mm"),
+    ):
+        measure = _signed_measure(params.get(key), "mm")
+        if measure:
+            add(label.format(measure))
+    neighbor = str(params.get("neighbor_label") or "")
+    if not neighbor and params.get("neighbor_source_piece_no") is not None:
+        neighbor = str(params["neighbor_source_piece_no"])
+    if neighbor:
+        add(_("Neighboring door: {0}").format(neighbor))
+    overlap = _signed_measure(params.get("overlap_mm"), "mm")
+    if overlap:
+        add(_("Overlap: {0}").format(overlap))
+    return tuple(lines)
+
+
+def _present_overlay_boundary(
+    issue: DxfValidationIssue,
+    params: Mapping[str, Any],
+) -> PresentedDxfError | None:
+    code = issue.code
+    kind_name = _overlay_kind_name(str(params.get("overlay_kind") or ""))
+    facts = _overlay_fact_lines(params)
+    if code == codes.OVERLAY_OUTSIDE_ALLOWED_BOUNDARY:
+        return PresentedDxfError(
+            _("The cutting plan was rejected because the {0} machining path extends past the allowed boundary.").format(kind_name),
+            present_target(issue.target, params=dict(params)),
+            _("Review the drawing and the tool diameter in the add-on settings, then upload the cutting plan again."),
+            code,
+            issue.category,
+            details=facts + (
+                _("Reason: the machining path extends past the boundary allowed for this door."),
+            ),
+        )
+    if code == codes.OVERLAY_COLLIDES_WITH_ADJACENT_PIECE:
+        return PresentedDxfError(
+            _("The cutting plan was rejected because the {0} machining path cuts into a neighboring door.").format(kind_name),
+            present_target(issue.target, params=dict(params)),
+            _("Review the door spacing and the machining path, then upload the cutting plan again."),
+            code,
+            issue.category,
+            details=facts + (
+                _("Reason: the cutter body enters a neighboring door."),
+            ),
+        )
+    if code == codes.OVERLAY_HOST_NOT_FOUND:
+        return PresentedDxfError(
+            _("The {0} mark is not tied to this door.").format(kind_name),
+            present_target(issue.target, params=dict(params)),
+            _("Place the mark on its own door, then upload the cutting plan again."),
+            code,
+            issue.category,
+            details=facts,
+        )
+    if code == codes.OVERLAY_TOOL_DIAMETER_MISSING:
+        return PresentedDxfError(
+            _("The {0} tool diameter is not set.").format(kind_name),
+            present_target(issue.target, params=dict(params)),
+            _("Set the tool diameter in the add-on settings before uploading the cutting plan."),
+            code,
+            issue.category,
+            details=facts,
+        )
+    if code == codes.OVERLAY_TOOL_DIAMETER_INVALID:
+        return PresentedDxfError(
+            _("The {0} tool diameter is not valid.").format(kind_name),
+            present_target(issue.target, params=dict(params)),
+            _("Set the tool diameter in the add-on settings before uploading the cutting plan."),
+            code,
+            issue.category,
+            details=facts,
+        )
+    if code == codes.OVERLAY_INVALID_GEOMETRY:
+        return PresentedDxfError(
+            _("The {0} geometry cannot be manufactured.").format(kind_name),
+            present_target(issue.target, params=dict(params)),
+            _("Redraw the mark as one continuous path inside its door, then upload the cutting plan again."),
+            code,
+            issue.category,
+            details=facts,
+        )
+    return None
 
 
 def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
@@ -1409,6 +1624,10 @@ def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
             issue.category,
         )
 
+    boundary = _present_overlay_boundary(issue, params)
+    if boundary is not None:
+        return boundary
+
     if code == codes.OVERLAY_ON_NON_EXTRA:
         layer = params.get("layer") or issue.target.layer or "؟"
         noun = _piece_noun(issue)
@@ -1537,6 +1756,8 @@ def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
             code,
             issue.category,
         )
+    if code == codes.MANUFACTURING_TOOL_DIAMETERS_MISMATCH:
+        return _present_manufacturing_tool_mismatch(issue, target_text)
     if code == codes.PLAN_UNPLACED_PIECES:
         return PresentedDxfError("خطة القص تحتوي قطعًا غير موزعة.", "الخطة.", "أكمل التوزيع أو أعد الاستيراد.", code, issue.category)
     if code == codes.PLAN_VALIDATION_FAILED:

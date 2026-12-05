@@ -191,6 +191,7 @@ def test_sync_marks_uploaded_draft_when_trim_diverges():
                 "status": DRAFT,
                 "source_type": UPLOADED_DXF,
                 "trim_margin_mm": 0,
+                "kerf_mm": 5,
                 "input_fingerprint": "same",
                 "plan_needs_recalculation": 0,
             }],
@@ -200,6 +201,11 @@ def test_sync_marks_uploaded_draft_when_trim_diverges():
             invalidation,
             "manufacturing_plan_settings",
             return_value=SimpleNamespace(preferred_trim_mm=5),
+        ),
+        patch.object(
+            invalidation,
+            "manufacturing_tool_diameters",
+            return_value={"kerf_mm": 5, "liner": 5, "recessed_handle_cutout": 5, "back_groove": 5},
         ),
         patch.object(
             invalidation,
@@ -231,6 +237,7 @@ def test_sync_clears_stale_flag_only_when_trim_rematches_and_fingerprint_is_fres
                 "status": DRAFT,
                 "source_type": UPLOADED_DXF,
                 "trim_margin_mm": 0,
+                "kerf_mm": 5,
                 "input_fingerprint": "same",
                 "plan_needs_recalculation": 1,
             }],
@@ -240,6 +247,11 @@ def test_sync_clears_stale_flag_only_when_trim_rematches_and_fingerprint_is_fres
             invalidation,
             "manufacturing_plan_settings",
             return_value=SimpleNamespace(preferred_trim_mm=0),
+        ),
+        patch.object(
+            invalidation,
+            "manufacturing_tool_diameters",
+            return_value={"kerf_mm": 5, "liner": 5, "recessed_handle_cutout": 5, "back_groove": 5},
         ),
         patch.object(invalidation.frappe, "get_doc", return_value=plan, create=True),
         patch.object(invalidation, "_expected_fingerprint", return_value="same"),
@@ -272,6 +284,7 @@ def test_sync_keeps_stale_flag_when_trim_rematches_but_fingerprint_diverged():
                 "status": DRAFT,
                 "source_type": UPLOADED_DXF,
                 "trim_margin_mm": 0,
+                "kerf_mm": 5,
                 "input_fingerprint": "old",
                 "plan_needs_recalculation": 1,
             }],
@@ -281,6 +294,11 @@ def test_sync_keeps_stale_flag_when_trim_rematches_but_fingerprint_diverged():
             invalidation,
             "manufacturing_plan_settings",
             return_value=SimpleNamespace(preferred_trim_mm=0),
+        ),
+        patch.object(
+            invalidation,
+            "manufacturing_tool_diameters",
+            return_value={"kerf_mm": 5, "liner": 5, "recessed_handle_cutout": 5, "back_groove": 5},
         ),
         patch.object(invalidation.frappe, "get_doc", return_value=plan, create=True),
         patch.object(invalidation, "_expected_fingerprint", return_value="new"),
@@ -322,6 +340,11 @@ def test_workspace_read_marks_legacy_uploaded_draft_trim_mismatch_without_rewrit
             "manufacturing_plan_settings",
             return_value=SimpleNamespace(preferred_trim_mm=5),
         ),
+        patch.object(
+            workspace,
+            "manufacturing_tool_diameters",
+            return_value={"kerf_mm": 5, "liner": 5, "recessed_handle_cutout": 5, "back_groove": 5},
+        ),
         patch.object(workspace, "_plan_content_identity", return_value="id"),
         patch.object(
             workspace,
@@ -344,6 +367,7 @@ def test_workspace_read_marks_legacy_uploaded_draft_trim_mismatch_without_rewrit
         "manufacturing_trim_margin_mm": 5.0,
         "validated_trim_margin_mm": 0.0,
         "trim_matches": False,
+        "tool_mismatches": [],
     }
     assert plan["trim_margin_mm"] == 0
 
@@ -359,6 +383,7 @@ def test_approval_rejects_uploaded_draft_with_mismatched_trim():
         cost_snapshot_version=command_service.COST_SNAPSHOT_VERSION,
         input_fingerprint="same",
         trim_margin_mm=0,
+        kerf_mm=5,
         dxf_file="/private/files/ok.dxf",
         dxf_status="Validated",
         saw_center_status="Absent",
@@ -370,7 +395,19 @@ def test_approval_rejects_uploaded_draft_with_mismatched_trim():
             "manufacturing_plan_settings",
             return_value=SimpleNamespace(preferred_trim_mm=5),
         ),
+        patch.object(
+            command_service,
+            "manufacturing_tool_diameters",
+            return_value={"kerf_mm": 5, "liner": 5, "recessed_handle_cutout": 5, "back_groove": 5},
+        ),
         patch.object(command_service, "freshness_expected_fingerprint") as fingerprint,
+        patch.object(
+            command_service.frappe,
+            "throw",
+            lambda message, *_args, **_kwargs: (_ for _ in ()).throw(
+                command_service.frappe.ValidationError(str(message))
+            ),
+        ),
     ):
         try:
             command_service._assert_plan_ready_for_approval(order, plan)
@@ -420,6 +457,16 @@ def test_previous_upload_trim_sync_still_applies_manufacturing_settings_on_save(
         patch.object(command_service, "backfill_piece_instance_ids"),
         patch.object(command_service, "FrappeCuttingPlanCommandRepository", Repository),
         patch.object(command_service, "manufacturing_plan_settings", return_value=manufacturing),
+        patch.object(
+            command_service,
+            "manufacturing_plan_document",
+            return_value=SimpleNamespace(
+                kerf_mm=5,
+                liner_tool_diameter_mm=10,
+                handle_recess_tool_diameter_mm=5,
+                rear_groove_tool_diameter_mm=4,
+            ),
+        ),
         patch.object(command_service, "initialize_draft_plan_cost_snapshot", return_value=False),
         patch.object(command_service, "apply_validated_dxf_snapshot"),
         patch.object(command_service, "apply_plan_costs"),

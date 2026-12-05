@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 .dco-recovery-intro {
     padding: 12px;
     border-radius: 10px;
@@ -38,3 +39,4 @@
     margin-block-start: 14px;
     width: 100%;
 }
+/* rtl:end:ignore */

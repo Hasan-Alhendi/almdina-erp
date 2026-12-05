@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 .dco-operational-files {
     display: flex;
     flex-direction: column;
@@ -1569,3 +1570,4 @@ body:not(.full-width) .std-form-layout .form-section:has([data-fieldname="operat
 .dco-cnc-cut-preview__zero-label[data-zero-anchor="top-right"] {
     transform: translate(calc(-100% - 6px), 6px);
 }
+/* rtl:end:ignore */

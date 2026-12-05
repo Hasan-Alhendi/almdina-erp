@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Edge Banding Type — add/edit form presentation.
  * Scoped to body.ebt-form-active (set only on Form/Edge Banding Type).
@@ -309,3 +310,4 @@ body.ebt-form-active .ebt-form-footer .btn {
         padding: 16px 14px;
     }
 }
+/* rtl:end:ignore */

@@ -19,13 +19,13 @@ const rendererSource = read("cutting_plan/door_cutting_order_cutting_plan_render
 assert.match(catalog, /^Default edge banding,قشاط افتراضي$/m);
 assert.match(catalog, /^Non-default edge banding,قشاط غير افتراضي$/m);
 assert.match(rendererSource, /dco-edge-line--custom/);
-assert.match(rendererSource, /#0f766e/);
+assert.match(rendererSource, /#2563eb/);
 assert.match(rendererSource, /EDGE_BAND_CUSTOM_DASHARRAY/);
 assert.match(rendererSource, /EDGE_BAND_CUSTOM_VIEWBOX_INSET/);
 assert.match(rendererSource, /render_edge_band_legend/);
 assert.match(
     rendererSource,
-    /\.dco-edge-line-svg\.dco-edge-line--custom[\s\S]*?#0f766e !important/,
+    /\.dco-edge-line-svg\.dco-edge-line--custom[\s\S]*?#2563eb !important/,
 );
 assert.match(
     rendererSource,
@@ -143,7 +143,7 @@ const oneCustom = regularPiece({
     edge_width_top_type_override: "ABS Special",
 });
 const oneCustomHtml = renderer.build(frm, planFor(oneCustom));
-assert.match(oneCustomHtml, /dco-edge-line--custom[^>]*stroke="#0f766e"/);
+assert.match(oneCustomHtml, /dco-edge-line--custom[^>]*stroke="#2563eb"/);
 assert.doesNotMatch(oneCustomHtml, /dco-edge-line--custom[^>]*stroke-dasharray=/);
 assert.match(
     rendererSource,

@@ -223,6 +223,12 @@
             return translate("The cutting plan failed geometric validation and cannot be approved.");
         }
         if (row.validation.needs_recalculation) {
+            const mismatches = row.settings_alignment && row.settings_alignment.tool_mismatches;
+            if (tab === "Custom" && Array.isArray(mismatches) && mismatches.length) {
+                return translate(
+                    "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+                );
+            }
             return tab === "BoardEditor"
                 ? translate("The order data changed. Re-apply the board-editor layout before approving the edited plan.")
                 : tab === "Custom"
@@ -253,6 +259,8 @@
             && row.validation
             && row.validation.status === "Valid"
             && !row.validation.needs_recalculation
+            && !(row.settings_alignment && Array.isArray(row.settings_alignment.tool_mismatches)
+                && row.settings_alignment.tool_mismatches.length)
         );
     }
 
@@ -763,6 +771,29 @@
                     margin-inline-start: 0;
                 }
             }
+            @media (max-width:720px) {
+                .dco-plan-context-primary {
+                    flex-wrap:wrap;
+                    width:100%;
+                    min-width:0;
+                }
+                .dco-plan-context-tools {
+                    flex-wrap:nowrap;
+                    overflow-x:auto;
+                    overflow-y:hidden;
+                    overscroll-behavior-x:contain;
+                    touch-action:pan-x;
+                    max-width:100%;
+                    min-width:0;
+                }
+                .dco-plan-tool-btn {
+                    flex:0 0 40px;
+                }
+                .dco-plan-context-chip.is-blocked {
+                    flex:1 1 100%;
+                    white-space:normal;
+                }
+            }
         `;
         document.head.appendChild(style);
     }
@@ -1149,6 +1180,8 @@
             if (event.currentTarget && event.currentTarget.disabled) return false;
             return runUpload(frm);
         });
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
         return true;
     }
 

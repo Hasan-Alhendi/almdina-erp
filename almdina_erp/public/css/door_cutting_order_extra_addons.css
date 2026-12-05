@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 .dco-operator-form .dco-col-type {
     width: 108px !important;
 }
@@ -816,3 +817,4 @@ body[dir="ltr"] .dco-corner-editor .dco-handle-center {
         flex: 1 0 auto;
     }
 }
+/* rtl:end:ignore */

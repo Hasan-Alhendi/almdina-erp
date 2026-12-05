@@ -356,10 +356,15 @@ def test_fast_editor_binds_measurement_handlers_only_once():
     assert "root._dcoFastMeasurementsBound = true" in source
     assert "const currentFrm = root._dcoFastEntryForm" in source
     assert "function requirePieceDimensions(frm, row, tr)" in source
-    assert "if (!row || !requirePieceDimensions(currentFrm, row, tr)) return" in source
+    assert 'if (!row || !requirePieceDimensions(frm, row, tr)) return { ok: false, reason: "dimensions" };' in source
+    assert 'openPieceShape(currentFrm, sketch.closest("tr[data-row-name]"))' in source
+    shape = source.split("function openPieceShape(frm, tr)", 1)[1].split("function openPieceShapeFor", 1)[0]
+    assert shape.index("requirePieceDimensions(frm, row, tr)") < shape.index("const special = window.AlmdinaSpecialShapeEditor")
+    assert 'if (editable && typeof special.open === "function") special.open(frm, row)' in shape
+    assert 'else if (typeof special.view === "function") special.view(frm, row)' in shape
     assert "Please enter board length and width first." in source
-    assert "window.AlmdinaSpecialShapeEditor.open(currentFrm, row)" in source
-    assert "window.AlmdinaClippedCornerEditor.open(currentFrm, row)" in source
+    assert 'if (editable && typeof window.AlmdinaClippedCornerEditor.open === "function") window.AlmdinaClippedCornerEditor.open(frm, row)' in shape
+    assert 'else if (typeof window.AlmdinaClippedCornerEditor.view === "function") window.AlmdinaClippedCornerEditor.view(frm, row)' in shape
     # html() replaces children of the wrapper; rebinding the wrapper on every
     # render would stack sketch-button handlers and open layered dialogs.
     assert "re-attaching on every render would open stacked shape/corner dialogs" in source

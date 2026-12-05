@@ -311,12 +311,7 @@
         const standardActions = actions && actions.querySelector(".standard-actions");
         if (!section || !actions || !searchBar || !standardActions) return;
 
-        if (window.innerWidth <= 720) {
-            if (searchBar.parentElement !== section) {
-                section.insertBefore(searchBar, actions);
-            }
-            return;
-        }
+        if (Number(window.innerWidth) <= 720) return;
 
         if (searchBar.parentElement !== standardActions) {
             standardActions.insertBefore(searchBar, standardActions.firstChild);
@@ -334,66 +329,331 @@
         actions.querySelectorAll(
             ".custom-actions > button,.custom-actions > a,.custom-mobile-actions > button,.custom-mobile-actions > a,.standard-actions > button,.standard-actions > .btn,.standard-actions > a,.menu-btn-group > button,.menu-btn-group > .btn"
         ).forEach(node => {
+            if (!node.style) return;
             node.style.removeProperty("--dco-mobile-grid-row");
             node.style.removeProperty("--dco-mobile-grid-col");
         });
     }
 
-    function applyMobileActionSlots(head) {
+    function phoneViewport() {
+        const width = Number(window.innerWidth);
+        return Number.isFinite(width) && width <= 720;
+    }
+
+    function isShown(node) {
+        return Boolean(node && !node.hidden && !(node.classList && node.classList.contains("hide")));
+    }
+
+    function rememberHome(node) {
+        if (!node || node._dcoMobileHome) return;
+        node._dcoMobileHome = { parent: node.parentElement, next: node.nextSibling };
+    }
+
+    function restoreHome(node) {
+        const home = node && node._dcoMobileHome;
+        if (!home || !home.parent || home.parent.isConnected === false) return;
+        const next = home.next && home.next.parentElement === home.parent ? home.next : null;
+        if (node.parentElement !== home.parent) home.parent.insertBefore(node, next);
+    }
+
+    function restoreMoved(head) {
+        (head._dcoMobileMoved || []).forEach(node => {
+            if (node.removeAttribute) node.removeAttribute("data-dco-mobile-slot");
+            restoreHome(node);
+        });
+        head._dcoMobileMoved = [];
+        const tools = head.querySelector && head.querySelector(".dco-mobile-identity-tools");
+        if (tools && typeof tools.remove === "function") tools.remove();
+    }
+
+    function placeInCluster(head, node) {
+        if (!node) return;
+        const cluster = identityCluster(head);
+        if (!cluster) return;
+        rememberHome(node);
+        if (node.parentElement !== cluster) cluster.appendChild(node);
+        head._dcoMobileMoved = head._dcoMobileMoved || [];
+        if (!head._dcoMobileMoved.includes(node)) head._dcoMobileMoved.push(node);
+    }
+
+    function identityCluster(head) {
+        const title = head.querySelector(".page-title");
+        if (!title) return null;
+        const existing = [...(title.children || [])].find(child => (
+            child.classList && child.classList.contains("dco-mobile-identity-tools")
+        ));
+        if (existing) return existing;
+        const cluster = document.createElement("div");
+        cluster.className = "dco-mobile-identity-tools";
+        title.appendChild(cluster);
+        return cluster;
+    }
+
+    function actionRoot(actions) {
+        return (actions && actions.closest && actions.closest(".page-head")) || actions;
+    }
+
+    function customActionNodes(actions) {
+        const root = actionRoot(actions);
+        const placed = root && root._dcoMobileMoved ? root._dcoMobileMoved : [];
+        const rooted = actions ? [...actions.querySelectorAll(
+            ".custom-actions > button,.custom-actions > a,.custom-mobile-actions > button,.custom-mobile-actions > a"
+        )] : [];
+        const seen = new Set();
+        return rooted.concat(placed).filter(node => {
+            if (!node || seen.has(node) || !isShown(node)) return false;
+            if (!(node.matches && node.matches("button,a"))) return false;
+            seen.add(node);
+            return true;
+        });
+    }
+
+    function isNotesAction(node) {
+        const label = actionLabel(node);
+        return Boolean(
+            node.classList.contains("dco-notes-toolbar-button")
+            || label === LEGACY_NOTES_LABEL
+            || matchesTranslated(label, "Notes")
+        );
+    }
+
+    function isShareAction(node) {
+        const label = actionLabel(node);
+        return Boolean(
+            node.classList.contains("dco-whatsapp-send-measurements")
+            || matchesTranslated(label, "Share Changes")
+        );
+    }
+
+    function isSendAction(node) {
+        const label = actionLabel(node);
+        return LEGACY_MOBILE_PRIMARY_LEFT.has(label) || matchesTranslated(label, "Send to production");
+    }
+
+    function isCancelAction(node) {
+        const label = actionLabel(node);
+        return label === "إلغاء الطلب" || label === "Cancel Order" || matchesTranslated(label, "Cancel the order");
+    }
+
+    function isResumeAction(node) {
+        const label = actionLabel(node);
+        return label === "استئناف الطلب" || label === "Resume Order" || matchesTranslated(label, "Resume the order");
+    }
+
+    function isSaveAction(node) {
+        return matchesTranslated(actionLabel(node), "Save");
+    }
+
+    function iconControl(node) {
+        if (!node) return null;
+        if (node.matches && node.matches("button,a")) return node;
+        const inner = node.querySelector && node.querySelector("button,a,.btn");
+        return inner || node;
+    }
+
+    function unmarkPhoneHeader(head) {
+        if (!head || !head.querySelectorAll) return;
+        head.querySelectorAll(".dco-mobile-icon-action").forEach(node => {
+            node.classList.remove("dco-mobile-icon-action");
+            if (node.getAttribute("data-dco-mobile-aria") === "1") {
+                node.removeAttribute("aria-label");
+                node.removeAttribute("data-dco-mobile-aria");
+            }
+            if (node.getAttribute("data-dco-mobile-title") === "1") {
+                node.removeAttribute("title");
+                node.removeAttribute("data-dco-mobile-title");
+            }
+            if (node.querySelectorAll) {
+                node.querySelectorAll(".dco-mobile-fallback-icon").forEach(icon => icon.remove());
+            }
+        });
+        head.querySelectorAll(".dco-mobile-nav-suppressed").forEach(node => {
+            node.classList.remove("dco-mobile-nav-suppressed");
+        });
+    }
+
+    function markIconOnly(node) {
+        const button = iconControl(node);
+        if (!button || !button.classList) return;
+        const name = actionLabel(button);
+        if (name && !button.getAttribute("aria-label")) {
+            button.setAttribute("aria-label", name);
+            button.setAttribute("data-dco-mobile-aria", "1");
+        }
+        if (name && !button.getAttribute("title")) {
+            button.setAttribute("title", name);
+            button.setAttribute("data-dco-mobile-title", "1");
+        }
+        button.classList.add("dco-mobile-icon-action");
+        const hasIcon = button.querySelector && button.querySelector(".dco-page-action-icon,svg,.icon");
+        if (!hasIcon && document && typeof document.createElement === "function") {
+            const glyph = document.createElement("span");
+            glyph.className = "dco-mobile-fallback-icon";
+            glyph.setAttribute("aria-hidden", "true");
+            glyph.innerHTML = isSaveAction(button)
+                ? '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
+                : '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.5" fill="currentColor"/></svg>';
+            button.appendChild(glyph);
+        }
+    }
+
+    function editingSession(frm, primary) {
+        if (frm && typeof frm.is_new === "function" && frm.is_new()) return true;
+        const guard = window.frappe && frappe.almdina && frappe.almdina.orderCanEdit;
+        if (typeof guard === "function" && guard(frm)) return true;
+        return Boolean(primary && isSaveAction(primary));
+    }
+
+    function slotTarget(node) {
+        if (!node || typeof node.closest !== "function") return node;
+        if (node.classList.contains("primary-action")) return node.closest(".primary-action-group") || node;
+        return node;
+    }
+
+    function assignSlot(node, slot) {
+        const target = slotTarget(node);
+        if (!target) return;
+        target.setAttribute("data-dco-mobile-slot", slot);
+    }
+
+    function overflowMenu(frm) {
+        const page = frm && frm.page;
+        const menu = page && page.menu && (page.menu[0] || page.menu);
+        return menu && typeof menu.querySelectorAll === "function" ? menu : null;
+    }
+
+    function clearOverflowMenu(frm) {
+        const menu = overflowMenu(frm);
+        if (!menu || typeof menu.querySelectorAll !== "function") return;
+        menu.querySelectorAll("li.dco-mobile-overflow-item").forEach(item => item.remove());
+    }
+
+    function syncOverflowMenu(frm, nodes) {
+        clearOverflowMenu(frm);
+        const page = frm && frm.page;
+        if (!page || typeof page.add_menu_item !== "function") return false;
+        nodes.forEach(node => {
+            const label = actionLabel(node);
+            if (!label) return;
+            const link = page.add_menu_item(label, () => {
+                if (!node.isConnected || node.disabled) return;
+                node.click();
+            }, false);
+            const element = link && (link[0] || link);
+            const item = element && typeof element.closest === "function" ? element.closest("li") : null;
+            if (item && item.classList) item.classList.add("dco-mobile-overflow-item");
+            if (node.disabled && item && item.classList) item.classList.add("disabled");
+        });
+        return true;
+    }
+
+    function choosePhoneActions(frm, actions) {
+        const buttons = customActionNodes(actions);
+        const notes = buttons.find(isNotesAction) || null;
+        const share = buttons.find(isShareAction) || null;
+        const send = buttons.find(isSendAction) || null;
+        const cancel = buttons.find(isCancelAction) || null;
+        const resume = buttons.find(isResumeAction) || null;
+        const root = actionRoot(actions);
+        const primaryNative = [...root.querySelectorAll(".primary-action")].find(isShown) || null;
+        const secondaryNative = [...root.querySelectorAll(".secondary-action")].find(isShown) || null;
+        const editing = editingSession(frm, primaryNative);
+        let primary = null;
+        let companion = null;
+        if (editing) {
+            primary = primaryNative;
+            companion = secondaryNative;
+        } else if (send) {
+            primary = send;
+            companion = share;
+        } else if (resume && !primaryNative) {
+            primary = resume;
+            companion = share;
+        } else if (primaryNative) {
+            primary = primaryNative;
+            companion = share;
+        } else if (share) {
+            primary = share;
+        }
+        const reserved = new Set([notes, primary, companion, cancel, send, share].filter(Boolean));
+        const overflow = buttons.filter(node => !reserved.has(node));
+        const nativeOverflow = [primaryNative, secondaryNative].filter(node => node && !reserved.has(node));
+        return { notes, primary, companion, overflow, nativeOverflow, cancel, send, share };
+    }
+
+    function applyMobileActionSlots(head, frm) {
         const actions = head && head.querySelector(".page-actions");
         if (!actions) return;
         clearMobileActionSlots(actions);
-        if (window.innerWidth > 720) return;
+        if (actions.classList) actions.classList.remove("dco-mobile-actions-empty");
+        unmarkPhoneHeader(head);
+        if (!phoneViewport()) {
+            restoreMoved(head);
+            clearOverflowMenu(frm);
+            head.removeAttribute("data-dco-mobile-header");
+            return;
+        }
 
-        let secondaryIndex = 0;
-        const assignSecondary = node => {
-            const row = 3 + Math.floor(secondaryIndex / 2);
-            const col = secondaryIndex % 2 === 0 ? "1 / 4" : "4 / 7";
-            node.setAttribute("data-dco-mobile-slot", "secondary");
-            node.style.setProperty("--dco-mobile-grid-row", String(row));
-            node.style.setProperty("--dco-mobile-grid-col", col);
-            secondaryIndex += 1;
+        const choice = choosePhoneActions(frm, actions);
+        const strip = [];
+        const seen = new Set();
+        const pushStrip = (node, slot) => {
+            if (!node || seen.has(node)) return;
+            seen.add(node);
+            strip.push({ node, slot });
         };
-
-        actions.querySelectorAll(
-            ".custom-actions > button,.custom-actions > a,.custom-mobile-actions > button,.custom-mobile-actions > a"
-        ).forEach(node => {
-            const label = actionLabel(node);
-            if (
-                node.classList.contains("dco-notes-toolbar-button")
-                || label === LEGACY_NOTES_LABEL
-                || matchesTranslated(label, "Notes")
-            ) {
-                node.setAttribute("data-dco-mobile-slot", "utility-notes");
-                return;
-            }
-            if (LEGACY_MOBILE_PRIMARY_LEFT.has(label) || matchesTranslated(label, "Send to production")) {
-                node.setAttribute("data-dco-mobile-slot", "primary-left");
-                return;
-            }
-            if (LEGACY_MOBILE_PRIMARY_RIGHT.has(label) || matchesTranslated(label, "Cancel the order") || matchesTranslated(label, "Resume the order")) {
-                node.setAttribute("data-dco-mobile-slot", "primary-right");
-                return;
-            }
-            if (label) assignSecondary(node);
+        pushStrip(choice.cancel, "utility-cancel");
+        pushStrip(choice.primary, "primary");
+        if (choice.companion !== choice.primary) pushStrip(choice.companion, "companion");
+        pushStrip(choice.send, "utility-send");
+        pushStrip(choice.share, "companion");
+        pushStrip(choice.notes, "utility-notes");
+        strip.forEach(item => {
+            const target = item.slot === "overflow" ? item.node : slotTarget(item.node);
+            assignSlot(item.node, item.slot);
+            placeInCluster(head, target);
+            markIconOnly(target);
         });
 
-        actions.querySelectorAll(".standard-actions > button,.standard-actions > .btn,.standard-actions > a").forEach(node => {
-            if (isSearchAction(node)) {
-                node.setAttribute("data-dco-mobile-slot", "utility-search");
-            }
-        });
+        choice.overflow.forEach(node => assignSlot(node, "overflow"));
+        const nativeOverflow = choice.nativeOverflow || [];
+        const primaryGroup = actionRoot(actions).querySelector(".primary-action-group");
+        const groupHoldsChosen = Boolean(
+            primaryGroup
+            && typeof primaryGroup.contains === "function"
+            && strip.some(item => primaryGroup.contains(slotTarget(item.node)))
+        );
+        if (
+            primaryGroup
+            && !groupHoldsChosen
+            && nativeOverflow.some(node => primaryGroup.contains && primaryGroup.contains(node))
+        ) {
+            primaryGroup.setAttribute("data-dco-mobile-slot", "overflow");
+        } else {
+            nativeOverflow.forEach(node => assignSlot(node, "overflow"));
+        }
+        syncOverflowMenu(frm, choice.overflow.concat(nativeOverflow));
 
-        actions.querySelectorAll(".menu-btn-group > button,.menu-btn-group > .btn").forEach(node => {
-            node.setAttribute("data-dco-mobile-slot", "utility-menu");
-        });
-
+        const nav = head.querySelector(".page-icon-group");
+        if (nav && nav.classList) nav.classList.add("dco-mobile-nav-suppressed");
         const searchHost = head.querySelector(".search-bar .navbar-modal-search-mobile")
             || head.querySelector(".navbar-modal-search-mobile");
         if (searchHost) {
-            const slotTarget = searchHost.closest(".search-bar") || searchHost;
-            slotTarget.setAttribute("data-dco-mobile-slot", "utility-search");
+            const search = searchHost.closest ? (searchHost.closest(".search-bar") || searchHost) : searchHost;
+            search.setAttribute("data-dco-mobile-slot", "utility-search");
+            placeInCluster(head, search);
+            markIconOnly(searchHost);
         }
+        const menu = actions.querySelector(".menu-btn-group") || head.querySelector(".menu-btn-group");
+        if (menu) {
+            assignSlot(menu, "utility-menu");
+            placeInCluster(head, menu);
+            markIconOnly(menu);
+        }
+        const back = head.querySelector(".page-back-button");
+        if (back) markIconOnly(back);
+        if (actions.classList) actions.classList.add("dco-mobile-actions-empty");
+        head.setAttribute("data-dco-mobile-header", "icon-row");
     }
 
     function dedupeButtons(head) {
@@ -449,7 +709,7 @@
         removeDrawingDxfGroup(head);
         dedupeButtons(head);
         reconcileSearchPlacement(head);
-        applyMobileActionSlots(head);
+        applyMobileActionSlots(head, frm);
         anchorActionsToViewportLeft(head);
         return true;
     }

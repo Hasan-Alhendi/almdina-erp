@@ -83,10 +83,15 @@ def test_enlarged_toolbar_reuses_the_normal_print_icon_and_a_collapse_exit():
     assert 'if (kind === "print") return printIconSvg();' in actions
     assert 'd="M7 9V4h10v5"' not in actions
     assert 'd="M10 7h6v10H10z"' not in actions
-    assert 'd="M4 14h6v6"' in actions
-    assert 'd="M10 4v6H4"' in actions
+    assert 'd="M15 6l-6 6 6 6"' in actions
+    assert 'scaleX(-1)' not in actions
+    assert 'd="M12 20h9"' in actions
+    assert 'd="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"' in actions
+    assert 'd="M4 14h6v6"' not in actions
+    assert 'd="M4 18.5V20h1.5L17 8.5 15.5 7 4 18.5z"' not in actions
+    assert "background:var(--alm-card,#ffffff)!important" in actions
     assert ".dco-measurement-table-actions .dco-toolbar-icon-button svg{width:16px;height:16px;" in actions
-    assert ".dco-entry-window-icon-button svg{width:21px;height:21px;" in actions
+    assert ".dco-entry-window-icon-button svg{width:16px;height:16px;" in actions
 
 
 def test_compact_toolbar_polish_does_not_rewrite_action_icons():
