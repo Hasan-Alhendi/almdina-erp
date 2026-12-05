@@ -9,16 +9,27 @@ import json
 from pathlib import Path
 
 import ezdxf
+import pytest
 
 from almdina_erp.almdina_erp.application.cnc.nc_export import build_simulation_nc
 from almdina_erp.almdina_erp.application.cnc.program import _midpoint, compile_sheet_program
-from almdina_erp.almdina_erp.application.cnc.machining_setup import calculation_preset_injection
+from almdina_erp.almdina_erp.application.cnc.machining_setup import (
+    accept_sheet_machining,
+    calculation_preset_injection,
+    freeze_calculated_toolpath,
+    remember_toolpath_on_association,
+)
 from almdina_erp.almdina_erp.domain.cnc.artcam_machining import (
+    MachiningSetupError,
     catalog_rows_from_program,
+    effective_operational_program,
     normalize_associations,
     normalize_profile,
+    toggle_reversed_path,
     vectors_from_paths,
 )
+from almdina_erp.almdina_erp.domain.cnc.nc_interpreter import interpret_nc
+from almdina_erp.almdina_erp.domain.cnc.tool_preset import ToolPresetError
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import cutter_center_paths
 from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
     LinerPiece,
@@ -287,30 +298,10 @@ def test_cut_path_and_liner_use_the_existing_cutter_center():
     assert len(_paths(program, "cut_path")) == 1
 
 
-def test_uploaded_rear_groove_with_outside_midpoint_keeps_its_piece_binding(tmp_path):
-    """A valid compensated zigzag must not be owned by one sampled point."""
-
-    spec = {
-        "side": "edge_width_top",
-        "offset_cm": 0.2,
-        "width_cm": 0.8,
-        "start_cm": 0,
-        "length_cm": 0,
-    }
-    piece = _mill_piece(
-        extra_back_groove=1,
-        back_groove_reference_side=spec["side"],
-        back_groove_offset_cm=spec["offset_cm"],
-        back_groove_width_cm=spec["width_cm"],
-    )
-    generated = _compile([piece])
-    cut_points = _paths(generated, "cut_path")[0]["points"]
-    cut_segments = list(zip(cut_points, cut_points[1:])) + [(cut_points[-1], cut_points[0])]
-    groove_points = _expected_mill(piece, "back_groove", spec)
-
+def _read_uploaded_mills(tmp_path, pieces, overlays):
     document = ezdxf.new("R2010")
     document.header["$INSUNITS"] = 4
-    for layer in ("SHEET_OUTLINE", "CUT_PATH", "Rear Groove"):
+    for layer in ("SHEET_OUTLINE", "CUT_PATH", "Rear Groove", "Liner", "Handle Recess"):
         document.layers.add(layer)
     modelspace = document.modelspace()
     modelspace.add_lwpolyline(
@@ -318,12 +309,39 @@ def test_uploaded_rear_groove_with_outside_midpoint_keeps_its_piece_binding(tmp_
         close=True,
         dxfattribs={"layer": "SHEET_OUTLINE"},
     )
-    for start, end in cut_segments:
-        modelspace.add_line(start, end, dxfattribs={"layer": "CUT_PATH"})
-    modelspace.add_lwpolyline(groove_points, dxfattribs={"layer": "Rear Groove"})
-    target = tmp_path / "rear-groove-midpoint-outside.dxf"
+    for path in _paths(_compile(pieces), "cut_path"):
+        modelspace.add_lwpolyline(path["points"], close=path["closed"], dxfattribs={"layer": "CUT_PATH"})
+    for layer, points in overlays:
+        if len(points) == 2:
+            modelspace.add_line(*points, dxfattribs={"layer": layer})
+        else:
+            modelspace.add_lwpolyline(points, dxfattribs={"layer": layer})
+    target = tmp_path / "uploaded-mills.dxf"
     document.saveas(target)
-    uploaded = read_operational_dxf(str(target), sheet_no=1, boundary_allowance_mm=2.5)
+    return read_operational_dxf(str(target), sheet_no=1, boundary_allowance_mm=2.5)
+
+
+def _rear_groove_piece(**extra):
+    return _mill_piece(
+        extra_back_groove=1,
+        back_groove_reference_side="edge_width_top",
+        back_groove_offset_cm=0.2,
+        back_groove_width_cm=0.8,
+        **extra,
+    )
+
+
+@pytest.fixture
+def uploaded_rear_groove(tmp_path):
+    piece = _rear_groove_piece()
+    points = [(97.5, 2355.5), (502.5, 2355.5), (502.5, 2352.5), (97.5, 2352.5)]
+    return piece, _read_uploaded_mills(tmp_path, [piece], [("Rear Groove", points)]), points
+
+
+def test_uploaded_rear_groove_with_outside_midpoint_keeps_its_piece_binding(uploaded_rear_groove):
+    """A valid compensated zigzag must not be owned by one sampled point."""
+
+    piece, uploaded, groove_points = uploaded_rear_groove
     midpoint = _midpoint(uploaded["overlays"][0]["points"])
 
     program = _compile(
@@ -351,6 +369,284 @@ def test_uploaded_rear_groove_with_outside_midpoint_keeps_its_piece_binding(tmp_
         settings_fingerprint="rear-groove-binding",
     )
     assert package["verification"]["ok"] is True
+
+
+def _calculate_uploaded_association(
+    pieces, uploaded, selection, *, local_values=None, saved=None, known_tools=PRESETS,
+    tool="Finish", layer_presets=None,
+):
+    def compile_program(known, overrides):
+        return compile_sheet_program(
+            sheet_no=1,
+            pieces=pieces,
+            snapshot=_snapshot(),
+            operation_presets={"cut_path": "Finish", **(layer_presets or {})},
+            path_overrides=overrides,
+            operation_order=["liner", "recessed_handle_cutout", "back_groove", "cut_path"],
+            known_presets=known,
+            manufacturing_mode="uploaded_present",
+            uploaded=uploaded,
+        )
+
+    source = compile_program(known_tools, {})
+    catalog = catalog_rows_from_program(source)
+    if isinstance(selection, str):
+        selection = {"kind": "layer", "operation_key": selection}
+    elif callable(selection):
+        selection = selection(catalog)
+    profile = {
+        "name": "Milling Profile",
+        "profile_id": "profile:milling",
+        "tool_preset": tool,
+        "final_depth_mm": 10,
+        "safe_z_mm": 5,
+        "home_x_mm": 0,
+        "home_y_mm": 0,
+        "home_z_mm": 5,
+    }
+    saved = saved or {}
+    incoming = {
+        **saved.get("association", {}),
+        "association_id": "association:milling",
+        "name": "Milling",
+        "profile_id": profile["profile_id"],
+        "selection": selection,
+        "local_values": {**saved.get("association", {}).get("local_values", {}), **(local_values or {})},
+    }
+    _, [association] = accept_sheet_machining(
+        paths=catalog,
+        profiles=[profile],
+        associations=[incoming],
+        known_tools=known_tools,
+        snapshots=saved.get("snapshots", []),
+    )
+    known, overrides = calculation_preset_injection(association, known_tools, catalog=catalog)
+    return source, association, compile_program(known, overrides)
+
+
+def _selected_overlay(kind, piece_id="piece-a"):
+    def select(catalog):
+        [row] = [
+            row for row in catalog
+            if row["operation_key"] == kind and row["piece_instance_id"] == piece_id
+        ]
+        return {"kind": "selected_vectors", "vector_ids": [row["vector_id"]]}
+
+    return select
+
+
+@pytest.mark.parametrize("selection,depth", [
+    ("back_groove", None),
+    ("back_groove", 7),
+    (_selected_overlay("back_groove"), None),
+])
+def test_uploaded_rear_groove_calculate_now_keeps_selected_vector(uploaded_rear_groove, selection, depth):
+    piece, uploaded, points = uploaded_rear_groove
+    source, association, program = _calculate_uploaded_association(
+        [piece], uploaded, selection, local_values={"final_depth_mm": depth} if depth else None,
+    )
+    [before] = _paths(source, "back_groove")
+    assert before["piece_instance_id"] == "piece-a"
+    assert before["issues"] == ["mill_diameter_required"]
+    [saved] = freeze_calculated_toolpath(
+        association=association, toolpath_name="Milling", program=program, snapshots=[],
+    )
+    [after] = saved["paths"]
+    for key in ("piece_instance_id", "vector_id", "path_key", "shape_id"):
+        assert after[key] == before[key]
+    assert saved["preset"]["tool_diameter_mm"] == 5
+    assert _same_sequence(after["points"], points)
+    assert {motion["depth_mm"] for motion in after["motions"] if motion["kind"] == "cut"} == {depth or 10}
+
+
+@pytest.mark.parametrize("selection,expected", [
+    ("back_groove", {"piece-a", "piece-b"}),
+    (_selected_overlay("back_groove", "piece-b"), {"piece-b"}),
+])
+def test_uploaded_rear_groove_association_respects_adjacent_door_selection(tmp_path, selection, expected):
+    left = _rear_groove_piece()
+    right = _rear_groove_piece(instance_id="piece-b", x_mm=515)
+    right["geometry"]["outer"] = _rect(515, 80, 400, 800)
+    pieces = [left, right]
+    generated = _compile(pieces)
+    uploaded = _read_uploaded_mills(tmp_path, pieces, [
+        ("Rear Groove", path["points"]) for path in _paths(generated, "back_groove")
+    ])
+    _, association, program = _calculate_uploaded_association(pieces, uploaded, selection)
+    [saved] = freeze_calculated_toolpath(
+        association=association, toolpath_name="Milling", program=program, snapshots=[],
+    )
+    assert len(saved["paths"]) == len(expected)
+    assert {path["piece_instance_id"] for path in saved["paths"]} == expected
+    for path in _paths(program, "back_groove"):
+        assert path["ready"] == (path["piece_instance_id"] in expected)
+        assert path["preset_name"].startswith("artcam-local:") == path["ready"]
+
+
+def test_uploaded_association_keeps_independent_liners_and_handle_selectable(tmp_path):
+    piece = _handle_piece(
+        extra_liner=1,
+        liner_width_cm=0.8,
+        liner_specs_json=json.dumps({
+            "width_cm": 0.8,
+            "liners": [
+                {"id": "liner_1", "side": "edge_width_top", "offset_cm": 2, "start_cm": 10, "length_cm": 20},
+                {"id": "liner_2", "side": "edge_width_bottom", "offset_cm": 2, "start_cm": 10, "length_cm": 20},
+            ],
+        }),
+    )
+    generated = _compile([piece])
+    uploaded = _read_uploaded_mills(tmp_path, [piece], [
+        (layer, path["points"])
+        for kind, layer in (("liner", "Liner"), ("recessed_handle_cutout", "Handle Recess"))
+        for path in _paths(generated, kind)
+    ])
+
+    def select_one(catalog):
+        liners = [row for row in catalog if row["operation_key"] == "liner"]
+        assert len({row["vector_id"] for row in liners}) == 2
+        return {"kind": "selected_vectors", "vector_ids": [liners[0]["vector_id"]]}
+
+    for selection, kind in ((select_one, "liner"), ("recessed_handle_cutout", "recessed_handle_cutout")):
+        source, association, program = _calculate_uploaded_association([piece], uploaded, selection)
+        [saved] = freeze_calculated_toolpath(
+            association=association, toolpath_name="Milling", program=program, snapshots=[],
+        )
+        [path] = saved["paths"]
+        assert path["operation_key"] == kind
+        assert [
+            row["path_key"] for row in _paths(program, kind) if row["ready"]
+        ] == [path["path_key"]]
+        assert len(_paths(program, kind)) == len(_paths(source, kind))
+        for row in _paths(program, kind):
+            if row["vector_id"] != path["vector_id"]:
+                assert not row["motions"] and not row["preset_name"]
+
+    # A wrong, unselected liner still invalidates the uploaded group.
+    bad_overlays = [{**overlay} for overlay in uploaded["overlays"]]
+    upper_liner = max(
+        (overlay for overlay in bad_overlays if overlay["layer"] == "Liner"),
+        key=lambda overlay: overlay["points"][0][1],
+    )
+    upper_liner["points"] = [(x, y - 2) for x, y in upper_liner["points"]]
+    _, association, program = _calculate_uploaded_association(
+        [piece], {**uploaded, "overlays": bad_overlays}, select_one,
+    )
+    with pytest.raises(MachiningSetupError) as rejected:
+        freeze_calculated_toolpath(
+            association=association, toolpath_name="Milling", program=program, snapshots=[],
+        )
+    assert rejected.value.code == "mill_upload_mismatch"
+
+
+def test_existing_logical_groove_association_still_resolves(uploaded_rear_groove):
+    piece, uploaded, points = uploaded_rear_groove
+    key = "back_groove:piece-a:primary"
+    source, association, program = _calculate_uploaded_association(
+        [piece], uploaded, {"kind": "selected_vectors", "vector_ids": [key]},
+        layer_presets={"back_groove": "Finish"},
+    )
+    [before] = _paths(source, "back_groove")
+    [saved] = freeze_calculated_toolpath(
+        association=association, toolpath_name="Milling", program=program, snapshots=[],
+    )
+    [after] = saved["paths"]
+    assert before["path_key"] == after["path_key"] == key
+    assert _same_sequence(after["points"], points)
+
+
+def test_uploaded_line_uses_the_same_vector_key_after_profile_injection(tmp_path):
+    piece = _mill_piece(
+        extra_back_groove=1,
+        back_groove_reference_side="edge_width_top",
+        back_groove_offset_cm=0.2,
+        back_groove_width_cm=0.5,
+    )
+    points = [(97.5, 2355.5), (502.5, 2355.5)]
+    uploaded = _read_uploaded_mills(tmp_path, [piece], [("Rear Groove", points)])
+    assert uploaded["overlays"][0]["entity_type"] == "LINE"
+    source, association, program = _calculate_uploaded_association([piece], uploaded, "back_groove")
+    [before] = _paths(source, "back_groove")
+    [saved] = freeze_calculated_toolpath(
+        association=association, toolpath_name="Milling", program=program, snapshots=[],
+    )
+    [after] = saved["paths"]
+    assert after["vector_id"] == before["vector_id"]
+    assert after["shape_id"] == before["shape_id"]
+    assert _same_sequence(after["points"], points)
+
+
+def test_uploaded_groove_reopens_reverses_and_recalculates_frozen_nc(uploaded_rear_groove):
+    piece, uploaded, points = uploaded_rear_groove
+    selection = _selected_overlay("back_groove")
+    source, association, calculated = _calculate_uploaded_association([piece], uploaded, selection)
+    snapshots = freeze_calculated_toolpath(
+        association=association, toolpath_name="Milling", program=calculated, snapshots=[],
+    )
+    [stored] = remember_toolpath_on_association([association], snapshots)
+    saved = json.loads(json.dumps({"association": stored, "snapshots": snapshots}))
+    assert saved["association"]["toolpath_id"] == snapshots[0]["toolpath_id"]
+    reopened = effective_operational_program(source, snapshots=saved["snapshots"], associations=[saved["association"]])
+    [first] = _paths(reopened, "back_groove")
+    assert first["ready"] and _same_sequence(first["points"], points)
+    directions = toggle_reversed_path([], reopened, first["path_key"], first["shape_id"])
+
+    source, association, calculated = _calculate_uploaded_association(
+        [piece], uploaded, saved["association"]["selection"], saved=saved,
+        local_values={"final_depth_mm": 7},
+    )
+    updated = freeze_calculated_toolpath(
+        association=association, toolpath_name="Milling", program=calculated, snapshots=saved["snapshots"],
+    )
+    [stored] = remember_toolpath_on_association([association], updated)
+    effective = effective_operational_program(
+        source, snapshots=updated, associations=[stored], reversed_path_keys=directions,
+    )
+    [reversed_path] = _paths(effective, "back_groove")
+    assert reversed_path["ready"] and reversed_path["shape_id"] == first["shape_id"]
+    assert reversed_path["points"] == list(reversed(first["points"]))
+    package = build_simulation_nc(effective)
+    assert package["verification"]["ok"]
+    groove_moves = [
+        (move.x_mm, move.y_mm, move.z_mm)
+        for move in interpret_nc(package["text"]).motions
+        if move.kind == "cut" and move.z_mm == -7
+    ]
+    assert groove_moves == [(x, y, -7) for x, y in reversed_path["points"][1:]]
+
+
+@pytest.mark.parametrize("variant,code", [
+    ("missing_path", "toolpath_missing"),
+    ("wrong_geometry", "mill_upload_mismatch"),
+    ("wrong_diameter", "tool_diameter_plan_mismatch"),
+])
+def test_uploaded_groove_calculate_now_rejects_invalid_inputs(uploaded_rear_groove, variant, code):
+    piece, uploaded, points = uploaded_rear_groove
+    if variant == "missing_path":
+        uploaded = {**uploaded, "overlays": []}
+    elif variant == "wrong_geometry":
+        overlay = {**uploaded["overlays"][0], "points": [(x, y - 10) for x, y in points]}
+        uploaded = {**uploaded, "overlays": [overlay]}
+    tool = "Wrong" if variant == "wrong_diameter" else "Finish"
+    known_tools = {**PRESETS, "Wrong": _raw(preset_name="Wrong", tool_diameter_mm=6)}
+    _, association, program = _calculate_uploaded_association(
+        [piece], uploaded, "back_groove", known_tools=known_tools, tool=tool,
+    )
+    with pytest.raises(MachiningSetupError) as rejected:
+        freeze_calculated_toolpath(
+            association=association, toolpath_name="Milling", program=program, snapshots=[],
+        )
+    assert rejected.value.code == code
+
+
+def test_uploaded_groove_calculate_now_rejects_missing_profile_diameter(uploaded_rear_groove):
+    piece, uploaded, _ = uploaded_rear_groove
+    known_tools = {**PRESETS, "Missing": _raw(preset_name="Missing", tool_diameter_mm=None)}
+    with pytest.raises((MachiningSetupError, ToolPresetError)) as rejected:
+        _calculate_uploaded_association(
+            [piece], uploaded, "back_groove", known_tools=known_tools, tool="Missing",
+        )
+    assert rejected.value.code == "tool_diameter_invalid"
 
 
 def test_uploaded_overlay_binding_covers_liner_rear_groove_and_handle_recess():

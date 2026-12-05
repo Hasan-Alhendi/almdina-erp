@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from almdina_erp.almdina_erp.domain.cnc.operations import (
     CNC_OPERATION_TYPES,
@@ -667,6 +667,33 @@ def _positive_diameter(value: object) -> float | None:
     return number
 
 
+def _source_path_key(
+    operation_key: str, points: Sequence[tuple[float, float]], closed: bool
+) -> str:
+    return f"{operation_key}:center:{_identity(points, closed)}"
+
+
+def keyed_source_vectors(
+    entities: Sequence[CncSourceEntity], operation_key: str
+) -> list[CncSourceEntity]:
+    """Give sheet-local source geometry the same keys it has in the preview."""
+
+    vectors = []
+    for item in _collect_paths(entities, (0.0, 0.0)):
+        entity = item["entity"]
+        points = item.get("points")
+        if not isinstance(entity, CncSourceEntity) or not isinstance(points, tuple):
+            continue
+        closed = bool(item.get("closed"))
+        vectors.append(replace(
+            entity,
+            points=points,
+            closed=closed,
+            path_key=entity.path_key or _source_path_key(operation_key, points, closed),
+        ))
+    return vectors
+
+
 def approved_operation_diameter(
     operation_key: str,
     approved_diameters: Mapping[str, object] | None,
@@ -761,7 +788,7 @@ def build_board_program(
             else:
                 oriented, direction = result
         shown = oriented or raw_points
-        path_key = entity.path_key or f"{operation.key}:center:{_identity(shown, closed)}"
+        path_key = entity.path_key or _source_path_key(operation.key, shown, closed)
         preset_name = str(path_overrides.get(path_key) or operation_presets.get(operation.key) or "").strip()
         preset: ToolPresetValues | None = None
         preset_issue = ""
