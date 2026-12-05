@@ -151,7 +151,10 @@ def test_edge_color_is_order_owned_and_customer_documents_show_it_once():
 
     presenter = _source(PRINT_PRESENTER)
     cost = _source(COST_PRESENTER)
-    assert '${esc(__("Edge color"))}' in presenter
+    assert presenter.count('productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))') == 1
+    line = presenter.split("function productionLine(label, value)", 1)[1].split("function sharedInfo", 1)[0]
+    assert "${esc(label)}" in line
+    assert "${esc(value)}" in line
     assert 'frm.doc.edge_color || __("Not specified")' in presenter
     assert "<b>لون القشاط</b>" not in presenter
     assert '<span class="label">إجمالي القشاط</span>' not in cost
