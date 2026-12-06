@@ -1503,6 +1503,12 @@ def machining_tool_uses(
     }
 
 
+def _stored_cut_geometry(path: Mapping[str, Any]) -> bool:
+    operation = str(path.get("operation_key") or "")
+    layer = str(path.get("dxf_layer") or "").upper()
+    return operation in {"cut_path", "sheet_perimeter"} or layer == "CUT_PATH"
+
+
 def overlay_frozen_toolpaths(
     program: Mapping[str, Any],
     snapshots: Sequence[Mapping[str, Any]],
@@ -1595,6 +1601,8 @@ def overlay_frozen_toolpaths(
         for key in missing:
             snapshot = by_path[key]["snapshot"]
             frozen_path = by_path[key]["path"]
+            if _stored_cut_geometry(frozen_path):
+                raise MachiningSetupError("stored_toolpath_geometry_mismatch")
             operation_key = str(frozen_path.get("operation_key") or "cut_path")
             preset = _copy(snapshot.get("preset") if isinstance(snapshot.get("preset"), Mapping) else {})
             grouped.setdefault(operation_key, []).append(

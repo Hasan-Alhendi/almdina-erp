@@ -989,6 +989,7 @@
 
     function buildDxf(plan, options) {
         const includeSawCenters = Boolean(options && options.includeSawCenters);
+        const authoritativeCuts = Boolean(options && options.authoritativeCuts);
         const cutterMm = cutterDiameterMm(plan);
         if (cutterMm && cutterMm.linerExport) throw cutterMm;
         const layerDiameters = layerDiametersMm(plan, cutterMm);
@@ -1268,6 +1269,12 @@
                 sheet.cutter_manufacturing.forEach(loop => {
                     entities += manufacturingEntity(SAW_CENTER_LAYER, loop, placement);
                 });
+            } else if (includeSawCenters && authoritativeCuts && (sheet.pieces || []).length) {
+                const missing = new Error(
+                    "Approved cut paths are missing for this sheet, so the manufacturing DXF was not created."
+                );
+                missing.approvedCuts = true;
+                throw missing;
             } else if (includeSawCenters) {
                 if (needsCurveCenters) {
                     throw new Error("Curved sheet is missing cutter manufacturing paths.");
@@ -1465,10 +1472,11 @@
         try {
             dxf = buildDxf(plan, {
                 includeSawCenters: Boolean(data && data.include_saw_centers),
+                authoritativeCuts: Boolean(data && data.cut_path_source === "approved"),
             });
             validateDxfText(dxf);
         } catch (error) {
-            if (error && (error.linerExport || error.glassOpening)) {
+            if (error && (error.linerExport || error.glassOpening || error.approvedCuts)) {
                 frappe.throw(__(error.message));
             }
             console.error("DXF self-check failed", error);

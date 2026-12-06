@@ -31,6 +31,7 @@ jobs:
           almdina_erp/tests/test_final_cut_line_alignment.py
           almdina_erp/tests/test_manufacturing_curves.py
           almdina_erp/tests/test_cnc_toolpath_coverage.py
+          almdina_erp/tests/test_approved_cut_paths.py
           almdina_erp/tests/test_cnc_ima_wh_post.py
           almdina_erp/tests/test_artcam_machining.py
           almdina_erp/tests/test_sheet_edge_trim.py
