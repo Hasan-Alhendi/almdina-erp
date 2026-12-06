@@ -1045,7 +1045,11 @@ def _apply_connected_perimeter(
         return entities
     planar_network = split_segments_at_vertices(network, quantum=quantum)
     network_vertices = sorted({point for segment in planar_network for point in segment})
-    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import line_segment, sample_segment
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
+        arc_segment,
+        line_segment,
+        sample_segment,
+    )
 
     def key(a, b):
         return undirected_edge(a, b, quantum=quantum)
@@ -1054,15 +1058,30 @@ def _apply_connected_perimeter(
         return quantize_point(point, quantum=quantum)
 
     def edge_counts(segments):
-        return segment_edge_multiset(segments, quantum=quantum)
+        # Planarize at every approved-network vertex first. A straight cut may
+        # be stored whole while the perimeter analysis split it at a junction,
+        # and those two representations cover the same geometry.
+        planar = split_segments_at_vertices(
+            segments,
+            extra_vertices=network_vertices,
+            quantum=quantum,
+        )
+        return segment_edge_multiset(planar, quantum=quantum)
 
     def restore_curves(points, closed):
-        """Use planar chords for edge ownership, then restore whole source arcs."""
+        """Rebuild original arcs from the analytic chords that belong to this path.
+
+        A chord run may be the whole arc or a contiguous piece split at a real
+        network junction. The piece keeps the source center, radius, and sweep.
+        """
+
         edges = list(polyline_segments(points, closed=closed))
+        if not edges:
+            return points, ()
         keys = [key(*edge) for edge in edges]
         path_edges = set(keys)
-        runs = {}
-        endpoints = {}
+        owned: dict = {}
+        exact_points: dict = {}
         for entity in curved:
             if closed and entity.closed and edge_counts(edges) == edge_counts(
                 polyline_segments(entity.points, closed=True)
@@ -1073,57 +1092,113 @@ def _apply_connected_perimeter(
                     continue
                 sampled = sample_segment(primitive)
                 chord_edges = split_segments_at_vertices(
-                    list(zip(sampled, sampled[1:])), extra_vertices=network_vertices, quantum=quantum,
+                    list(zip(sampled, sampled[1:])),
+                    extra_vertices=network_vertices,
+                    quantum=quantum,
                 )
-                arc_edges = {key(*edge) for edge in chord_edges}
-                if not (path_edges & arc_edges):
+                ordered = tuple(key(*edge) for edge in chord_edges)
+                if not ordered or not (path_edges & set(ordered)):
                     continue
-                if not arc_edges <= path_edges or primitive["kind"] == "circle":
-                    raise OperationalFileError("perimeter_geometry_invalid")
-                arc_start = vertex(primitive["start"])
-                arc_end = vertex(primitive["end"])
-                for position, exact in ((arc_start, primitive["start"]), (arc_end, primitive["end"])):
-                    if position in endpoints and math.dist(endpoints[position], exact) > 1e-6:
+                for point in (*sampled, primitive["start"], primitive["end"]):
+                    position = vertex(point)
+                    previous = exact_points.get(position)
+                    if previous is not None and math.dist(previous, point) > 1e-6:
                         raise OperationalFileError("perimeter_geometry_invalid")
-                    endpoints[position] = exact
-                for arc_key in arc_edges:
-                    if arc_key in runs:
+                    exact_points[position] = point
+                for arc_key in ordered:
+                    if arc_key not in path_edges:
+                        continue
+                    previous = owned.get(arc_key)
+                    if previous is not None and previous[0] is not primitive:
                         raise OperationalFileError("perimeter_geometry_invalid")
-                    runs[arc_key] = (primitive, arc_edges)
-        if not runs:
+                    owned[arc_key] = (primitive, ordered)
+        if not owned:
             return points, ()
-        if closed:
-            start_index = next(
-                (index for index, edge in enumerate(edges)
-                 if keys[index] not in runs or vertex(edge[0]) in endpoints), None,
-            )
-            if start_index is None:
+
+        def slice_index(ordered_keys, run_keys):
+            size = len(ordered_keys)
+            if not run_keys or len(run_keys) > size:
+                return None
+            doubled = tuple(ordered_keys) + tuple(ordered_keys)
+            for index in range(size):
+                if doubled[index:index + len(run_keys)] == tuple(run_keys):
+                    return index
+            return None
+
+        def exact(point):
+            return exact_points.get(vertex(point), point)
+
+        def emit_run(primitive, ordered_keys, run_edges, run_keys):
+            forward = slice_index(ordered_keys, run_keys)
+            backward = slice_index(tuple(reversed(ordered_keys)), run_keys)
+            if forward is None and backward is None:
                 raise OperationalFileError("perimeter_geometry_invalid")
+            start = exact(run_edges[0][0])
+            end = exact(run_edges[-1][1])
+            full = len(run_keys) == len(ordered_keys)
+            if full and primitive["kind"] == "circle":
+                return dict(primitive)
+            if full and vertex(start) == vertex(primitive["start"]) and vertex(end) == vertex(primitive["end"]):
+                return dict(primitive)
+            if full and vertex(start) == vertex(primitive["end"]) and vertex(end) == vertex(primitive["start"]):
+                return reverse_curves([primitive])[0]
+            center = primitive["center"]
+            radius = float(primitive["radius"])
+
+            def directed_sweep(origin, target, ccw):
+                if math.dist(origin, target) <= 1e-6:
+                    return 0.0
+                delta = (
+                    math.atan2(target[1] - center[1], target[0] - center[0])
+                    - math.atan2(origin[1] - center[1], origin[0] - center[0])
+                )
+                if ccw and delta <= 1e-12:
+                    delta += math.tau
+                if not ccw and delta >= -1e-12:
+                    delta -= math.tau
+                return delta
+
+            middle = exact(run_edges[len(run_edges) // 2][0])
+            for ccw in (bool(primitive.get("ccw", True)), not bool(primitive.get("ccw", True))):
+                sweep = directed_sweep(start, end, ccw)
+                covered = directed_sweep(start, middle, ccw)
+                on_sweep = (
+                    sweep > 0 and 0 <= covered <= sweep + 1e-9
+                    or sweep < 0 and sweep - 1e-9 <= covered <= 0
+                )
+                if on_sweep:
+                    return arc_segment(start, end, center, radius, ccw=ccw)
+            raise OperationalFileError("perimeter_geometry_invalid")
+
+        if closed:
+            def owner_at(index):
+                info = owned.get(keys[index % len(keys)])
+                return id(info[0]) if info else None
+
+            start_index = next(
+                (index for index in range(len(edges)) if owner_at(index) != owner_at(index - 1)),
+                0,
+            )
             edges = edges[start_index:] + edges[:start_index]
             keys = keys[start_index:] + keys[:start_index]
         primitives = []
         index = 0
         while index < len(edges):
-            start, end = edges[index]
-            run = runs.get(keys[index])
-            if run is None:
-                primitives.append(line_segment(endpoints.get(vertex(start), start),
-                                               endpoints.get(vertex(end), end)))
+            info = owned.get(keys[index])
+            if info is None:
+                start, end = edges[index]
+                primitives.append(line_segment(exact(start), exact(end)))
                 index += 1
                 continue
-            primitive, arc_edges = run
-            stop = index + len(arc_edges)
-            if set(keys[index:stop]) != arc_edges:
-                raise OperationalFileError("perimeter_geometry_invalid")
-            for directed in (primitive, reverse_curves([primitive])[0]):
-                if (vertex(start) == vertex(directed["start"])
-                        and vertex(edges[stop - 1][1]) == vertex(directed["end"])):
-                    primitives.append(directed)
-                    break
-            else:
-                raise OperationalFileError("perimeter_geometry_invalid")
+            primitive, ordered_keys = info
+            stop = index + 1
+            while stop < len(edges) and owned.get(keys[stop]) is not None and owned[keys[stop]][0] is primitive:
+                stop += 1
+            run_edges = edges[index:stop]
+            run_keys = keys[index:stop]
+            primitives.append(emit_run(primitive, ordered_keys, run_edges, run_keys))
             index = stop
-        return points, primitives
+        return points, tuple(primitives)
 
     perimeter_remaining = Counter(
         edge_counts(polyline_segments(perimeter.points, closed=True))
