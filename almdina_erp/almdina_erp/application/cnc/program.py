@@ -49,6 +49,7 @@ from almdina_erp.almdina_erp.domain.cnc.program import (
 )
 from almdina_erp.almdina_erp.domain.cnc.tool_preset import ToolPresetError, normalize_tool_preset
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
+    CutterCenterGeometryError,
     classify_saw_center_segments,
     cutter_center_from_manufacturing,
     cutter_center_paths,
@@ -282,14 +283,14 @@ def _finished_geometry_for_piece(piece: Mapping[str, Any]) -> tuple[list[list[fl
     return _usable_geometry(rebuilt)
 
 
-def _hole_keys(piece_id: str, holes: Sequence[Any]) -> list[tuple[str, Any]]:
-    ranked = sorted((_fingerprint(hole), hole) for hole in holes)
+def _hole_keys(piece_id: str, holes: Sequence[Any]) -> list[tuple[str, int]]:
+    ranked = sorted((_fingerprint(hole), index) for index, hole in enumerate(holes))
     seen: dict[str, int] = {}
-    keys: list[tuple[str, Any]] = []
-    for digest, hole in ranked:
+    keys: list[tuple[str, int]] = []
+    for digest, index in ranked:
         seen[digest] = seen.get(digest, 0) + 1
         suffix = digest if seen[digest] == 1 else f"{digest}:{seen[digest]}"
-        keys.append((f"cut_path:{piece_id}:hole:{suffix}", hole))
+        keys.append((f"cut_path:{piece_id}:hole:{suffix}", index))
     return keys
 
 
@@ -587,9 +588,10 @@ def compile_sheet_program(
         outer = _to_sheet(outer_raw, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
         hole_pairs = []
         hole_failed = outer is None
+        keyed_holes = _hole_keys(piece_id, holes_raw)
         if outer is not None:
-            for key, hole in _hole_keys(piece_id, holes_raw):
-                converted = _to_sheet(hole, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+            for key, index in keyed_holes:
+                converted = _to_sheet(holes_raw[index], trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
                 if converted is None:
                     hole_failed = True
                     break
@@ -604,6 +606,8 @@ def compile_sheet_program(
             length_mm=length_mm,
             hole_count=len(hole_pairs),
         )
+        if host_loops:
+            host_loops = [host_loops[0], *(host_loops[index + 1] for _key, index in keyed_holes)]
         hosts.append(
             {
                 "piece_id": piece_id,
@@ -636,7 +640,11 @@ def compile_sheet_program(
                 while len(loops) < 1 + len(host["holes"]):
                     loops.append([])
                 manufactured.append((host["outer"], host["holes"], loops[: 1 + len(host["holes"])]))
-            generated = cutter_center_from_manufacturing(manufactured, radius)
+            try:
+                generated = cutter_center_from_manufacturing(manufactured, radius)
+            except CutterCenterGeometryError:
+                generated = []
+                blocked_path("geometry_invalid", "")
         else:
             generated = cutter_center_paths(shapes, radius)
         expected = cutter_center_segments(shapes, radius)
@@ -710,6 +718,7 @@ def compile_sheet_program(
                             path_key=path_key if piece_id else "",
                             piece_id=piece_id,
                             piece_label=label,
+                            curves=path.curves,
                         )
                     )
     elif mode == _LEGACY:

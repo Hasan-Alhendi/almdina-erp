@@ -29,6 +29,8 @@ jobs:
           almdina_erp/tests/test_simple_final_placement.py
           almdina_erp/tests/test_simple_placement_settings.py
           almdina_erp/tests/test_final_cut_line_alignment.py
+          almdina_erp/tests/test_manufacturing_curves.py
+          almdina_erp/tests/test_cnc_toolpath_coverage.py
           almdina_erp/tests/test_sheet_edge_trim.py
           almdina_erp/tests/test_alns_recalculation.py
           almdina_erp/tests/test_compound_layout_refinement.py

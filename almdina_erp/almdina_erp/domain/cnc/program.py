@@ -895,6 +895,14 @@ def build_board_program(
                 ready = False
             else:
                 curves = tuple(getattr(entity, "curves", ()) or ())
+                # Open arc chains follow the same endpoint orientation as their
+                # displayed points. Reversing a circular arc also flips its sweep.
+                if curves and not item["closed"] and points[0] == entity.points[-1]:
+                    curves = tuple(
+                        {**segment, "start": segment["end"], "end": segment["start"],
+                         **({"ccw": not segment["ccw"]} if segment["kind"] == "arc" else {})}
+                        for segment in reversed(curves)
+                    )
                 motions = (
                     _motions_from_curves(curves, closed=bool(item["closed"]), depths=depths)
                     if curves

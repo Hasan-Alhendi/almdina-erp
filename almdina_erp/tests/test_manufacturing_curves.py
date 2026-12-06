@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
 ezdxf = pytest.importorskip("ezdxf")
 
+from almdina_erp.tests.frappe_test_stub import install_if_unavailable
+
+install_if_unavailable()
+
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
+    CutterCenterGeometryError,
     cutter_center_from_manufacturing,
     cutter_center_paths,
 )
@@ -27,11 +35,13 @@ from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
     line_segment,
     map_loops,
     offset_loop,
+    paths_to_loops,
     reflect_loops,
     rotate_loops,
     sample_loop,
     translate_loops,
 )
+from almdina_erp.almdina_erp.infrastructure.cutting.cnc_dxf_source import read_operational_dxf
 from almdina_erp.almdina_erp.domain.cnc.placement import SHEET_COORDINATE_SPACE
 from almdina_erp.almdina_erp.domain.cnc.post_processor import emit_nc
 from almdina_erp.almdina_erp.infrastructure.cutting.dxf_reader import read_dxf_geometry
@@ -55,6 +65,81 @@ def _convex_door():
         arc_segment(start, end, center, RADIUS, ccw=True),
         line_segment(end, center),
     ]
+
+
+def _quarter_curve(center, radius=100.0):
+    start = (center[0] + radius, center[1])
+    end = (center[0], center[1] + radius)
+    return [
+        line_segment(center, start),
+        arc_segment(start, end, center, radius, ccw=True),
+        line_segment(end, center),
+    ]
+
+
+def _snapshot_piece(label, outer, *, holes=(), loops=None):
+    xs = [point[0] for point in outer]
+    ys = [point[1] for point in outer]
+    geometry = {
+        "schema_version": 1,
+        "unit": "mm",
+        "coordinate_space": "usable_sheet",
+        "outer": [list(point) for point in outer],
+        "holes": [[list(point) for point in hole] for hole in holes],
+    }
+    if loops is not None:
+        geometry["manufacturing"] = {"loops": loops}
+    return {
+        "id": label,
+        "label": label,
+        "piece_instance_id": label,
+        "x": min(xs) / 10.0,
+        "y": min(ys) / 10.0,
+        "w": (max(xs) - min(xs)) / 10.0,
+        "h": (max(ys) - min(ys)) / 10.0,
+        "geometry": geometry,
+    }
+
+
+def _curved_snapshot_piece(label, center, *, radius=100.0, hole=False):
+    outer_segments = _quarter_curve(center, radius)
+    outer = sample_loop(outer_segments, closed=True)
+    holes = []
+    loops = [{"closed": True, "role": "outer", "segments": outer_segments}]
+    if hole:
+        hole_segment = circle_segment(
+            (center[0] + radius * 0.35, center[1] + radius * 0.35),
+            radius * 0.1,
+        )
+        hole_points = sample_loop([hole_segment], closed=True)
+        holes.append(hole_points)
+        loops.append({"closed": True, "role": "hole", "segments": [hole_segment]})
+    return _snapshot_piece(label, outer, holes=holes, loops=loops)
+
+
+def _regular_snapshot_piece(label, x, y, width, height):
+    outer = [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
+    return _snapshot_piece(label, outer)
+
+
+def _export_plan(*sheets):
+    return {
+        "full_board_width_cm": 100,
+        "full_board_length_cm": 100,
+        "usable_board_width_cm": 100,
+        "usable_board_length_cm": 100,
+        "kerf_mm": KERF,
+        "trim_cm": 0,
+        "sheets": [
+            {
+                "sheet_no": index,
+                "full_width_cm": 100,
+                "full_length_cm": 100,
+                "pieces": pieces,
+            }
+            for index, pieces in enumerate(sheets, start=1)
+        ],
+    }
 
 
 def _max_radius_error(curves, center, radius):
@@ -252,6 +337,217 @@ def test_shared_straight_cut_collapses_once():
     paths = cutter_center_from_manufacturing(shapes, TOOL)
     assert paths
     assert any(not path.closed for path in paths)
+
+
+def test_shared_straight_cut_keeps_exact_curve_primitives():
+    curved = sample_loop(_convex_door(), closed=True)
+    regular = [
+        (300.0 - KERF, 300.0),
+        (400.0 - KERF, 300.0),
+        (400.0 - KERF, 300.0 + RADIUS),
+        (300.0 - KERF, 300.0 + RADIUS),
+    ]
+    regular_loop = [line_segment(a, b) for a, b in zip(regular, regular[1:] + regular[:1])]
+    shapes = [
+        (curved, [], [_convex_door()]),
+        (regular, [], [regular_loop]),
+    ]
+
+    paths = cutter_center_from_manufacturing(shapes, TOOL)
+    loops = paths_to_loops(paths)
+
+    assert any(not path.closed for path in paths)
+    assert any(
+        segment["kind"] == "arc"
+        for loop in loops
+        for segment in loop["segments"]
+    )
+    assert all(loop["segments"] for loop in loops)
+    assert sum(
+        segment["kind"] == "line"
+        and all(point[0] == pytest.approx(400.0 - TOOL) for point in (segment["start"], segment["end"]))
+        for loop in loops if not loop["closed"]
+        for segment in loop["segments"]
+    ) == 1
+
+
+def test_shared_rectangles_keep_an_independent_curve_closed():
+    curved_segments = _quarter_curve((300, 300))
+    curved = sample_loop(curved_segments, closed=True)
+    left = [(10, 10), (110, 10), (110, 110), (10, 110)]
+    right = [(115, 10), (215, 10), (215, 110), (115, 110)]
+    paths = cutter_center_from_manufacturing(
+        [(curved, [], [curved_segments]), (left, [], []), (right, [], [])], TOOL,
+    )
+    assert [path for path in paths if path.closed] == cutter_center_from_manufacturing(
+        [(curved, [], [curved_segments])], TOOL,
+    )
+    assert [path for path in paths if not path.closed] == cutter_center_paths(
+        [(left, []), (right, [])], TOOL,
+    )
+
+
+def test_wrong_winding_of_analysis_polygon_does_not_reverse_curve_offset():
+    outer = _quarter_curve((300, 300), 150)
+    hole = [circle_segment((345, 345), 20)]
+    outer_points = list(reversed(sample_loop(outer, closed=True)))
+    hole_points = list(reversed(sample_loop(hole, closed=True)))
+
+    inner, perimeter = cutter_center_from_manufacturing(
+        [(outer_points, [hole_points], [outer, hole])], TOOL,
+    )
+
+    assert inner.curves[0]["radius"] == pytest.approx(17.5)
+    [arc] = [segment for segment in perimeter.curves if segment["kind"] == "arc"]
+    assert arc["radius"] == pytest.approx(152.5)
+    assert arc["center"] == (300, 300)
+
+
+def test_export_refuses_a_curved_sheet_with_a_collapsed_hole_or_missing_neighbor():
+    from almdina_erp.almdina_erp.domain.cutting.dxf_geometry_snapshot import DxfGeometrySnapshotError
+    from almdina_erp.almdina_erp.services.dxf_export_service import _attach_curve_cutter_export
+
+    curved = _curved_snapshot_piece("1.1", (300, 300), radius=20, hole=True)
+    plan = _export_plan([curved])
+    with pytest.raises(DxfGeometrySnapshotError) as error:
+        _attach_curve_cutter_export(plan, KERF)
+    assert isinstance(error.value.__cause__, CutterCenterGeometryError)
+    assert "cutter_manufacturing" not in plan["sheets"][0]
+
+    plan = _export_plan([_curved_snapshot_piece("1.1", (300, 300)), {"label": "2.1"}])
+    with pytest.raises(DxfGeometrySnapshotError, match="missing piece geometry"):
+        _attach_curve_cutter_export(plan, KERF)
+    assert "cutter_manufacturing" not in plan["sheets"][0]
+
+
+def test_curve_multi_offset_export_matrix_keeps_every_cut_path_and_bulge(tmp_path: Path):
+    from almdina_erp.almdina_erp.services.dxf_export_service import (
+        _attach_curve_cutter_export,
+    )
+
+    curved = _curved_snapshot_piece("2.1", (300.0, 300.0))
+    adjacent = _regular_snapshot_piece("3.1", 195.0, 300.0, 100.0, 100.0)
+    shared = _regular_snapshot_piece("4.1", 90.0, 300.0, 100.0, 100.0)
+    cases = [
+        ("regular_only", _export_plan([_regular_snapshot_piece("1.1", 100, 100, 200, 300)]), None),
+        ("one_curved", _export_plan([curved]), 100.0),
+        ("curved_and_regular", _export_plan([curved, _regular_snapshot_piece("3.1", 100, 100, 80, 80)]), 100.0),
+        ("curved_and_shared_regulars", _export_plan([curved, adjacent, shared]), 100.0),
+        (
+            "curved_with_hole",
+            _export_plan([_curved_snapshot_piece("5.1", (300.0, 300.0), radius=150.0, hole=True)]),
+            150.0,
+        ),
+        (
+            "two_curved",
+            _export_plan([
+                _curved_snapshot_piece("6.1", (250.0, 250.0)),
+                _curved_snapshot_piece("7.1", (650.0, 250.0)),
+            ]),
+            100.0,
+        ),
+        (
+            "mixed_multi_sheet",
+            _export_plan(
+                [_regular_snapshot_piece("8.1", 100, 100, 200, 300)],
+                [curved, adjacent],
+                [
+                    _curved_snapshot_piece("9.1", (250.0, 250.0)),
+                    _curved_snapshot_piece("10.1", (650.0, 250.0)),
+                ],
+            ),
+            100.0,
+        ),
+    ]
+
+    expected_counts = []
+    for name, plan, source_arc_radius in cases:
+        _attach_curve_cutter_export(plan, KERF)
+        count = 0
+        for sheet in plan["sheets"]:
+            if "cutter_manufacturing" in sheet:
+                assert sheet["cutter_manufacturing"], name
+                count += len(sheet["cutter_manufacturing"])
+            else:
+                assert source_arc_radius is None or not any(
+                    ((piece.get("geometry") or {}).get("manufacturing") or {}).get("loops")
+                    for piece in sheet["pieces"]
+                )
+                count += len(
+                    cutter_center_paths(
+                        [
+                            (
+                                piece["geometry"]["outer"],
+                                piece["geometry"].get("holes") or [],
+                            )
+                            for piece in sheet["pieces"]
+                        ],
+                        TOOL,
+                    )
+                )
+        expected_counts.append(count)
+
+    assert expected_counts == [1, 1, 2, 6, 2, 2, 8]
+    loops = cases[3][1]["sheets"][0]["cutter_manufacturing"]
+    assert any(loop["closed"] is False and len(loop["segments"]) == 1
+               and loop["segments"][0]["kind"] == "line" for loop in loops)
+    assert any(segment["kind"] == "arc" for loop in loops for segment in loop["segments"])
+
+    source = tmp_path / "curve_multi_offset_cases.json"
+    source.write_text(json.dumps([plan for _name, plan, _radius in cases]))
+    subprocess.run(
+        ["node", str(Path(__file__).parent / "js" / "secure_dxf_topology_export.test.js")],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=dict(
+            os.environ,
+            PERIMETER_CASES=str(source),
+            PERIMETER_OUTPUT_DIR=str(tmp_path),
+        ),
+    )
+
+    for index, ((name, plan, source_arc_radius), expected_count) in enumerate(zip(cases, expected_counts)):
+        raw = tmp_path / f"{index}.dxf"
+        normalized = tmp_path / f"{index}-normalized.dxf"
+        normalized.write_bytes(rebuild_autocad_dxf(raw.read_bytes()))
+        read = read_dxf_geometry(
+            str(normalized),
+            relevant_layers={"CUT_PATH"},
+        )
+        cut_loops = [curve for curve in read["curves"] if curve["layer"] == "CUT_PATH"]
+        assert len(cut_loops) == expected_count, name
+        if source_arc_radius is not None:
+            arcs = [
+                segment
+                for loop in cut_loops
+                for segment in loop["segments"]
+                if segment["kind"] == "arc"
+            ]
+            assert arcs, name
+            assert any(abs(segment["radius"] - (source_arc_radius + TOOL)) < 0.001 for segment in arcs), name
+            if name == "curved_with_hole":
+                assert sum(abs(segment["radius"] - (15 - TOOL)) < 0.001 for segment in arcs) == 2
+        for sheet_no, sheet in enumerate(plan["sheets"], start=1):
+            board = read_operational_dxf(str(normalized), sheet_no=sheet_no, boundary_allowance_mm=TOOL)
+            assert board["read_error"] == "", (name, sheet_no)
+            board_paths = board["cut_paths"]
+            if name == "mixed_multi_sheet":
+                assert len(board_paths) == (1, 5, 2)[sheet_no - 1]
+            loops = sheet.get("cutter_manufacturing")
+            if not loops:
+                continue
+
+            def to_dxf(point):
+                return (point[0], 1000 - point[1])
+
+            expected = map_loops(loops, to_dxf, reflection=True)
+            observed = [{"closed": path["closed"], "segments": path["curves"]} for path in board_paths]
+            material = [
+                ([to_dxf(p) for p in geom["outer"]], [[to_dxf(p) for p in hole] for hole in geom["holes"]])
+                for geom in (piece["geometry"] for piece in sheet["pieces"])
+            ]
+            assert classify_curve_centers(observed, expected, material) == SAW_CURVE_MATCH, (name, sheet_no)
 
 
 def test_rectangle_l_and_angled_regression_unchanged():

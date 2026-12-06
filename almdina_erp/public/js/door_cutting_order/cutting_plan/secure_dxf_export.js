@@ -102,6 +102,11 @@
         return String(Math.round(number * 1000) / 1000);
     }
 
+    function dxfBulge(value) {
+        const number = num(value);
+        return String(Math.round(number * 1000000000) / 1000000000);
+    }
+
     function layer(name, color) {
         return (
             pair(0, "LAYER") +
@@ -283,7 +288,7 @@
         points.forEach((point, index) => {
             result += pair(10, dxfNumber(point[0])) + pair(20, dxfNumber(point[1]));
             const bulge = bulges && Number.isFinite(Number(bulges[index])) ? Number(bulges[index]) : 0;
-            if (Math.abs(bulge) > 1e-9) result += pair(42, dxfNumber(bulge));
+            if (Math.abs(bulge) > 1e-9) result += pair(42, dxfBulge(bulge));
         });
         return result;
     }
@@ -300,27 +305,58 @@
     }
 
     function transformManufacturingPoint(point, placement) {
-        return topologyDxfPoints([point], placement)[0];
+        if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) {
+            throw new Error("Manufacturing path has invalid coordinates.");
+        }
+        const [transformed] = topologyDxfPoints([point], placement);
+        return transformed;
     }
 
     function manufacturingEntity(layerName, loop, placement) {
         const segments = (loop && loop.segments) || [];
-        if (!segments.length) return "";
+        if (!Array.isArray(segments) || !segments.length) {
+            throw new Error(`${layerName || "manufacturing"} loop contains no segments.`);
+        }
         if (segments.length === 1 && segments[0].kind === "circle") {
             const center = transformManufacturingPoint(segments[0].center, placement);
-            const radius = num(segments[0].radius);
+            const radius = finiteCoordinate(segments[0].radius, `${layerName}.segments[0].radius`);
+            if (!(radius > 0) || loop.closed === false) {
+                throw new Error("Manufacturing circle must be closed with a positive radius.");
+            }
             const start = [center[0] + radius, center[1]];
             const opposite = [center[0] - radius, center[1]];
             const bulge = segments[0].ccw ? -1 : 1;
             return lwpolyline(layerName, [start, opposite], true, [bulge, bulge]);
         }
+        const closed = loop.closed !== false;
         const points = [];
         const bulges = [];
-        segments.forEach(segment => {
+        segments.forEach((segment, index) => {
+            if (layerName === SAW_CENTER_LAYER) {
+                const next = segments[index + 1] || (closed ? segments[0] : null);
+                const end = transformManufacturingPoint(segment.end, placement);
+                const nextStart = next && transformManufacturingPoint(next.start, placement);
+                if ((segment.kind !== "line" && segment.kind !== "arc") ||
+                    (nextStart && Math.hypot(end[0] - nextStart[0], end[1] - nextStart[1]) > COLLINEAR_TOLERANCE_MM)) {
+                    throw new Error("Cutter manufacturing contains an unsupported or disconnected segment.");
+                }
+            }
             points.push(transformManufacturingPoint(segment.start, placement));
-            bulges.push(segment.kind === "arc" ? -arcBulge(segment) : 0);
+            const bulge = segment.kind === "arc" ? -arcBulge(segment) : 0;
+            if (!Number.isFinite(bulge)) {
+                throw new Error("Manufacturing arc has an invalid bulge.");
+            }
+            bulges.push(bulge);
         });
-        return lwpolyline(layerName, points, loop.closed !== false, bulges);
+        if (!closed) {
+            points.push(transformManufacturingPoint(segments[segments.length - 1].end, placement));
+            bulges.push(0);
+        }
+        const entity = lwpolyline(layerName, points, closed, bulges);
+        if (!entity) {
+            throw new Error(`${layerName || "manufacturing"} loop could not be serialized.`);
+        }
+        return entity;
     }
 
     function overlayPath(layerName, points, closed) {
@@ -1118,6 +1154,7 @@
             );
             const placement = { offsetX, offsetY, fullHeight, appliedTrim };
             const shapes = [];
+            let needsCurveCenters = false;
 
             (sheet.pieces || []).forEach(piece => {
                 // Finished size stays on the optimizer coordinates. The saw center
@@ -1130,6 +1167,7 @@
                     : [];
                 if (manufacturingLoops.length) {
                     manufacturingLoops.forEach(loop => {
+                        needsCurveCenters ||= loop.segments.some(segment => segment.kind !== "line");
                         entities += manufacturingEntity(FINISHED_GEOMETRY_LAYER, loop, placement);
                         if (cutLayerForPiece(piece) === "OFFCUT") {
                             entities += manufacturingEntity("OFFCUT", loop, placement);
@@ -1219,11 +1257,21 @@
                 entities += textOutlineEntities(piece, placement);
             });
             // Separation/trim CUT_PATH is manufacturing-only after plan approval.
-            if (includeSawCenters && Array.isArray(sheet.cutter_manufacturing) && sheet.cutter_manufacturing.length) {
+            const hasCutterManufacturing = Object.prototype.hasOwnProperty.call(
+                sheet,
+                "cutter_manufacturing"
+            );
+            if (includeSawCenters && hasCutterManufacturing) {
+                if (!Array.isArray(sheet.cutter_manufacturing) || !sheet.cutter_manufacturing.length) {
+                    throw new Error("Declared cutter manufacturing contains no paths.");
+                }
                 sheet.cutter_manufacturing.forEach(loop => {
                     entities += manufacturingEntity(SAW_CENTER_LAYER, loop, placement);
                 });
             } else if (includeSawCenters) {
+                if (needsCurveCenters) {
+                    throw new Error("Curved sheet is missing cutter manufacturing paths.");
+                }
                 cutterCenterPaths(shapes, num(cutterMm) / 2).forEach(path => {
                     entities += path.closed
                         ? lwpolyline(SAW_CENTER_LAYER, path.points, true)

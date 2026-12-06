@@ -105,6 +105,7 @@ from almdina_erp.almdina_erp.domain.cutting.glass_opening_dxf import (
     validate_glass_dxf_opening,
 )
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
+    CutterCenterGeometryError,
     SAW_CENTER_ABSENT,
     SAW_CENTER_INVALID as SAW_CENTER_CLASS_INVALID,
     SAW_CENTER_MATCH,
@@ -3559,9 +3560,12 @@ def _classify_modern_saw_centers(
             while len(hole_loops) < len(holes):
                 hole_loops.append([])
             shapes.append((outer, holes, [outer_loop, *hole_loops[: len(holes)]]))
-        expected = _paths_to_loops(
-            cutter_center_from_manufacturing(shapes, radius)
-        )
+        try:
+            expected = _paths_to_loops(cutter_center_from_manufacturing(shapes, radius))
+        except CutterCenterGeometryError as exc:
+            raise DxfImportError(
+                issues=[issue(SAW_CENTER_INVALID, CATEGORY_LAYOUT, target=layer_target(CUT_PATH_LAYER))]
+            ) from exc
         observed = _observed_curve_loops(rows, curves or [])
         classification = classify_curve_centers(observed, expected, material)
         if classification == SAW_CURVE_INVALID:

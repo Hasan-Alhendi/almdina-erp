@@ -836,12 +836,13 @@ def _attach_curve_cutter_export(snapshot: dict[str, Any], kerf_mm: float) -> Non
     """
 
     from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
+        CutterCenterGeometryError,
         cutter_center_from_manufacturing,
     )
     from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
         loops_have_curves,
+        paths_to_loops,
     )
-    from almdina_erp.almdina_erp.services.dxf_import_service import _paths_to_loops
 
     radius = max(0.0, float(kerf_mm or 0.0)) / 2.0
     for sheet in snapshot.get("sheets") or []:
@@ -856,25 +857,25 @@ def _attach_curve_cutter_export(snapshot: dict[str, Any], kerf_mm: float) -> Non
         for piece in pieces:
             geometry = piece.get("geometry") if isinstance(piece, dict) else None
             if not isinstance(geometry, dict):
-                continue
+                raise DxfGeometrySnapshotError("Curved sheet is missing piece geometry for cutter export.")
             outer = tuple((float(point[0]), float(point[1])) for point in geometry.get("outer") or [])
             holes = tuple(
                 tuple((float(point[0]), float(point[1])) for point in hole)
                 for hole in geometry.get("holes") or []
-                if len(hole or []) >= 3
             )
-            if len(outer) < 3:
-                continue
             loops = ((geometry.get("manufacturing") or {}).get("loops") or [])
             outer_loop = next((item.get("segments") or [] for item in loops if item.get("role") != "hole"), [])
             hole_loops = [item.get("segments") or [] for item in loops if item.get("role") == "hole"]
             while len(hole_loops) < len(holes):
                 hole_loops.append([])
             shapes.append((outer, holes, [outer_loop, *hole_loops[: len(holes)]]))
-        if shapes:
-            sheet["cutter_manufacturing"] = _paths_to_loops(
-                cutter_center_from_manufacturing(shapes, radius)
-            )
+        try:
+            cutter_loops = paths_to_loops(cutter_center_from_manufacturing(shapes, radius))
+        except CutterCenterGeometryError as exc:
+            raise DxfGeometrySnapshotError(str(exc)) from exc
+        if not cutter_loops or any(not loop["segments"] for loop in cutter_loops):
+            raise DxfGeometrySnapshotError("Curved sheet has incomplete cutter paths.")
+        sheet["cutter_manufacturing"] = cutter_loops
 
 
 @frappe.whitelist()
@@ -917,11 +918,19 @@ def get_validated_dxf_plan(
         snapshot = _with_tool_diameters(snapshot, plan)
         snapshot = _attach_plan_text_outlines(order, plan, snapshot)
         include_saw_centers = _include_saw_centers_for_export(plan, plan_source, order)
-        if include_saw_centers:
-            _attach_curve_cutter_export(snapshot, flt(plan.kerf_mm))
         prefer_original = prefer_original_uploaded_download(order, plan)
         if not prefer_original:
             _assert_layer_tool_diameters(snapshot)
+            if include_saw_centers:
+                try:
+                    _attach_curve_cutter_export(snapshot, snapshot["kerf_mm"])
+                except DxfGeometrySnapshotError as exc:
+                    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import render_error_cards_html
+
+                    frappe.throw(
+                        render_error_cards_html([_export_geometry_issue(exc)], context="export"),
+                        title=_("تعذر تصدير DXF"),
+                    )
         return {
             "plan": snapshot,
             "deduct_edge_thickness": _export_deduct_edge_thickness(
