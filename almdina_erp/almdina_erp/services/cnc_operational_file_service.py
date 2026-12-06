@@ -54,6 +54,7 @@ from almdina_erp.almdina_erp.domain.cnc.operational_file import (
 )
 from almdina_erp.almdina_erp.domain.cnc.placement import PlacementError
 from almdina_erp.almdina_erp.domain.cnc.post_processor import PostProcessorError
+from almdina_erp.almdina_erp.domain.cnc.post_processors import prepare_ima_wh_program
 from almdina_erp.almdina_erp.domain.cnc.tool_preset import ToolPresetError
 from almdina_erp.almdina_erp.domain.security.authorization import Capability
 from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
@@ -1242,8 +1243,13 @@ def get_cnc_sheet_program(
     if effective_associations is not None:
         saved = dict(saved or {})
         saved["vector_associations"] = effective_associations
-    payload = _effective_sheet_program(payload, saved)
-    return _describe_program(payload)
+    # IMA-WH is the registered operational post. The native-arc program is
+    # still used for selection, snapshots and direction reconciliation.
+    try:
+        payload = _effective_sheet_program(payload, saved)
+        return _describe_program(prepare_ima_wh_program(payload))
+    except (PostProcessorError, MachiningSetupError) as exc:
+        frappe.throw(_failure_message(exc), frappe.ValidationError)
 
 
 @frappe.whitelist()
@@ -1747,7 +1753,7 @@ def generate_cnc_sheet_nc(
             sheet_no=cint(sheet_no),
             settings_fingerprint=fingerprint,
         )
-    except (OperationalFileError, ToolPresetError, PostProcessorError, PlacementError) as exc:
+    except (OperationalFileError, ToolPresetError, PostProcessorError, PlacementError, MachiningSetupError) as exc:
         frappe.throw(_failure_message(exc), frappe.ValidationError)
     except json.JSONDecodeError as exc:
         raise frappe.ValidationError(_("The approved plan snapshot cannot be read.")) from exc

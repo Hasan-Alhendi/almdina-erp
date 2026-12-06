@@ -143,6 +143,7 @@ def _compile(pieces, **kwargs):
         cut_path_early_confirmed=kwargs.pop("cut_path_early_confirmed", False),
         manufacturing_mode=kwargs.pop("manufacturing_mode", "generated"),
         uploaded=kwargs.pop("uploaded", None),
+        perimeter_join_mode=kwargs.pop("perimeter_join_mode", "separate"),
     )
 
 
@@ -266,7 +267,8 @@ def test_a_sheet_with_only_cut_path_is_ready_when_the_diameter_matches_the_kerf(
     assert _same_sequence(cuts[0]["points"], expected)
 
 
-def test_operational_shared_cuts_keep_curved_center_motions():
+@pytest.mark.parametrize("join", ["separate", "connected"])
+def test_operational_shared_cuts_keep_curved_center_motions(join):
     center = (300.0, 300.0)
     radius = 100.0
     start = (center[0] + radius, center[1])
@@ -276,21 +278,30 @@ def test_operational_shared_cuts_keep_curved_center_motions():
         arc_segment(start, end, center, radius, ccw=True),
         line_segment(end, center),
     ]
+    if join == "connected":
+        top_left, bottom_left, bottom_right = (300.0, 200.0), (300.0, 500.0), (400.0, 500.0)
+        segments = [line_segment(top_left, bottom_left), line_segment(bottom_left, bottom_right),
+                    line_segment(bottom_right, start), arc_segment(start, top_left, center, radius, ccw=False)]
     curved = _piece("curved", sample_loop(segments, closed=True), label="1.1")
     curved["geometry"]["manufacturing"] = {
         "loops": [{"closed": True, "role": "outer", "segments": segments}]
     }
-    regular = _piece("regular", _rect(195.0, 300.0, 100.0, 100.0), label="2.1")
+    regular_shape = _rect(195, 200, 100, 300) if join == "connected" else _rect(195, 300, 100, 100)
+    regular = _piece("regular", regular_shape, label="2.1")
 
-    program = _compile([curved, regular])
-    cuts = _paths(program, "cut_path")
+    program = _compile([curved, regular], perimeter_join_mode=join)
+    cuts = _paths(program, "cut_path") + _paths(program, "sheet_perimeter")
 
-    assert program["ready"] is True
+    assert program["ready"] is True, program["issues"]
     assert any(path["closed"] is False and len(path["points"]) == 2 for path in cuts)
     [cut] = [path for path in cuts if any(motion["kind"] == "arc" for motion in path["motions"])]
     [arc] = [motion for motion in cut["motions"] if motion["kind"] == "arc"]
-    assert [cut["motions"][0]["x_mm"], cut["motions"][0]["y_mm"]] == cut["points"][0]
-    assert [arc["x_mm"], arc["y_mm"]] == pytest.approx(cut["points"][-1])
+    if join == "separate":
+        assert [cut["motions"][0]["x_mm"], cut["motions"][0]["y_mm"]] == cut["points"][0]
+        assert [arc["x_mm"], arc["y_mm"]] == pytest.approx(cut["points"][-1])
+    else:
+        assert cut["operation_key"] == "sheet_perimeter"
+        assert [motion["kind"] for motion in cut["motions"]].count("plunge") == 1
 
 
 def test_operational_curve_holes_keep_their_geometry_after_key_ordering():
