@@ -740,8 +740,7 @@ def test_new_form_clean_preflight():
             _login(page, fixture)
             page.evaluate("name => { frappe.set_route('Form','Door Cutting Order',name); }",
                           fixture["orders"]["A"]["name"])
-            page.wait_for_function("name => cur_frm?.doc?.name === name",
-                                   arg=fixture["orders"]["A"]["name"], timeout=45000)
+            _wait_dco_form_ready(page, fixture["orders"]["A"]["name"])
             record("saved_form", page.evaluate("""() => ({name:cur_frm.doc.name,
                 route:frappe.get_route(),formFactory:!!frappe.views?.FormFactory,
                 newDocApi:typeof frappe.new_doc})"""))
@@ -1568,8 +1567,7 @@ def test_recovery_extra_fields_new_saved_in_desk():
             _login(page, fixture)
             page.evaluate("name => frappe.set_route('Form','Door Cutting Order',name)",
                           fixture["orders"]["A"]["name"])
-            page.wait_for_function("name => cur_frm?.doc?.name === name",
-                                   arg=fixture["orders"]["A"]["name"], timeout=45000)
+            _wait_dco_form_ready(page, fixture["orders"]["A"]["name"])
 
             def open_new(discovery=False):
                 page.evaluate("""() => {
