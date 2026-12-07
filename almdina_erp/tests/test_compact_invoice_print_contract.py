@@ -189,9 +189,27 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertIn("frm.doc.board_length_cm", shared_info)
         self.assertIn("frm.doc.board_width_cm", shared_info)
         self.assertIn("frm.doc.default_edge_type", shared_info)
-        self.assertIn('__("Default type")', shared_info)
+        self.assertIn(
+            'productionLine(__("Edge type"), defaultEdgeType || "—")',
+            shared_info,
+        )
+        self.assertLess(
+            shared_info.index('__("Edge type")'),
+            shared_info.index('__("Edge color")'),
+        )
+        self.assertLess(
+            shared_info.index('__("Edge color")'),
+            shared_info.index('__("Cutting machine")'),
+        )
+        self.assertLess(
+            shared_info.index('__("Cutting machine")'),
+            shared_info.index('__("Door count")'),
+        )
+        self.assertNotIn("shared-info-line-span", presenter)
+        self.assertNotIn('__("Default type")', shared_info)
         self.assertIn('__("Board specifications")', shared_info)
-        self.assertIn('__("Manufacturing information")', shared_info)
+        self.assertIn('__("Edge banding")', shared_info)
+        self.assertNotIn('__("Manufacturing information")', shared_info)
         self.assertIn('__("cm")', shared_info)
         self.assertIn("×", shared_info)
         self.assertNotIn("full_board_length_mm", shared_info)

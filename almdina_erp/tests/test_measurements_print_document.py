@@ -52,12 +52,13 @@ _ARABIC_LABELS = {
     "Measurements table": "جدول القياسات",
     "Measurement details": "تفاصيل القياسات",
     "Board specifications": "مواصفات اللوح",
-    "Manufacturing information": "معلومات التصنيع",
+    "Edge banding": "القشاط",
+    "Contact": "للتواصل",
     "Exceptional customization": "تخصيص استثنائي",
     "Length": "الطول",
     "Width": "العرض",
     "cm": "سم",
-    "Default type": "النوع الافتراضي",
+    "Edge type": "نوع القشاط",
     "Corner": "الزاوية",
     "Remaining on width side": "المتبقي على ضلع العرض",
     "Remaining on length side": "المتبقي على ضلع الطول",
@@ -210,6 +211,14 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("0944123456", html)
         self.assertIn("Cutting machine", html)
         self.assertIn("CNC", html)
+        production = html.split('<div class="shared-info-production-grid">', 1)[1].split("</div>", 1)[0]
+        self.assertLess(production.index("Edge type"), production.index("Edge color"))
+        self.assertLess(production.index("Edge color"), production.index("Cutting machine"))
+        self.assertLess(production.index("Cutting machine"), production.index("Door count"))
+        self.assertIn("Edge banding", html)
+        self.assertIn(".shared-info-customer .shared-info-phone{flex:1 0 100%}", html)
+        self.assertNotIn("shared-info-line-span", production)
+        self.assertNotIn("Default type", production)
         self.assertIn("Custom edge banding", html)
         header = html.split("<thead>", 1)[1].split("</thead>", 1)[0]
         self.assertLess(header.index("Notes"), header.index("Custom edge banding"))
@@ -259,9 +268,14 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertNotIn("page-break-before:always", html)
         self.assertIn("display:table-header-group", html)
         self.assertEqual(html.count('class="footer"'), 1)
+        self.assertIn("0983876811", html)
+        self.assertIn("Contact", html)
         self.assertNotIn("Order number:", html)
         self.assertNotIn("Printed on:", html)
-        self.assertIn("@page{size:A4 portrait;margin:6mm}", html)
+        self.assertIn("@page{size:A4 portrait;margin:0}", html)
+        footer_css = html.split(".footer{", 1)[1].split("}", 1)[0]
+        self.assertIn("position:fixed", footer_css)
+        self.assertIn("bottom:0", footer_css)
 
     def test_selected_edge_without_override_is_not_custom(self) -> None:
         html = measurements_print_html(
@@ -664,10 +678,14 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn('class="ltr"', arabic)
         self.assertIn("تفاصيل القياسات", arabic)
         self.assertIn("مواصفات اللوح", arabic)
-        self.assertIn("معلومات التصنيع", arabic)
+        self.assertIn(">القشاط</b>", arabic)
+        self.assertNotIn("معلومات التصنيع", arabic)
         self.assertIn(">سم</span>", arabic)
         self.assertIn(">×</span>", arabic)
-        self.assertIn("النوع الافتراضي:", arabic)
+        self.assertIn("نوع القشاط", arabic)
+        self.assertNotIn("النوع الافتراضي", arabic)
+        self.assertIn("للتواصل", arabic)
+        self.assertIn("0983876811", arabic)
         self.assertIn('dir="ltr">244</span>', arabic)
         self.assertIn('dir="ltr">122.5</span>', arabic)
         self.assertIn("PVC 0.8", arabic)

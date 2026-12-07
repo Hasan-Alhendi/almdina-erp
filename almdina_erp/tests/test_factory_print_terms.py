@@ -108,6 +108,9 @@ def test_measurements_print_places_terms_once_after_the_table_and_notes() -> Non
     assert html.index('class="factory-print-terms"') < html.index('class="footer"')
     footer = html.split('class="footer"', 1)[1]
     assert "This system was developed by Horizon Tech" in footer
+    assert "0983876811" in footer
+    assert "Factory Print Terms and Instructions" not in html
+    assert 'class="factory-print-terms-title"' not in html
     assert "horizon-tech-print.png" in footer
     assert "Order number:" not in footer
     assert "Printed on:" not in footer
@@ -115,7 +118,9 @@ def test_measurements_print_places_terms_once_after_the_table_and_notes() -> Non
     assert "<strong>تأكد من القياسات</strong>" in html
     assert "<script" not in html
     assert html.count("<tr") >= 40
-    assert "position:fixed" not in html
+    terms_markup = html.split('class="factory-print-terms"', 1)[1].split("</section>", 1)[0]
+    assert "position:fixed" not in terms_markup
+    assert "position:fixed" in html.split(".footer{", 1)[1].split("}", 1)[0]
     assert "page-break-before:always" not in html.split("factory-print-terms", 1)[0][-200:]
     table_end = html.index("</table>")
     assert html.index('class="factory-print-terms"') > table_end
