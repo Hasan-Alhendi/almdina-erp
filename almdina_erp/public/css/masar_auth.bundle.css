@@ -1,0 +1,10 @@
+/* Only the approved product logo in native Frappe authentication cards. */
+.page-card-head img.app-logo[src$="/masar/MASAR-03-horizontal-rtl-full-full-color-white.svg"] {
+    width: 100%;
+    max-width: 240px;
+    height: auto;
+    max-height: none;
+    aspect-ratio: 1573 / 576;
+    object-fit: contain;
+    border-radius: 4px;
+}
