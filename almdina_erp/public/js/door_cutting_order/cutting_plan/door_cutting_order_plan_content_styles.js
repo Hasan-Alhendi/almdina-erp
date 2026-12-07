@@ -216,6 +216,27 @@
             width:auto !important;
             margin:0 !important;
         }
+        /* The workspace polish sheet sets width:100% on the tab strip and the
+           actions host with equal specificity. Whichever tag is injected last
+           wins, and a non-shrinking 100% host collapses the tab strip to 0. */
+        @media (min-width:901px) {
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-tabs {
+                flex:1 1 auto !important;
+                width:auto !important;
+                max-width:100% !important;
+                min-width:0 !important;
+            }
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host {
+                flex:0 1 auto !important;
+                width:auto !important;
+                max-width:100% !important;
+                min-width:0 !important;
+            }
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host > .dco-plan-context-bar {
+                width:auto !important;
+                max-width:100% !important;
+            }
+        }
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs,
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs.dco-plan-tabs--underline {
             width:auto !important;
