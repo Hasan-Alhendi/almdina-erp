@@ -177,27 +177,28 @@
     --alm-interactive-text: #60a5fa;
     --alm-brand-text: var(--alm-interactive-text);
     --alm-focus-color: var(--alm-interactive-text);
-    --alm-control-surface: #20293a;
-    --alm-control-border: #66758c;
+    --alm-control-surface: #242830;
+    --alm-control-border: #707c8d;
     --alm-placeholder: #a1aec2;
-    --alm-interactive-hover: #29364a;
+    --alm-interactive-hover: #2b3039;
 
     --alm-canvas: #12161e;
-    --alm-card: #1a2030;
-    --alm-card-border: #2a3344;
+    --alm-card: #1c1f25;
+    --alm-card-border: #303640;
+    --alm-surface-elevated: #22262d;
     --alm-accent-soft: rgba(37, 99, 235, 0.18);
     --alm-warning: #fbbf24;
     --alm-warning-bg: rgba(245, 158, 11, 0.14);
     --alm-danger-soft: rgba(185, 28, 28, 0.18);
     --alm-danger-soft-border: rgba(248, 113, 113, 0.35);
 
-    --alm-text-strong: #f2f4f7;
+    --alm-text-strong: #e6eaf0;
     --alm-text-secondary: #d0d5dd;
     --alm-text-subtle: #98a2b3;
     --alm-text-faint: #98a2b3;
-    --alm-border-subtle: #2a3344;
-    --alm-border-hover: #3d4a5f;
-    --alm-surface-muted: #151b27;
+    --alm-border-subtle: #303640;
+    --alm-border-hover: #444b56;
+    --alm-surface-muted: #181b21;
 
     /* Status pairs: muted dark backgrounds + readable light foregrounds. */
     --alm-status-success-fg: #4ade80;
@@ -217,8 +218,8 @@
     --alm-status-info-border: rgba(147, 197, 253, 0.28);
 
     --alm-status-neutral-fg: #d0d5dd;
-    --alm-status-neutral-bg: #1e2533;
-    --alm-status-neutral-border: #2a3344;
+    --alm-status-neutral-bg: #242830;
+    --alm-status-neutral-border: #303640;
 
     --alm-shadow-none: none;
     --alm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 5px 18px rgba(0, 0, 0, 0.22);

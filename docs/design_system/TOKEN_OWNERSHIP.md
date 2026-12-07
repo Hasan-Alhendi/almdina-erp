@@ -59,6 +59,7 @@ Shared components/patterns (`.alm-page-intro`, `.alm-toolbar`, `.alm-summary-car
 | Interactive ink | `--alm-interactive-text` | Dark `--primary`, `--ink-blue-link` | Light aliases accent; Dark uses readable blue |
 | Brand ink / focus | `--alm-brand-text`, `--alm-focus-color` | Dark focus border and ring | Light aliases brand navy; Dark aliases interactive ink |
 | Controls | `--alm-control-surface`, `--alm-control-border`, `--alm-placeholder`, `--alm-interactive-hover` | Dark Espresso surface/outline/ink roles and local modal/grid aliases | Dark-only; Light inherits its original Frappe controls |
+| Elevated surface | `--alm-surface-elevated` | Dark Espresso elevation 1/2, modal and popover backgrounds | Graphite surface distinct from cards; Light keeps native elevation roles |
 
 Desk bridge rules:
 

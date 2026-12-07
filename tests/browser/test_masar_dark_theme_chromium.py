@@ -20,6 +20,9 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
                 <button class="btn alm-btn-secondary">Options</button>
                 <div class="modal"><div class="frappe-control"><input class="form-control" placeholder="Search"></div></div>
                 <div class="grid-body"><div class="editable-row"><div class="frappe-control"><input class="form-control" placeholder="Width"></div></div></div>
+                <div class="popover"></div>
+                <div class="dco-invoice-total-card"><b class="dco-invoice-total-amount">$ 100.00</b></div>
+                <div class="dco-invoice-total-card is-pending"><b class="dco-invoice-total-amount">$ 80.00</b></div>
             </main>
             <div class="layout-main-section"><div class="frappe-list"><div class="list-row-container"><div class="list-subject"><a href="#">Order</a></div></div></div></div>`;
     }""", direction)
@@ -35,11 +38,22 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
         [data-theme="dark"] .grid-body .editable-row
         {--control-bg:var(--gray-900);--input-disabled-bg:var(--gray-800);}
         body {background:var(--bg-color,var(--alm-card));color:var(--text-color);padding:16px;}
+        .modal {background:var(--modal-bg,var(--surface-base));}
+        .popover {background:var(--popover-bg,var(--surface-base));}
         .form-control {background:var(--control-bg);color:var(--text-color);border:0;padding:8px;}
     """)
     for name in ("almdina_design_tokens", "almdina_components", "almdina_patterns",
                  "almdina_desk_theme", "almdina_list_table"):
         page.add_style_tag(path=str(ROOT / "almdina_erp/public/css" / f"{name}.css"))
+
+    # Install the real presenter stylesheet via its existing print-only render
+    # path. The amounts above are fixtures for the normal and pending states.
+    page.add_script_tag(path=str(ROOT / "almdina_erp/public/js/door_cutting_order/costing/door_cutting_order_cost_presenter.js"))
+    page.evaluate("""() => {
+        window.AlmdinaPermissions = {can: capability => capability === 'print_customer_invoice'};
+        window.frappe = {utils: {escape_html: value => value}};
+        window.AlmdinaOrderCostUX.render({fields_dict: {order_cost_invoice_html: {$wrapper: {html() {}}}}});
+    }""")
 
     def paint(selector, property_name, pseudo=None):
         return page.locator(selector).evaluate(
@@ -52,23 +66,47 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
 
     def light_paints():
         return [paint(".list-subject a", "color"), paint(".alm-toolbar__kicker", "color"),
-                paint(".alm-btn-primary", "background-color"), paint(".modal input", "background-color")]
+                paint(".alm-btn-primary", "background-color"), paint(".modal input", "background-color"),
+                paint(".dco-invoice-total-card:not(.is-pending) .dco-invoice-total-amount", "color"),
+                paint(".dco-invoice-total-card.is-pending .dco-invoice-total-amount", "color"),
+                paint(".dco-invoice-total-card:not(.is-pending) .dco-invoice-total-amount", "background-color"),
+                paint(".dco-invoice-total-card.is-pending .dco-invoice-total-amount", "background-color")]
 
     theme("light")
     light = light_paints()
-    assert light == ["rgb(37, 99, 235)", "rgb(23, 32, 51)", "rgb(23, 32, 51)", "rgb(238, 238, 238)"]
+    assert light == ["rgb(37, 99, 235)", "rgb(23, 32, 51)", "rgb(23, 32, 51)", "rgb(238, 238, 238)",
+                     "rgb(180, 83, 9)", "rgb(180, 83, 9)", "rgb(255, 255, 255)", "rgb(255, 255, 255)"]
     theme("dark")
     assert paint("body", "background-color") == "rgb(18, 22, 30)"
     assert paint(".list-subject a", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-toolbar__kicker", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-btn-primary", "background-color") == "rgb(219, 228, 240)"
+    assert paint(".frappe-list", "background-color") == "rgb(28, 31, 37)"
+    for selector in (".modal", ".popover"):
+        assert paint(selector, "background-color") == "rgb(34, 38, 45)"
+    for state, ink in ((":not(.is-pending)", "rgb(230, 234, 240)"), (".is-pending", "rgb(251, 191, 36)")):
+        selector = f".dco-invoice-total-card{state} .dco-invoice-total-amount"
+        assert paint(selector, "background-color") == "rgb(36, 40, 48)"
+        assert paint(selector, "color") == ink
     for selector in (".modal input", ".editable-row input"):
-        assert paint(selector, "background-color") == "rgb(32, 41, 58)"
+        assert paint(selector, "background-color") == "rgb(36, 40, 48)"
         assert paint(selector, "color", "::placeholder") == "rgb(161, 174, 194)"
-        assert "rgb(102, 117, 140)" in paint(selector, "box-shadow")
+        assert "rgb(112, 124, 141)" in paint(selector, "box-shadow")
         page.locator(selector).focus()
         assert "rgb(96, 165, 250)" in paint(selector, "box-shadow")
         page.locator(selector).blur()
+    page.locator(".list-row-container").hover()
+    assert paint(".list-row-container", "background-color") == "rgb(43, 48, 57)"
+    page.locator(".modal .frappe-control").evaluate("el=>el.classList.add('has-error')")
+    assert "rgb(248, 113, 113)" in paint(".modal input", "box-shadow")
+    page.locator(".modal input").focus()
+    assert "rgb(96, 165, 250)" in paint(".modal input", "box-shadow")
+    page.locator(".modal input").blur()
+    page.locator(".modal .frappe-control").evaluate("el=>el.classList.remove('has-error')")
+    for attr in ("readonly", "disabled"):
+        page.locator(".modal input").evaluate("(el,attr)=>el.setAttribute(attr,'')", attr)
+        assert paint(".modal input", "box-shadow") == "none"
+        page.locator(".modal input").evaluate("(el,attr)=>el.removeAttribute(attr)", attr)
     page.screenshot(path=str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"masar-theme-dark-{direction}.png"))
     theme("light")
     assert light_paints() == light

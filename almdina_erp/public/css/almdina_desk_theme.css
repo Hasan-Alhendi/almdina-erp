@@ -62,8 +62,8 @@
     --surface-gray-1: var(--alm-surface-muted);
     --surface-gray-2: var(--alm-control-surface);
     --surface-gray-3: var(--alm-interactive-hover);
-    --surface-elevation-1: var(--alm-card);
-    --surface-elevation-2: var(--alm-card);
+    --surface-elevation-1: var(--alm-surface-elevated);
+    --surface-elevation-2: var(--alm-surface-elevated);
     --ink-gray-4: var(--alm-placeholder);
     --ink-gray-5: var(--alm-text-subtle);
     --ink-gray-6: var(--alm-text-secondary);
@@ -75,8 +75,8 @@
     --outline-gray-2: var(--alm-control-border);
     --outline-gray-3: var(--alm-control-border);
     --bg-color: var(--alm-canvas);
-    --modal-bg: var(--alm-card);
-    --popover-bg: var(--alm-card);
+    --modal-bg: var(--alm-surface-elevated);
+    --popover-bg: var(--alm-surface-elevated);
     --placeholder-color: var(--alm-placeholder);
     --input-disabled-bg: var(--alm-surface-muted);
     --focus-default: var(--alm-shadow-focus);

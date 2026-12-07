@@ -398,16 +398,21 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIsNotNone(dark_match, msg="Dark surface board must exist")
         dark_block = dark_match.group(1)
         for token, value in (
-            ("--alm-card", "#1a2030"),
+            ("--alm-card", "#1c1f25"),
             ("--alm-canvas", "#12161e"),
-            ("--alm-text-strong", "#f2f4f7"),
+            ("--alm-text-strong", "#e6eaf0"),
             ("--alm-text-subtle", "#98a2b3"),
-            ("--alm-surface-muted", "#151b27"),
+            ("--alm-surface-muted", "#181b21"),
+            ("--alm-surface-elevated", "#22262d"),
+            ("--alm-control-surface", "#242830"),
+            ("--alm-control-border", "#707c8d"),
+            ("--alm-interactive-hover", "#2b3039"),
+            ("--alm-card-border", "#303640"),
             ("--alm-status-info-bg", "#0f2748"),
             ("--alm-status-info-fg", "#93c5fd"),
             ("--alm-status-success-fg", "#4ade80"),
             ("--alm-status-danger-fg", "#f87171"),
-            ("--alm-status-neutral-bg", "#1e2533"),
+            ("--alm-status-neutral-bg", "#242830"),
             ("--alm-action", "#dbe4f0"),
             ("--alm-on-action", "#101828"),
             ("--alm-brand-soft", "#0f2748"),
@@ -773,6 +778,12 @@ class TestDesignSystemContract(unittest.TestCase):
             ("placeholder", "control-surface", 4.5),
             ("text-subtle", "control-surface", 4.5),
             ("control-border", "control-surface", 3.0),
+            ("control-border", "interactive-hover", 3.0),
+            ("text-strong", "card", 4.5),
+            ("text-strong", "control-surface", 4.5),
+            ("text-strong", "surface-elevated", 4.5),
+            ("warning", "control-surface", 4.5),
+            ("status-neutral-fg", "status-neutral-bg", 4.5),
             ("on-action", "action", 4.5),
         ):
             with self.subTest(foreground=foreground, background=background):
@@ -784,6 +795,8 @@ class TestDesignSystemContract(unittest.TestCase):
             self.assertIn(f'[data-theme="dark"] {selector}', bridge)
         self.assertIn("--control-bg: var(--alm-control-surface)", bridge)
         self.assertIn("--focus-default: var(--alm-shadow-focus)", bridge)
+        for role in ("surface-elevation-1", "surface-elevation-2", "modal-bg", "popover-bg"):
+            self.assertIn(f"--{role}: var(--alm-surface-elevated)", bridge)
         self.assertIn("--alm-interactive-text: var(--alm-accent)", self.tokens)
 
         # Components consume action tokens so Alm buttons match Frappe page CTAs.
