@@ -243,6 +243,7 @@ assert.match(frenchHtml, /Couleur de chant/);
 assert.match(frenchHtml, /\.dco-unified-print-reference\{[^}]*color:#2563eb/);
 assert.match(frenchHtml, /shared-info-customer/);
 assert.match(frenchHtml, /shared-info-board/);
+assert.match(frenchHtml, /\.shared-info-board \.shared-info-detail\{flex:1 0 100%\}/);
 assert.match(frenchHtml, /shared-info-production/);
 assert.match(frenchHtml, /Porte spéciale/);
 assert.match(frenchHtml, /<em>Sur mesure<\/em>/);

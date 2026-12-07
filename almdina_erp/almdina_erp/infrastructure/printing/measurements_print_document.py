@@ -72,6 +72,7 @@ body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-a
 .shared-info-primary{display:block;flex:0 1 auto;min-width:0;color:#172033;font-size:8pt;font-weight:850;line-height:1.2;overflow-wrap:anywhere}
 .shared-info-phone{display:flex;align-items:baseline;gap:1mm;margin-top:0;flex:0 1 auto;color:#5d6874;font-size:6.35pt;font-weight:700;line-height:1.25}
 .shared-info-customer .shared-info-phone{flex:1 0 100%}
+.shared-info-board .shared-info-detail{flex:1 0 100%}
 .shared-info-phone-label{flex:0 0 auto}
 .shared-info-phone-value{min-width:0;direction:ltr;unicode-bidi:plaintext;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .shared-info-detail{display:block;flex:0 1 auto;min-width:0;margin-top:0;color:#303a44;font-size:6.55pt;font-weight:750;line-height:1.35;overflow-wrap:anywhere}

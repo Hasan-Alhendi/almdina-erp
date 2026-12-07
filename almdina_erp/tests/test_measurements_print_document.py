@@ -217,6 +217,7 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertLess(production.index("Cutting machine"), production.index("Door count"))
         self.assertIn("Edge banding", html)
         self.assertIn(".shared-info-customer .shared-info-phone{flex:1 0 100%}", html)
+        self.assertIn(".shared-info-board .shared-info-detail{flex:1 0 100%}", html)
         self.assertNotIn("shared-info-line-span", production)
         self.assertNotIn("Default type", production)
         self.assertIn("Custom edge banding", html)
