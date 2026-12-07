@@ -78,7 +78,7 @@ def _category(doctype: str, name_field: str, parent_field: str, suffix: str) -> 
     root = frappe.db.get_value(doctype, {"is_group": 1}, "name")
     if not root:
         root_doc = frappe.get_doc(
-            {"doctype": doctype, name_field: f"AL128 Test {suffix}", "is_group": 1}
+            {"doctype": doctype, name_field: f"AL128 Test Root {suffix}", "is_group": 1}
         )
         root_doc.insert(ignore_permissions=True)
         root = root_doc.name

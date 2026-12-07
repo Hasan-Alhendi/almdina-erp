@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from almdina_erp.almdina_erp.domain.cnc.operational_file import (
@@ -22,6 +23,10 @@ from almdina_erp.almdina_erp.domain.cnc.operations import (
     CNC_OPERATIONS_BY_KEY,
     DEFAULT_MACHINING_ORDER,
     primary_operation_for_layer,
+)
+from almdina_erp.almdina_erp.domain.cnc.overlay_binding import (
+    OverlayHost,
+    bind_overlay_host,
 )
 from almdina_erp.almdina_erp.domain.cnc.perimeter import (
     PERIMETER_JOIN_CONNECTED,
@@ -39,6 +44,7 @@ from almdina_erp.almdina_erp.domain.cnc.program import (
     CncSourceEntity,
     build_board_program,
     chain_line_paths,
+    keyed_source_vectors,
     program_payload,
 )
 from almdina_erp.almdina_erp.domain.cnc.tool_preset import ToolPresetError, normalize_tool_preset
@@ -49,7 +55,6 @@ from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
     cutter_center_segments,
     merge_collinear_segments,
 )
-from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import point_in_polygon
 from almdina_erp.almdina_erp.domain.cutting.finished_piece_geometry import (
     resolve_finished_geometry_mm,
 )
@@ -613,7 +618,12 @@ def compile_sheet_program(
         shapes.append((outer, [points for _key, points in hole_pairs]))
 
     uploaded_overlays = list((uploaded or {}).get("overlays") or []) if isinstance(uploaded, Mapping) else []
-    use_file_overlays = mode in {_PRESENT, _LEGACY, _UNKNOWN} and bool(uploaded_overlays)
+    # A modern uploaded drawing is authoritative even when its machining
+    # layers are empty. Falling back to parametric paths in that case would
+    # hide a genuinely missing uploaded path and bypass require_upload_match.
+    use_file_overlays = mode == _PRESENT or (
+        mode in {_LEGACY, _UNKNOWN} and bool(uploaded_overlays)
+    )
     if kerf == "conflict" or kerf is None:
         if mode in {_GENERATED, _PRESENT}:
             blocked_path("kerf_unknown", "")
@@ -722,7 +732,7 @@ def compile_sheet_program(
         blocked_path("dxf_unreadable", "")
 
     if use_file_overlays:
-        _append_file_overlays(entities, uploaded_overlays, hosts)
+        _append_file_overlays(entities, uploaded_overlays, hosts, blocked_path=blocked_path)
     else:
         _append_snapshot_overlays(entities, sheet_pieces, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
         _append_parametric_source_overlays(
@@ -889,8 +899,18 @@ def _append_file_overlays(
     entities: list[CncSourceEntity],
     overlays: Sequence[Mapping[str, Any]],
     hosts: Sequence[dict[str, Any]],
+    *,
+    blocked_path,
 ) -> None:
     grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    binding_hosts = tuple(
+        OverlayHost(
+            piece_instance_id=str(item["piece_id"]),
+            outer=tuple(item["outer"]),
+            holes=tuple(tuple(hole) for hole in item["holes"]),
+        )
+        for item in hosts
+    )
     for overlay in overlays:
         if not isinstance(overlay, Mapping):
             continue
@@ -901,8 +921,19 @@ def _append_file_overlays(
         points = overlay.get("points") or []
         if not isinstance(points, Sequence) or isinstance(points, (str, bytes)) or len(points) < 2:
             continue
-        midpoint = _midpoint([(float(point[0]), float(point[1])) for point in points])
-        host = next((item for item in hosts if point_in_polygon(midpoint, item["outer"])), None)
+        normalized = [(float(point[0]), float(point[1])) for point in points]
+        binding = bind_overlay_host(
+            normalized,
+            closed=bool(overlay.get("closed")),
+            hosts=binding_hosts,
+            tolerance_mm=_BIND_TOLERANCE_MM,
+        )
+        host = next(
+            (item for item in hosts if item["piece_id"] == binding.piece_instance_id),
+            None,
+        )
+        if binding.status != "bound":
+            blocked_path("mill_overlay_owner_unresolved", "")
         piece_id = host["piece_id"] if host else ""
         grouped.setdefault((kind, piece_id), []).append(overlay)
     for (kind, piece_id), rows in grouped.items():
@@ -1322,8 +1353,6 @@ def _on_ring(points: Sequence[tuple[float, float]], ring: Sequence[tuple[float, 
 def _keep_mill_outline(entities: list[CncSourceEntity], piece_id: str, layer: str) -> bool:
     """Leave source mill geometry on the board when the cutter center cannot be calculated."""
 
-    from dataclasses import replace
-
     kept = False
     updated: list[CncSourceEntity] = []
     for entity in entities:
@@ -1607,6 +1636,27 @@ def _uploaded_matches_generated(
     return not unused
 
 
+def _replace_uploaded_mill_selection(
+    entities: list[CncSourceEntity],
+    piece_id: str,
+    layer: str,
+    source_vectors: Sequence[CncSourceEntity],
+    selected_keys: set[str],
+) -> None:
+    """Keep the uploaded XY and identities after the piece's mill group is verified."""
+
+    _drop_layer(entities, piece_id, layer)
+    entities.extend(
+        replace(
+            vector,
+            # LINE chains have already been collected for the source preview.
+            entity_type="LWPOLYLINE",
+            role="tool_center" if vector.path_key in selected_keys else "mill_diameter_required",
+        )
+        for vector in source_vectors
+    )
+
+
 def _apply_parametric_mills(
     entities: list[CncSourceEntity],
     pieces: Sequence[Mapping[str, Any]],
@@ -1652,12 +1702,26 @@ def _apply_parametric_mills(
             existing = _layer_entities(entities, piece_id, layer)
             if not catalog_keys and not existing:
                 continue
+            # A source preview without a layer preset exposes the DXF keys.
+            # Keep logical spec keys for full-group validation, and use only
+            # the selected source keys to resolve the profile and freeze XY.
+            source_vectors = (
+                keyed_source_vectors(existing, kind)
+                if require_upload_match and any(
+                    key.startswith(f"{kind}:center:") for key in path_overrides
+                )
+                else []
+            )
+            selected_vectors = [
+                vector for vector in source_vectors if path_overrides.get(vector.path_key)
+            ]
+            source_keys = {vector.path_key for vector in selected_vectors}
             layer_preset = str(operation_presets.get(kind) or "").strip()
             exact_overrides = set(path_overrides).intersection(catalog_keys)
             targeted_keys = set()
             targeted_specs = list(specs)
             preserved_source = []
-            if not layer_preset and exact_overrides:
+            if not source_keys and not layer_preset and exact_overrides:
                 targeted_keys = exact_overrides
                 targeted_specs = [
                     spec
@@ -1676,22 +1740,35 @@ def _apply_parametric_mills(
                     targeted_specs = list(specs)
             if manufacturing_mode in {_LEGACY, _UNKNOWN}:
                 continue
+            if any(
+                vector.closed or not any(
+                    not entity.closed and _same_polyline(vector.points, entity.points)
+                    for entity in existing
+                )
+                for vector in selected_vectors
+            ):
+                # A display chain cannot replace multiple independent DXF centers.
+                _drop_layer(entities, piece_id, layer)
+                for key in sorted(source_keys):
+                    blocked_path("mill_upload_mismatch", key)
+                continue
             open_centers = [
                 entity for entity in existing if not entity.closed and entity.role == "tool_center"
             ]
+            issue_keys = sorted(source_keys) or catalog_keys
             if placement is None:
                 if open_centers:
                     continue
                 _drop_layer(entities, piece_id, layer)
-                for key in catalog_keys:
+                for key in issue_keys:
                     blocked_path("mill_placement_unknown", key)
                 continue
             diameter = _effective_mill_diameter(
-                catalog_keys, kind, operation_presets, path_overrides, known_presets
+                issue_keys, kind, operation_presets, path_overrides, known_presets
             )
             if diameter == "conflict":
                 _drop_layer(entities, piece_id, layer)
-                for key in catalog_keys:
+                for key in issue_keys:
                     blocked_path("mill_group_diameter_conflict", key)
                 continue
             if diameter is None:
@@ -1701,7 +1778,7 @@ def _apply_parametric_mills(
                 if _keep_mill_outline(entities, piece_id, layer):
                     continue
                 _drop_layer(entities, piece_id, layer)
-                for key in catalog_keys:
+                for key in issue_keys:
                     blocked_path("mill_diameter_required", key)
                 continue
             cutter_diameter = float(diameter)
@@ -1716,7 +1793,7 @@ def _apply_parametric_mills(
             selected_fit = [item for item in selected_fit if item.get("kind") == kind]
             if selected_fit:
                 _drop_layer(entities, piece_id, layer)
-                for key in catalog_keys or [f"{kind}:{piece_id}:primary"]:
+                for key in issue_keys or [f"{kind}:{piece_id}:primary"]:
                     blocked_path(str(selected_fit[0].get("code") or "liner_narrower_than_cutter"), key)
                 continue
             # The approved plan owns the cutter center. A different selected
@@ -1735,8 +1812,13 @@ def _apply_parametric_mills(
                     _drop_layer(entities, piece_id, layer)
                     entities.extend(preserved_source)
                     if not approved:
-                        for key in catalog_keys or [f"{kind}:{piece_id}:primary"]:
+                        for key in issue_keys or [f"{kind}:{piece_id}:primary"]:
                             blocked_path("toolpath_missing", key)
+                        continue
+                    if source_keys:
+                        _replace_uploaded_mill_selection(
+                            entities, piece_id, layer, source_vectors, source_keys
+                        )
                         continue
                     used: set[str] = set()
                     for index, entity in enumerate(approved):
@@ -1814,12 +1896,12 @@ def _apply_parametric_mills(
             except LinerGeometryError as exc:
                 _drop_layer(entities, piece_id, layer)
                 code = _mill_issue(exc.code)
-                for key in catalog_keys or [f"{kind}:{piece_id}:primary"]:
+                for key in issue_keys or [f"{kind}:{piece_id}:primary"]:
                     blocked_path(code, key)
                 continue
             if not generated or any(len(path) < 2 for path in generated):
                 _drop_layer(entities, piece_id, layer)
-                for key in catalog_keys:
+                for key in issue_keys:
                     blocked_path("mill_parameters_missing", key)
                 continue
             sheet_generated = []
@@ -1837,18 +1919,23 @@ def _apply_parametric_mills(
                 sheet_generated.append(sheet_points)
             if not sheet_generated:
                 _drop_layer(entities, piece_id, layer)
-                for key in catalog_keys:
+                for key in issue_keys:
                     blocked_path("geometry_invalid", key)
                 continue
             if require_upload_match and existing:
                 if not _uploaded_matches_generated(existing, sheet_generated):
                     _drop_layer(entities, piece_id, layer)
-                    for key in catalog_keys or [f"{kind}:{piece_id}:primary"]:
+                    for key in issue_keys or [f"{kind}:{piece_id}:primary"]:
                         blocked_path("mill_upload_mismatch", key)
                     continue
             elif require_upload_match and not existing:
                 for key in catalog_keys:
                     blocked_path("toolpath_missing", key)
+                continue
+            if source_keys:
+                _replace_uploaded_mill_selection(
+                    entities, piece_id, layer, source_vectors, source_keys
+                )
                 continue
             overlay_keys = _overlay_spec_keys(
                 existing,

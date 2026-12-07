@@ -1143,15 +1143,17 @@ class BoardEditorPlanCreateApplicationTests(unittest.TestCase):
         )
         self.assertIn("is_board_editor_source(self.source_type)", source)
         self.assertIn(
-            "A new Cutting Plan revision must be based on an approved plan.",
+            "A new Cutting Plan revision must be based on an approved or cancelled plan.",
             source,
         )
-        # The approved-only gate remains for non-Board-Editor revisions.
+        # Normal new revisions accept approved or cancelled tips, never a draft.
         guard = source.split("def _validate_revision_parent", 1)[1].split(
             "def _validate_working_settings", 1
         )[0]
         self.assertIn("board_editor_copy", guard)
-        self.assertIn("if self.is_new() and parent.status != APPROVED:", guard)
+        self.assertIn("if parent.status not in {DRAFT, APPROVED, SUPERSEDED, CANCELLED}:", guard)
+        self.assertIn("if self.is_new() and parent.status not in {APPROVED, CANCELLED}:", guard)
+        self.assertIn("if not self.is_new() and parent.status not in IMMUTABLE_STATUSES:", guard)
 
     def test_service_distinguishes_create_errors_from_save_conflicts(self):
         service = (APP / "services" / "board_editor_plan_create_service.py").read_text(
