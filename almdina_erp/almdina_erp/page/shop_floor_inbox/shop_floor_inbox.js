@@ -44,7 +44,7 @@
         "/assets/almdina_erp/js/shop_floor_inbox/dialogs.js",
         "/assets/almdina_erp/js/shop_floor_inbox/controller.js",
     ]);
-    const STYLESHEET = "/assets/almdina_erp/css/shop_floor_responsive.css";
+    const STYLESHEET = "/assets/almdina_erp/css/shop_floor_responsive.css?v=1";
 
     frappe.pages[PAGE_ROUTE].on_page_load = function (wrapper) {
         const page = frappe.ui.make_app_page({

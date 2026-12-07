@@ -752,9 +752,39 @@ class TestDesignSystemContract(unittest.TestCase):
         dark_vars = dark_bridge.group(1)
         self.assertIn("--btn-primary: var(--alm-action)", dark_vars)
         self.assertIn("--surface-menu-bar: var(--alm-primary)", dark_vars)
-        self.assertIn("--primary: var(--alm-accent)", dark_vars)
+        self.assertIn("--primary: var(--alm-interactive-text)", dark_vars)
+        self.assertIn("--ink-blue-link: var(--alm-interactive-text)", dark_vars)
+        self.assertIn("--sidebar-active-color: var(--alm-accent", dark_vars)
         self.assertNotIn("#ffffff", dark_vars)
         self.assertNotIn("color-mix(in srgb, var(--alm-primary) 10%, #ffffff)", source)
+
+    def test_dark_contrast_roles_and_native_local_bridges(self) -> None:
+        dark = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', self.tokens, re.S).group(1)
+        colors = dict(re.findall(r"(--alm-[\w-]+):\s*(#[0-9a-f]{6});", dark))
+
+        def luminance(value):
+            channels = [int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+            return sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+
+        for foreground, background, minimum in (
+            ("interactive-text", "card", 4.5),
+            ("interactive-text", "interactive-hover", 4.5),
+            ("placeholder", "control-surface", 4.5),
+            ("text-subtle", "control-surface", 4.5),
+            ("control-border", "control-surface", 3.0),
+            ("on-action", "action", 4.5),
+        ):
+            with self.subTest(foreground=foreground, background=background):
+                a, b = sorted(luminance(colors[f"--alm-{role}"]) for role in (foreground, background))
+                self.assertGreaterEqual((b + .05) / (a + .05), minimum)
+
+        bridge = DESK_THEME.read_text(encoding="utf-8")
+        for selector in ('.modal', '.form-in-grid', '.grid-body .editable-row'):
+            self.assertIn(f'[data-theme="dark"] {selector}', bridge)
+        self.assertIn("--control-bg: var(--alm-control-surface)", bridge)
+        self.assertIn("--focus-default: var(--alm-shadow-focus)", bridge)
+        self.assertIn("--alm-interactive-text: var(--alm-accent)", self.tokens)
 
         # Components consume action tokens so Alm buttons match Frappe page CTAs.
         self.assertIn("var(--alm-action, var(--alm-primary))", self.components)
@@ -923,7 +953,7 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("disposeControls", self.factory_plan_archive_page)
         self.assertNotIn('class="btn btn-primary apa-archive"', self.factory_plan_archive_page)
         # Dark Mode: archive paints live in static CSS via --alm-* (no JS <style> board).
-        self.assertIn('factory_plan_archive.css?v=1', self.factory_plan_archive_page)
+        self.assertIn('factory_plan_archive.css?v=2', self.factory_plan_archive_page)
         self.assertIn("ensureArchiveStyles", self.factory_plan_archive_page)
         self.assertNotIn('createElement("style")', self.factory_plan_archive_page)
         self.assertIn("background: var(--alm-card, var(--fg-color, #fff));", archive_css)

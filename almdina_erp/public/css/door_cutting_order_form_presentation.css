@@ -925,12 +925,12 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 .dco-operator-form .dco-fast-entry-toolbar .dco-input-help:hover {
     border-color: var(--alm-primary, #172033) !important;
     background: color-mix(in srgb, var(--alm-primary, #172033) 6%, transparent) !important;
-    color: var(--alm-primary, #172033) !important;
+    color: var(--alm-brand-text, #172033) !important;
 }
 
 .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-table-actions .dco-toolbar-icon-button:focus-visible,
 .dco-operator-form .dco-fast-entry-toolbar .dco-input-help:focus-visible {
-    outline: 2px solid var(--alm-primary, #172033) !important;
+    outline: 2px solid var(--alm-focus-color, #172033) !important;
     outline-offset: 2px !important;
 }
 

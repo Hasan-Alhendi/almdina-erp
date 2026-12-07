@@ -26,7 +26,7 @@
 .almdina-note-action:hover {
     border-color: var(--alm-border-hover, #c5ccd6);
     background: var(--alm-accent-soft, #eff6ff);
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
 }
 
 .almdina-note-action.is-danger {

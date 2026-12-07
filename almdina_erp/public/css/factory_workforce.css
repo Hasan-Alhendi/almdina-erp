@@ -245,7 +245,7 @@
     border: 1px solid var(--aw-primary-border);
     border-radius: 11px;
     background: var(--aw-primary-soft);
-    color: var(--alm-primary, #172033);
+    color: var(--alm-brand-text, #172033);
     font-size: 14px;
     font-weight: 900;
     text-transform: uppercase;

@@ -363,7 +363,7 @@ body.dco-plan-settings-edit-active .page-head .page-actions .dco-whatsapp-send-m
 body.dco-plan-settings-edit-active .page-head .page-actions .btn:has(.fa-paper-plane),
 body.dco-plan-settings-edit-active .page-head .page-actions button[data-label*="إنتاج"],
 body.dco-plan-settings-edit-active .page-head .page-actions button[data-label*="Production"] {
-    color: var(--alm-accent, #2563eb) !important;
+    color: var(--alm-interactive-text, #2563eb) !important;
     background: var(--alm-accent-soft, #eff6ff) !important;
     border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 35%, var(--alm-card, #ffffff)) !important;
     border-radius: 999px !important;

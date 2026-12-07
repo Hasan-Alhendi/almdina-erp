@@ -1775,7 +1775,7 @@ button.abe-drawing-tool:disabled {
 
 .abe-float-tools .abe-magnet.is-active {
   background: color-mix(in srgb, var(--alm-accent, #2563eb) 16%, var(--alm-surface, #fff));
-  color: var(--alm-accent, #2563eb);
+  color: var(--alm-interactive-text, #2563eb);
   border-color: var(--alm-accent, #2563eb);
 }
 

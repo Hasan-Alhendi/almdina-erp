@@ -9,7 +9,7 @@
  * - Brand / sidebar: --alm-primary (+ --surface-menu-bar)
  * - Primary CTA fill: --alm-action → --btn-primary
  *   (Frappe paints .btn-primary text with --neutral: white in Light, black in Dark)
- * - Interactive / soft info chrome: --alm-accent + --alm-brand-soft*
+ * - Interactive ink / soft info chrome: --alm-interactive-text + --alm-brand-soft*
  */
 
 /* -------------------------------------------------------------------------- */
@@ -52,9 +52,35 @@
 
 [data-theme="dark"] {
     /* Interactive accent for focus-adjacent / progress-adjacent Frappe roles. */
-    --primary: var(--alm-accent);
-    --primary-color: var(--alm-accent);
-    --border-primary: var(--alm-border-hover);
+    --primary: var(--alm-interactive-text);
+    --primary-color: var(--alm-interactive-text);
+    --border-primary: var(--alm-focus-color);
+
+    /* Espresso semantic roles, not its raw gray scale. Keep neutral/inverted
+       ink and the high-contrast solid button surface owned by Frappe. */
+    --surface-base: var(--alm-card);
+    --surface-gray-1: var(--alm-surface-muted);
+    --surface-gray-2: var(--alm-control-surface);
+    --surface-gray-3: var(--alm-interactive-hover);
+    --surface-elevation-1: var(--alm-card);
+    --surface-elevation-2: var(--alm-card);
+    --ink-gray-4: var(--alm-placeholder);
+    --ink-gray-5: var(--alm-text-subtle);
+    --ink-gray-6: var(--alm-text-secondary);
+    --ink-gray-7: var(--alm-text-secondary);
+    --ink-gray-8: var(--alm-text-strong);
+    --ink-gray-9: var(--alm-text-strong);
+    --ink-blue-link: var(--alm-interactive-text);
+    --outline-gray-1: var(--alm-card-border);
+    --outline-gray-2: var(--alm-control-border);
+    --outline-gray-3: var(--alm-control-border);
+    --bg-color: var(--alm-canvas);
+    --modal-bg: var(--alm-card);
+    --popover-bg: var(--alm-card);
+    --placeholder-color: var(--alm-placeholder);
+    --input-disabled-bg: var(--alm-surface-muted);
+    --focus-default: var(--alm-shadow-focus);
+    --btn-default-hover-bg: var(--alm-interactive-hover);
 
     /* CTA fill must contrast with Frappe --neutral (black) button text. */
     --btn-primary: var(--alm-action);
@@ -76,6 +102,41 @@
     --sidebar-hover-color: color-mix(in srgb, var(--alm-on-primary) 12%, var(--alm-primary));
     --sidebar-active-color: var(--alm-accent, #2563eb);
     --sidebar-border-color: transparent;
+}
+
+/* Frappe dark.scss declares these locally, overriding inherited root aliases.
+   Controls use inset borders so dense grid geometry does not change. */
+[data-theme="dark"] .modal,
+[data-theme="dark"] .form-in-grid {
+    --control-bg: var(--alm-control-surface);
+    --border-color: var(--alm-card-border);
+}
+
+[data-theme="dark"] .grid-body .editable-row {
+    --control-bg: var(--alm-control-surface);
+    --input-disabled-bg: var(--alm-surface-muted);
+}
+
+[data-theme="dark"] .frappe-control .form-control:not(:disabled):not([readonly]):not([type="hidden"]) {
+    box-shadow: inset 0 0 0 1px var(--alm-control-border);
+}
+
+[data-theme="dark"] .frappe-control .form-control:not(:disabled):not([readonly]):focus {
+    box-shadow: var(--alm-shadow-focus);
+}
+
+[data-theme="dark"] .frappe-control.has-error .form-control:not(:disabled):not([readonly]),
+[data-theme="dark"] .frappe-control .form-control.invalid:not(:disabled):not([readonly]) {
+    box-shadow: inset 0 0 0 1px var(--alm-status-danger-fg);
+}
+
+[data-theme="dark"] .frappe-control.has-error .form-control:not(:disabled):not([readonly]):focus,
+[data-theme="dark"] .frappe-control .form-control.invalid:not(:disabled):not([readonly]):focus {
+    box-shadow: inset 0 0 0 1px var(--alm-status-danger-fg), var(--alm-shadow-focus);
+}
+
+[data-theme="dark"] .form-control::placeholder {
+    color: var(--alm-placeholder);
 }
 
 /* Sidebar text on brand navy (both themes). */

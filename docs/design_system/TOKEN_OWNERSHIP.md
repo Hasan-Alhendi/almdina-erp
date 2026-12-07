@@ -55,7 +55,10 @@ Shared components/patterns (`.alm-page-intro`, `.alm-toolbar`, `.alm-summary-car
 | Brand / sidebar | `--alm-primary` | `--desk-sidebar-bg`, `--surface-menu-bar`, `--brand-color` | Frappe 16.60 paints the rail with `--desk-sidebar-bg`; its `--dock-bg` already follows that token. Hover and active rows use navy and blue fills with white text. Never lighten globally to fix CTA text |
 | Primary CTA fill | `--alm-action` / `--alm-on-action` | `--btn-primary` ← `--alm-action` | Frappe `.btn-primary` text uses `--neutral` (white Light / black Dark) |
 | Soft info chrome | `--alm-brand-soft` / `--alm-brand-soft-fg` | `--bg-blue`, `--bg-light-blue`, blue indicator pills | Theme-split; no `#ffffff` color-mix wash in Dark |
-| Interactive accent | `--alm-accent` | Dark `--primary` / indicator dots | Readable links/focus-adjacent roles without changing sidebar navy |
+| Accent fill | `--alm-accent` | Sidebar active fill / indicator dots | Shared brand blue; preserve white-on-blue pairs |
+| Interactive ink | `--alm-interactive-text` | Dark `--primary`, `--ink-blue-link` | Light aliases accent; Dark uses readable blue |
+| Brand ink / focus | `--alm-brand-text`, `--alm-focus-color` | Dark focus border and ring | Light aliases brand navy; Dark aliases interactive ink |
+| Controls | `--alm-control-surface`, `--alm-control-border`, `--alm-placeholder`, `--alm-interactive-hover` | Dark Espresso surface/outline/ink roles and local modal/grid aliases | Dark-only; Light inherits its original Frappe controls |
 
 Desk bridge rules:
 

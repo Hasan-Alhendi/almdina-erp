@@ -57,7 +57,7 @@
     border: 0;
     border-radius: 999px;
     background: var(--alm-accent-soft, color-mix(in srgb, var(--alm-accent, #2563eb) 12%, transparent));
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     font-weight: 800;
     white-space: nowrap;
 }

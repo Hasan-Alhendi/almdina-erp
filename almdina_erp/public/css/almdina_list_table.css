@@ -35,8 +35,12 @@
 .layout-main-section .frappe-list .list-subject a,
 .layout-main-section .frappe-list .list-id,
 .layout-main-section .frappe-list .list-row-col.list-subject .ellipsis {
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     font-weight: var(--alm-font-weight-bold);
+}
+
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-container:hover {
+    background: var(--alm-interactive-hover);
 }
 
 .layout-main-section .frappe-list .list-paging {

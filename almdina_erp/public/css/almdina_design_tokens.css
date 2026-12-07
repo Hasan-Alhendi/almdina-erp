@@ -107,6 +107,9 @@
     --alm-on-action: #ffffff;
     --alm-brand-soft: #eff6ff;
     --alm-brand-soft-fg: #172033;
+    --alm-interactive-text: var(--alm-accent);
+    --alm-brand-text: var(--alm-primary);
+    --alm-focus-color: var(--alm-primary);
 
     --alm-canvas: #eef1f6;
     --alm-card: #ffffff;
@@ -171,6 +174,13 @@
     --alm-on-action: #101828;
     --alm-brand-soft: #0f2748;
     --alm-brand-soft-fg: #93c5fd;
+    --alm-interactive-text: #60a5fa;
+    --alm-brand-text: var(--alm-interactive-text);
+    --alm-focus-color: var(--alm-interactive-text);
+    --alm-control-surface: #20293a;
+    --alm-control-border: #66758c;
+    --alm-placeholder: #a1aec2;
+    --alm-interactive-hover: #29364a;
 
     --alm-canvas: #12161e;
     --alm-card: #1a2030;
@@ -184,7 +194,7 @@
     --alm-text-strong: #f2f4f7;
     --alm-text-secondary: #d0d5dd;
     --alm-text-subtle: #98a2b3;
-    --alm-text-faint: #667085;
+    --alm-text-faint: #98a2b3;
     --alm-border-subtle: #2a3344;
     --alm-border-hover: #3d4a5f;
     --alm-surface-muted: #151b27;
@@ -216,7 +226,7 @@
     --alm-shadow-md: 0 12px 36px rgba(0, 0, 0, 0.4);
     --alm-shadow-overlay: 0 18px 48px rgba(0, 0, 0, 0.5);
     --alm-shadow-button: 0 4px 12px rgba(0, 0, 0, 0.35);
-    --alm-shadow-focus: 0 0 0 2px color-mix(in srgb, var(--alm-accent) 35%, transparent);
+    --alm-shadow-focus: 0 0 0 2px var(--alm-focus-color);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -225,9 +235,9 @@
 
 .almdina-ui {
     --alm-secondary-bg: var(--control-bg, #ffffff);
-    --alm-secondary-border: var(--border-color, #dfe3e8);
+    --alm-secondary-border: var(--alm-control-border, var(--border-color, #dfe3e8));
     --alm-secondary-text: var(--text-color, #1f272e);
-    --alm-secondary-hover-bg: var(--subtle-fg, #f4f5f6);
+    --alm-secondary-hover-bg: var(--alm-interactive-hover, var(--subtle-fg, #f4f5f6));
 
     --alm-height-button: 42px;
     --alm-padding-button-x: 16px;
