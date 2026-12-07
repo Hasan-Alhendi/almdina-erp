@@ -43,6 +43,7 @@ jobs:
           almdina_erp/tests/test_cutting_plan_architecture.py
           almdina_erp/tests/test_locale_text_branch_gate.py
           almdina_erp/tests/test_translation_catalog_gate.py
+          almdina_erp/tests/test_masar_branding.py
       - name: Verify settings, gallery and Board Editor contracts
         run: |
           node almdina_erp/tests/js/factory_edge_protection.test.js
