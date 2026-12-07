@@ -2,6 +2,7 @@ import csv
 import importlib.util
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,6 +11,24 @@ from almdina_erp import branding, hooks
 
 
 class TestMasarBranding(unittest.TestCase):
+    def test_surface_specific_logo_assets(self):
+        root = Path(branding.__file__).parent / "public"
+        css = (root / "css/almdina_desk_sidebar.css").read_text()
+        for surface, filename in (
+            ("body.desktop-page .desktop-icon", "MASAR-icon-dark.svg"),
+            (".dock .dock-logo .header-logo", "MASAR-09-symbol-reverse-transparent.svg"),
+        ):
+            self.assertIn(f'{surface} img[src="{branding.APP_ICON}"]', css)
+            self.assertIn(f'content: url("{branding.ASSET_ROOT}{filename}")', css)
+            self.assertTrue((root / "images/masar" / filename).is_file())
+        original = ET.parse(root / "images/masar" / Path(branding.SPLASH_LOGO).name).getroot()
+        login = ET.parse(root / "images/masar" / Path(branding.LOGIN_LOGO).name).getroot()
+        for parent in original.iter():
+            for child in list(parent):
+                if child.get("id") == "accent-lines":
+                    parent.remove(child)
+        self.assertEqual(ET.tostring(original).replace(b"\n  \n", b"\n"), ET.tostring(login).replace(b"\n  \n", b"\n"))
+
     def test_native_app_registration_and_local_assets(self):
         self.assertEqual(hooks.app_name, "almdina_erp")
         self.assertEqual(hooks.app_title, "MASAR")
