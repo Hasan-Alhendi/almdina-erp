@@ -1,5 +1,5 @@
 /* Only the approved product logo in native Frappe authentication cards. */
-.page-card-head img.app-logo[src$="/masar/MASAR-login-stacked-no-accent.svg"] {
+.page-card-head img.app-logo[src$="/masar/MASAR-login-stacked-transparent.svg"] {
     width: 100%;
     max-width: 140px;
     height: auto;
@@ -7,4 +7,10 @@
     aspect-ratio: 1044.3 / 901.391;
     object-fit: contain;
     border-radius: 4px;
+    align-self: center;
+}
+
+/* Website login remains light unless Frappe actually applies a dark theme. */
+html[data-theme="dark"] .page-card-head img.app-logo[src$="/masar/MASAR-login-stacked-transparent.svg"] {
+    content: url("/assets/almdina_erp/images/masar/MASAR-login-stacked-reverse-transparent.svg");
 }

@@ -74,12 +74,16 @@ class GlobalAssetBundleContractTest(unittest.TestCase):
             file_path = ROOT / "public" / "css" / name
             self.assertTrue(file_path.is_file(), name)
             # Inline data URIs stay with the rule. Frappe's ignore-assets plugin
-            # also preserves absolute /assets/ URLs; allow only the two approved
+            # also preserves absolute /assets/ URLs; allow only the approved
             # branding references, verifying the files exist. Relative file URLs
             # still cannot be resolved safely from this global bundle.
             css = file_path.read_text(encoding="utf-8")
             if name == "almdina_desk_sidebar.css":
-                for filename in ("MASAR-icon-dark.svg", "MASAR-09-symbol-reverse-transparent.svg"):
+                for filename in (
+                    "MASAR-icon-dark.svg",
+                    "MASAR-09-symbol-reverse-transparent.svg",
+                    "MASAR-02-stacked-no-tagline-reverse-transparent.svg",
+                ):
                     asset = ROOT / "public" / "images" / "masar" / filename
                     self.assertTrue(asset.is_file(), filename)
                     css = css.replace(f'url("/assets/almdina_erp/images/masar/{filename}")', "")

@@ -21,13 +21,27 @@ class TestMasarBranding(unittest.TestCase):
             self.assertIn(f'{surface} img[src="{branding.APP_ICON}"]', css)
             self.assertIn(f'content: url("{branding.ASSET_ROOT}{filename}")', css)
             self.assertTrue((root / "images/masar" / filename).is_file())
-        original = ET.parse(root / "images/masar" / Path(branding.SPLASH_LOGO).name).getroot()
-        login = ET.parse(root / "images/masar" / Path(branding.LOGIN_LOGO).name).getroot()
-        for parent in original.iter():
-            for child in list(parent):
-                if child.get("id") == "accent-lines":
-                    parent.remove(child)
-        self.assertEqual(ET.tostring(original).replace(b"\n  \n", b"\n"), ET.tostring(login).replace(b"\n  \n", b"\n"))
+        auth_css = (root / "css/masar_auth.bundle.css").read_text()
+        self.assertIn("align-self: center;", auth_css)
+        self.assertIn("max-width: 140px;", auth_css)
+        self.assertIn('html[data-theme="dark"] .page-card-head', auth_css)
+        self.assertNotIn("prefers-color-scheme", auth_css)
+        self.assertIn('html[data-theme="dark"] .splash', css)
+        self.assertIn('html[data-theme="automatic"] .splash', css)
+        self.assertIn("@media (prefers-color-scheme: dark)", css)
+        for splash_file, login_file in (
+            (Path(branding.SPLASH_LOGO).name, Path(branding.LOGIN_LOGO).name),
+            ("MASAR-02-stacked-no-tagline-reverse-transparent.svg", "MASAR-login-stacked-reverse-transparent.svg"),
+        ):
+            original = ET.parse(root / "images/masar" / splash_file).getroot()
+            login = ET.parse(root / "images/masar" / login_file).getroot()
+            for logo in (original, login):
+                self.assertFalse(any(el.get("id") == "background" for el in logo.iter()))
+            for parent in original.iter():
+                for child in list(parent):
+                    if child.get("id") == "accent-lines":
+                        parent.remove(child)
+            self.assertEqual(ET.tostring(original).replace(b"\n  \n", b"\n"), ET.tostring(login).replace(b"\n  \n", b"\n"))
 
     def test_native_app_registration_and_local_assets(self):
         self.assertEqual(hooks.app_name, "almdina_erp")

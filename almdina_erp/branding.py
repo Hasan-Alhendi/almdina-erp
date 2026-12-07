@@ -3,8 +3,8 @@
 BRAND_NAME = "MASAR"
 ASSET_ROOT = "/assets/almdina_erp/images/masar/"
 APP_ICON = ASSET_ROOT + "MASAR-icon-light.svg"
-LOGIN_LOGO = ASSET_ROOT + "MASAR-login-stacked-no-accent.svg"
-SPLASH_LOGO = ASSET_ROOT + "MASAR-02-stacked-no-tagline-full-color-white.svg"
+LOGIN_LOGO = ASSET_ROOT + "MASAR-login-stacked-transparent.svg"
+SPLASH_LOGO = ASSET_ROOT + "MASAR-02-stacked-no-tagline-full-color-transparent.svg"
 FAVICON = ASSET_ROOT + "favicon-dark.svg"
 LEGACY_ICON = "/assets/almdina_erp/images/factory-app.svg"
 
