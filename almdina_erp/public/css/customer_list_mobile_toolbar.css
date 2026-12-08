@@ -1,6 +1,6 @@
 /* rtl:begin:ignore */
 /*
- * Shared mobile toolbar for the Customer list and the Edge Banding Type list.
+ * Shared mobile toolbar for Customer, Edge Banding Type, and Role lists.
  * Each list script adds .alm-standard-list--mobile only at widths up to 768px.
  * Desktop layouts, Door Cutting Order, and every other List View stay unchanged.
  */

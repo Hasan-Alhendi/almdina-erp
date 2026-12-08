@@ -25,6 +25,8 @@ def test_customer_mobile_toolbar_is_scoped_and_keeps_the_order_list_contract():
     assert '"Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js"' in manifest
     assert '"Edge Banding Type"' in js
     assert "alm-edge-banding-list--mobile" in js
+    assert '"Role": "public/js/customer/customer_list_mobile_toolbar.js"' in manifest
+    assert "alm-role-list--mobile" in js
     assert "minmax(0, 1fr)" in css
     assert 'data-alm-customer-toolbar-slot="search"' in css
     assert 'data-alm-customer-toolbar-slot="refresh"' in css

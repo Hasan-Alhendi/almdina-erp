@@ -196,6 +196,25 @@ assert.strictEqual(slot(edge.search), "search");
 assert.strictEqual(slot(edge.refresh), "refresh");
 assert.strictEqual(slot(edge.filterGroup), "filter");
 assert.strictEqual(slot(edge.sortButton), "sort");
+
+const role = toolbar(390);
+assert.strictEqual(
+    context.window.AlmdinaRoleListToolbar.reconcileRoleListToolbar(role.listview),
+    true
+);
+assert.strictEqual(role.root.classList.contains("alm-role-list--mobile"), true);
+assert.strictEqual(role.root.classList.contains("alm-standard-list--mobile"), true);
+assert.strictEqual(slot(role.search), "search");
+assert.strictEqual(slot(role.refresh), "refresh");
+assert.strictEqual(slot(role.filterGroup), "filter");
+assert.strictEqual(slot(role.sortButton), "sort");
+const roleDesktop = toolbar(1024);
+assert.strictEqual(
+    context.window.AlmdinaRoleListToolbar.reconcileRoleListToolbar(roleDesktop.listview),
+    false
+);
+assert.strictEqual(roleDesktop.root.classList.contains("alm-role-list--mobile"), false);
+assert.strictEqual(roleDesktop.root.classList.contains("alm-standard-list--mobile"), false);
 assert.strictEqual(css.includes("grid-template-columns:"), true);
 assert.strictEqual(css.includes("@media (max-width: 359px)"), true);
 assert.strictEqual(source.includes("data-alm-customer-toolbar-slot"), true);

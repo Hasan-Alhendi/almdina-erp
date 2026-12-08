@@ -194,6 +194,10 @@
         "Edge Banding Type",
         "alm-edge-banding-list--mobile"
     );
+    const reconcileRoleListToolbar = bindStandardListToolbar(
+        "Role",
+        "alm-role-list--mobile"
+    );
 
     window.AlmdinaCustomerListToolbar = Object.freeze({
         MOBILE_MAX_WIDTH,
@@ -204,6 +208,11 @@
     window.AlmdinaEdgeBandingListToolbar = Object.freeze({
         MOBILE_MAX_WIDTH,
         reconcileEdgeBandingListToolbar,
+        usesMobileToolbar,
+    });
+    window.AlmdinaRoleListToolbar = Object.freeze({
+        MOBILE_MAX_WIDTH,
+        reconcileRoleListToolbar,
         usesMobileToolbar,
     });
 })();
