@@ -46,9 +46,14 @@ class FakeElement {
         this.classNames = new Set();
         this.classList = {
             add: (...names) => names.forEach((name) => this.classNames.add(name)),
+            remove: (...names) => names.forEach((name) => this.classNames.delete(name)),
+            contains: (name) => this.classNames.has(name),
         };
         this.hidden = false;
         this.textContent = "";
+        this.style = {};
+        this.innerHTML = "";
+        this._listeners = new Map();
     }
 
     get isConnected() {
@@ -73,17 +78,34 @@ class FakeElement {
     }
 
     querySelector(selector) {
+        const className = selector.charAt(0) === "." ? selector.slice(1) : "";
         for (const child of this.children) {
-            if (selector === ".page-head" && child.classNames.has("page-head")) return child;
-            if (selector === ".dco-recovery-status" && child.classNames.has("dco-recovery-status")) return child;
-            const nested = child.querySelector(selector);
+            if (className && child.classNames && child.classNames.has(className)) return child;
+            const nested = child.querySelector && child.querySelector(selector);
             if (nested) return nested;
         }
         return null;
     }
 
+    addEventListener(name, callback) {
+        const list = this._listeners.get(name) || [];
+        list.push(callback);
+        this._listeners.set(name, list);
+    }
+
+    dispatch(name, event) {
+        (this._listeners.get(name) || []).forEach((callback) => callback(event || {
+            preventDefault() {},
+            stopPropagation() {},
+        }));
+    }
+
     setAttribute(name, value) {
         this.attributes[name] = String(value);
+    }
+
+    getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
     }
 }
 
@@ -187,7 +209,26 @@ const fakeFrappe = {
     },
 };
 
+const timerCalls = [];
+function setTimeout(callback, delay) {
+    const id = timerCalls.length + 1;
+    const timer = { id, delay, cleared: false, fired: false };
+    timer.callback = () => {
+        if (timer.cleared || timer.fired) return;
+        timer.fired = true;
+        callback();
+    };
+    timerCalls.push(timer);
+    return id;
+}
+function clearTimeout(id) {
+    const timer = timerCalls.find((item) => item.id === id);
+    if (timer) timer.cleared = true;
+}
+
 const context = vm.createContext({
+    setTimeout,
+    clearTimeout,
     window: fakeWindow,
     document: fakeDocument,
     frappe: fakeFrappe,
@@ -221,6 +262,7 @@ fakeWindow.AlmdinaDcoRecovery.LocalDraftRepository = Object.freeze({
     },
 });
 fakeWindow.AlmdinaDcoRecovery.LocalAssetRepository = Object.freeze({ create: () => ({}) });
+run("../../public/js/door_cutting_order/presentation/door_cutting_order_recovery_toast.js");
 run("../../public/js/door_cutting_order/recovery/presentation/door_cutting_order_local_checkpoint.js");
 
 function form(name, isLocal = false) {
@@ -266,17 +308,23 @@ function runFrame(frm) {
     unavailableForm.page = { wrapper: pageRoot };
     fakeWindow.cur_frm = unavailableForm;
     handlers["Door Cutting Order"].onload(unavailableForm);
-    const firstError = pageHead.querySelector(".dco-recovery-status");
+    const firstError = pageRoot.querySelector(".dco-recovery-status");
     assert.ok(firstError, "repository failure is presented in reused form chrome");
+    assert.equal(firstError.parentNode, pageRoot);
+    assert.equal(pageHead.querySelector(".dco-recovery-status"), null);
+    assert.equal(firstError.style.position, "fixed");
+    assert.equal(firstError.style.left, "50%");
+    assert.equal(firstError.style.transform, "translateX(-50%)");
     assert.equal(firstError.dataset.recoveryState, "ERROR");
+    assert.equal(firstError.querySelector(".dco-recovery-toast__progress"), null);
 
     DocumentContext.advanceGeneration(unavailableForm);
     assert.equal(firstError.isConnected, false, "unowned repository error UI is removed with its document generation");
-    assert.equal(pageHead.querySelector(".dco-recovery-status"), null);
+    assert.equal(pageRoot.querySelector(".dco-recovery-status"), null);
 
     unavailableForm.doc.name = "DCO-2026-00001";
     handlers["Door Cutting Order"].onload(unavailableForm);
-    const nextGenerationError = pageHead.querySelector(".dco-recovery-status");
+    const nextGenerationError = pageRoot.querySelector(".dco-recovery-status");
     assert.ok(nextGenerationError, "the reused page chrome can show the next document's own error");
     assert.notEqual(nextGenerationError, firstError);
     DocumentContext.advanceGeneration(unavailableForm);
@@ -440,6 +488,75 @@ function runFrame(frm) {
     assert.equal(costWrite.payload.cost_workspace_draft.baseline.cutting_plan, "PLAN-001");
     assert.equal(costWrite.payload.cost_workspace_draft.draft.board_rate_usd, 22);
     assert.equal(officialSaveCalls, 0);
+
+    const toastForm = form("DCO-TOAST-1");
+    const toastRoot = new FakeElement("div");
+    toastRoot.connectedRoot = true;
+    const toastHead = new FakeElement("div");
+    toastHead.className = "page-head";
+    toastRoot.appendChild(toastHead);
+    toastForm.page = { wrapper: toastRoot };
+    fakeWindow.cur_frm = toastForm;
+    handlers["Door Cutting Order"].onload(toastForm);
+    handlers["Door Cutting Order"].customer(toastForm);
+    runFrame(toastForm);
+    await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.flush(toastForm);
+    const savedToast = toastRoot.querySelector(".dco-recovery-status");
+    assert.equal(savedToast.parentNode, toastRoot);
+    assert.equal(toastHead.querySelector(".dco-recovery-status"), null);
+    assert.equal(savedToast.dataset.recoveryState, "LOCAL_SAVED");
+    assert.equal(savedToast.hidden, false);
+    assert.match(savedToast.querySelector(".dco-recovery-toast__message").textContent, /saved on this device/);
+    assert.equal(savedToast.querySelector(".dco-recovery-toast__close").getAttribute("aria-label"), "Close");
+    const lifeTimers = () => timerCalls.filter((timer) => timer.delay === 4000 && !timer.cleared && !timer.fired);
+    assert.equal(lifeTimers().length, 1);
+    const firstLife = lifeTimers()[0];
+    handlers["Door Cutting Order"].board_description(toastForm);
+    runFrame(toastForm);
+    await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.flush(toastForm);
+    assert.equal(toastRoot.querySelectorAll ? toastRoot.querySelector(".dco-recovery-status") : savedToast, savedToast);
+    assert.equal(lifeTimers().length, 1);
+    assert.equal(lifeTimers()[0], firstLife);
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(toastForm).state, "LOCAL_SAVED");
+    firstLife.callback();
+    const conceal = timerCalls.filter((timer) => timer.delay === 180 && !timer.cleared && !timer.fired);
+    assert.equal(conceal.length, 1);
+    conceal[0].callback();
+    assert.equal(savedToast.hidden, true);
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(toastForm).state, "LOCAL_SAVED");
+    handlers["Door Cutting Order"].edge_color(toastForm);
+    runFrame(toastForm);
+    await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.flush(toastForm);
+    assert.equal(savedToast.hidden, true, "another local save does not replay the success toast");
+    assert.equal(lifeTimers().length, 0);
+
+    failWrites = true;
+    handlers["Door Cutting Order"].order_notes(toastForm);
+    runFrame(toastForm);
+    await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.flush(toastForm);
+    assert.equal(savedToast.dataset.recoveryState, "ERROR");
+    assert.equal(savedToast.hidden, false);
+    assert.equal(savedToast.getAttribute("role"), "alert");
+    assert.equal(lifeTimers().length, 0);
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(toastForm).state, "ERROR");
+    savedToast.querySelector(".dco-recovery-toast__close").dispatch("click");
+    timerCalls.filter((timer) => timer.delay === 180 && !timer.cleared && !timer.fired).forEach((timer) => timer.callback());
+    assert.equal(savedToast.hidden, true);
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(toastForm).state, "ERROR");
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(toastForm).error.code, "quota_exceeded");
+
+    failWrites = false;
+    handlers["Door Cutting Order"].order_notes(toastForm);
+    runFrame(toastForm);
+    await fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.flush(toastForm);
+    assert.equal(savedToast.hidden, false);
+    assert.equal(savedToast.dataset.recoveryState, "LOCAL_SAVED");
+    assert.equal(lifeTimers().length, 1);
+    assert.equal(fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint.snapshot(toastForm).state, "LOCAL_SAVED");
+
+    DocumentContext.advanceGeneration(toastForm);
+    assert.equal(savedToast.isConnected, false);
+    assert.equal(lifeTimers().length, 0);
 
     console.log("DCO local checkpoint lifecycle simulation passed");
 })().catch((error) => {

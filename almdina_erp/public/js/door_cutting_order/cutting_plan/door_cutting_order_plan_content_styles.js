@@ -216,13 +216,39 @@
             width:auto !important;
             margin:0 !important;
         }
+        /* The workspace polish sheet sets width:100% on the tab strip and the
+           actions host with equal specificity. Whichever tag is injected last
+           wins, and a non-shrinking 100% host collapses the tab strip to 0. */
+        @media (min-width:901px) {
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-tabs {
+                flex:1 1 auto !important;
+                width:auto !important;
+                max-width:100% !important;
+                min-width:0 !important;
+            }
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host {
+                flex:0 1 auto !important;
+                width:auto !important;
+                max-width:100% !important;
+                min-width:0 !important;
+            }
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host > .dco-plan-context-bar {
+                width:auto !important;
+                max-width:100% !important;
+            }
+        }
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs,
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs.dco-plan-tabs--underline {
             width:auto !important;
             max-width:100%;
+            min-width:0;
             display:flex !important;
+            flex-wrap:nowrap !important;
             align-items:stretch !important;
             gap:2px !important;
+            overflow-x:auto;
+            overflow-y:hidden;
+            overscroll-behavior-x:contain;
             padding:0 !important;
             margin:0 !important;
             border:0 !important;
@@ -481,9 +507,13 @@
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn[aria-selected="true"],
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs--underline .btn[aria-selected="true"] {
             position:relative;
+            flex:0 0 auto !important;
+            width:auto !important;
+            max-width:none !important;
             min-height:36px !important;
             margin:0 !important;
             padding:8px 12px 10px !important;
+            white-space:nowrap !important;
             border:0 !important;
             border-top:0 !important;
             border-right:0 !important;
@@ -1070,11 +1100,8 @@
             [data-fieldname="plan_control_actions"] .dco-plan-document-actions .btn { flex:1 1 180px; }
             [data-fieldname="cutting_plan_html"] .dco-plan-tabs {
                 width:100%;
+                max-width:100%;
                 margin-inline:0 !important;
-            }
-            [data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn {
-                flex:1 1 0;
-                min-width:0;
             }
             [data-fieldname="cutting_plan_html"] .dco-margin-policy-alert {
                 gap:7px !important;

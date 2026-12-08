@@ -321,12 +321,12 @@
                 <span class="shared-info-detail"><span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">×</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span>
             </div>
             <div class="shared-info-production">
-                <b>${esc(__("Manufacturing information"))}</b>
+                <b>${esc(__("Edge banding"))}</b>
                 <div class="shared-info-production-grid">
+                    ${productionLine(__("Edge type"), defaultEdgeType || "—")}
+                    ${productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))}
                     ${productionLine(__("Cutting machine"), frm.doc.order_cutting_machine || "—")}
                     ${productionLine(__("Door count"), quantity(doorCount))}
-                    ${productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))}
-                    ${productionLine(`${__("Default type")}:`, defaultEdgeType || "—")}
                 </div>
             </div>
         </div>`;
@@ -402,7 +402,7 @@
         if (!api || typeof api.sanitize !== "function") return "";
         const html = api.sanitize(identity && identity.print_factory_terms_html);
         if (!html) return "";
-        return `<section class="factory-print-terms"><h2 class="factory-print-terms-title">${esc(__("Factory Print Terms and Instructions"))}</h2><div class="factory-print-terms-body">${html}</div></section>`;
+        return `<section class="factory-print-terms"><div class="factory-print-terms-body">${html}</div></section>`;
     }
 
     function quoteDetailsHtml(payload) {
@@ -447,7 +447,7 @@
     }
 
     function developerSignatureHtml() {
-        return `<div class="footer"><span class="developer-signature__label">${esc(__("This system was developed by Horizon Tech"))}</span><img class="developer-signature__logo" src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH"></div>`;
+        return `<div class="footer"><span class="footer-contact"><span class="footer-contact-label">${esc(__("Contact"))}</span> <span class="footer-contact-value" dir="ltr">0983876811</span></span><span class="developer-signature__label">${esc(__("This system was developed by Horizon Tech"))}</span><img class="developer-signature__logo" src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH"></div>`;
     }
 
     function replaceBrokenSignature(img) {

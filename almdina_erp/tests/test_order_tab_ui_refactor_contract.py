@@ -131,7 +131,7 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "function ensureIntakeRows" in layout
     assert "dco-intake-row--pair" in layout
     assert "dco-intake-row--notes" in layout
-    assert "dco-intake-row--machine" in layout
+    assert 'notes: Object.freeze(["order_notes", "order_cutting_machine"])' in layout
     assert 'dco-order-intake-card [data-fieldname="customer"]' in layout
     assert 'dco-order-intake-card [data-fieldname="order_date"]' in layout
     assert 'dco-order-intake-card [data-fieldname="order_notes"]' in layout
@@ -154,13 +154,29 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "function ensureMaterialRows(frm)" in layout
     assert 'ensureMaterialRow(body, "primary")' in layout
     assert 'ensureMaterialRow(body, "edge")' in layout
-    assert 'ensureMaterialRow(body, "mirroring")' in layout
+    assert 'const legacyMirroring = body.querySelector(":scope > .dco-material-row--mirroring")' in layout
     assert "primary.appendChild(node)" in layout
     assert "edge.appendChild(node)" in layout
     assert "dco-material-row--primary" in layout
     assert "grid-template-columns: minmax(0,2fr) minmax(140px,1fr) minmax(140px,1fr)" in layout
     assert "dco-material-row--edge" in layout
     assert "grid-template-columns: repeat(2,minmax(0,1fr))" in layout
+    assert "@media (min-width: 981px)" in layout
+    assert "dco-cutting-machine-row" in layout
+    assert "dco-piece-mirroring-row" in layout
+    assert "grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(180px, .8fr)" in layout
+    desktop_layout = layout[
+        layout.index("@media (min-width: 981px)") : layout.index("@media (max-width: 980px)")
+    ]
+    assert "padding-inline: 16px !important" in desktop_layout
+    assert 'dco-order-intake-card.form-section' in desktop_layout
+    assert 'dco-material-edge-card.form-section' in desktop_layout
+    assert 'dco-measurements-card.form-section' in desktop_layout
+    assert 'dco-measurements-card .dco-fast-entry-toolbar' in layout
+    assert 'dco-measurements-card > .section-body' in layout
+    assert "height: auto" in desktop_layout
+    assert "align-self: start" in desktop_layout
+    assert "white-space: nowrap" in desktop_layout
 
 
 def test_order_tracking_strip_exposes_layout_hook_class() -> None:
@@ -201,6 +217,17 @@ def test_notes_and_edge_color_never_disappear_when_empty() -> None:
     assert "dco-empty-display:empty::before" in layout
     assert "removeLegacyRequiredHint" in layout
     assert "ensureRequiredHint" not in layout
+
+
+def test_material_card_hides_only_static_field_descriptions() -> None:
+    layout = LAYOUT.read_text(encoding="utf-8")
+
+    assert '.dco-material-edge-card [data-fieldname="board_description"] .help-box' in layout
+    assert '.dco-material-edge-card [data-fieldname="edge_color"] .help-box' in layout
+    assert "display: none !important" in layout
+    assert '.dco-order-intake-card .help-box' not in layout
+    assert 'fieldname":"board_description"' in DOCTYPE.read_text(encoding="utf-8")
+    assert 'fieldname":"edge_color"' in DOCTYPE.read_text(encoding="utf-8")
 
 
 def test_order_notes_are_disabled_outside_order_edit_session() -> None:
