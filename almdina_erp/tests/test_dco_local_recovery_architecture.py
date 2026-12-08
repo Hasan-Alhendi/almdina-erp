@@ -58,6 +58,10 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             "public/js/door_cutting_order/recovery/presentation/"
             "door_cutting_order_local_checkpoint.js"
         )
+        recovery_toast = (
+            "public/js/door_cutting_order/presentation/"
+            "door_cutting_order_recovery_toast.js"
+        )
 
         for asset in (
             projection,
@@ -86,6 +90,8 @@ class TestDcoLocalRecoveryArchitecture(unittest.TestCase):
             "door_cutting_order_cost_checkpoint.js"
         ))
         self.assertLess(manifest.index(revision_owner), manifest.index(integration))
+        self.assertLess(manifest.index(recovery_toast), manifest.index(integration))
+        self.assertNotIn("recovery/", recovery_toast)
 
     def test_browser_storage_is_bounded_to_infrastructure(self) -> None:
         sources = {

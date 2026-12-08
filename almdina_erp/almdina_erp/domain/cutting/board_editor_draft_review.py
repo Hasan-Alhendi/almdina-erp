@@ -507,8 +507,7 @@ def _posed_pieces(
         paths, path_issues = _entry_machining_paths(
             info,
             diameters=diameters,
-            board_width_mm=num(board.get("usable_width_mm")),
-            board_length_mm=num(board.get("usable_length_mm")),
+            sheet=board,
         )
         issues.extend(path_issues)
         piece["machining_paths"] = paths
@@ -752,12 +751,32 @@ def _place_local_toolpath(
     return placed
 
 
+def _physical_board_mm(sheet: Mapping[str, Any]) -> tuple[float, float, float, float]:
+    """Physical sheet in the usable-sheet frame.
+
+    Piece coordinates start at the usable origin. Trim sits outside that
+    origin, so a door flush with the usable edge is still inside the sheet
+    and its contour end is opened by the trim saw.
+    """
+
+    trim_x = num(sheet.get("trim_x_mm"))
+    trim_y = num(sheet.get("trim_y_mm"))
+    usable_w = num(sheet.get("usable_width_mm"))
+    usable_h = num(sheet.get("usable_length_mm"))
+    full_w = num(sheet.get("width_mm"))
+    full_h = num(sheet.get("height_mm"))
+    if full_w <= 0:
+        full_w = usable_w + (trim_x * 2.0)
+    if full_h <= 0:
+        full_h = usable_h + (trim_y * 2.0)
+    return (-trim_x, -trim_y, full_w - trim_x, full_h - trim_y)
+
+
 def _entry_machining_paths(
     info: Mapping[str, Any],
     *,
     diameters: Mapping[str, Any],
-    board_width_mm: float,
-    board_length_mm: float,
+    sheet: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Build cutter-center paths once in the entry usable-sheet frame.
 
@@ -800,12 +819,7 @@ def _entry_machining_paths(
         return [], issues
 
     origin = (num(info.get("local_x_mm")), num(info.get("local_y_mm")))
-    board = (
-        0.0,
-        0.0,
-        max(0.0, board_width_mm),
-        max(0.0, board_length_mm),
-    )
+    board = _physical_board_mm(sheet)
     paths: list[dict[str, Any]] = []
     for addon in enabled:
         kind = addon.kind

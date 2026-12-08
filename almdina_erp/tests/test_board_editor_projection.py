@@ -704,6 +704,53 @@ def test_special_cnc_raw_gets_finished_outline_not_unresolved():
     assert unresolved[0]["piece_instance_id"] == "pi-special-miss"
 
 
+def test_rotated_cnc_raw_outline_keeps_the_placed_rectangle():
+    # The optimizer stores occupied w/h together with rotated=true.
+    # A second swap pushes the stock past the usable edge it was nested inside.
+    snapshot = {
+        "physical_execution_contract": 1,
+        "sheets": [
+            {
+                "sheet_no": 9,
+                "resource_kind": "FULL_BOARD",
+                "w": 122,
+                "h": 244,
+                "pieces": [
+                    {
+                        "id": 21,
+                        "label": "2.1",
+                        "piece_instance_id": "pi-raw-rotated",
+                        "piece_type": "Special",
+                        "x": 99.4,
+                        "y": 109.6,
+                        "w": 21,
+                        "h": 22,
+                        "original_w": 22,
+                        "original_h": 21,
+                        "rotated": True,
+                        "allow_rotation": 1,
+                    }
+                ],
+            }
+        ],
+    }
+    projection = project_board_editor(snapshot)
+    outlines = [
+        element
+        for element in projection["elements"]
+        if element["kind"] == ELEMENT_KIND_FINISHED_OUTLINE
+        and element.get("piece_instance_id") == "pi-raw-rotated"
+    ]
+    assert len(outlines) == 1
+    outer = outlines[0]["geometry"]["outer"]
+    xs = [point[0] for point in outer]
+    ys = [point[1] for point in outer]
+    assert min(xs) == 994.0
+    assert min(ys) == 1096.0
+    assert max(xs) == 1204.0
+    assert max(ys) == 1316.0
+
+
 def test_special_exact_json_uses_real_contour():
     import json
 

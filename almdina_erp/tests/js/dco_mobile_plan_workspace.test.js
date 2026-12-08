@@ -22,6 +22,24 @@ assert.match(narrow, /flex-direction:row !important/);
 assert.match(narrow, /overflow-x:auto !important/);
 assert.match(narrow, /touch-action:pan-x !important/);
 assert.match(styles, /@media \(max-width:720px\)/);
+const tabStrip = styles.slice(
+    styles.indexOf('[data-fieldname="cutting_plan_html"] .dco-plan-tabs,'),
+    styles.indexOf("@media (max-width:900px)")
+);
+assert.match(tabStrip, /flex-wrap:nowrap !important/);
+assert.match(tabStrip, /overflow-x:auto/);
+assert.match(tabStrip, /min-width:0/);
+const tabButton = styles.slice(
+    styles.indexOf('[data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn,'),
+    styles.indexOf('[data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn::before,')
+);
+assert.match(tabButton, /flex:0 0 auto !important/);
+assert.match(tabButton, /white-space:nowrap !important/);
+assert.match(tabButton, /width:auto !important/);
+assert.match(tabButton, /max-width:none !important/);
+const tablet = styles.slice(styles.indexOf("@media (max-width:760px)"), styles.indexOf("@media (max-width:520px)"));
+assert.equal(tablet.includes("flex:1 1 0"), false);
+assert.equal(tablet.includes(".dco-plan-tabs .btn"), false);
 assert.doesNotMatch(summary, /<details/);
 assert.match(summary, /Cutting settings — show details/);
 assert.match(summary, /Cutting settings — hide details/);

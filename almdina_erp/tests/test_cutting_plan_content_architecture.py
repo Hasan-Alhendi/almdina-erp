@@ -65,6 +65,34 @@ def test_style_owner_preserves_existing_style_identity_and_critical_selectors():
     assert "document.head.appendChild(style)" in source
 
 
+def test_plan_source_tabs_keep_a_share_of_the_control_row_against_polish_width():
+    source = STYLES.read_text(encoding="utf-8")
+    override = source.split("@media (min-width:901px)", 1)[1].split("@media (max-width:900px)", 1)[0]
+    assert ".dco-a53-workspace-polish [data-fieldname=\"cutting_plan_html\"] .dco-plan-workspace-control-row > .dco-plan-tabs" in override
+    assert ".dco-a53-workspace-polish [data-fieldname=\"cutting_plan_html\"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host" in override
+    assert "width:auto !important" in override
+    assert "flex:0 1 auto !important" in override
+
+
+def test_plan_source_tabs_keep_labels_on_one_line_without_equal_shrink():
+    source = STYLES.read_text(encoding="utf-8")
+    strip = source.split('[data-fieldname="cutting_plan_html"] .dco-plan-tabs,', 1)[1]
+    strip = strip.split("@media (max-width:900px)", 1)[0]
+    assert "flex-wrap:nowrap !important" in strip
+    assert "overflow-x:auto" in strip
+    assert "min-width:0" in strip
+    button = source.split('[data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn,', 1)[1]
+    button = button.split('[data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn::before,', 1)[0]
+    assert "flex:0 0 auto !important" in button
+    assert "white-space:nowrap !important" in button
+    assert "width:auto !important" in button
+    assert "max-width:none !important" in button
+    tablet = source.split("@media (max-width:760px)", 1)[1].split("@media (max-width:520px)", 1)[0]
+    assert "flex:1 1 0" not in tablet
+    assert ".dco-plan-tabs .btn" not in tablet
+    assert "width:max-content" not in source
+
+
 def test_board_presenter_owns_gallery_layout_focus_and_interactions_without_frappe_hooks():
     source = PRESENTER.read_text(encoding="utf-8")
     for contract in (

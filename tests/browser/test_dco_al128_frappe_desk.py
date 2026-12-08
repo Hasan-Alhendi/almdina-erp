@@ -430,7 +430,10 @@ def test_real_desk_edits_checkpoint_and_permission_isolation() -> None:
                 "}",
                 timeout=30_000,
             )
-            expect(page.locator(".dco-recovery-status[data-recovery-state='LOCAL_SAVED']")).to_be_visible()
+            status = page.locator(".dco-recovery-status")
+            expect(status).to_have_count(1)
+            expect(status).to_have_attribute("data-recovery-state", "LOCAL_SAVED")
+            expect(page.locator(".page-head .dco-recovery-status")).to_have_count(0)
 
             current_record = _checkpoint_record(page, fixture["edit_order"])
             assert len(current_record["records"]) == 1
