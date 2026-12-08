@@ -1275,24 +1275,30 @@ def _illustration_entity_ids(
     contained: Sequence[tuple[int, list[tuple[float, float]]]],
     overlays: Sequence[Any],
 ) -> set[int]:
-    """Excluded entities that contain most of one addon path, and no rival does."""
+    """Contours that alone contain at least half of an addon path.
 
-    illustrations: set[int] = set()
+    A path qualifies a contour only when that contour is the single one at or
+    above half the path length. Two or more contours at or above half stay in
+    the ownership check. A contour left ambiguous by one path is not removed
+    because a different path would have selected it alone.
+    """
+
+    unique: list[int] = []
+    ambiguous: set[int] = set()
     for overlay in overlays:
         path = list(getattr(overlay, "path", ()) or ())
         if len(path) < 2:
             continue
-        scored = [
-            (entity_id, _overlay_length_fraction(path, ring))
+        qualified = [
+            entity_id
             for entity_id, ring in contained
+            if _overlay_length_fraction(path, ring) >= 0.5
         ]
-        scored.sort(key=lambda item: item[1], reverse=True)
-        if not scored or scored[0][1] < 0.5:
-            continue
-        if len(scored) > 1 and scored[1][1] >= scored[0][1] - 1e-9:
-            continue
-        illustrations.add(scored[0][0])
-    return illustrations
+        if len(qualified) == 1:
+            unique.append(qualified[0])
+        elif len(qualified) > 1:
+            ambiguous.update(qualified)
+    return {entity_id for entity_id in unique if entity_id not in ambiguous}
 
 
 def _recovered_excluded_geometry_segments(
@@ -1305,8 +1311,9 @@ def _recovered_excluded_geometry_segments(
     Each excluded entity is assembled alone, so an addon region that shares a
     door edge is not fused into that door before the decision. A region that
     only touches a door stays excluded: that is the historical edge addon.
-    A region strictly inside a door is excluded only when it is the unique
-    contour holding at least half of an addon path. Anything else strictly
+    A region strictly inside a door is excluded only when it is the only
+    contour holding at least half of an addon path. A second contour at or
+    above that half keeps both in the ownership check. Anything else strictly
     inside returns to ownership as an opening. A closed contour outside every
     door returns as its own door.
     """

@@ -366,3 +366,119 @@ def test_curved_door_round_trip_keeps_arc_radius(tmp_path):
         abs=0.05,
     )
     assert all(math.isfinite(arc["radius"]) and arc["radius"] > 1.0 for arc in restored_arcs)
+
+
+def _illustrations_for(paths):
+    """Run the real decision with scripted path fractions."""
+
+    entity_ids = sorted({entity_id for path in paths for entity_id, _fraction in path})
+    rings = {
+        entity_id: [(0, 0), (10, 0), (10, 10), (0, 10), (entity_id, 0)]
+        for entity_id in entity_ids
+    }
+    overlays = [SimpleNamespace(path=[(0, index), (1, index)]) for index, _path in enumerate(paths)]
+    lookup = [
+        {entity_id: fraction for entity_id, fraction in path}
+        for path in paths
+    ]
+
+    def fraction(path, ring):
+        index = int(path[0][1])
+        entity_id = next(entity_id for entity_id, stored in rings.items() if stored is ring)
+        return lookup[index].get(entity_id, 0.0)
+
+    with patch.object(dxf_service, "_overlay_length_fraction", side_effect=fraction):
+        return dxf_service._illustration_entity_ids(
+            [(entity_id, rings[entity_id]) for entity_id in entity_ids],
+            overlays,
+        )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        (0.90, 0.20, {1}),
+        (0.80, 0.70, set()),
+        (0.80, 0.80, set()),
+        (0.51, 0.50, set()),
+        (0.50, 0.49, {1}),
+        (0.49, 0.30, set()),
+    ],
+)
+def test_half_path_exclusion_requires_a_single_qualified_contour(first, second, expected):
+    assert _illustrations_for([[(1, first), (2, second)]]) == expected
+
+
+def test_one_contour_above_half_is_excluded_and_three_rivals_are_not():
+    assert _illustrations_for([[(1, 0.75)]]) == {1}
+    assert _illustrations_for([[(1, 0.80), (2, 0.60), (3, 0.20)]]) == set()
+    assert _illustrations_for([[(1, 0.90), (2, 0.20), (3, 0.10)]]) == {1}
+
+
+def test_an_ambiguous_path_protects_a_contour_another_path_would_select():
+    assert _illustrations_for([
+        [(1, 0.90), (2, 0.20)],
+        [(1, 0.80), (2, 0.70)],
+    ]) == set()
+    assert _illustrations_for([
+        [(1, 0.10), (2, 0.10), (3, 0.90)],
+        [(1, 0.80), (2, 0.70), (3, 0.00)],
+    ]) == {3}
+
+
+def test_separate_addons_exclude_only_their_own_regions():
+    assert _illustrations_for([
+        [(10, 0.90), (11, 0.00), (12, 0.10)],
+        [(10, 0.00), (11, 0.95), (12, 0.00)],
+    ]) == {10, 11}
+
+
+def test_measured_path_length_keeps_the_same_rule():
+    path = [(0, 0), (1000, 0)]
+    wide = [(-10, -10), (910, -10), (910, 10), (-10, 10)]
+    narrow = [(800, -10), (1020, -10), (1020, 10), (800, 10)]
+    assert dxf_service._illustration_entity_ids(
+        [(1, wide), (2, narrow)],
+        [SimpleNamespace(path=path)],
+    ) == {1}
+    left = [(-10, -10), (820, -10), (820, 10), (-10, 10)]
+    right = [(180, -10), (1010, -10), (1010, 10), (180, 10)]
+    assert dxf_service._illustration_entity_ids(
+        [(1, left), (2, right)],
+        [SimpleNamespace(path=path)],
+    ) == set()
+
+
+def test_competing_regions_do_not_drop_a_real_opening(tmp_path):
+    path = tmp_path / "competing.dxf"
+    _door_file(
+        path,
+        regions=[
+            [(140, 180), (300, 180), (300, 620), (140, 620)],
+            [(160, 220), (240, 220), (240, 500), (160, 500)],
+            [(360, 300), (470, 300), (470, 500), (360, 500)],
+        ],
+        paths=[("Liner", [(200, 190), (200, 610)])],
+    )
+    with pytest.raises(DxfImportError) as rejected:
+        _import(path, ((40, 60, "Regular"),))
+    assert "REGULAR_OPENING_UNEXPECTED" in rejected.value.codes
+    with pytest.raises(DxfImportError) as special:
+        _import(path, ((40, 60, "Special"),))
+    assert "UNRESOLVED_CONTOUR_OWNERSHIP" in special.value.codes
+    assert "SPECIAL_OUTLINE_IS_RECTANGLE" not in special.value.codes
+    rows, _diagnostics, _annotations, _curves = dxf_service._read_normalized_geometry(str(path))
+    segments = dxf_service._geometry_piece_segments(
+        rows,
+        dxf_service._collect_extra_overlay_candidates(rows),
+    )
+
+    def has_point(point):
+        return any(
+            math.dist(start, point) <= 0.1 or math.dist(end, point) <= 0.1
+            for start, end in segments
+        )
+
+    assert has_point((360, 300))
+    assert has_point((140, 180))
+    assert has_point((160, 220))
