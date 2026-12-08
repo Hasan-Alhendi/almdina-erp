@@ -162,7 +162,7 @@ maps those allowlists to their current owner and restore boundary:
 | Direct Fast Entry extras: `extra_double`, `extra_double_reference_sides`, `extra_full_door_double`, `extra_liner`, `extra_back_groove`, `extra_recessed_handle_cutout` | Existing Fast Entry and extra-addon controls mutate the same `frm.doc.pieces` row. Double Edge side selection is stored as a canonical JSON array on that child row; calculation/presenter output is downstream. | Capture the six selection inputs only, including the selected-side requirement. Unit rates, totals, and other derived pricing are excluded and remain with Cost/pricing owners. |
 | Liner machining requirement: `liner_reference_side`, `liner_offset_cm`, `liner_width_cm`, `liner_start_cm`, `liner_length_cm`, `liner_specs_json` | The liner add-on configuration/editor mutates the same `frm.doc.pieces` child input row, with the side relative to the door/edge and the numeric offset, width, start, and length expressed in centimeters. Geometry calculation, visualization, and generated toolpaths are downstream consumers, not independent owners of the inputs. | Capture and restore the five editable scalar requirements and the canonical multi-liner input list in `liner_specs_json` with the same `piece_key` as the corresponding DCO row. Preserve the side value and measurements without inferring them from a rendered path. Only existing validation and Save/checkpoint recomputation may update derived geometry; do not capture toolpaths, material costs, or unit prices. |
 | Back-groove machining requirement: `back_groove_reference_side`, `back_groove_offset_cm`, `back_groove_width_cm`, `back_groove_start_cm`, `back_groove_length_cm` | The back-groove add-on configuration/editor updates the current `frm.doc.pieces` child input row; its reference side and centimeter dimensions belong to DCO input ownership, not Cutting Plan or the cost workspace. | Capture and restore exactly these editable requirement values on their `piece_key`, respecting the DCO dirty owner and current edit permissions. Never infer or replay generated groove toolpaths or any pricing. Downstream Plan/Cost data remains subject to existing lifecycle invalidation and reconciliation. |
-| Recessed-handle machining requirement: `recessed_handle_reference_side`, `recessed_handle_offset_cm`, `recessed_handle_width_cm`, `recessed_handle_start_cm`, `recessed_handle_length_cm` | The recessed-handle add-on configuration/editor writes these reference-side and centimeter input values into the current `frm.doc.pieces` row; the machining overlay/CNC shape is derived output. | Capture and restore these five editable DCO inputs with row identity and document-scoped permissions, never the resulting toolpath, drawing cache, or manual/service cost. Preserve the existing single-dirty-owner and server-version conflict rules. |
+| Recessed-handle machining requirement: `recessed_handle_reference_side`, `recessed_handle_offset_cm`, `recessed_handle_width_cm`, `recessed_handle_start_cm`, `recessed_handle_length_cm` | The recessed-handle add-on configuration/editor writes these reference-side and centimeter input values into the current `frm.doc.pieces` row; the machining overlay/CNC shape is derived output. | Capture and restore these five editable DCO inputs with row identity and document-scoped permissions, never the resulting toolpath, drawing cache, or manual/service cost. Preserve the single-dirty-owner rule. EDIT restore applies the local allowlisted values onto the current official order; a later official Save still uses Frappe's `modified` token. |
 | Side selection and bulk edge toggles: `edge_long_right`, `edge_long_left`, `edge_width_top`, `edge_width_bottom`, `edge_break`, `edge_break_only`; profile overrides `edge_long_right_type_override`, `edge_long_left_type_override`, `edge_width_top_type_override`, `edge_width_bottom_type_override` | Existing Fast Entry edge controls, “apply to all four” bulk action, multi-edge editor, and clipped-corner editor mutate the existing child rows. Mutation events and downstream invalidation observe the form model; DOM toggle classes are presentation only. | Capture the resulting selected-side flags and four per-side overrides from `frm.doc.pieces`. Do not capture aggregate `edge_type`, rates, meters, costs, or stale DOM state. Restore runs through the same form/context owner and leaves derived Plan/Cost refresh to the established Save/checkpoint lifecycle. |
 | Shape requirement and documentation reference: `special_shape_geometry_json`, `special_shape_drawing_json` | Manufacturing geometry is DCO child input owned by the shape editor. Drawing reference/metadata is owned by the bounded Special Shape Documentation workspace; the DCO child value is only its last saved reference. | Capture geometry as DCO requirement. In the DCO projection, include only the last saved drawing JSON; capture an independently dirty drawing only through its workspace projection. Restore must not overwrite a newer workspace-saved drawing or persist transient file bytes/URLs. |
 | Plan/Cost working fields: Plan `packing_mode`, `cutting_machine_type`, `optimization_time_limit_sec`, `kerf_mm`, `deduct_edge_thickness`, `liner_tool_diameter_mm`, `handle_recess_tool_diameter_mm`, `rear_groove_tool_diameter_mm`, `trim_margin_mm`; Cost `board_rate_usd`, `cutting_cost_per_board_usd` | Existing Plan and Cost `WorkspaceStore` / Edit Session own each mutable draft; current form values are not their owner. | Capture only when that exact workspace is dirty. Cost projection is filtered by current `view_costs` capability and actor/document scope; restore after canonical workspace load and baseline checks. Never copy Plan or Cost drafts into `frm.doc`. |
@@ -296,19 +296,27 @@ restoration, or conflict UX; those behaviors belong to ALMADINA-131.
    `session_origin_modified` and `expected_server_modified`.
 3. Recovery capture never changes either token and never marks a server write as
    acknowledged.
-4. ALMADINA-131 restore must first load the current server DCO and compare its
-   `modified` with `expected_server_modified`. Equality may permit hydration;
-   inequality is a conflict and must not auto-merge or silently overwrite.
+4. ALMADINA-131 restore loads the current server DCO and aligns the open form to
+   that official document before hydration. A different `modified` value does not
+   reject restore and does not open a difference review. Hydration then applies
+   the local draft's allowlisted inputs onto that current official document.
+   Those inputs replace the official values; they are not merged field by field
+   with another user's edits. `session_origin_modified` stays immutable.
+   `expected_server_modified` becomes the official `modified` adopted for this
+   restored session, so the next explicit Save uses Frappe's current
+   optimistic-concurrency token.
 5. Any ALMADINA-131 hydration must happen only while Document Context is current
    and current capabilities still allow the affected edits. The existing Edit
    Session remains the owner of edit-active/lock behavior.
 6. Explicit Save retains its current behavior. On acknowledged success, advance
    `expected_server_modified`; `session_origin_modified` remains immutable.
 7. Cancel discards the current form edit according to existing behavior. It must
-   not implicitly publish or apply a recovery projection.
+   not implicitly publish or apply a recovery projection. The local draft stays
+   until an explicit delete or an acknowledged official Save.
 8. An unresolved EDIT draft on the open order requires restore or delete.
-   Temporary dismissal is not an EDIT decision. Conflict review and copy remain
-   available, and neither conflict nor a missing permission may apply the draft.
+   Temporary dismissal is not an EDIT decision. The only choices are restore and
+   delete, including when the server order changed after the draft was saved.
+   A missing permission still must not apply the draft.
 9. Leaving the order flushes the current EDIT checkpoint before the in-memory
    session is released. The IndexedDB draft stays. The preserve-after-save flag
    does not keep that session alive after the form page is actually left.
@@ -332,6 +340,9 @@ The latest DCO `modified` value this session has **positively acknowledged**. It
 is the optimistic-concurrency token for restore and the next DCO mutation.
 
 - Start EDIT: `expected_server_modified = session_origin_modified`.
+- EDIT restore rebases `expected_server_modified` to the current official
+  `modified` before applying the local allowlisted draft. It does not keep the
+  older token stored on the draft as the Save token.
 - A successful ordinary DCO Save or internal DCO checkpoint advances it from the
   authoritative response/reloaded document.
 - A focused command advances it only if that command acknowledges a DCO
@@ -550,9 +561,12 @@ these rules:
 - A soft lease may nominate one active-writer UX, but it can expire, race, or be
   unavailable. The server's optimistic-concurrency check against
   `expected_server_modified` is final.
-- Two tabs editing the same DCO never silently overwrite or auto-merge. A server
-  version mismatch blocks restore/save and requires explicit reload/discard or a
-  later product-approved reconciliation flow.
+- Two tabs do not merge live edits with each other. EDIT DCO restore does not
+  block on a server `modified` difference and does not open difference review:
+  it aligns the form to the current official order, then the local allowlisted
+  draft replaces those inputs. Official Save still sends that adopted `modified`,
+  and Frappe rejects the write if the order changes again before Save. Cost and
+  plan recovery keep their own conflict checks.
 - Plan and Cost drafts additionally compare their fresh workspace owner identity
   and normalized baseline settings. DCO token equality alone cannot authorize a
   restore because Cutting Plan is an independent aggregate.
@@ -560,8 +574,9 @@ these rules:
   Two tabs with the same NEW `draft_id` share one creation identity and must use
   first-insert reconciliation, never independent inserts.
 - Successful same-session acknowledged writes advance only that recovery
-  session's `expected_server_modified`. Other tabs detect the new server version
-  and conflict/reload.
+  session's `expected_server_modified`. Other tabs keep their local drafts.
+  Opening the order offers restore or delete; restore reapplies that draft's
+  allowlisted inputs onto the latest official order.
 - Server permissions, document authorization, and optimistic concurrency remain
   authoritative even if tab messaging reports no conflict.
 
@@ -606,10 +621,10 @@ These are known boundaries, not R1 implementation tasks:
    Restore/hydration UX and every remote recovery store remain deferred.
 2. Normal NEW promotion is response-bound; lost-response idempotency requires a
    later server reconciliation mechanism.
-3. The local checkpoint session now records distinct `session_origin_modified` and
-   `expected_server_modified` values. Restore/conflict enforcement is still
-   deferred; native Frappe `modified` and focused API `expected_modified` remain
-   the current server-write enforcement mechanisms.
+3. The local checkpoint session records distinct `session_origin_modified` and
+   `expected_server_modified` values. EDIT restore rebases the expected token to
+   the current official order before hydration. Native Frappe `modified` remains
+   the server-write enforcement mechanism after that restored session starts.
 4. Special Shape Documentation saves the child row directly and currently does
    not return/advance a parent-DCO modified token. Main-form recovery must reload
    that bounded workspace rather than assume the DCO token detects child-only
