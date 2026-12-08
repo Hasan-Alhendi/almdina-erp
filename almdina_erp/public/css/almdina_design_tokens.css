@@ -182,7 +182,12 @@
     --alm-placeholder: #a1aec2;
     --alm-interactive-hover: #2b3039;
 
-    --alm-canvas: #12161e;
+    /*
+     * Page floor only. Matches the Frappe apps screen (Espresso dark
+     * --gray-950). Cards, controls, and elevated surfaces stay on their
+     * own tokens below.
+     */
+    --alm-canvas: #171717;
     --alm-card: #1c1f25;
     --alm-card-border: #303640;
     --alm-surface-elevated: #22262d;

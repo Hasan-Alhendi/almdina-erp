@@ -607,6 +607,10 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
     vector-effect: non-scaling-stroke;
     pointer-events: none;
 }
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill {
+    /* Cut-preview surface. Do not follow the desk page floor token. */
+    fill: #12161e;
+}
 [data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__viewport {
     background-color: #121821;
 }

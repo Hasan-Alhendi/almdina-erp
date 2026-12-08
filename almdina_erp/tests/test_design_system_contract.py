@@ -399,7 +399,7 @@ class TestDesignSystemContract(unittest.TestCase):
         dark_block = dark_match.group(1)
         for token, value in (
             ("--alm-card", "#1c1f25"),
-            ("--alm-canvas", "#12161e"),
+            ("--alm-canvas", "#171717"),
             ("--alm-text-strong", "#e6eaf0"),
             ("--alm-text-subtle", "#98a2b3"),
             ("--alm-surface-muted", "#181b21"),
@@ -454,6 +454,52 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("LIGHT_THEME_PIN.md", ownership)
         self.assertIn("data-theme", ownership)
         self.assertIn("Brand vs action", ownership)
+
+    def test_dark_page_floor_uses_one_canvas_token(self) -> None:
+        dark = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', self.tokens, re.S).group(1)
+        light = re.search(
+            r":root,\s*\[data-theme=\"light\"\]\s*\{([^}]+)\}",
+            self.tokens,
+            re.S,
+        ).group(1)
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        dark_desk = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', desk, re.S).group(1)
+        preview = (ROOT / "public" / "css" / "door_cutting_order_operational_files.css").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("--alm-canvas: #171717", dark)
+        self.assertNotIn("--alm-canvas: #171717", light)
+        self.assertIn("--alm-canvas: #eef1f6", light)
+        self.assertIn("--bg-color: var(--alm-canvas)", dark_desk)
+        self.assertIn("--desk-sidebar-bg: var(--alm-primary)", dark_desk)
+        self.assertIn("--surface-base: var(--alm-card)", dark_desk)
+        self.assertIn("--modal-bg: var(--alm-surface-elevated)", dark_desk)
+        self.assertIn("--popover-bg: var(--alm-surface-elevated)", dark_desk)
+        self.assertNotIn("--alm-card: var(--alm-canvas)", desk)
+        self.assertNotIn("--control-bg: var(--alm-canvas)", desk)
+
+        floor = re.search(
+            r'\[data-theme="dark"\] \.layout-main-section\.frappe-card,\s*'
+            r'\[data-theme="dark"\] \.layout-main-section \.std-form-layout > \.form-layout > \.form-page \{\s*'
+            r"background-color: var\(--alm-canvas\);\s*"
+            r"\}",
+            desk,
+        )
+        self.assertIsNotNone(floor, msg="Dark page shells must share --alm-canvas")
+        self.assertNotIn("!important", floor.group(0))
+        self.assertNotIn('[data-theme="light"] .layout-main-section.frappe-card', desk)
+
+        preview_pin = preview.index(
+            '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill'
+        )
+        preview_block = preview[preview_pin:preview.index("}", preview_pin)]
+        self.assertIn("fill: #12161e;", preview_block)
+        self.assertNotIn("var(--alm-canvas)", preview_block)
+        self.assertIn(
+            ".dco-cnc-cut-preview__canvas-fill {\n    fill: var(--alm-canvas, #eef1f6);",
+            preview,
+        )
 
     def test_native_list_chrome_reads_design_tokens(self) -> None:
         list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")

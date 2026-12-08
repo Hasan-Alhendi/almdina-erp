@@ -14,6 +14,22 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     page.evaluate("""dir => {
         document.documentElement.dir = dir;
         document.body.innerHTML = `
+            <header class="navbar"></header>
+            <aside class="body-sidebar"></aside>
+            <div class="page-container">
+                <div class="page-head"></div>
+                <div class="page-body">
+                    <div class="layout-main">
+                        <div class="layout-main-section-wrapper">
+                            <div class="layout-main-section frappe-card">
+                                <div class="std-form-layout"><div class="form-layout"><div class="form-page"></div></div></div>
+                                <div class="number-widget-box"></div>
+                                <div class="frappe-list"><div class="list-row-head"></div><div class="list-row-container"><div class="list-subject"><a href="#">Order</a></div></div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <main class="almdina-ui">
                 <div class="alm-toolbar"><span class="alm-toolbar__kicker">Filters</span></div>
                 <button class="btn alm-btn-primary">Create</button>
@@ -23,21 +39,27 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
                 <div class="popover"></div>
                 <div class="dco-invoice-total-card"><b class="dco-invoice-total-amount">$ 100.00</b></div>
                 <div class="dco-invoice-total-card is-pending"><b class="dco-invoice-total-amount">$ 80.00</b></div>
-            </main>
-            <div class="layout-main-section"><div class="frappe-list"><div class="list-row-container"><div class="list-subject"><a href="#">Order</a></div></div></div></div>`;
+            </main>`;
     }""", direction)
     # Minimal native markup/paint contract from Frappe 16.60.2 Espresso
     # legacy.css + desk/dark.scss. The application CSS below is unmodified.
     page.add_style_tag(content="""
         :root {--surface-base:#fff;--surface-gray-2:#eee;--ink-gray-8:#222;
         --outline-gray-1:#ddd;--control-bg:var(--surface-gray-2);
-        --text-color:var(--ink-gray-8);--border-color:var(--outline-gray-1);}
+        --card-bg:var(--surface-base);--text-color:var(--ink-gray-8);
+        --border-color:var(--outline-gray-1);}
         [data-theme="dark"] {color-scheme:dark;--gray-800:#282828;--gray-900:#171717;}
         [data-theme="dark"] .modal,[data-theme="dark"] .form-in-grid
         {--control-bg:var(--gray-800);--border-color:var(--gray-800);}
         [data-theme="dark"] .grid-body .editable-row
         {--control-bg:var(--gray-900);--input-disabled-bg:var(--gray-800);}
         body {background:var(--bg-color,var(--alm-card));color:var(--text-color);padding:16px;}
+        .page-container,.page-head {background:var(--bg-color,transparent);}
+        .page-body,.layout-main,.layout-main-section-wrapper {background:transparent;}
+        .navbar {background:var(--navbar-bg,transparent);}
+        .body-sidebar {background:var(--desk-sidebar-bg,transparent);}
+        .layout-main-section.frappe-card,.std-form-layout>.form-layout>.form-page {background-color:var(--card-bg);}
+        .number-widget-box {background-color:var(--surface-base);}
         .modal {background:var(--modal-bg,var(--surface-base));}
         .popover {background:var(--popover-bg,var(--surface-base));}
         .form-control {background:var(--control-bg);color:var(--text-color);border:0;padding:8px;}
@@ -76,8 +98,21 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     light = light_paints()
     assert light == ["rgb(37, 99, 235)", "rgb(23, 32, 51)", "rgb(23, 32, 51)", "rgb(238, 238, 238)",
                      "rgb(180, 83, 9)", "rgb(180, 83, 9)", "rgb(255, 255, 255)", "rgb(255, 255, 255)"]
+    theme("light")
+    assert paint(".form-page", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
     theme("dark")
-    assert paint("body", "background-color") == "rgb(18, 22, 30)"
+    page_floor = "rgb(23, 23, 23)"
+    for selector in ("body", ".page-container", ".page-head", ".layout-main-section", ".form-page"):
+        assert paint(selector, "background-color") == page_floor, selector
+    for selector in (".page-body", ".layout-main", ".layout-main-section-wrapper"):
+        assert paint(selector, "background-color") == "rgba(0, 0, 0, 0)", selector
+    assert paint(".frappe-list", "background-color") == "rgb(28, 31, 37)"
+    assert paint(".list-row-head", "background-color") == page_floor
+    assert paint(".number-widget-box", "background-color") == "rgb(28, 31, 37)"
+    assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
+    assert paint(".navbar", "background-color") == "rgba(0, 0, 0, 0)"
     assert paint(".list-subject a", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-toolbar__kicker", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-btn-primary", "background-color") == "rgb(219, 228, 240)"
@@ -110,5 +145,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     page.screenshot(path=str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"masar-theme-dark-{direction}.png"))
     theme("light")
     assert light_paints() == light
+    assert paint(".form-page", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
+    assert paint("body", "background-color") != "rgb(23, 23, 23)"
     page.screenshot(path=str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"masar-theme-light-{direction}.png"))
     page.close()

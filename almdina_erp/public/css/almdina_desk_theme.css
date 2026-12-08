@@ -104,6 +104,17 @@
     --sidebar-border-color: transparent;
 }
 
+/*
+ * Frappe paints the content well as a borderless card (--card-bg) and the
+ * document sheet the same way. Those layers read as the page floor, so in
+ * Dark they follow --alm-canvas. Widget cards, lists, and controls keep
+ * --alm-card / --card-bg / --surface-base. Light is unchanged.
+ */
+[data-theme="dark"] .layout-main-section.frappe-card,
+[data-theme="dark"] .layout-main-section .std-form-layout > .form-layout > .form-page {
+    background-color: var(--alm-canvas);
+}
+
 /* Frappe dark.scss declares these locally, overriding inherited root aliases.
    Controls use inset borders so dense grid geometry does not change. */
 [data-theme="dark"] .modal,
