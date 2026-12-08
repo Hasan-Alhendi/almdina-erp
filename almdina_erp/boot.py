@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import frappe
+from almdina_erp.branding import BRAND_NAME
 
 from almdina_erp.almdina_erp.application.security.permission_context import (
     build_permission_context,
@@ -383,12 +384,27 @@ def _apply_ui_languages(bootinfo: dict[str, Any]) -> None:
     bootinfo["almdina_ui_languages"] = almdina_ui_languages()
 
 
+def _apply_branding_labels(bootinfo: dict[str, Any]) -> None:
+    """Display names only; shell identity and permission keys remain unchanged."""
+    for app in bootinfo.get("app_data") or []:
+        if isinstance(app, dict) and app.get("app_name") == ALMDINA_APP:
+            app["app_title"] = frappe._(BRAND_NAME)
+    sidebars = bootinfo.get("module_sidebars") or {}
+    if not isinstance(sidebars, dict):
+        return
+    sidebar = sidebars.get(ALMDINA_MODULE)
+    if isinstance(sidebar, dict) and sidebar.get("app") == ALMDINA_APP:
+        if sidebar.get("label") in (None, "", ALMDINA_MODULE):
+            sidebar["label"] = BRAND_NAME
+
+
 def boot_session(bootinfo: dict[str, Any]) -> None:
     """Attach the read-only shared-shell authorization context."""
 
     _apply_shared_shell(bootinfo)
     apply_sidebar_icon_catalog(bootinfo)
     _apply_ui_languages(bootinfo)
+    _apply_branding_labels(bootinfo)
 
 
 def extend_bootinfo(bootinfo: dict[str, Any] | None = None) -> None:
@@ -398,3 +414,4 @@ def extend_bootinfo(bootinfo: dict[str, Any] | None = None) -> None:
         _apply_shared_shell(bootinfo)
         apply_sidebar_icon_catalog(bootinfo)
         _apply_ui_languages(bootinfo)
+        _apply_branding_labels(bootinfo)

@@ -4,9 +4,10 @@ from almdina_erp.frontend_assets import (
     doctype_js,
     doctype_list_js,
 )
+from almdina_erp.branding import APP_ICON, BRAND_NAME, FAVICON, SPLASH_LOGO
 
 app_name = "almdina_erp"
-app_title = "Almdina ERP"
+app_title = BRAND_NAME
 app_publisher = "Horizon Tech"
 app_description = "MDF cutting, optimization, production and customer costing"
 app_email = ""
@@ -16,11 +17,15 @@ app_version = "1.0.0-dev"
 add_to_apps_screen = [
     {
         "name": "almdina_erp",
-        "logo": "/assets/almdina_erp/images/factory-app.svg",
-        "title": "Factory Management",
+        "logo": APP_ICON,
+        "title": BRAND_NAME,
         "route": "/desk/almdina-erp",
     }
 ]
+
+website_context = {"favicon": FAVICON, "splash_image": SPLASH_LOGO}
+update_website_context = "almdina_erp.branding.website_branding_context"
+web_include_css = ["masar_auth.bundle.css"]
 
 after_install = "almdina_erp.lifecycle.after_install"
 after_migrate = "almdina_erp.lifecycle.after_migrate"
