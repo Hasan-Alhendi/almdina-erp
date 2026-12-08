@@ -218,6 +218,12 @@ SHEET_OUTLINE_LAYER = "SHEET_OUTLINE"
 CUT_PATH_LAYER = "CUT_PATH"
 OFFCUT_LAYER = "OFFCUT"
 GEOMETRY_LAYER = "GEOMETRY"
+# Finished door contours in the new export are LINE entities. A closed
+# LWPOLYLINE on GEOMETRY is an illustrative region (liner strip or addon
+# boundary) and is not a door. If a file has GEOMETRY but no LINE, every
+# GEOMETRY contour is a candidate so a later save that converted the doors
+# is rejected by topology instead of being read from the saw centers.
+_GEOMETRY_PIECE_ENTITY_TYPES = frozenset({"LINE", "POLYLINE"})
 SHEETS_PER_ROW = 2
 SHEET_GAP_MM = 200
 CONNECTIVITY_TOLERANCE_MM = 1.5
@@ -1176,14 +1182,12 @@ def _geometry_piece_segments(
 
     ``None`` means the layer is absent, so the caller keeps the legacy
     CUT_PATH reading. An empty list means the layer exists but has no piece
-    contours; CUT_PATH centers must not fill that gap.
+    lines; CUT_PATH centers must not fill that gap.
 
-    Entity type does not decide whether a contour is a door. LINE, POLYLINE,
-    LWPOLYLINE, ARC, CIRCLE, ELLIPSE, and SPLINE on GEOMETRY all stay
-    candidates. A closed contour is removed only when it is the smallest
-    contour that contains an addon/liner path and a larger door contour also
-    contains that path. That is the illustrative region. Root doors, real
-    openings, and offcut remnants stay for ownership.
+    When LINE doors exist, other entity types stay out of the first pass so
+    addon regions are not merged into the door outline. A closed excluded
+    entity is examined on its own and returned only when it is an independent
+    door or a nested opening that is not the region containing an addon path.
     """
 
     wanted = GEOMETRY_LAYER.upper()
@@ -1194,8 +1198,23 @@ def _geometry_piece_segments(
     ]
     if not geometry_rows:
         return None
-    segments = [(row["start"], row["end"]) for row in geometry_rows]
-    return _without_illustrative_geometry(segments, overlays)
+    has_finished_lines = any(
+        str(row.get("entity_type") or "").strip().upper() == "LINE"
+        for row in geometry_rows
+    )
+    chosen = geometry_rows
+    excluded: list[dict[str, Any]] = []
+    if has_finished_lines:
+        chosen = []
+        for row in geometry_rows:
+            if str(row.get("entity_type") or "").strip().upper() in _GEOMETRY_PIECE_ENTITY_TYPES:
+                chosen.append(row)
+            else:
+                excluded.append(row)
+    segments = [(row["start"], row["end"]) for row in chosen]
+    if excluded:
+        segments.extend(_recovered_excluded_geometry_segments(segments, excluded, overlays))
+    return segments
 
 
 def _open_contour_ring(points: Sequence[Any]) -> list[tuple[float, float]]:
@@ -1205,68 +1224,134 @@ def _open_contour_ring(points: Sequence[Any]) -> list[tuple[float, float]]:
     return ring
 
 
-def _overlay_path_inside_ring(path: Sequence[Any], ring: Sequence[tuple[float, float]]) -> bool:
-    """True when any overlay point lies in the contour.
-
-    A liner centerline is not wholly inside its illustrative polygon: its ends
-    can leave the region. One interior point is enough to associate them, and
-    the smallest containing door contour is the region rather than the door.
-    """
-
-    if len(path) < 2 or len(ring) < 3:
-        return False
-    return any(
-        point_in_polygon((float(point[0]), float(point[1])), ring, GEOMETRY_TOLERANCE_MM)
-        for point in path
-    )
-
-
-def _illustrative_segment_ids(
+def _closed_rings_from_segments(
     segments: Sequence[tuple[tuple[float, float], tuple[float, float]]],
-    overlays: Sequence[Any],
-) -> set[int]:
-    """Segments of nested GEOMETRY regions that only illustrate an addon path."""
-
-    contours = assemble_contours(segments, CONNECTIVITY_TOLERANCE_MM)
-    closed: list[tuple[list[tuple[float, float]], list[Any], float]] = []
-    for contour in contours:
+) -> list[list[tuple[float, float]]]:
+    rings: list[list[tuple[float, float]]] = []
+    for contour in assemble_contours(segments, CONNECTIVITY_TOLERANCE_MM):
         if not contour.get("closed"):
             continue
         ring = _open_contour_ring(contour.get("points") or [])
-        if len(ring) < 3:
+        if len(ring) >= 3:
+            rings.append(ring)
+    return rings
+
+
+def _overlay_length_fraction(path: Sequence[Any], ring: Sequence[tuple[float, float]]) -> float:
+    """Share of an addon path's length that lies in ``ring``.
+
+    Vertices alone are not evidence: a tool-radius end can sit outside the
+    region while almost all of the path length stays inside it.
+    """
+
+    if len(path) < 2 or len(ring) < 3:
+        return 0.0
+    total = 0.0
+    inside = 0.0
+    for start, end in zip(path, path[1:]):
+        origin = (float(start[0]), float(start[1]))
+        target = (float(end[0]), float(end[1]))
+        length = math.dist(origin, target)
+        if length <= 1e-9:
             continue
-        closed.append((ring, list(contour.get("segments") or []), abs(polygon_area(ring))))
-    if len(closed) < 2:
-        return set()
-    drop: set[int] = set()
+        steps = max(1, int(math.ceil(length)))
+        hits = 0
+        for step in range(steps + 1):
+            weight = step / steps
+            point = (
+                origin[0] + (target[0] - origin[0]) * weight,
+                origin[1] + (target[1] - origin[1]) * weight,
+            )
+            if point_in_polygon(point, ring, GEOMETRY_TOLERANCE_MM):
+                hits += 1
+        total += length
+        inside += length * hits / (steps + 1)
+    if total <= 1e-9:
+        return 0.0
+    return inside / total
+
+
+def _illustration_entity_ids(
+    contained: Sequence[tuple[int, list[tuple[float, float]]]],
+    overlays: Sequence[Any],
+) -> set[int]:
+    """Excluded entities that contain most of one addon path, and no rival does."""
+
+    illustrations: set[int] = set()
     for overlay in overlays:
         path = list(getattr(overlay, "path", ()) or ())
-        hosts = [item for item in closed if _overlay_path_inside_ring(path, item[0])]
-        if len(hosts) < 2:
+        if len(path) < 2:
             continue
-        smallest = min(hosts, key=lambda item: item[2])
-        contained = any(
-            other[2] > smallest[2] + 1e-6
-            and polygon_contains_polygon(other[0], smallest[0], tolerance=GEOMETRY_TOLERANCE_MM)
-            for other in hosts
-            if other is not smallest
-        )
-        if not contained:
+        scored = [
+            (entity_id, _overlay_length_fraction(path, ring))
+            for entity_id, ring in contained
+        ]
+        scored.sort(key=lambda item: item[1], reverse=True)
+        if not scored or scored[0][1] < 0.5:
             continue
-        drop.update(id(segment) for segment in smallest[1])
-    return drop
+        if len(scored) > 1 and scored[1][1] >= scored[0][1] - 1e-9:
+            continue
+        illustrations.add(scored[0][0])
+    return illustrations
 
 
-def _without_illustrative_geometry(
-    segments: list[tuple[tuple[float, float], tuple[float, float]]],
+def _recovered_excluded_geometry_segments(
+    kept_segments: Sequence[tuple[tuple[float, float], tuple[float, float]]],
+    excluded_rows: Sequence[dict[str, Any]],
     overlays: Sequence[Any],
 ) -> list[tuple[tuple[float, float], tuple[float, float]]]:
-    if not segments or not overlays:
-        return segments
-    drop = _illustrative_segment_ids(segments, overlays)
-    if not drop:
-        return segments
-    return [segment for segment in segments if id(segment) not in drop]
+    """Return excluded closed entities that are doors or real openings.
+
+    Each excluded entity is assembled alone, so an addon region that shares a
+    door edge is not fused into that door before the decision. A region that
+    only touches a door stays excluded: that is the historical edge addon.
+    A region strictly inside a door is excluded only when it is the unique
+    contour holding at least half of an addon path. Anything else strictly
+    inside returns to ownership as an opening. A closed contour outside every
+    door returns as its own door.
+    """
+
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for row in excluded_rows:
+        grouped.setdefault(int(row.get("entity_id") or 0), []).append(row)
+    entities: list[tuple[int, list[tuple[float, float]], list[tuple[tuple[float, float], tuple[float, float]]]]] = []
+    for entity_id, rows in grouped.items():
+        if not any(row.get("closed") for row in rows):
+            continue
+        segments = [(row["start"], row["end"]) for row in rows]
+        rings = _closed_rings_from_segments(segments)
+        if len(rings) != 1:
+            continue
+        entities.append((entity_id, rings[0], segments))
+    if not entities:
+        return []
+    containers = _closed_rings_from_segments(kept_segments)
+    containers.extend(ring for _entity_id, ring, _segments in entities)
+    contained = []
+    recovered: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for entity_id, ring, segments in entities:
+        others = [container for container in containers if container is not ring]
+        strict = any(
+            polygon_strictly_contains_polygon(container, ring, tolerance=GEOMETRY_TOLERANCE_MM)
+            for container in others
+        )
+        touching = any(
+            polygon_contains_polygon(container, ring, tolerance=GEOMETRY_TOLERANCE_MM)
+            for container in others
+        )
+        if strict:
+            contained.append((entity_id, ring, segments))
+        elif not touching:
+            recovered.extend(segments)
+    illustrations = _illustration_entity_ids(
+        [(entity_id, ring) for entity_id, ring, _segments in contained],
+        overlays,
+    )
+    for entity_id, _ring, segments in contained:
+        if entity_id in illustrations:
+            continue
+        recovered.extend(segments)
+    return recovered
 
 
 def _segments_for_layer(rows: list[dict[str, Any]], layer: str) -> list[tuple[tuple[float, float], tuple[float, float]]]:
@@ -4045,13 +4130,6 @@ def parse_production_dxf(
     actual_count = len(pieces)
     if actual_count != expected_count:
         count_code = PIECE_MISSING if actual_count < expected_count else EXTRA_CUT_PATH
-        inventory = _inventory_mismatch_params(
-            tuple(
-                ContourCandidate(int(piece["id"]), tuple(piece.get("_outline_mm") or ()))
-                for piece in pieces
-            ),
-            order,
-        )
         raise DxfImportError(
             issues=[
                 issue(
@@ -4063,8 +4141,6 @@ def parse_production_dxf(
                         "expected_count": expected_count,
                         "missing_count": max(0, expected_count - actual_count),
                         "extra_count": max(0, actual_count - expected_count),
-                        "missing_sizes": inventory["missing_sizes"],
-                        "extra_sizes": inventory["extra_sizes"],
                         "outline_layer": finished_layer,
                     },
                 )
