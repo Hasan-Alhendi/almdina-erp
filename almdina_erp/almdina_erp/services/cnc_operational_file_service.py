@@ -54,6 +54,7 @@ from almdina_erp.almdina_erp.domain.cnc.operational_file import (
 )
 from almdina_erp.almdina_erp.domain.cnc.placement import PlacementError
 from almdina_erp.almdina_erp.domain.cnc.post_processor import PostProcessorError
+from almdina_erp.almdina_erp.domain.cnc.post_processors import prepare_ima_wh_program
 from almdina_erp.almdina_erp.domain.cnc.tool_preset import ToolPresetError
 from almdina_erp.almdina_erp.domain.security.authorization import Capability
 from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
@@ -190,6 +191,11 @@ _MESSAGES = {
     "shared_cut_preset_ambiguous": "A shared cut cannot use a different preset for each piece.",
     "toolpath_missing": "The approved drawing does not contain this machining path.",
     "cut_path_does_not_match_approved_centers": "The uploaded cut does not match the approved cutter centers.",
+    "approved_cut_paths_mismatch": "The saved cut paths do not match this approved plan, so machining was stopped.",
+    "approved_cut_paths_missing": "This sheet has no approved cut paths, so machining was stopped.",
+    "approved_cut_paths_incomplete": "The approved cut paths are incomplete, so machining was stopped.",
+    "approved_cut_paths_unverified": "These cut paths are not verified cutter centers, so machining was stopped.",
+    "stored_toolpath_geometry_mismatch": "Saved machining no longer matches the approved cut paths, so the NC file was not created.",
     "dxf_unreadable": "The operational drawing could not be read.",
     "stored_nc_unavailable": "Stored NC files are no longer available. Generate NC to download the current file.",
     "path_reverse_unsupported": "This path cannot be reversed safely, so the NC file was not created.",
@@ -1242,8 +1248,13 @@ def get_cnc_sheet_program(
     if effective_associations is not None:
         saved = dict(saved or {})
         saved["vector_associations"] = effective_associations
-    payload = _effective_sheet_program(payload, saved)
-    return _describe_program(payload)
+    # IMA-WH is the registered operational post. The native-arc program is
+    # still used for selection, snapshots and direction reconciliation.
+    try:
+        payload = _effective_sheet_program(payload, saved)
+        return _describe_program(prepare_ima_wh_program(payload))
+    except (PostProcessorError, MachiningSetupError) as exc:
+        frappe.throw(_failure_message(exc), frappe.ValidationError)
 
 
 @frappe.whitelist()
@@ -1747,7 +1758,7 @@ def generate_cnc_sheet_nc(
             sheet_no=cint(sheet_no),
             settings_fingerprint=fingerprint,
         )
-    except (OperationalFileError, ToolPresetError, PostProcessorError, PlacementError) as exc:
+    except (OperationalFileError, ToolPresetError, PostProcessorError, PlacementError, MachiningSetupError) as exc:
         frappe.throw(_failure_message(exc), frappe.ValidationError)
     except json.JSONDecodeError as exc:
         raise frappe.ValidationError(_("The approved plan snapshot cannot be read.")) from exc

@@ -105,6 +105,7 @@ from almdina_erp.almdina_erp.domain.cutting.glass_opening_dxf import (
     validate_glass_dxf_opening,
 )
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
+    CutterCenterGeometryError,
     SAW_CENTER_ABSENT,
     SAW_CENTER_INVALID as SAW_CENTER_CLASS_INVALID,
     SAW_CENTER_MATCH,
@@ -145,6 +146,7 @@ from almdina_erp.almdina_erp.domain.cutting.dxf_topology import (
     ResolvedTopology,
     containing_hole,
     diagnostic_piece_contours,
+    polygon_contains_polygon,
     polygon_strictly_contains_polygon,
     resolve_contour_ownership,
     validate_material_layout,
@@ -515,6 +517,21 @@ def _inventory_mismatch_params(
     }
 
 
+def _known_outline_layer(contours: Sequence[dict[str, object]]) -> str | None:
+    """The single finished-door layer, '' when layers disagree, None when unknown."""
+
+    layers = {
+        str(contour.get("layer") or "").strip().upper()
+        for contour in contours
+        if str(contour.get("layer") or "").strip()
+    }
+    if len(layers) == 1:
+        return next(iter(layers))
+    if len(layers) > 1:
+        return ""
+    return None
+
+
 def _expected_piece_mismatch_issue(
     error: DxfTopologyError,
     *,
@@ -522,6 +539,7 @@ def _expected_piece_mismatch_issue(
     order: Any,
     kerf_mm: float,
     include_ambiguous_nested: bool = True,
+    outline_layer: str | None = None,
 ) -> DxfValidationIssue:
     """Map topology inventory failure to missing / extra / size-mismatch issue."""
     params = _inventory_mismatch_params(
@@ -531,6 +549,8 @@ def _expected_piece_mismatch_issue(
     params["details"] = details
     params["kerf_mm"] = kerf_mm
     params["topology_code"] = error.code
+    if outline_layer is not None:
+        params["outline_layer"] = outline_layer
 
     missing_count = int(params["missing_count"])
     extra_count = int(params["extra_count"])
@@ -1156,12 +1176,18 @@ def _missing_role_layer_guidance(diagnostics: dict[str, Any]) -> list[str]:
 
 def _geometry_piece_segments(
     rows: list[dict[str, Any]],
+    overlays: Sequence[Any] = (),
 ) -> list[tuple[tuple[float, float], tuple[float, float]]] | None:
     """Finished contours when the file is the new GEOMETRY export.
 
     ``None`` means the layer is absent, so the caller keeps the legacy
     CUT_PATH reading. An empty list means the layer exists but has no piece
     lines; CUT_PATH centers must not fill that gap.
+
+    When LINE doors exist, other entity types stay out of the first pass so
+    addon regions are not merged into the door outline. A closed excluded
+    entity is examined on its own and returned only when it is an independent
+    door or a nested opening that is not the region containing an addon path.
     """
 
     wanted = GEOMETRY_LAYER.upper()
@@ -1177,13 +1203,162 @@ def _geometry_piece_segments(
         for row in geometry_rows
     )
     chosen = geometry_rows
+    excluded: list[dict[str, Any]] = []
     if has_finished_lines:
-        chosen = [
-            row
-            for row in geometry_rows
-            if str(row.get("entity_type") or "").strip().upper() in _GEOMETRY_PIECE_ENTITY_TYPES
+        chosen = []
+        for row in geometry_rows:
+            if str(row.get("entity_type") or "").strip().upper() in _GEOMETRY_PIECE_ENTITY_TYPES:
+                chosen.append(row)
+            else:
+                excluded.append(row)
+    segments = [(row["start"], row["end"]) for row in chosen]
+    if excluded:
+        segments.extend(_recovered_excluded_geometry_segments(segments, excluded, overlays))
+    return segments
+
+
+def _open_contour_ring(points: Sequence[Any]) -> list[tuple[float, float]]:
+    ring = [(float(point[0]), float(point[1])) for point in points]
+    if len(ring) >= 2 and math.dist(ring[0], ring[-1]) <= GEOMETRY_TOLERANCE_MM:
+        ring = ring[:-1]
+    return ring
+
+
+def _closed_rings_from_segments(
+    segments: Sequence[tuple[tuple[float, float], tuple[float, float]]],
+) -> list[list[tuple[float, float]]]:
+    rings: list[list[tuple[float, float]]] = []
+    for contour in assemble_contours(segments, CONNECTIVITY_TOLERANCE_MM):
+        if not contour.get("closed"):
+            continue
+        ring = _open_contour_ring(contour.get("points") or [])
+        if len(ring) >= 3:
+            rings.append(ring)
+    return rings
+
+
+def _overlay_length_fraction(path: Sequence[Any], ring: Sequence[tuple[float, float]]) -> float:
+    """Share of an addon path's length that lies in ``ring``.
+
+    Vertices alone are not evidence: a tool-radius end can sit outside the
+    region while almost all of the path length stays inside it.
+    """
+
+    if len(path) < 2 or len(ring) < 3:
+        return 0.0
+    total = 0.0
+    inside = 0.0
+    for start, end in zip(path, path[1:]):
+        origin = (float(start[0]), float(start[1]))
+        target = (float(end[0]), float(end[1]))
+        length = math.dist(origin, target)
+        if length <= 1e-9:
+            continue
+        steps = max(1, int(math.ceil(length)))
+        hits = 0
+        for step in range(steps + 1):
+            weight = step / steps
+            point = (
+                origin[0] + (target[0] - origin[0]) * weight,
+                origin[1] + (target[1] - origin[1]) * weight,
+            )
+            if point_in_polygon(point, ring, GEOMETRY_TOLERANCE_MM):
+                hits += 1
+        total += length
+        inside += length * hits / (steps + 1)
+    if total <= 1e-9:
+        return 0.0
+    return inside / total
+
+
+def _illustration_entity_ids(
+    contained: Sequence[tuple[int, list[tuple[float, float]]]],
+    overlays: Sequence[Any],
+) -> set[int]:
+    """Contours that alone contain at least half of an addon path.
+
+    A path qualifies a contour only when that contour is the single one at or
+    above half the path length. Two or more contours at or above half stay in
+    the ownership check. A contour left ambiguous by one path is not removed
+    because a different path would have selected it alone.
+    """
+
+    unique: list[int] = []
+    ambiguous: set[int] = set()
+    for overlay in overlays:
+        path = list(getattr(overlay, "path", ()) or ())
+        if len(path) < 2:
+            continue
+        qualified = [
+            entity_id
+            for entity_id, ring in contained
+            if _overlay_length_fraction(path, ring) >= 0.5
         ]
-    return [(row["start"], row["end"]) for row in chosen]
+        if len(qualified) == 1:
+            unique.append(qualified[0])
+        elif len(qualified) > 1:
+            ambiguous.update(qualified)
+    return {entity_id for entity_id in unique if entity_id not in ambiguous}
+
+
+def _recovered_excluded_geometry_segments(
+    kept_segments: Sequence[tuple[tuple[float, float], tuple[float, float]]],
+    excluded_rows: Sequence[dict[str, Any]],
+    overlays: Sequence[Any],
+) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """Return excluded closed entities that are doors or real openings.
+
+    Each excluded entity is assembled alone, so an addon region that shares a
+    door edge is not fused into that door before the decision. A region that
+    only touches a door stays excluded: that is the historical edge addon.
+    A region strictly inside a door is excluded only when it is the only
+    contour holding at least half of an addon path. A second contour at or
+    above that half keeps both in the ownership check. Anything else strictly
+    inside returns to ownership as an opening. A closed contour outside every
+    door returns as its own door.
+    """
+
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for row in excluded_rows:
+        grouped.setdefault(int(row.get("entity_id") or 0), []).append(row)
+    entities: list[tuple[int, list[tuple[float, float]], list[tuple[tuple[float, float], tuple[float, float]]]]] = []
+    for entity_id, rows in grouped.items():
+        if not any(row.get("closed") for row in rows):
+            continue
+        segments = [(row["start"], row["end"]) for row in rows]
+        rings = _closed_rings_from_segments(segments)
+        if len(rings) != 1:
+            continue
+        entities.append((entity_id, rings[0], segments))
+    if not entities:
+        return []
+    containers = _closed_rings_from_segments(kept_segments)
+    containers.extend(ring for _entity_id, ring, _segments in entities)
+    contained = []
+    recovered: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for entity_id, ring, segments in entities:
+        others = [container for container in containers if container is not ring]
+        strict = any(
+            polygon_strictly_contains_polygon(container, ring, tolerance=GEOMETRY_TOLERANCE_MM)
+            for container in others
+        )
+        touching = any(
+            polygon_contains_polygon(container, ring, tolerance=GEOMETRY_TOLERANCE_MM)
+            for container in others
+        )
+        if strict:
+            contained.append((entity_id, ring, segments))
+        elif not touching:
+            recovered.extend(segments)
+    illustrations = _illustration_entity_ids(
+        [(entity_id, ring) for entity_id, ring, _segments in contained],
+        overlays,
+    )
+    for entity_id, _ring, segments in contained:
+        if entity_id in illustrations:
+            continue
+        recovered.extend(segments)
+    return recovered
 
 
 def _segments_for_layer(rows: list[dict[str, Any]], layer: str) -> list[tuple[tuple[float, float], tuple[float, float]]]:
@@ -2204,7 +2379,10 @@ def _reconcile_addon_groups(
 
 
 def _match_pieces_to_order(
-    pieces: list[dict[str, Any]], order: Any
+    pieces: list[dict[str, Any]],
+    order: Any,
+    *,
+    outline_layer: str | None = None,
 ) -> list[dict[str, Any]]:
     expected = _expected_order_pieces(order)
     if any(piece["piece_type"] == "Glass" for piece in expected):
@@ -2286,6 +2464,7 @@ def _match_pieces_to_order(
                     ),
                     order=order,
                     kerf_mm=max(0.0, flt(order.kerf_mm)),
+                    outline_layer=outline_layer,
                 )
             ]
         )
@@ -2663,6 +2842,7 @@ def _resolve_cut_topology(
     overlays: Sequence[Any] = (),
 ) -> ResolvedTopology:
     candidates = _validated_cut_candidates(contours)
+    outline_layer = _known_outline_layer(contours)
     try:
         return resolve_contour_ownership(
             candidates,
@@ -2680,6 +2860,7 @@ def _resolve_cut_topology(
                         candidates=candidates,
                         order=order,
                         kerf_mm=max(0.0, flt(order.kerf_mm)),
+                        outline_layer=outline_layer,
                     )
                 ]
             ) from exc
@@ -2702,6 +2883,7 @@ def _resolve_cut_topology(
                             order=order,
                             kerf_mm=max(0.0, flt(order.kerf_mm)),
                             include_ambiguous_nested=False,
+                            outline_layer=outline_layer,
                         )
                     ]
                 ) from exc
@@ -3559,9 +3741,12 @@ def _classify_modern_saw_centers(
             while len(hole_loops) < len(holes):
                 hole_loops.append([])
             shapes.append((outer, holes, [outer_loop, *hole_loops[: len(holes)]]))
-        expected = _paths_to_loops(
-            cutter_center_from_manufacturing(shapes, radius)
-        )
+        try:
+            expected = _paths_to_loops(cutter_center_from_manufacturing(shapes, radius))
+        except CutterCenterGeometryError as exc:
+            raise DxfImportError(
+                issues=[issue(SAW_CENTER_INVALID, CATEGORY_LAYOUT, target=layer_target(CUT_PATH_LAYER))]
+            ) from exc
         observed = _observed_curve_loops(rows, curves or [])
         classification = classify_curve_centers(observed, expected, material)
         if classification == SAW_CURVE_INVALID:
@@ -3734,7 +3919,7 @@ def validate_imported_plan(
 
 
 def _diagnose_layout_failure(
-    failure, pieces, order, overlays, sheets, trim_mm, *, validate_regular_machining
+    failure, pieces, order, overlays, sheets, trim_mm, *, validate_regular_machining, outline_layer=None
 ):
     from almdina_erp.almdina_erp.domain.cutting.layout_diagnostics import (
         MAX_IDENTITY_DIAGNOSTIC_PIECES, MAX_IDENTITY_DIAGNOSTIC_VERTICES, layout_preview,
@@ -3753,6 +3938,7 @@ def _diagnose_layout_failure(
             labeled = _identify_imported_pieces(
                 detached_pieces, order, overlays, detached_sheets, trim_mm,
                 validate_regular_machining=validate_regular_machining,
+                outline_layer=outline_layer,
             )
             identities = {piece["id"]: piece for piece in labeled}
         except DxfImportError:
@@ -3786,10 +3972,10 @@ def _diagnose_layout_failure(
 
 
 def _identify_imported_pieces(
-    pieces, order, overlays, sheets, trim_mm, *, validate_regular_machining
+    pieces, order, overlays, sheets, trim_mm, *, validate_regular_machining, outline_layer=None
 ):
     """Canonical identity/add-on pipeline, shared by import and read-only diagnosis."""
-    labeled = _match_pieces_to_order(pieces, order)
+    labeled = _match_pieces_to_order(pieces, order, outline_layer=outline_layer)
     opening_issues = _opening_manufacturing_issues(labeled, max(0.0, flt(order.kerf_mm)))
     if opening_issues:
         raise DxfImportError(issues=opening_issues)
@@ -3851,7 +4037,7 @@ def parse_production_dxf(
     overlays = _collect_extra_overlay_candidates(rows)
     sheet_segments = _segments_for_layer(rows, SHEET_OUTLINE_LAYER)
     offcut_segments = _segments_for_layer(rows, OFFCUT_LAYER)
-    geometry_piece_segments = _geometry_piece_segments(rows)
+    geometry_piece_segments = _geometry_piece_segments(rows, overlays)
     geometry_format = geometry_piece_segments is not None
     geometry_polygons: tuple[tuple[tuple[float, float], ...], ...] = ()
     if geometry_format:
@@ -3962,6 +4148,7 @@ def parse_production_dxf(
                         "expected_count": expected_count,
                         "missing_count": max(0, expected_count - actual_count),
                         "extra_count": max(0, actual_count - expected_count),
+                        "outline_layer": finished_layer,
                     },
                 )
             ]
@@ -3976,6 +4163,7 @@ def parse_production_dxf(
             diagnosed = _diagnose_layout_failure(
                 failure, pieces, order, overlays, sheets, trim_mm,
                 validate_regular_machining=validate_regular_machining,
+                outline_layer=finished_layer,
             )
         except Exception:
             # The optional presenter/enrichment path must not replace a known
@@ -3985,6 +4173,7 @@ def parse_production_dxf(
     labeled = _identify_imported_pieces(
         pieces, order, overlays, sheets, trim_mm,
         validate_regular_machining=validate_regular_machining,
+        outline_layer=finished_layer,
     )
     cutter_diameter_mm = flt(order.kerf_mm)
     _attach_text_labels(

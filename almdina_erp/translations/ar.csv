@@ -1,4 +1,5 @@
 Almdina ERP,إدارة المعمل
+MASAR,مسار
 Factory Management,إدارة المعمل
 Factory Operations,التشغيل اليومي للمعمل
 Door Cutting Orders,طلبات قص الدرف
@@ -3432,6 +3433,12 @@ A shared cut cannot use a different preset for each piece.,القص المشتر
 The approved drawing does not contain this machining path.,الرسم المعتمد لا يحتوي مسار التشغيل هذا.
 "The uploaded milling path could not be assigned to exactly one door, so it was not used.",تعذر ربط مسار التفريز المرفوع بدرفة واحدة بشكل مؤكد، لذلك لم يُستخدم.
 The uploaded cut does not match the approved cutter centers.,القص المرفوع لا يطابق مراكز الريشة المعتمدة.
+"The saved cut paths do not match this approved plan, so machining was stopped.",مسارات القص المحفوظة لا تطابق هذه الخطة المعتمدة، لذلك توقف التشغيل.
+"This sheet has no approved cut paths, so machining was stopped.",هذا اللوح لا يحتوي مسارات قص معتمدة، لذلك توقف التشغيل.
+"The approved cut paths are incomplete, so machining was stopped.",مسارات القص المعتمدة ناقصة، لذلك توقف التشغيل.
+"These cut paths are not verified cutter centers, so machining was stopped.",هذه المسارات ليست مراكز ريشة موثوقة، لذلك توقف التشغيل.
+"Saved machining no longer matches the approved cut paths, so the NC file was not created.",التشغيل المحفوظ لم يعد يطابق مسارات القص المعتمدة، لذلك لم يُنشأ ملف NC.
+"Approved cut paths are missing for this sheet, so the manufacturing DXF was not created.",مسارات القص المعتمدة غير موجودة لهذا اللوح، لذلك لم يُنشأ ملف DXF التصنيع.
 The operational drawing could not be read.,تعذر قراءة رسم التشغيل.
 "{0} RPM",{0} دورة/دقيقة
 "Feed {0} mm/min",تغذية {0} مم/دقيقة

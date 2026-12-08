@@ -45,8 +45,8 @@ def paths_to_loops(paths: Sequence[Any]) -> list[dict[str, Any]]:
     loops = []
     for path in paths:
         curves = tuple(getattr(path, "curves", ()) or ())
-        if curves and path.closed:
-            loops.append({"closed": True, "segments": list(curves), "role": "outer"})
+        if curves:
+            loops.append({"closed": bool(path.closed), "segments": list(curves), "role": "outer"})
             continue
         points = list(path.points)
         segments = [

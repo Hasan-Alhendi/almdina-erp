@@ -6,7 +6,9 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(
-    path.resolve(__dirname, "../../public/js/door_cutting_order/cutting_plan/secure_dxf_export.js"),
+    process.env.DXF_EXPORT_TEST_ASSET || path.resolve(
+        __dirname, "../../public/js/door_cutting_order/cutting_plan/secure_dxf_export.js"
+    ),
     "utf8"
 );
 const nestedGlassRegressionSnapshot = JSON.parse(fs.readFileSync(
@@ -269,7 +271,64 @@ async function run() {
             assert.equal(JSON.stringify(nextPlan), before);
             fs.writeFileSync(path.join(process.env.PERIMETER_OUTPUT_DIR, index + ".dxf"), downloadedDxf);
         }
+        return;
     }
+
+    // Regression: once the server supplies cutter_manufacturing, an open
+    // two-point path must serialize instead of suppressing the whole sheet's
+    // CUT_PATH output. Open arcs must retain their bulge as well.
+    nextPlan = {
+        full_board_width_cm: 100,
+        full_board_length_cm: 100,
+        kerf_mm: 5,
+        trim_cm: 0,
+        sheets: [
+            {
+                sheet_no: 1,
+                full_width_cm: 100,
+                full_length_cm: 100,
+                pieces: [{ id: 1, label: "1.1", x: 1, y: 1, w: 20, h: 20 }],
+                cutter_manufacturing: [{
+                    closed: false,
+                    role: "outer",
+                    segments: [{ kind: "line", start: [7.5, 10], end: [212.5, 10] }],
+                }],
+            },
+            {
+                sheet_no: 2,
+                full_width_cm: 100,
+                full_length_cm: 100,
+                pieces: [{ id: 2, label: "2.1", x: 1, y: 1, w: 20, h: 20 }],
+                cutter_manufacturing: [{
+                    closed: false,
+                    role: "outer",
+                    segments: [{
+                        kind: "arc",
+                        start: [300, 100],
+                        end: [200, 200],
+                        center: [200, 100],
+                        radius: 100,
+                        ccw: true,
+                    }],
+                }],
+            },
+        ],
+    };
+    downloadedDxf = "";
+    await fakeFrappe.almdina.export_order_dxf("DCO-CURVE-MULTI-OFFSET", "approved");
+    assert.equal(cutPathEntityCount(downloadedDxf), 2);
+    assert.match(downloadedDxf, /8\r\nCUT_PATH\r\n[\s\S]*42\r\n-?0\.414/);
+
+    for (const malformed of [[], [{closed: false, segments: []}]]) {
+        nextPlan.sheets[0].cutter_manufacturing = malformed;
+        downloadedDxf = "";
+        await assert.rejects(
+            fakeFrappe.almdina.export_order_dxf("DCO-CURVE-MULTI-OFFSET-INVALID", "approved"),
+            /DXF export failed its compatibility self-check and was not downloaded/
+        );
+        assert.equal(downloadedDxf, "");
+    }
+
     nextPlan = {
         full_board_width_cm: 100,
         full_board_length_cm: 100,

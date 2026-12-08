@@ -453,8 +453,17 @@
         window.setTimeout(() => retryConfiguredHome(attempt + 1), 100);
     }
 
+    function applyProductTitle() {
+        const app = frappe.app?.sidebar?.get_sidebar_app?.();
+        if (!app || app.app_name !== APP_NAME || !document.title) return;
+        const brand = app.app_title;
+        if (!brand || document.title === brand || document.title.endsWith(` - ${brand}`)) return;
+        document.title = `${document.title} - ${brand}`;
+    }
+
     function startShell() {
         applyShell();
+        applyProductTitle();
         startNavigationSettleWindow();
         if (!redirectLegacyFactorySettingsRoute()) {
             retryConfiguredHome();
@@ -465,6 +474,7 @@
             frappe.router.__almdinaSharedShell = true;
             frappe.router.on("change", () => {
                 applyShell();
+                applyProductTitle();
                 startNavigationSettleWindow();
                 window.setTimeout(() => {
                     if (redirectLegacyFactorySettingsRoute()) return;
@@ -472,6 +482,11 @@
                     guardCurrentRoute();
                 }, 0);
             });
+            if (window.jQuery) {
+                window.jQuery(document).on("page-change.almdinaProductTitle", () => {
+                    window.requestAnimationFrame(applyProductTitle);
+                });
+            }
         }
         if (!window.__almdinaPermissionUpdateListener) {
             window.__almdinaPermissionUpdateListener = true;

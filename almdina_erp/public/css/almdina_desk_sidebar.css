@@ -133,4 +133,26 @@ body.almdina-shared-shell .dock .dock-utilities .dock-item[aria-expanded="true"]
     background-color: var(--sidebar-active-color);
     color: var(--dock-ink-active);
 }
+/* Frappe shares the app logo between surfaces. Replace only these two images,
+ * leaving the app switcher, sidebar and other apps on their native logos. */
+body.desktop-page .desktop-icon img[src="/assets/almdina_erp/images/masar/MASAR-icon-light.svg"] {
+    content: url("/assets/almdina_erp/images/masar/MASAR-icon-dark.svg");
+    border-radius: 16px;
+}
+
+.dock .dock-logo .header-logo img[src="/assets/almdina_erp/images/masar/MASAR-icon-light.svg"] {
+    content: url("/assets/almdina_erp/images/masar/MASAR-09-symbol-reverse-transparent.svg");
+}
+
+/* Desk resolves automatic mode after the native splash has rendered. Match
+ * its initial OS-dependent background, then follow the resolved theme. */
+html[data-theme="dark"] .splash img[src="/assets/almdina_erp/images/masar/MASAR-02-stacked-no-tagline-full-color-transparent.svg"] {
+    content: url("/assets/almdina_erp/images/masar/MASAR-02-stacked-no-tagline-reverse-transparent.svg");
+}
+
+@media (prefers-color-scheme: dark) {
+    html[data-theme="automatic"] .splash img[src="/assets/almdina_erp/images/masar/MASAR-02-stacked-no-tagline-full-color-transparent.svg"] {
+        content: url("/assets/almdina_erp/images/masar/MASAR-02-stacked-no-tagline-reverse-transparent.svg");
+    }
+}
 /* rtl:end:ignore */

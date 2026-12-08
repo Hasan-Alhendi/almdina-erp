@@ -430,6 +430,7 @@ def _split_graph_components(
 
 def _walk_outer_face(
     graph: Mapping[tuple[float, float], Sequence[tuple[float, float]]],
+    *, quantum: float = POINT_QUANTUM_MM,
 ) -> tuple[tuple[float, float], ...]:
     """Trace the exterior face of one connected straight-line planar graph."""
 
@@ -453,7 +454,7 @@ def _walk_outer_face(
     while True:
         if (previous, current) in visited_directed:
             raise OperationalFileError("perimeter_geometry_ambiguous")
-        edge = undirected_edge(previous, current)
+        edge = undirected_edge(previous, current, quantum=quantum)
         if edge in visited_undirected:
             # Bridge / pinch corridors walk the same undirected cut twice and
             # cannot form a single CNC-safe simple outer contour.
@@ -497,13 +498,14 @@ def _assert_simple_cycle(
 
 def _cycle_from_component(
     graph: Mapping[tuple[float, float], Sequence[tuple[float, float]]],
+    *, quantum: float = POINT_QUANTUM_MM,
 ) -> tuple[tuple[float, float], ...] | None:
     pruned = _prune_dangling_edges(dict(graph))
     if not pruned:
         return None
     try:
-        points = _walk_outer_face(pruned)
-        _assert_simple_cycle(points)
+        points = _walk_outer_face(pruned, quantum=quantum)
+        _assert_simple_cycle(points, quantum=quantum)
         return points
     except OperationalFileError:
         return None
@@ -511,14 +513,15 @@ def _cycle_from_component(
 
 def _cycle_from_component_strict(
     graph: Mapping[tuple[float, float], Sequence[tuple[float, float]]],
+    *, quantum: float = POINT_QUANTUM_MM,
 ) -> tuple[tuple[float, float], ...] | None:
     """Like ``_cycle_from_component`` but surfaces pinch-corridor invalidity."""
 
     pruned = _prune_dangling_edges(dict(graph))
     if not pruned:
         return None
-    points = _walk_outer_face(pruned)
-    _assert_simple_cycle(points)
+    points = _walk_outer_face(pruned, quantum=quantum)
+    _assert_simple_cycle(points, quantum=quantum)
     return points
 
 
@@ -713,7 +716,7 @@ def extract_connected_perimeter(
     unresolved_samples: list[tuple[float, float]] = []
     invalid_components = 0
     for component in components:
-        cycle = _cycle_from_component(component)
+        cycle = _cycle_from_component(component, quantum=quantum)
         if cycle is not None:
             cycles.append(cycle)
             continue
@@ -721,7 +724,7 @@ def extract_connected_perimeter(
         if sample_points:
             unresolved_samples.append(sample_points[0])
         try:
-            _cycle_from_component_strict(component)
+            _cycle_from_component_strict(component, quantum=quantum)
         except OperationalFileError as exc:
             if exc.code == "perimeter_geometry_invalid":
                 invalid_components += 1

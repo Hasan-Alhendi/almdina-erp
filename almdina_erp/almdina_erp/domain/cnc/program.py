@@ -88,6 +88,10 @@ class CncMotion:
     clockwise: bool | None = None
 
 
+class CurveMotionError(ValueError):
+    """The geometric primitives do not form the declared CNC path."""
+
+
 @dataclass(frozen=True, slots=True)
 class CncToolpath:
     path_key: str
@@ -107,6 +111,7 @@ class CncToolpath:
     motions: tuple[CncMotion, ...]
     sequence: int
     issue_details: tuple[dict[str, object], ...] = ()
+    curves: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,6 +379,33 @@ def _arc_motion(segment: Mapping[str, Any], depth: float) -> CncMotion:
     )
 
 
+def reverse_curves(curves: Sequence[Mapping[str, Any]]) -> tuple[dict, ...]:
+    return tuple(
+        {**segment, "start": segment["end"], "end": segment["start"],
+         **({"ccw": not segment.get("ccw", True)} if segment["kind"] in {"arc", "circle"} else {})}
+        for segment in reversed(curves)
+    )
+
+
+def _oriented_curves(entity, origin, points, *, closed, direction):
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import map_loops, sample_loop
+
+    primitives = entity.curves
+    if not any(segment["kind"] in {"arc", "circle"} for segment in primitives):
+        return ()
+    curves = tuple(map_loops([{"segments": primitives, "closed": closed}],
+                             lambda point: (point[0] - origin[0], point[1] - origin[1]))[0]["segments"])
+    if closed:
+        walk = sample_loop(curves, closed=True)
+        if (_signed_area(walk) > 0) != (direction == "ccw"):
+            curves = reverse_curves(curves)
+        index = min(range(len(curves)), key=lambda index: math.dist(curves[index]["start"], points[0]))
+        return curves[index:] + curves[:index]
+    if math.dist(curves[-1]["end"], points[0]) < math.dist(curves[0]["start"], points[0]):
+        return reverse_curves(curves)
+    return curves
+
+
 def _motions_from_curves(
     curves: Sequence[Mapping[str, Any]],
     *,
@@ -382,6 +414,14 @@ def _motions_from_curves(
 ) -> tuple[CncMotion, ...]:
     if not curves:
         return ()
+    following = list(curves[1:])
+    if closed:
+        following.append(curves[0])
+    if any(math.dist(current["end"], next_["start"]) > 1e-6
+           for current, next_ in zip(curves, following)):
+        raise CurveMotionError("geometry_invalid")
+    if any(segment["kind"] == "circle" for segment in curves) and (len(curves) != 1 or not closed):
+        raise CurveMotionError("geometry_invalid")
     motions: list[CncMotion] = []
     start = curves[0]["start"]
     end = curves[0]["start"] if closed else curves[-1]["end"]
@@ -396,19 +436,18 @@ def _motions_from_curves(
                 motions.append(_arc_motion(segment, depth))
             elif kind == "circle":
                 center = segment["center"]
-                radius = float(segment["radius"])
                 ccw = bool(segment.get("ccw", True))
-                left = (float(center[0]) - radius, float(center[1]))
-                right = (float(center[0]) + radius, float(center[1]))
+                first = segment["start"]
+                opposite = (2 * center[0] - first[0], 2 * center[1] - first[1])
                 motions.append(
                     _arc_motion(
-                        {"start": right, "end": left, "center": center, "ccw": ccw},
+                        {"start": first, "end": opposite, "center": center, "ccw": ccw},
                         depth,
                     )
                 )
                 motions.append(
                     _arc_motion(
-                        {"start": left, "end": right, "center": center, "ccw": ccw},
+                        {"start": opposite, "end": first, "center": center, "ccw": ccw},
                         depth,
                     )
                 )
@@ -887,6 +926,8 @@ def build_board_program(
                     issues.append(pair)
         ready = not path_issues
         points = item["points"] if isinstance(item["points"], tuple) else ()
+        curves = _oriented_curves(entity, frame_origin_mm, points, closed=entity.closed,
+                                  direction=str(item["direction"])) if points and frame_origin_mm is not None else ()
         motions: tuple[CncMotion, ...] = ()
         if ready and preset is not None and points:
             depths = _pass_depths(preset.final_depth_mm, preset.pass_depth_mm)
@@ -894,12 +935,15 @@ def build_board_program(
                 path_issues.append(depths)
                 ready = False
             else:
-                curves = tuple(getattr(entity, "curves", ()) or ())
-                motions = (
-                    _motions_from_curves(curves, closed=bool(item["closed"]), depths=depths)
-                    if curves
-                    else _motions(points, closed=bool(item["closed"]), depths=depths)
-                )
+                try:
+                    motions = (
+                        _motions_from_curves(curves, closed=bool(item["closed"]), depths=depths)
+                        if curves
+                        else _motions(points, closed=bool(item["closed"]), depths=depths)
+                    )
+                except CurveMotionError:
+                    path_issues.append("geometry_invalid")
+                    ready = False
         toolpath = CncToolpath(
             path_key=str(item["path_key"]),
             operation_key=operation.key,
@@ -918,6 +962,7 @@ def build_board_program(
             motions=motions,
             sequence=0,
             issue_details=tuple(item["issue_details"]) if isinstance(item.get("issue_details"), tuple) else (),
+            curves=curves,
         )
         grouped.setdefault(operation.key, []).append(toolpath)
 
@@ -1000,6 +1045,7 @@ def build_board_program(
                 motions=path.motions,
                 sequence=index,
                 issue_details=path.issue_details,
+                curves=path.curves,
             )
             for index, path in enumerate(paths, start=1)
         ]
@@ -1121,6 +1167,7 @@ def program_payload(program: CncBoardProgram) -> dict[str, object]:
                         "issues": list(path.issues),
                         "issue_details": [dict(detail) for detail in path.issue_details],
                         "sequence": path.sequence,
+                        **({"curves": list(path.curves)} if path.curves else {}),
                         "motions": [
                             {
                                 "kind": motion.kind,

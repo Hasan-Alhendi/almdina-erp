@@ -1551,6 +1551,42 @@ def test_feed_rate_is_converted_from_mm_per_second_once():
     assert snapshot["preset"]["plunge_rate_mm_min"] == 1800
 
 
+def test_selected_curve_snapshot_reverses_native_arc_at_all_depths():
+    from almdina_erp.almdina_erp.domain.cnc.post_processors import prepare_ima_wh_program
+
+    key = "cut_path:piece-a:outer"
+    profile = normalize_profile(_profile(), known_tools={"T9_CUT": _stored_tool()})
+    [association] = normalize_associations(
+        [_linked(profile, "association:curve", [key])], profiles=[profile], catalog=_catalog(_vector(key)),
+    )
+    program = _program(key)
+    program.update(geometry_ready=True, coordinate_space="sheet_bottom_left_y_up_mm")
+    path = program["operations"][0]["toolpaths"][0]
+    path.update(closed=False, points=[[10, 0], [7.071, 7.071], [0, 10]], curves=[
+        {"kind": "arc", "start": [10, 0], "end": [0, 10], "center": [0, 0], "radius": 10, "ccw": True},
+    ])
+    association["local_values"]["final_depth_mm"] = 8
+    association["local_values"]["tool_values"]["stepdown_mm"] = 4
+    snapshot = calculate_toolpath_snapshot(association=association, toolpath_name="Curve", program=program)
+    frozen = overlay_frozen_toolpaths(program, [snapshot])
+    historical = copy.deepcopy(snapshot)
+    [stored] = historical["paths"]
+    stored.pop("curves")
+    stored["motions"] = prepare_ima_wh_program(frozen)["operations"][0]["toolpaths"][0]["motions"]
+    [rehydrated] = overlay_frozen_toolpaths(program, [historical])["operations"][0]["toolpaths"]
+    assert rehydrated["motions"] == frozen["operations"][0]["toolpaths"][0]["motions"]
+    assert "curves" not in stored
+    reversed_program = apply_reversed_directions(frozen, [{"path_key": key}])
+    [trajectory] = reversed_program["operations"][0]["toolpaths"]
+    arcs = [motion for motion in trajectory["motions"] if motion["kind"] == "arc"]
+    assert [arc["depth_mm"] for arc in arcs] == [4, 8]
+    assert all(arc["clockwise"] and (arc["i_mm"], arc["j_mm"]) == (0, -10) for arc in arcs)
+    [preview] = prepare_ima_wh_program(reversed_program)["operations"][0]["toolpaths"]
+    assert [m["kind"] for m in preview["motions"] if m["kind"] != "cut"] == ["travel", "plunge", "retract"] * 2
+    native = build_simulation_nc(reversed_program)
+    assert "G2 X10 Y0 I0 J-10" in native["text"]
+
+
 def test_one_association_can_hold_several_vectors_and_can_be_edited_in_place():
     catalog = _catalog(
         _vector("cut_path:piece-a:outer", piece="piece-a"),

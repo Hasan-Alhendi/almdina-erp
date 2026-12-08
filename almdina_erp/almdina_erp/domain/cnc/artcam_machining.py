@@ -25,12 +25,15 @@ from almdina_erp.almdina_erp.domain.cnc.operations import SHEET_PERIMETER_OPERAT
 from almdina_erp.almdina_erp.domain.cnc.perimeter import SHEET_PERIMETER_PATH_KEY
 from almdina_erp.almdina_erp.domain.cnc.program import (
     CHAIN_TOLERANCE_MM,
+    CurveMotionError,
     _identity,
     _motions,
+    _motions_from_curves,
     _pass_depths,
     apply_plan_diameter_gate,
     directed_path_identity,
     direction_invariant_identity,
+    reverse_curves,
     selectable_vector_id,
     stamp_selectable_vector_ids,
 )
@@ -1083,17 +1086,28 @@ def _motion_rows(
     closed: bool,
     final_depth: float,
     pass_depth: float | None,
+    curves: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     depths = _pass_depths(final_depth, pass_depth)
     if isinstance(depths, str):
         raise MachiningSetupError(depths)
-    motions = _motions(points, closed=closed, depths=depths)
+    return _motions_for_depths(points, closed, depths, curves=curves)
+
+
+def _motions_for_depths(points, closed, depths, *, curves=()):
+    try:
+        motions = (_motions_from_curves(curves, closed=closed, depths=depths) if curves
+                   else _motions(points, closed=closed, depths=depths))
+    except CurveMotionError as exc:
+        raise MachiningSetupError("geometry_invalid") from exc
     return [
         {
             "kind": motion.kind,
             "x_mm": motion.x_mm,
             "y_mm": motion.y_mm,
             "depth_mm": motion.depth_mm,
+            **({"i_mm": motion.i_mm, "j_mm": motion.j_mm, "clockwise": motion.clockwise}
+               if motion.kind == "arc" else {}),
         }
         for motion in motions
     ]
@@ -1159,11 +1173,13 @@ def calculate_toolpath_snapshot(
                 "piece_instance_id": str(path.get("piece_instance_id") or ""),
                 "closed": closed,
                 "points": [[point[0], point[1]] for point in points],
+                **({"curves": deepcopy(path["curves"])} if path.get("curves") else {}),
                 "motions": _motion_rows(
                     points,
                     closed=closed,
                     final_depth=preset.final_depth_mm,
                     pass_depth=preset.pass_depth_mm,
+                    curves=path.get("curves") or (),
                 ),
             }
         )
@@ -1487,6 +1503,12 @@ def machining_tool_uses(
     }
 
 
+def _stored_cut_geometry(path: Mapping[str, Any]) -> bool:
+    operation = str(path.get("operation_key") or "")
+    layer = str(path.get("dxf_layer") or "").upper()
+    return operation in {"cut_path", "sheet_perimeter"} or layer == "CUT_PATH"
+
+
 def overlay_frozen_toolpaths(
     program: Mapping[str, Any],
     snapshots: Sequence[Mapping[str, Any]],
@@ -1546,11 +1568,21 @@ def overlay_frozen_toolpaths(
             frozen_path = frozen["path"]
             preset = _copy(snapshot.get("preset") if isinstance(snapshot.get("preset"), Mapping) else {})
             preset["safe_z_mm"] = snapshot.get("safe_z_mm")
+            curves = frozen_path.get("curves") or ()
+            motions = deepcopy(frozen_path.get("motions") or [])
+            # Older snapshots stored chords only. Recover exact primitives
+            # from the approved live vector when its directed geometry matches.
+            if not curves and path.get("curves") and path_geometry_id(frozen_path) == path_geometry_id(path):
+                depths, sequences = _motion_sequences(frozen_path)
+                if depths and _sequences_match(sequences):
+                    curves = path["curves"]
+                    motions = _motions_for_depths(_points(frozen_path), bool(frozen_path.get("closed")), depths, curves=curves)
             toolpaths.append(
                 {
                     **dict(path),
                     "points": deepcopy(frozen_path.get("points") or []),
-                    "motions": deepcopy(frozen_path.get("motions") or []),
+                    "motions": motions,
+                    "curves": deepcopy(curves),
                     "closed": bool(frozen_path.get("closed")),
                     "preset": preset,
                     "preset_name": str(preset.get("preset_name") or path.get("preset_name") or ""),
@@ -1569,6 +1601,8 @@ def overlay_frozen_toolpaths(
         for key in missing:
             snapshot = by_path[key]["snapshot"]
             frozen_path = by_path[key]["path"]
+            if _stored_cut_geometry(frozen_path):
+                raise MachiningSetupError("stored_toolpath_geometry_mismatch")
             operation_key = str(frozen_path.get("operation_key") or "cut_path")
             preset = _copy(snapshot.get("preset") if isinstance(snapshot.get("preset"), Mapping) else {})
             grouped.setdefault(operation_key, []).append(
@@ -1582,6 +1616,7 @@ def overlay_frozen_toolpaths(
                     "closed": bool(frozen_path.get("closed")),
                     "points": deepcopy(frozen_path.get("points") or []),
                     "motions": deepcopy(frozen_path.get("motions") or []),
+                    **({"curves": deepcopy(frozen_path["curves"])} if frozen_path.get("curves") else {}),
                     "preset": preset,
                     "preset_name": str(preset.get("preset_name") or ""),
                     "ready": True,
@@ -1693,7 +1728,7 @@ def machining_public_view(
     }
 
 
-_MOTION_KINDS = frozenset({"travel", "plunge", "cut", "retract"})
+_MOTION_KINDS = frozenset({"travel", "plunge", "cut", "arc", "retract"})
 
 
 def path_geometry_id(path: Mapping[str, Any]) -> str:
@@ -1786,7 +1821,7 @@ def _motion_sequences(path: Mapping[str, Any]) -> tuple[list[float], list[list[t
             depth = motion.get("depth_mm")
             depths.append(float(depth) if depth not in (None, "") else 0.0)
             continue
-        if kind == "cut":
+        if kind in {"cut", "arc"}:
             if current is None:
                 raise MachiningSetupError("path_reverse_unsupported")
             current.append(_finite_motion_point(motion))
@@ -1837,29 +1872,18 @@ def _reverse_one_path(path: Mapping[str, Any], geometry_id: str) -> dict[str, An
     depths, sequences = _motion_sequences(path)
     if not depths or not _sequences_match(sequences):
         raise MachiningSetupError("path_reverse_unsupported")
+    curves = reverse_curves(path.get("curves") or ())
+    if curves:
+        updated["curves"] = list(curves)
+    elif any(motion["kind"] == "arc" for motion in motions):
+        raise MachiningSetupError("path_reverse_unsupported")
     updated["motions"] = _motions_for_depths(
         reversed_points,
         bool(path.get("closed")),
         depths,
+        curves=curves,
     )
     return updated
-
-
-def _motions_for_depths(
-    points: Sequence[tuple[float, float]],
-    closed: bool,
-    depths: Sequence[float],
-) -> list[dict[str, Any]]:
-    motions = _motions(points, closed=closed, depths=tuple(depths))
-    return [
-        {
-            "kind": motion.kind,
-            "x_mm": motion.x_mm,
-            "y_mm": motion.y_mm,
-            "depth_mm": motion.depth_mm,
-        }
-        for motion in motions
-    ]
 
 
 _EXPIRED_DIRECTION_CODES = frozenset({
