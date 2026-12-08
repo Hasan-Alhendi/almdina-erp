@@ -29,6 +29,12 @@ jobs:
           almdina_erp/tests/test_simple_final_placement.py
           almdina_erp/tests/test_simple_placement_settings.py
           almdina_erp/tests/test_final_cut_line_alignment.py
+          almdina_erp/tests/test_manufacturing_curves.py
+          almdina_erp/tests/test_cnc_toolpath_coverage.py
+          almdina_erp/tests/test_approved_cut_paths.py
+          almdina_erp/tests/test_connected_perimeter_curves.py
+          almdina_erp/tests/test_cnc_ima_wh_post.py
+          almdina_erp/tests/test_artcam_machining.py
           almdina_erp/tests/test_sheet_edge_trim.py
           almdina_erp/tests/test_alns_recalculation.py
           almdina_erp/tests/test_compound_layout_refinement.py
@@ -43,6 +49,7 @@ jobs:
           almdina_erp/tests/test_cutting_plan_architecture.py
           almdina_erp/tests/test_locale_text_branch_gate.py
           almdina_erp/tests/test_translation_catalog_gate.py
+          almdina_erp/tests/test_masar_branding.py
       - name: Verify settings, gallery and Board Editor contracts
         run: |
           node almdina_erp/tests/js/factory_edge_protection.test.js
@@ -278,6 +285,7 @@ jobs:
             almdina_erp/tests/test_*ux.py \
             almdina_erp/tests/test_dxf_autocad_compatibility.py \
             almdina_erp/tests/test_dxf_import_service.py \
+            almdina_erp/tests/test_dxf_geometry_excluded_contours.py \
             almdina_erp/tests/test_dxf_lwpolyline_ascii_fallback.py \
             almdina_erp/tests/test_dxf_cut_size_diagnostics.py \
             almdina_erp/tests/test_special_door_addon_dxf_matching.py \

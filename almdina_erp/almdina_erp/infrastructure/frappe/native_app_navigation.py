@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import frappe
+from almdina_erp.branding import APP_ICON, BRAND_NAME, LEGACY_ICON
 
 
 ALMDINA_APP = "almdina_erp"
@@ -65,6 +66,26 @@ def dock_layer_has_primary_shell(dock_name: str) -> bool:
     return False
 
 
+def _sync_desktop_icon_branding() -> bool:
+    """Update only fields matching the shipped legacy app icon, without renaming it."""
+    if not frappe.db.exists("DocType", "Desktop Icon"):
+        return False
+    changed = False
+    for icon in frappe.get_all(
+        "Desktop Icon", filters={"app": ALMDINA_APP, "icon_type": "App"},
+        fields=["name", "label", "logo_url"],
+    ):
+        values = {}
+        if icon.get("label") in ("Almdina ERP", "Factory Management"):
+            values["label"] = BRAND_NAME
+        if icon.get("logo_url") == LEGACY_ICON:
+            values["logo_url"] = APP_ICON
+        if values:
+            frappe.db.set_value("Desktop Icon", icon["name"], values, update_modified=False)
+            changed = True
+    return changed
+
+
 def list_incomplete_almdina_dock_layers() -> list[str]:
     """Non-standard Almdina Dock layers that omit the primary shell.
 
@@ -107,6 +128,7 @@ def sync_native_app_navigation() -> None:
 
     changed = False
     changed = _sync_desktop_icon_route() or changed
+    changed = _sync_desktop_icon_branding() or changed
     changed = _clear_incomplete_site_dock_layers() or changed
     if not changed:
         return

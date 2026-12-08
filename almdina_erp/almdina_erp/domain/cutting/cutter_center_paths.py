@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Sequence
 
 from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import point_in_polygon
@@ -22,6 +23,10 @@ Segment = tuple[Point, Point]
 Shape = tuple[Sequence[Point], Sequence[Sequence[Point]]]
 
 COLLINEAR_TOLERANCE_MM = 0.05
+
+
+class CutterCenterGeometryError(ValueError):
+    """A finished ring could not produce a complete cutter center."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,47 +90,124 @@ def cutter_center_from_manufacturing(
 
     ``shapes`` entries are ``(outer polygon, holes, manufacturing loops)``.
     Loops are ordered outer then holes. Missing loops use the polygon offset.
-    Shared centers still collapse to one straight network.
+    Only straight segments enter the shared-cut merge. Arc chords are used
+    for analysis, while open arcs and full circles retain their primitives.
     """
 
     from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
         CURVE_CHORD_TOLERANCE_MM,
+        line_segment,
         offset_loop,
         sample_loop,
+        sample_segment,
     )
 
     radius = max(0.0, float(radius_mm or 0.0))
-    polygon_shapes = [(outer, holes) for outer, holes, _loops in shapes]
-    prepared = _prepare_shapes(polygon_shapes)
+    prepared = [
+        (_open_ring(outer), [_open_ring(hole) for hole in holes])
+        for outer, holes, _loops in shapes
+    ]
     paths: list[CutterCenterPath] = []
-    segments: list[Segment] = []
+    straight_segments: list[Segment] = []
+    path_lines: list[range] = []
     for (outer, holes), (_raw_outer, _raw_holes, loops) in zip(prepared, shapes):
         ordered_loops = list(loops or [])
         outer_loop = ordered_loops[0] if ordered_loops else []
         hole_loops = ordered_loops[1:] if len(ordered_loops) > 1 else []
         rings = [(hole, hole_loops[index] if index < len(hole_loops) else []) for index, hole in enumerate(holes)]
         rings.append((outer, outer_loop))
-        for ring, loop in rings:
-            sign = _waste_sign(ring, prepared, radius)
+        for index, (ring, loop) in enumerate(rings):
+            if len(ring) < 3:
+                raise CutterCenterGeometryError("Finished cutter ring has fewer than three points.")
             if loop and radius > tolerance:
+                # The analysis polygon can be stored in the opposite winding.
+                # The offset normal must follow the walk of the exact primitives.
+                walk = sample_loop(loop, closed=True)
+                if len(walk) < 3:
+                    raise CutterCenterGeometryError("Manufacturing loop has fewer than three points.")
+                twice_area = math.fsum(
+                    a[0] * b[1] - a[1] * b[0]
+                    for a, b in zip(walk, [*walk[1:], walk[0]])
+                )
+                if abs(twice_area) <= 1e-9:
+                    raise CutterCenterGeometryError("Manufacturing loop has no winding.")
+                hole = index < len(holes)
+                sign = 1.0 if (twice_area > 0) == hole else -1.0
                 curves = tuple(offset_loop(loop, radius, sign))
+                circular = {"arc", "circle"}
+                if sum(segment["kind"] in circular for segment in curves) != sum(
+                    segment["kind"] in circular for segment in loop
+                ):
+                    raise CutterCenterGeometryError("Cutter offset collapsed a circular segment.")
                 points = sample_loop(curves, closed=True, tolerance=CURVE_CHORD_TOLERANCE_MM)
             elif radius <= tolerance and loop:
-                curves = tuple(loop)
+                primitives = []
+                for segment in loop:
+                    if segment["kind"] in {"line", "arc", "circle"}:
+                        primitives.append(segment)
+                    else:
+                        primitives.extend(line_segment(a, b) for a, b in pairwise(sample_segment(segment)))
+                curves = tuple(primitives)
                 points = sample_loop(curves, closed=True, tolerance=CURVE_CHORD_TOLERANCE_MM)
             else:
                 curves = ()
-                points = ring if radius <= tolerance else _offset_closed(ring, radius, sign)
+                points = ring if radius <= tolerance else _offset_closed(
+                    ring, radius, _waste_sign(ring, prepared, radius),
+                )
             if len(points) < 3:
-                continue
+                raise CutterCenterGeometryError("Cutter offset did not produce a complete ring.")
             paths.append(CutterCenterPath(tuple(points), True, curves))
-            segments.extend(zip(points, [*points[1:], points[0]]))
-    merged = _merge_collinear(segments, tolerance)
-    if sum(math.dist(*segment) for segment in segments) - sum(
+            first_line = len(straight_segments)
+            if not curves:
+                straight_segments.extend(zip(points, [*points[1:], points[0]]))
+            else:
+                straight_segments.extend(
+                    (tuple(segment["start"]), tuple(segment["end"]))
+                    for segment in curves if segment["kind"] == "line"
+                )
+            path_lines.append(range(first_line, len(straight_segments)))
+    merged = _merge_collinear(straight_segments, tolerance)
+    if sum(math.dist(*segment) for segment in straight_segments) - sum(
         math.dist(*segment) for segment in merged
     ) > tolerance:
-        return [CutterCenterPath((start, end), False) for start, end in merged]
+        return _mixed_center_network(paths, path_lines, straight_segments, merged, tolerance)
     return paths
+
+
+def _mixed_center_network(
+    paths: Sequence[CutterCenterPath],
+    path_lines: Sequence[range],
+    straight_segments: Sequence[Segment],
+    merged: Sequence[Segment],
+    tolerance: float,
+) -> list[CutterCenterPath]:
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import sample_segment
+
+    preserved: list[CutterCenterPath] = []
+    preserved_lines: set[int] = set()
+    for path, indices in zip(paths, path_lines):
+        if not any(segment["kind"] in {"arc", "circle"} for segment in path.curves):
+            continue
+        shares_line = any(
+            _segment_cover_length(straight_segments[index], other, tolerance=tolerance) > 1e-6
+            for index in indices
+            for other_index, other in enumerate(straight_segments)
+            if other_index != index
+        )
+        if not shares_line:
+            preserved.append(path)
+            preserved_lines.update(indices)
+            continue
+        for segment in path.curves:
+            if segment["kind"] == "arc":
+                preserved.append(CutterCenterPath(tuple(sample_segment(segment)), False, (segment,)))
+    if preserved_lines:
+        remaining = [segment for index, segment in enumerate(straight_segments) if index not in preserved_lines]
+        merged = _merge_collinear(remaining, tolerance)
+    return [
+        *preserved,
+        *(CutterCenterPath((start, end), False) for start, end in merged),
+    ]
 
 
 def cutter_center_segments(

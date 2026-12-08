@@ -291,8 +291,15 @@ class UseBoardEditorGateTests(unittest.TestCase):
         can_open = context.split("function canOpenBoardEditor", 1)[1].split(
             "function runOpenBoardEditor", 1
         )[0]
-        self.assertIn('can(frm, "use_board_editor")', can_open)
+        eligible = context.split("function boardEditorEligible", 1)[1].split(
+            "function canOpenBoardEditor", 1
+        )[0]
+        self.assertIn('can(frm, "use_board_editor")', eligible)
+        self.assertIn('can(frm, "view_cutting_plan")', eligible)
+        self.assertIn("boardEditorEligible(frm, row) && !isEditing(frm)", can_open)
+        self.assertNotIn("edit_optimizer_settings", eligible)
         self.assertNotIn("edit_optimizer_settings", can_open)
+        self.assertIn("if (!canOpenBoardEditor(frm, row))", context)
         self.assertIn("almdina:permissions-updated", context)
 
         page_json = (APP / "page" / "board_editor" / "board_editor.json").read_text(

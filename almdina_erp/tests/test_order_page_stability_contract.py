@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -79,11 +80,11 @@ class TestOrderPageStabilityContract(unittest.TestCase):
             ".dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions",
             presentation_css,
         )
-        self.assertIn("position:static!important", presentation_css)
-        self.assertIn("margin-inline-start:auto!important", presentation_css)
-        self.assertIn("flex-wrap:wrap!important", presentation_css)
-        self.assertNotIn("top:10px!important", presentation_css)
-        self.assertNotIn("right:auto!important", presentation_css)
+        self.assertRegex(presentation_css, r"position:\s*static\s*!\s*important")
+        self.assertRegex(presentation_css, r"margin-inline-start:\s*auto\s*!\s*important")
+        self.assertRegex(presentation_css, r"flex-wrap:\s*wrap\s*!\s*important")
+        self.assertNotRegex(presentation_css, r"(?<![\w-])top:\s*10px\s*!\s*important")
+        self.assertNotRegex(presentation_css, r"(?<![\w-])right:\s*auto\s*!\s*important")
         self.assertNotIn(
             "left:calc(16px + var(--dco-viewport-left-compensation, 0px))!important",
             presentation_css,

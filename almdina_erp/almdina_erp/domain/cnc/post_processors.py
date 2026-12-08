@@ -7,6 +7,7 @@ into one controller dialect. There is no implicit processor.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from typing import Any
 
 from almdina_erp.almdina_erp.domain.cnc.post_processor import (
@@ -17,7 +18,7 @@ from almdina_erp.almdina_erp.domain.cnc.post_processor import (
 
 IMA_WH_ID = "ima_wh_ncstudio"
 IMA_WH_LABEL = "IMA-WH (*.nc)"
-IMA_WH_VERSION = "ima-wh-ncstudio-1"
+IMA_WH_VERSION = "ima-wh-ncstudio-2"
 IMA_WH_EXTENSION = "nc"
 
 # Machine coordinates from the IMA-WH end block. They are not a profile home.
@@ -27,6 +28,73 @@ IMA_WH_PARKING_Z_MM = 0.0
 _LINE_INCREMENT = 10
 _LINE_MAXIMUM = 9999999
 _AXIS_TOLERANCE_MM = 0.0005
+# Leave 0.001 mm for coordinate formatting and modal axis suppression.
+IMA_WH_ARC_TOLERANCE_MM = 0.02
+_ARC_CHORD_ERROR_MM = IMA_WH_ARC_TOLERANCE_MM - 0.001
+
+
+def _arc_chords(start, motion):
+    """Expand one circular XY move into ordered points at its existing depth."""
+    try:
+        x0, y0 = map(float, start)
+        x1, y1 = float(motion["x_mm"]), float(motion["y_mm"])
+        i, j = float(motion["i_mm"]), float(motion["j_mm"])
+        depth = float(motion["depth_mm"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PostProcessorError("geometry_invalid") from exc
+    radius = math.hypot(i, j)
+    cx, cy = x0 + i, y0 + j
+    if (not all(map(math.isfinite, (x0, y0, x1, y1, radius, depth))) or radius <= 0
+            or abs(math.hypot(x1 - cx, y1 - cy) - radius) > 1e-6
+            or (x0, y0) == (x1, y1)):
+        raise PostProcessorError("geometry_invalid")
+    start_angle = math.atan2(-j, -i)
+    end_angle = math.atan2(y1 - cy, x1 - cx)
+    sweep = (end_angle - start_angle) % math.tau
+    if not sweep:
+        raise PostProcessorError("geometry_invalid")
+    if motion.get("clockwise"):
+        sweep -= math.tau
+    # Sagitta r(1-cos(step/2)), using asin to keep precision for large radii.
+    max_step = 4 * math.asin(math.sqrt(min(0.5, _ARC_CHORD_ERROR_MM / (2 * radius))))
+    count = max(1, math.ceil(abs(sweep) / max_step))
+    if count > _LINE_MAXIMUM // _LINE_INCREMENT:
+        raise PostProcessorError("line_number_overflow")
+    for index in range(1, count):
+        angle = start_angle + sweep * index / count
+        yield {"kind": "cut", "x_mm": cx + radius * math.cos(angle),
+               "y_mm": cy + radius * math.sin(angle), "depth_mm": depth}
+    yield {"kind": "cut", "x_mm": x1, "y_mm": y1, "depth_mm": depth}
+
+
+def prepare_ima_wh_program(program: Mapping[str, Any]) -> dict[str, Any]:
+    """Shared, sheet- or work-coordinate projection for IMA preview and posting."""
+    operations = []
+    for operation in program.get("operations") or ():
+        toolpaths = []
+        for path in operation.get("toolpaths") or ():
+            if not any(motion.get("kind") == "arc" for motion in path.get("motions") or ()):
+                toolpaths.append(dict(path))
+                continue
+            previous = None
+            depth = None
+            moves = []
+            for motion in path.get("motions") or ():
+                kind = motion.get("kind")
+                if kind == "plunge":
+                    depth = motion.get("depth_mm")
+                elif kind in {"travel", "retract"}:
+                    depth = None
+                if kind == "arc":
+                    if previous is None or depth is None or motion.get("depth_mm") != depth:
+                        raise PostProcessorError("geometry_invalid")
+                    moves.extend(_arc_chords(previous, motion))
+                else:
+                    moves.append(motion)
+                previous = (motion.get("x_mm"), motion.get("y_mm"))
+            toolpaths.append({**path, "motions": moves})
+        operations.append({**operation, "toolpaths": toolpaths})
+    return {**program, "operations": operations}
 
 
 def list_post_processors() -> tuple[dict[str, str], ...]:
@@ -195,18 +263,6 @@ class _ImaEmitter:
         self.mode = "G1"
         self.feed = feed
 
-    def arc_to(self, *, x: float, y: float, i: float, j: float, clockwise: bool, feed: float) -> None:
-        code = "G2" if clockwise else "G3"
-        feed_changed = self.feed is None or abs(self.feed - feed) > 0.05
-        body = f"{code} X{x:.4f} Y{y:.4f} I{i:.4f} J{j:.4f}"
-        if self.mode != code or feed_changed:
-            body = f"{body} F{feed:.1f}"
-        self._consume(body, numbered=True)
-        self.mode = code
-        self.feed = feed
-        self.x = x
-        self.y = y
-
     def rapid_xy_at(self, x: float, y: float, safe_z: float) -> None:
         if self.z is not None and self.z < safe_z - _AXIS_TOLERANCE_MM:
             self.rapid(z=safe_z)
@@ -244,6 +300,7 @@ def emit_ima_wh(
         raise PostProcessorError("program_invalid")
     if not program.get("geometry_ready", program.get("ready")):
         raise PostProcessorError("geometry_not_ready")
+    program = prepare_ima_wh_program(program)
     from almdina_erp.almdina_erp.domain.cnc.placement import POSTABLE_COORDINATE_SPACES
 
     coordinate_space = str(program.get("coordinate_space") or "")
@@ -303,7 +360,7 @@ def emit_ima_wh(
                 }
             )
             for motion in motions:
-                if str(motion.get("kind") or "") in {"cut", "arc"}:
+                if motion.get("kind") == "cut":
                     cut_count += 1
                 elif str(motion.get("kind") or "") == "plunge":
                     pass_count += 1
@@ -330,15 +387,6 @@ def emit_ima_wh(
                     x=float(motion["x_mm"]),
                     y=float(motion["y_mm"]),
                     z=-float(motion["depth_mm"]),
-                    feed=float(item["feed"]),
-                )
-            elif kind == "arc":
-                writer.arc_to(
-                    x=float(motion["x_mm"]),
-                    y=float(motion["y_mm"]),
-                    i=float(motion.get("i_mm") or 0.0),
-                    j=float(motion.get("j_mm") or 0.0),
-                    clockwise=bool(motion.get("clockwise")),
                     feed=float(item["feed"]),
                 )
             elif kind == "retract":
@@ -390,5 +438,6 @@ __all__ = [
     "IMA_WH_VERSION",
     "emit_ima_wh",
     "list_post_processors",
+    "prepare_ima_wh_program",
     "resolve_post_processor",
 ]
