@@ -39,4 +39,159 @@
     margin-block-start: 14px;
     width: 100%;
 }
+
+.dco-recovery-toast {
+    position: fixed;
+    z-index: 40;
+    left: 50%;
+    right: auto;
+    top: 76px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--alm-space-2, 8px);
+    width: max-content;
+    min-width: min(240px, calc(100vw - 32px));
+    max-width: min(420px, calc(100vw - 32px));
+    margin: 0;
+    padding: 12px 12px 14px;
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: auto;
+    border: 1px solid var(--alm-card-border, #e4e8ee);
+    border-inline-start: 3px solid var(--alm-status-info-fg, #2563eb);
+    border-radius: var(--alm-radius-md, 14px);
+    background: var(--alm-card, #ffffff);
+    color: var(--alm-text-strong, #101828);
+    box-shadow: var(--alm-shadow-card);
+    font: inherit;
+    font-size: var(--alm-font-size-sm, 12px);
+    font-weight: var(--alm-font-weight-semibold, 600);
+    line-height: var(--alm-line-height-tight, 1.35);
+}
+
+.dco-recovery-toast--in {
+    animation: dco-recovery-toast-in 160ms ease;
+}
+
+.dco-recovery-toast.is-leaving {
+    animation: dco-recovery-toast-out 140ms ease forwards;
+}
+
+.dco-recovery-toast--success {
+    background: var(--alm-card, #ffffff);
+    color: var(--alm-text-strong, #101828);
+    border-color: var(--alm-card-border, #e4e8ee);
+    border-inline-start-color: var(--alm-status-success-fg, #15803d);
+}
+
+.dco-recovery-toast--success .dco-recovery-toast__icon,
+.dco-recovery-toast--success .dco-recovery-toast__progress {
+    color: var(--alm-status-success-fg, #15803d);
+}
+
+.dco-recovery-toast--info {
+    background: var(--alm-card, #ffffff);
+    color: var(--alm-text-strong, #101828);
+    border-color: var(--alm-card-border, #e4e8ee);
+    border-inline-start-color: var(--alm-status-info-fg, #2563eb);
+}
+
+.dco-recovery-toast--info .dco-recovery-toast__icon,
+.dco-recovery-toast--info .dco-recovery-toast__progress {
+    color: var(--alm-status-info-fg, #2563eb);
+}
+
+.dco-recovery-toast--danger {
+    background: var(--alm-card, #ffffff);
+    color: var(--alm-text-strong, #101828);
+    border-color: var(--alm-card-border, #e4e8ee);
+    border-inline-start-color: var(--alm-status-danger-fg, #b91c1c);
+}
+
+.dco-recovery-toast--danger .dco-recovery-toast__icon,
+.dco-recovery-toast--danger .dco-recovery-toast__progress {
+    color: var(--alm-status-danger-fg, #b91c1c);
+}
+
+.dco-recovery-toast__icon {
+    display: flex;
+    flex: 0 0 auto;
+    margin-top: 1px;
+}
+
+.dco-recovery-toast__icon svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+}
+
+.dco-recovery-toast__message {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dco-recovery-toast__close {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 1px solid var(--alm-border-subtle, #eaecf0);
+    border-radius: var(--alm-radius-xs, 8px);
+    background: var(--alm-surface-muted, #f4f6f8);
+    color: var(--alm-text-secondary, #344054);
+    cursor: pointer;
+}
+
+.dco-recovery-toast__close:focus-visible {
+    outline: none;
+    box-shadow: var(--alm-shadow-focus);
+}
+
+.dco-recovery-toast__close svg {
+    display: block;
+    width: 12px;
+    height: 12px;
+}
+
+.dco-recovery-toast__progress {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    transform-origin: left center;
+    background: currentColor;
+    opacity: 1;
+    animation: dco-recovery-toast-life 4s linear forwards;
+}
+
+@keyframes dco-recovery-toast-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@keyframes dco-recovery-toast-out {
+    from { opacity: 1; transform: translateX(-50%) translateY(0); }
+    to { opacity: 0; transform: translateX(-50%) translateY(-6px); }
+}
+
+@keyframes dco-recovery-toast-life {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dco-recovery-toast--in,
+    .dco-recovery-toast.is-leaving,
+    .dco-recovery-toast__progress {
+        animation: none;
+    }
+}
 /* rtl:end:ignore */

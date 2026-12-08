@@ -199,6 +199,8 @@ door_cutting_order_form_bundle_sources = [
     "public/js/door_cutting_order/production/shop_floor_order_ux.js",
     "public/js/door_cutting_order/core/door_cutting_order_toolbar_stability_ux.js",
     "public/js/door_cutting_order/core/door_cutting_order_revision_ux.js",
+    # Visual timer for the recovery toast. It does not own checkpoint state.
+    "public/js/door_cutting_order/presentation/door_cutting_order_recovery_toast.js",
     # Integration runs only after the existing Edit Session owner is present.
     # It batches local IndexedDB writes through DocumentContext frames and
     # never calls the official Save path.

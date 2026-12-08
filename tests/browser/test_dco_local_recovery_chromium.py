@@ -14,6 +14,10 @@ from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 RECOVERY = REPOSITORY / "almdina_erp/public/js/door_cutting_order/recovery"
+TOAST = (
+    REPOSITORY
+    / "almdina_erp/public/js/door_cutting_order/presentation/door_cutting_order_recovery_toast.js"
+)
 SCRIPTS = (
     RECOVERY / "application/door_cutting_order_recovery_projection.js",
     RECOVERY / "infrastructure/door_cutting_order_recovery_indexeddb.js",
@@ -736,6 +740,7 @@ def test_chromium_presentation_checkpoints_direct_dco_mutations_and_reports_stat
                 };
             }"""
         )
+        page.add_script_tag(path=str(TOAST))
         page.add_script_tag(
             path=str(RECOVERY / "presentation/door_cutting_order_local_checkpoint.js")
         )
@@ -909,6 +914,7 @@ def test_chromium_repository_unavailable_status_is_removed_on_document_cleanup(
                 };
             }"""
         )
+        page.add_script_tag(path=str(TOAST))
         page.add_script_tag(
             path=str(RECOVERY / "presentation/door_cutting_order_local_checkpoint.js")
         )
@@ -1025,6 +1031,7 @@ def test_chromium_native_origin_quota_preserves_acknowledged_checkpoint(
                 };
             }"""
         )
+        page.add_script_tag(path=str(TOAST))
         page.add_script_tag(
             path=str(RECOVERY / "presentation/door_cutting_order_local_checkpoint.js")
         )
