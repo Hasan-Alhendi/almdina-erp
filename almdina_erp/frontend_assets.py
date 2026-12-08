@@ -246,4 +246,5 @@ doctype_js = {
 doctype_list_js = {
     "Door Cutting Order": "public/js/door_cutting_order/list_view/door_cutting_order_list.js",
     "Customer": "public/js/customer/customer_list_mobile_toolbar.js",
+    "Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js",
 }

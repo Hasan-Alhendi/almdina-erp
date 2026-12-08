@@ -181,7 +181,21 @@ assert.strictEqual(slot(desktop.refresh), null);
 
 assert.strictEqual(api.MOBILE_MAX_WIDTH, 768);
 assert.strictEqual(css.includes(".dco-order-list"), false);
-assert.strictEqual(css.includes(".alm-customer-list--mobile .page-form"), true);
+assert.strictEqual(css.includes(".alm-standard-list--mobile .page-form"), true);
+assert.strictEqual(wrapped.root.classList.contains("alm-standard-list--mobile"), true);
+assert.strictEqual(desktop.root.classList.contains("alm-standard-list--mobile"), false);
+
+const edge = toolbar(390);
+assert.strictEqual(
+    context.window.AlmdinaEdgeBandingListToolbar.reconcileEdgeBandingListToolbar(edge.listview),
+    true
+);
+assert.strictEqual(edge.root.classList.contains("alm-edge-banding-list--mobile"), true);
+assert.strictEqual(edge.root.classList.contains("alm-standard-list--mobile"), true);
+assert.strictEqual(slot(edge.search), "search");
+assert.strictEqual(slot(edge.refresh), "refresh");
+assert.strictEqual(slot(edge.filterGroup), "filter");
+assert.strictEqual(slot(edge.sortButton), "sort");
 assert.strictEqual(css.includes("grid-template-columns:"), true);
 assert.strictEqual(css.includes("@media (max-width: 359px)"), true);
 assert.strictEqual(source.includes("data-alm-customer-toolbar-slot"), true);

@@ -21,7 +21,10 @@ def test_customer_mobile_toolbar_is_scoped_and_keeps_the_order_list_contract():
     assert 'tagSlot(node, "secondary")' in js
     assert "MutationObserver" not in js
     assert ".dco-order-list" not in css
-    assert ".alm-customer-list--mobile" in css
+    assert ".alm-standard-list--mobile" in css
+    assert '"Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js"' in manifest
+    assert '"Edge Banding Type"' in js
+    assert "alm-edge-banding-list--mobile" in js
     assert "minmax(0, 1fr)" in css
     assert 'data-alm-customer-toolbar-slot="search"' in css
     assert 'data-alm-customer-toolbar-slot="refresh"' in css

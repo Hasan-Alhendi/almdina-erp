@@ -3,7 +3,7 @@
 
     const MOBILE_MAX_WIDTH = 768;
     const STYLESHEET_ID = "alm-customer-list-mobile-toolbar";
-    const STYLESHEET_HREF = "/assets/almdina_erp/css/customer_list_mobile_toolbar.css?v=1";
+    const STYLESHEET_HREF = "/assets/almdina_erp/css/customer_list_mobile_toolbar.css?v=2";
     const SLOT_ATTRIBUTE = "data-alm-customer-toolbar-slot";
     const MOBILE_CLASS = "alm-customer-list--mobile";
 
@@ -95,15 +95,65 @@
         return wrapper.nodeType ? wrapper : wrapper[0];
     }
 
-    function reconcileCustomerListToolbar(listview) {
-        const root = rootNode(listview);
-        if (!root || !root.classList) return false;
-        ensureStylesheet();
-        clearSlots(root);
-        const mobile = usesMobileToolbar(root);
-        root.classList.toggle(MOBILE_CLASS, mobile);
-        if (!mobile) return false;
+    function installToolbar(listview, reconcile) {
+        if (!listview) return;
+        if (listview._almStandardListToolbarInstalled) {
+            reconcile(listview);
+            return;
+        }
+        listview._almStandardListToolbarInstalled = true;
+        const onResize = () => reconcile(listview);
+        if (typeof window.addEventListener === "function") {
+            window.addEventListener("resize", onResize, { passive: true });
+        }
+        if (window.matchMedia) {
+            try {
+                const media = window.matchMedia("(max-width: 768px)");
+                if (typeof media.addEventListener === "function") media.addEventListener("change", onResize);
+                else if (typeof media.addListener === "function") media.addListener(onResize);
+            } catch (error) {
+                // matchMedia is optional; resize still reconciles the toolbar.
+            }
+        }
+        reconcile(listview);
+    }
 
+    function bindStandardListToolbar(doctype, markerClass) {
+        frappe.listview_settings = frappe.listview_settings || {};
+        const existing = frappe.listview_settings[doctype] || {};
+        const originalOnload = existing.onload;
+        const originalRefresh = existing.refresh;
+
+        function reconcile(listview) {
+            const root = rootNode(listview);
+            if (!root || !root.classList) return false;
+            ensureStylesheet();
+            clearSlots(root);
+            const mobile = usesMobileToolbar(root);
+            root.classList.toggle(markerClass, mobile);
+            root.classList.toggle("alm-standard-list--mobile", mobile);
+            if (!mobile) return false;
+            return layoutToolbar(root);
+        }
+
+        function install(listview) {
+            installToolbar(listview, reconcile);
+        }
+
+        frappe.listview_settings[doctype] = Object.assign({}, existing, {
+            onload(listview) {
+                if (typeof originalOnload === "function") originalOnload.call(this, listview);
+                install(listview);
+            },
+            refresh(listview) {
+                if (typeof originalRefresh === "function") originalRefresh.call(this, listview);
+                install(listview);
+            },
+        });
+        return reconcile;
+    }
+
+    function layoutToolbar(root) {
         const pageForm = findElement(root, node => hasClassName(node, "page-form"));
         if (!pageForm) return false;
         const search = findElement(pageForm, node =>
@@ -139,48 +189,21 @@
         return true;
     }
 
-    function installCustomerListToolbar(listview) {
-        if (!listview) return;
-        if (listview._almCustomerToolbarInstalled) {
-            reconcileCustomerListToolbar(listview);
-            return;
-        }
-        listview._almCustomerToolbarInstalled = true;
-        const onResize = () => reconcileCustomerListToolbar(listview);
-        if (typeof window.addEventListener === "function") {
-            window.addEventListener("resize", onResize, { passive: true });
-        }
-        if (window.matchMedia) {
-            try {
-                const media = window.matchMedia("(max-width: 768px)");
-                if (typeof media.addEventListener === "function") media.addEventListener("change", onResize);
-                else if (typeof media.addListener === "function") media.addListener(onResize);
-            } catch (error) {
-                // matchMedia is optional; resize still reconciles the toolbar.
-            }
-        }
-        reconcileCustomerListToolbar(listview);
-    }
-
-    frappe.listview_settings = frappe.listview_settings || {};
-    const existing = frappe.listview_settings.Customer || {};
-    const originalOnload = existing.onload;
-    const originalRefresh = existing.refresh;
-    frappe.listview_settings.Customer = Object.assign({}, existing, {
-        onload(listview) {
-            if (typeof originalOnload === "function") originalOnload.call(this, listview);
-            installCustomerListToolbar(listview);
-        },
-        refresh(listview) {
-            if (typeof originalRefresh === "function") originalRefresh.call(this, listview);
-            installCustomerListToolbar(listview);
-        },
-    });
+    const reconcileCustomerListToolbar = bindStandardListToolbar("Customer", MOBILE_CLASS);
+    const reconcileEdgeBandingListToolbar = bindStandardListToolbar(
+        "Edge Banding Type",
+        "alm-edge-banding-list--mobile"
+    );
 
     window.AlmdinaCustomerListToolbar = Object.freeze({
         MOBILE_MAX_WIDTH,
         STYLESHEET_HREF,
         reconcileCustomerListToolbar,
+        usesMobileToolbar,
+    });
+    window.AlmdinaEdgeBandingListToolbar = Object.freeze({
+        MOBILE_MAX_WIDTH,
+        reconcileEdgeBandingListToolbar,
         usesMobileToolbar,
     });
 })();
