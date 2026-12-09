@@ -953,11 +953,28 @@ def _css_string(value: str) -> str:
     ) + '"'
 
 
-def _page_footer_css(direction: str, translator: Any = None) -> str:
+def _footer_copy(language: str, translator: Any = None) -> tuple[str, str]:
+    label_key = "Issued via MASAR — developed by Horizon Tech"
+    contact_key = "Contact"
+    label = _label(label_key, translator)
+    contact = _label(contact_key, translator)
+    if language.lower().replace("_", "-").split("-")[0] == "ar":
+        if label == label_key:
+            label = "صادر عبر نظام مسار — من تطوير Horizon Tech"
+        if contact == contact_key:
+            contact = "للتواصل"
+    return label, contact
+
+
+def _page_footer_css(direction: str, translator: Any = None, language: str = "") -> str:
+    label, contact = _footer_copy(language, translator)
+
+    def line(value: str) -> str:
+        return "\u202b" + value + "\u202c" if direction == "rtl" else value
+
     copy = _css_string(
-        _label("Issued via MASAR — developed by Horizon Tech", translator)
-        + "\n" + _label("Contact", translator) + ": \u2066"
-        + PRINT_FOOTER_CONTACT_PHONE + "\u2069"
+        line(label.replace("Horizon Tech", "\u2066Horizon Tech\u2069"))
+        + "\n" + line(contact + ": \u2066" + PRINT_FOOTER_CONTACT_PHONE + "\u2069")
     )
     source = _print_logo_source()
     logo = (
@@ -973,9 +990,8 @@ def _page_footer_css(direction: str, translator: Any = None) -> str:
 """
 
 
-def _developer_signature_html(translator: Any = None) -> str:
-    label = _esc(_label("Issued via MASAR — developed by Horizon Tech", translator))
-    contact = _esc(_label("Contact", translator))
+def _developer_signature_html(translator: Any = None, language: str = "") -> str:
+    label, contact = map(_esc, _footer_copy(language, translator))
     phone = _esc(PRINT_FOOTER_CONTACT_PHONE)
     source = _print_logo_source()
     logo = (
@@ -1020,7 +1036,7 @@ def _print_body_html(
     pieces = order.get("pieces") or []
     title = f"{_esc(_label(title_prefix, translator))} {_esc(reference)}"
     css = MEASUREMENTS_PRINT_CSS.replace("direction:rtl", f"direction:{direction}", 1)
-    return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{_print_font_css()}\n{css}</style><style id="masar-page-footer">{_page_footer_css(direction, translator)}</style></head><body>
+    return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{_print_font_css()}\n{css}</style><style id="masar-page-footer">{_page_footer_css(direction, translator, language_code)}</style></head><body>
             {_header_html(identity or {}, reference=reference, date=date, document_title=heading, translator=translator)}
             {_shared_info(order, customer_phone, translator)}
             <div class="title">{_esc(_label("Measurement details", translator))}</div>
@@ -1028,7 +1044,7 @@ def _print_body_html(
             {notes_html}
             {extra_html}
             {_factory_terms_html(identity, translator)}
-            {_developer_signature_html(translator)}
+            {_developer_signature_html(translator, language_code)}
         </body></html>"""
 
 
