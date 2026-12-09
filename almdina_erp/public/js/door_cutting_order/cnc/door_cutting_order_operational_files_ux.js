@@ -534,6 +534,62 @@
         });
     }
 
+    function adoptPerimeterGeometry(state, saved) {
+        if (!state || !saved) return;
+        const next = sheetState(saved);
+        const localOperations = Object.assign({}, state.operations);
+        const localSources = Object.assign({}, state.sources);
+        const localOverrides = Object.assign({}, state.overrides);
+        const localMachine = state.cncMachine;
+        const localStops = state.sheetStops;
+        const localStopDraft = state.stopDraft;
+        const localConfirmed = state.confirmed;
+        adoptOperationState(state, saved);
+        state.cncMachine = localMachine;
+        state.sheetStops = localStops;
+        state.stopDraft = localStopDraft;
+        state.confirmed = localConfirmed;
+        state.order = next.order.slice();
+        state.operations = {};
+        state.sources = {};
+        state.factoryPresets = Object.assign({}, state.factoryPresets, next.factoryPresets);
+        state.order.forEach(key => {
+            const keepLocal = key !== SHEET_PERIMETER_OPERATION_KEY
+                && Object.prototype.hasOwnProperty.call(localOperations, key);
+            state.operations[key] = keepLocal ? localOperations[key] : (next.operations[key] || "");
+            state.sources[key] = keepLocal
+                ? (localSources[key] || next.sources[key] || "factory")
+                : (next.sources[key] || "factory");
+        });
+        state.overrides = {};
+        Object.keys(localOverrides).forEach(key => {
+            if (key !== SHEET_PERIMETER_PATH_KEY) state.overrides[key] = localOverrides[key];
+        });
+        state.perimeterJoinMode = next.perimeterJoinMode;
+        state.cutPathSequence = next.cutPathSequence.slice();
+        state.perimeterEarlyConfirmed = next.perimeterEarlyConfirmed;
+        state.settingsRevision = next.settingsRevision;
+    }
+
+    function applyWorkspaceSheet(state, saved, options) {
+        if (!state || !saved) return "ignored";
+        const incomingRevision = Number(saved.settings_revision || 0);
+        if (incomingRevision < Number(state.settingsRevision || 0)) return "stale";
+        const joinChanged = Object.prototype.hasOwnProperty.call(saved, "perimeter_join_mode")
+            && normalizePerimeterJoinMode(saved.perimeter_join_mode) !== normalizePerimeterJoinMode(state.perimeterJoinMode);
+        if ((options && options.adoptOperations) || joinChanged) {
+            adoptPerimeterGeometry(state, saved);
+            return "adopted";
+        }
+        state.settingsRevision = incomingRevision;
+        return "revision";
+    }
+
+    function previewResponseIsCurrent(dialog, state, request, modeAtRequest) {
+        if (!dialog || Number(dialog._cncProgramPreviewRequest) !== Number(request)) return false;
+        return normalizePerimeterJoinMode(state && state.perimeterJoinMode) === normalizePerimeterJoinMode(modeAtRequest);
+    }
+
     const provisionFlights = new Map();
 
     function provisionSheetOperations(orderName, sheet, workspace) {
@@ -1957,6 +2013,7 @@
                         args: Object.assign({}, sheetGenerateArgs(live.frm, live.workspace, live.sheet, live.state), {
                             association_id: id,
                         }),
+                        silent: true,
                         callback(response) {
                             if (!finishSheetMutation(live.state, mutationRequest)) return;
                             if (live.state.artcamForm && live.state.artcamForm.association_id === id) {
@@ -1964,7 +2021,9 @@
                                 live.state.vectorSelection = [];
                             }
                             const onWorkspace = dialog._almdinaOnWorkspace;
-                            if (typeof onWorkspace === "function") onWorkspace((response && response.message) || {});
+                            if (typeof onWorkspace === "function") {
+                                onWorkspace((response && response.message) || {}, removesConnectedOut ? { adoptOperations: true } : undefined);
+                            }
                         },
                         error(error) {
                             if (!finishSheetMutation(live.state, mutationRequest)) return;
@@ -2633,10 +2692,8 @@
             ui._almdinaOnWorkspace = (message, options) => {
                 const saved = (message.sheets || []).find(item => Number(item.sheet_no) === Number(sheet.sheet_no));
                 if (!saved) return;
-                const incomingRevision = Number(saved.settings_revision || 0);
-                if (incomingRevision < Number(state.settingsRevision || 0)) return;
-                if (options && options.adoptOperations) adoptOperationState(state, saved);
-                else state.settingsRevision = incomingRevision;
+                const outcome = applyWorkspaceSheet(state, saved, options);
+                if (outcome === "stale" || outcome === "ignored") return;
                 refreshSheetUi(frm, ui, message, saved, state);
             };
             wrapper.innerHTML = dialogMarkup(workspace, sheet, state, { exportBar: ui.mode === "page" });
@@ -4654,7 +4711,9 @@
         frappe.call({
             method: `${METHOD}.get_cnc_sheet_program`,
             args: sheetGenerateArgs(frm, workspace, sheet, state),
+            silent: true,
             callback(response) {
+                if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
                 if (!acceptPerimeterPreview(state, request, dialog._cncProgramPreviewRequest, modeAtRequest, (response && response.message) || {})) return;
                 const liveBody = dialogRoot(dialog);
                 const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
@@ -4697,7 +4756,7 @@
                 }
             },
             error(error) {
-                if (dialog._cncProgramPreviewRequest !== request) return;
+                if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
                 const liveBody = dialogRoot(dialog);
                 const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
                 if (!livePreview) return;
@@ -5111,6 +5170,8 @@
         removeSheetPerimeterOperation,
         syncCutPathSequence,
         showSavedAssociation,
+        applyWorkspaceSheet,
+        previewResponseIsCurrent,
         applyPerimeterJoinMode,
         acceptPerimeterPreview,
         physicalSheetOffsetCm,

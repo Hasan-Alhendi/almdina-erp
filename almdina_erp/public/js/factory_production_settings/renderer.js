@@ -132,10 +132,10 @@
                 return `<li class="aps-operation-default" data-operation-default data-source-key="${esc(source)}">
                     <span class="aps-operation-default__order">${index + 1}</span>
                     <span class="aps-operation-default__source">${esc(row.source_label || source)}</span>
-                    <label class="aps-operation-default__name">${esc(t("Default operation name"))}
+                    <label class="aps-operation-default__name"><span class="aps-operation-default__label">${esc(t("Default operation name"))}</span>
                         <input class="form-control" data-default-name value="${esc(row.default_name || "")}"${disabled}>
                     </label>
-                    <label class="aps-operation-default__profile">${esc(t("Default machining profile"))}
+                    <label class="aps-operation-default__profile"><span class="aps-operation-default__label">${esc(t("Default machining profile"))}</span>
                         <select class="form-control" data-default-profile${disabled}>${options}</select>
                     </label>
                     <span class="aps-operation-default__moves">
@@ -145,11 +145,18 @@
                 </li>`;
             }).join("");
             const save = editable ? uiButton({
-                label: t("Save default operational file settings"),
+                label: t("Save settings"),
                 variant: "primary",
                 className: "aps-operation-defaults-save",
                 attrs: { "data-save-operation-defaults": "1" },
             }) : "";
+            const head = rows.length ? `<li class="aps-operation-defaults__head" aria-hidden="true">
+                    <span class="aps-operation-default__order"></span>
+                    <span>${esc(t("Vector Source"))}</span>
+                    <span>${esc(t("Default operation name"))}</span>
+                    <span>${esc(t("Default machining profile"))}</span>
+                    <span>${esc(t("Sequence"))}</span>
+                </li>` : "";
             return `<article class="aps-section ${editable ? "is-editable" : "is-readonly"}" data-section="cnc_operation_defaults">
                 <div class="aps-section-head">
                     <div class="aps-section-copy">
@@ -157,12 +164,11 @@
                         <div class="aps-section-titles">
                             <span class="aps-section-kicker">${t("Operational files")}</span>
                             <h3>${t("Default operational file settings")}</h3>
-                            <div class="aps-section-desc">${t("Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.")}</div>
                         </div>
                     </div>
                     <div class="aps-section-tools">${save}</div>
                 </div>
-                <ol class="aps-operation-defaults">${body}</ol>
+                <ol class="aps-operation-defaults">${head}${body}</ol>
                 ${editable ? "" : `<p class="aps-readonly-note">${t("You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.")}</p>`}
             </article>`;
         }

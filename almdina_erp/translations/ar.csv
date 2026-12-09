@@ -4777,6 +4777,7 @@ Default operation name,اسم العملية الافتراضي
 Default machining profile,البروفايل الافتراضي
 No default profile,بدون بروفايل افتراضي
 Save default operational file settings,حفظ الإعدادات الافتراضية للملفات التشغيلية
+Save settings,حفظ الإعدادات
 "Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.",اختر اسمًا وبروفايلًا افتراضيين لكل مصدر متجهات، ورتّب التنفيذ المستخدم عند تجهيز اللوح للمرة الأولى. تبقى إعدادات البروفايل على البروفايل نفسه.
 You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.,يمكنك استخدام هذه الإعدادات عند تجهيز اللوح. تعديلها يحتاج صلاحية الإعدادات الافتراضية للملفات التشغيلية.
 Edit default operational file settings,تعديل الإعدادات الافتراضية للملفات التشغيلية
