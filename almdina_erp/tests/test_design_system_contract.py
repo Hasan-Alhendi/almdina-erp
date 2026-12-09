@@ -480,7 +480,8 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("--desk-sidebar-bg: var(--alm-nav-sidebar)", dark_desk)
         self.assertNotIn("--desk-sidebar-bg: var(--alm-primary)", dark_desk)
         self.assertIn("--surface-base: var(--alm-card)", dark_desk)
-        self.assertIn("--modal-bg: var(--alm-surface-elevated)", dark_desk)
+        self.assertIn("--modal-bg: var(--alm-nav-dock)", dark_desk)
+        self.assertNotIn("--modal-bg: var(--alm-surface-elevated)", dark_desk)
         self.assertIn("--popover-bg: var(--alm-surface-elevated)", dark_desk)
         self.assertNotIn("--alm-card: var(--alm-canvas)", desk)
         self.assertNotIn("--control-bg: var(--alm-canvas)", desk)
@@ -524,6 +525,32 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("background: var(--alm-bg, #f3f5f8);", editor)
         self.assertIn("background: var(--alm-surface, #fff);", editor)
         self.assertNotIn("!important", editor[editor_pin:])
+
+    def test_dark_modals_use_neutral_chrome(self) -> None:
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        light = re.search(
+            r":root,\s*\[data-theme=\"light\"\]\s*\{([^}]+)\}",
+            desk,
+            re.S,
+        )
+        self.assertIsNotNone(light)
+        self.assertNotIn("--modal-bg", light.group(1))
+        chrome = re.search(
+            r'\[data-theme="dark"\] \.modal \.modal-header,\s*'
+            r'\[data-theme="dark"\] \.modal \.modal-footer \{\s*'
+            r"background: var\(--alm-surface-muted\);\s*"
+            r"color: var\(--alm-list-header-ink\);\s*"
+            r"border-color: var\(--alm-nav-border\);\s*"
+            r"\}",
+            desk,
+        )
+        self.assertIsNotNone(chrome, msg="Dark modal header and footer share the muted bar")
+        self.assertNotIn("!important", chrome.group(0))
+        self.assertNotIn(".dco-", chrome.group(0))
+        self.assertIn("--text-color: var(--alm-list-header-ink)", desk)
+        self.assertIn("--text-muted: var(--alm-text-subtle)", desk)
+        self.assertIn("--fg-hover-color: var(--alm-nav-hover)", desk)
+        self.assertIn("[data-theme=\"dark\"] .modal .btn-modal-close", desk)
 
     def test_native_list_chrome_reads_design_tokens(self) -> None:
         list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")
@@ -1010,8 +1037,9 @@ class TestDesignSystemContract(unittest.TestCase):
             self.assertIn(f'[data-theme="dark"] {selector}', bridge)
         self.assertIn("--control-bg: var(--alm-control-surface)", bridge)
         self.assertIn("--focus-default: var(--alm-shadow-focus)", bridge)
-        for role in ("surface-elevation-1", "surface-elevation-2", "modal-bg", "popover-bg"):
+        for role in ("surface-elevation-1", "surface-elevation-2", "popover-bg"):
             self.assertIn(f"--{role}: var(--alm-surface-elevated)", bridge)
+        self.assertIn("--modal-bg: var(--alm-nav-dock)", bridge)
         self.assertIn("--alm-interactive-text: var(--alm-accent)", self.tokens)
 
         # Components consume action tokens so Alm buttons match Frappe page CTAs.

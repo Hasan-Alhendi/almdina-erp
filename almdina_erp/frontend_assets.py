@@ -14,7 +14,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/almdina_components.css?v=3",
     "/assets/almdina_erp/css/almdina_patterns.css",
     "/assets/almdina_erp/css/almdina_page_templates.css?v=2",
-    "/assets/almdina_erp/css/almdina_desk_theme.css?v=5",
+    "/assets/almdina_erp/css/almdina_desk_theme.css?v=6",
     "/assets/almdina_erp/css/almdina_desk_sidebar.css?v=4",
     "/assets/almdina_erp/css/almdina_workspace_home.css?v=12",
     "/assets/almdina_erp/css/almdina_list_table.css?v=1",
