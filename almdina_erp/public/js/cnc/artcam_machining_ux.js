@@ -170,6 +170,10 @@
         };
     }
 
+    function editorViewIsCurrent(state, submittedView) {
+        return Number((state && state.artcamViewToken) || 0) === Number(submittedView || 0);
+    }
+
     function formAfterCalculation(form) {
         const current = form || blankForm();
         return {
@@ -771,6 +775,7 @@
             state.calculationRequestId = newId();
             state.calculationAssociationId = next.association_id;
         }
+        const submittedView = Number(state.artcamViewToken || 0);
         status(host, translate("Calculating the toolpath..."), false);
         const args = context.getArgs ? context.getArgs() : {};
         call(`${METHOD}.calculate_cnc_association_toolpath`, Object.assign({}, args, {
@@ -781,6 +786,11 @@
             calculation_request_id: state.calculationRequestId,
         })).then(workspace => {
             if (context.finishMutation && !context.finishMutation(mutationRequest)) return;
+            if (!editorViewIsCurrent(state, submittedView)) {
+                state.artcamBusy = false;
+                if (typeof context.onWorkspace === "function") context.onWorkspace(workspace);
+                return;
+            }
             state.artcamForm = formAfterCalculation(form);
             state.vectorSelection = [];
             state.calculationRequestId = "";
@@ -802,6 +812,10 @@
                     const sheet = ((workspace.sheets || []).find(item => Number(item.sheet_no) === Number((context.sheet || {}).sheet_no))) || {};
                     const saved = ((sheet.machining || {}).associations || []).find(row => row.association_id === next.association_id);
                     if (!release()) return;
+                    if (!editorViewIsCurrent(state, submittedView)) {
+                        if (typeof context.onWorkspace === "function") context.onWorkspace(workspace);
+                        return;
+                    }
                     if (saved && saved.toolpath_id) {
                         state.artcamForm = formAfterCalculation(form);
                         state.vectorSelection = [];

@@ -569,6 +569,50 @@ class SheetPresetPlan:
     path_overrides: dict[str, str]
 
 
+def align_saved_settings_to_catalog(
+    catalog: OperationalSheetCatalog,
+    *,
+    operation_presets: Mapping[str, str],
+    path_overrides: Mapping[str, str],
+    operation_order: Sequence[str] | None = None,
+    operation_sources: Mapping[str, str] | None = None,
+) -> tuple[dict[str, str], dict[str, str], list[str], dict[str, str] | None]:
+    """Keep saved setup that belongs to the target sheet geometry.
+
+    A connected perimeter stores ``sheet_perimeter`` and its path override.
+    After the perimeter is separated those keys are no longer on the sheet.
+    Calculation can ignore them, but saving them is rejected. Keys that are
+    still on the sheet stay in their saved order. This does not accept an
+    unknown operation that is still part of the target setup.
+    """
+
+    present = set(catalog.operations)
+    path_keys = {path.path_key for path in catalog.paths}
+    operations = {
+        str(key): str(value or "")
+        for key, value in operation_presets.items()
+        if str(key) in present
+    }
+    paths = {
+        str(key): str(value or "")
+        for key, value in path_overrides.items()
+        if str(key) in path_keys
+    }
+    order: list[str] = []
+    for raw in operation_order or ():
+        key = str(raw or "").strip()
+        if key in present and key not in order:
+            order.append(key)
+    sources = None
+    if operation_sources is not None:
+        sources = {
+            str(key): str(value or "")
+            for key, value in operation_sources.items()
+            if str(key) in present
+        }
+    return operations, paths, order, sources
+
+
 def assign_sheet_presets(
     *,
     catalog: OperationalSheetCatalog,
@@ -686,6 +730,7 @@ __all__ = [
     "SheetPresetPlan",
     "assert_viewed_plan_token",
     "assess_approved_plan",
+    "align_saved_settings_to_catalog",
     "assign_sheet_presets",
     "apply_legacy_cut_path_sequence_to_order",
     "operation_preset_choice",

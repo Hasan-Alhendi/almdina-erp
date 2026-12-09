@@ -66,10 +66,13 @@ from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
 )
 from almdina_erp.almdina_erp.domain.cnc.operational_file import (
     OperationalFileError,
+    align_saved_settings_to_catalog,
     assert_viewed_plan_token,
+    catalog_sheet,
     operation_preset_choice,
 )
 from almdina_erp.almdina_erp.domain.cnc.perimeter import (
+    PERIMETER_JOIN_CONNECTED,
     SHEET_PERIMETER_PATH_KEY,
     normalize_perimeter_join_mode,
 )
@@ -1906,6 +1909,38 @@ def _available_operation_sources(catalog_rows: Sequence[Mapping[str, Any]]) -> s
     }
 
 
+def _settings_for_target_geometry(
+    order: Any,
+    saved: Mapping[str, Any] | None,
+    *,
+    sheet_no: int,
+    join_mode: str,
+) -> tuple[dict[str, str], dict[str, str], list[str], bool, dict[str, str], list[str], bool]:
+    """Saved setup restricted to the geometry of the requested join mode.
+
+    Both calculation and saving use this, so a perimeter that was just removed
+    cannot be calculated and then rejected while saving.
+    """
+
+    operations, paths, order_keys, confirmed, sources, _saved_join, sequence, perimeter_early = _settings_from_saved(
+        saved,
+        factory_operation_defaults(),
+    )
+    catalog = catalog_sheet(
+        int(sheet_no),
+        placed_piece_views(order),
+        include_sheet_perimeter=normalize_perimeter_join_mode(join_mode) == PERIMETER_JOIN_CONNECTED,
+    )
+    operations, paths, order_keys, sources = align_saved_settings_to_catalog(
+        catalog,
+        operation_presets=operations,
+        path_overrides=paths,
+        operation_order=order_keys,
+        operation_sources=sources,
+    )
+    return operations, paths, order_keys, confirmed, sources or {}, sequence, perimeter_early
+
+
 def _compile_sheet_program(
     order: Any,
     *,
@@ -1916,9 +1951,11 @@ def _compile_sheet_program(
     known_presets: Mapping[str, Mapping[str, Any]],
     extra_path_overrides: Mapping[str, str] | None = None,
 ) -> tuple[Any, dict[str, Any], dict[str, Any]]:
-    operations, paths, order_keys, confirmed, _sources, _join, sequence, perimeter_early = _settings_from_saved(
+    operations, paths, order_keys, confirmed, _sources, sequence, perimeter_early = _settings_for_target_geometry(
+        order,
         saved,
-        factory_operation_defaults(),
+        sheet_no=sheet_no,
+        join_mode=join_mode,
     )
     return _compile_authorized_program(
         order,
@@ -1973,9 +2010,11 @@ def _persist_calculated_sheet(
     perimeter_cut_early_confirmed: bool | None = None,
     mark_initialized: bool | None = None,
 ) -> None:
-    operations, paths, _order_keys, confirmed, _sources, _join, sequence, perimeter_early = _settings_from_saved(
+    operations, paths, _order_keys, confirmed, _sources, sequence, perimeter_early = _settings_for_target_geometry(
+        order,
         saved,
-        factory_operation_defaults(),
+        sheet_no=sheet_no,
+        join_mode=join_mode,
     )
     if perimeter_cut_early_confirmed is not None:
         perimeter_early = bool(perimeter_cut_early_confirmed)

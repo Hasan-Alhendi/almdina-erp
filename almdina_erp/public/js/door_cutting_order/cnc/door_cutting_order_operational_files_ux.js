@@ -320,6 +320,15 @@
         });
     }
 
+    function showSavedAssociation(state, row) {
+        const artcam = window.AlmdinaArtcamMachining;
+        if (!state || !row || !artcam || typeof artcam.loadAssociation !== "function") return false;
+        state.artcamViewToken = Number(state.artcamViewToken || 0) + 1;
+        artcam.loadAssociation(state, row);
+        state.sections = Object.assign({}, state.sections, { associations: true });
+        return true;
+    }
+
     function applyPerimeterJoinMode(frm, dialog, workspace, sheet, state, mode, options) {
         const next = normalizePerimeterJoinMode(mode);
         const previous = normalizePerimeterJoinMode(state.perimeterJoinMode);
@@ -355,6 +364,7 @@
                 base_revision: Number(state.settingsRevision || sheet.settings_revision || 0),
                 perimeter_cut_early_confirmed: settings.earlyConfirmed ? 1 : 0,
             },
+            silent: true,
             callback(response) {
                 if (!finishSheetMutation(state, mutationRequest)) return;
                 const message = (response && response.message) || {};
@@ -1898,12 +1908,7 @@
                 if (editAssociation && window.AlmdinaArtcamMachining) {
                     const id = editAssociation.getAttribute("data-edit-association");
                     const row = ((live.sheet.machining || {}).associations || []).find(item => item.association_id === id);
-                    if (!row) return;
-                    const current = live.state.artcamForm;
-                    const dirty = current && current.association_id !== id && (current.name || current.source);
-                    if (dirty && !window.confirm(translate("Leave the current association without calculating it?"))) return;
-                    window.AlmdinaArtcamMachining.loadAssociation(live.state, row);
-                    live.state.sections = Object.assign({}, live.state.sections, { associations: true });
+                    if (!row || !showSavedAssociation(live.state, row)) return;
                     refreshDialog(live.frm, dialog, live.workspace, live.sheet, live.state, live.board);
                     return;
                 }
@@ -5105,6 +5110,7 @@
         ensureSheetPerimeterOperation,
         removeSheetPerimeterOperation,
         syncCutPathSequence,
+        showSavedAssociation,
         applyPerimeterJoinMode,
         acceptPerimeterPreview,
         physicalSheetOffsetCm,
