@@ -101,8 +101,9 @@
     function css(mode, shapeCss = "") {
         const measurements = mode === "measurements";
         const direction = documentDirection();
-        const pageMargin = "0";
-        const bodyPadding = measurements ? "6mm 6mm 12mm" : "7mm 7mm 12mm";
+        // Reserve the footer band on every printed page, not just at the end of body.
+        const pageMargin = measurements ? "6mm 0 15mm" : "7mm 0 15mm";
+        const bodyPadding = measurements ? "0 6mm" : "0 7mm";
         const bodySize = measurements ? "8.1pt" : "8.5pt";
         const tableSize = measurements ? "7.65pt" : "8.05pt";
         const rowPadding = measurements ? "1.05mm 1.1mm" : "1.35mm 1.3mm";
@@ -174,6 +175,7 @@
             .total span:last-child{font-size:18pt;direction:ltr;unicode-bidi:isolate}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
             ${footerCss()}
+            .footer{bottom:-12mm}
             .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
             .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
             .factory-print-terms-body p{margin:0 0 1mm}
