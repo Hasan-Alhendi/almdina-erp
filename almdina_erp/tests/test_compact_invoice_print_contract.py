@@ -135,7 +135,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertIn("function measurementDocumentBody", presenter)
         self.assertIn("function quoteDetailsHtml", presenter)
         self.assertIn("function printAuthorizedInvoice", presenter)
-        self.assertIn('theme.css("measurements", shapePrintCss())', presenter)
+        self.assertIn('theme.css("measurements", shapePrintCss(), __)', presenter)
         self.assertIn(invoice_measurements, presenter)
         self.assertIn(regular_measurements, presenter)
         self.assertIn(quote, presenter)
@@ -208,7 +208,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertNotIn("shared-info-line-span", presenter)
         self.assertNotIn('__("Default type")', shared_info)
         self.assertIn('__("Board specifications")', shared_info)
-        self.assertIn('__("Edge banding")', shared_info)
+        self.assertIn('__("Board size")', shared_info)
         self.assertNotIn('__("Manufacturing information")', shared_info)
         self.assertIn('__("cm")', shared_info)
         self.assertIn("×", shared_info)
@@ -235,8 +235,8 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
 
         self.assertIn("theme.headerHtml(printIdentity", presenter)
         self.assertIn("theme.headerHtml(printIdentity", financial)
-        self.assertIn("return theme.headerHtml(identity, { title, meta })", renderer)
-        self.assertIn("return theme.headerCss()", renderer)
+        self.assertIn("return theme.headerHtml(identity, { title, meta, reference })", renderer)
+        self.assertIn("return theme.fontCss() + theme.headerCss() + theme.footerCss()", renderer)
         self.assertIn("AlmdinaFactoryPrintIdentity", financial)
         self.assertIn("AlmdinaFactoryPrintIdentity", renderer)
 
@@ -251,6 +251,12 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         source = THEME_PATH.read_text(encoding="utf-8")
 
         self.assertIn('@page{size:A4 portrait;margin:${pageMargin}}', source)
+        self.assertIn('"6mm 6mm 15mm" : "7mm 7mm 15mm"', source)
+        self.assertIn('@bottom-left', source)
+        self.assertIn('@bottom-right', source)
+        self.assertIn('.footer{position:static;', source)
+        self.assertIn('.footer{margin-top:3mm}', source)
+        self.assertNotIn('bottom:-12mm', source)
         self.assertIn(
             'const bodySize = measurements ? "8.1pt" : "8.5pt"', source
         )
@@ -261,7 +267,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
             'const rowPadding = measurements ? "1.05mm 1.1mm"', source
         )
         self.assertIn(
-            "grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)",
+            "grid-template-columns:repeat(4,minmax(0,1fr))",
             source,
         )
         self.assertIn("table-layout:fixed", source)
