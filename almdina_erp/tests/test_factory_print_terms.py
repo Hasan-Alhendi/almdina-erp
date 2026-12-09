@@ -121,7 +121,8 @@ def test_measurements_print_places_terms_once_after_the_table_and_notes() -> Non
     assert html.count("<tr") >= 40
     terms_markup = html.split('class="factory-print-terms"', 1)[1].split("</section>", 1)[0]
     assert "position:fixed" not in terms_markup
-    assert "position:fixed" in html.split(".footer{", 1)[1].split("}", 1)[0]
+    assert "position:static" in html.split(".footer{", 1)[1].split("}", 1)[0]
+    assert "@bottom-right" in html
     assert "page-break-before:always" not in html.split("factory-print-terms", 1)[0][-200:]
     table_end = html.index("</table>")
     assert html.index('class="factory-print-terms"') > table_end
