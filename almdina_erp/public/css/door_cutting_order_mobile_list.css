@@ -656,10 +656,11 @@
     border-color: var(--alm-nav-border);
 }
 
-/* The list shell stays in the DOM for scrolling and paging. In dark card
-   layout it must not paint a second panel behind the order cards. */
-[data-theme="dark"] .dco-order-list.dco-order-card-layout .frappe-list,
-[data-theme="dark"] .dco-order-list.dco-order-card-layout .frappe-list .result-container {
+/* The list shell stays in the DOM for scrolling and paging. On the phone
+   card layout it must not paint a panel behind the order cards in either theme.
+   .layout-main-section keeps this ahead of the shared list fill. */
+.dco-order-list.dco-order-card-layout .layout-main-section .frappe-list,
+.dco-order-list.dco-order-card-layout .frappe-list .result-container {
     background: transparent;
     background-color: transparent;
     border: 0;
