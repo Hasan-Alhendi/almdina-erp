@@ -254,7 +254,8 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertIn('"6mm 6mm 15mm" : "7mm 7mm 15mm"', source)
         self.assertIn('@bottom-left', source)
         self.assertIn('@bottom-right', source)
-        self.assertIn('.footer{position:static;margin-top:3mm}', source)
+        self.assertIn('.footer{position:static;', source)
+        self.assertIn('.footer{margin-top:3mm}', source)
         self.assertNotIn('bottom:-12mm', source)
         self.assertIn(
             'const bodySize = measurements ? "8.1pt" : "8.5pt"', source
