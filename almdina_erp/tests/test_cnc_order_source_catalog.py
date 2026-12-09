@@ -131,6 +131,7 @@ def _bind(monkeypatch, pieces, *, source_type=SYSTEM_PLAN_SOURCE, stored=None, w
     monkeypatch.setattr(service, "known_tool_presets", lambda: {})
     monkeypatch.setattr(service, "list_cnc_machines", lambda: [])
     monkeypatch.setattr(service, "machining_profile_catalog", lambda: [])
+    monkeypatch.setattr(service, "known_tool_presets", lambda: {})
     monkeypatch.setattr(
         service,
         "machine_profile_view",

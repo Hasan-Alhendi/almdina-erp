@@ -4814,6 +4814,7 @@ Loading order operational settings...,جارٍ تحميل إعدادات تشغ�
 Order operational settings could not be loaded.,تعذر تحميل إعدادات تشغيل الطلب.
 Order operational settings could not be saved.,تعذر حفظ إعدادات تشغيل الطلب.
 The order settings link is incomplete.,رابط إعدادات تشغيل الطلب غير مكتمل.
+No vector sources are available for this order.,لا توجد مصادر متجهات متاحة لهذا الطلب.
 The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.,سيتم استبدال الإعدادات المخصصة لهذا الطلب بالإعدادات الافتراضية الحالية للمعمل. لن تتغير الألواح المجهزة إلا بعد الحفظ ثم استعادة لوح بعينه.
 This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.,سيتم استبدال إعدادات هذا اللوح بإعدادات تشغيل الطلب الحالية وإعادة حساب المسارات التشغيلية. ستفقد التعديلات الخاصة بهذا اللوح، ولن تتأثر الألواح الأخرى. ستزال أيضاً العمليات اليدوية التي لا يمكن إنشاؤها من إعدادات الطلب، ومنها العمليات المبنية على المتجهات المحددة.
 The sheet could not be restored from the order settings.,تعذر استعادة إعدادات الطلب داخل هذا اللوح.

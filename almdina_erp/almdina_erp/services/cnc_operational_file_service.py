@@ -2033,6 +2033,39 @@ def _accept_order_machine(order: Any, sheet_no: int, requested: str) -> tuple[st
     return accepted_sheet_machine(name, enabled=enabled, fits=fits)
 
 
+def _public_tool_presets() -> list[dict[str, Any]]:
+    """Tool catalog for the order editor. Same public fields the sheet picker reads."""
+
+    return [
+        {
+            "name": name,
+            "preset_name": str(values.get("preset_name") or name),
+            "tool_name": str(values.get("tool_name") or ""),
+            "tool_number": str(values.get("tool_number") or ""),
+            "tool_diameter_mm": values.get("tool_diameter_mm"),
+            "final_depth_mm": values.get("final_depth_mm"),
+            "spindle_speed_rpm": values.get("spindle_speed_rpm"),
+            "feed_rate_mm_min": values.get("feed_rate_mm_min"),
+            "plunge_rate_mm_min": values.get("plunge_rate_mm_min"),
+            "pass_depth_mm": values.get("pass_depth_mm"),
+            "enabled": bool(values.get("enabled", True)),
+            "tool_type": str(values.get("tool_type") or ""),
+            "tool_units": str(values.get("tool_units") or ""),
+            "rate_units": str(values.get("rate_units") or ""),
+            "notes": str(values.get("notes") or ""),
+            "description": str(values.get("description") or values.get("tool_name") or ""),
+            "diameter_mm": values.get("diameter_mm", values.get("tool_diameter_mm")),
+            "stepdown_mm": values.get("stepdown_mm"),
+            "final_tool_offset_mm": values.get("final_tool_offset_mm"),
+            "stepover_size_mm": values.get("stepover_size_mm"),
+            "stepover_percent": values.get("stepover_percent"),
+            "feed_rate_mm_sec": values.get("feed_rate_mm_sec"),
+            "plunge_rate_mm_sec": values.get("plunge_rate_mm_sec"),
+        }
+        for name, values in sorted(known_tool_presets().items())
+    ]
+
+
 def _order_settings_payload(order: Any, settings: Mapping[str, Any], *, can_edit: bool) -> dict[str, Any]:
     machine_name = str(settings.get("cnc_machine") or "").strip()
     machine = get_cnc_machine(machine_name) if machine_name else None
@@ -2053,6 +2086,7 @@ def _order_settings_payload(order: Any, settings: Mapping[str, Any], *, can_edit
         "can_edit": can_edit,
         "profiles": machining_profile_catalog(),
         "machines": [row for row in list_cnc_machines() if row.get("enabled")],
+        "presets": _public_tool_presets(),
     }
 
 
