@@ -691,6 +691,96 @@ def finalize_uploaded_dxf_order_state(order: Any, plan: Any) -> None:
     )
 
 
+def _approval_cut_message(code: str) -> str:
+    messages = {
+        "kerf_unknown": _("لا يمكن اعتماد الخطة لأن سماكة شفرة القص غير معروفة."),
+        "cut_path_does_not_match_approved_centers": _(
+            "مسارات القص في ملف DXF لا تطابق هندسة الخطة، لذلك لم تُعتمد الخطة."
+        ),
+        "approved_cut_paths_missing": _("تعذر حفظ مسارات القص المعتمدة، لذلك لم تُعتمد الخطة."),
+        "approved_cut_paths_incomplete": _("مسارات القص المعتمدة ناقصة، لذلك لم تُعتمد الخطة."),
+        "approved_cut_paths_mismatch": _("مسارات القص المحفوظة لا تطابق إصدار الخطة، لذلك لم تُعتمد الخطة."),
+        "dxf_unreadable": _("تعذر قراءة ملف DXF، لذلك لم تُعتمد الخطة."),
+        "geometry_invalid": _("هندسة القص غير صالحة، لذلك لم تُعتمد الخطة."),
+        "finished_geometry_missing": _("هندسة الدرف غير مكتملة، لذلك لم تُعتمد الخطة."),
+    }
+    return messages.get(code, _("تعذر حفظ مسارات القص المعتمدة، لذلك لم تُعتمد الخطة."))
+
+
+def _snapshot_pieces_for_cut_paths(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    pieces: list[dict[str, Any]] = []
+    for index, sheet in enumerate(snapshot.get("sheets") or []):
+        if not isinstance(sheet, dict):
+            continue
+        sheet_no = int(sheet.get("sheet_no") or index + 1)
+        for piece in sheet.get("pieces") or []:
+            if not isinstance(piece, dict):
+                continue
+            row = dict(piece)
+            row["sheet_no"] = sheet_no
+            pieces.append(row)
+    return pieces
+
+
+def _manufacturing_mode_for_approval(plan: Any) -> str:
+    if str(getattr(plan, "source_type", "") or "") != UPLOADED_DXF:
+        return "generated"
+    status = str(getattr(plan, "saw_center_status", None) or "").strip()
+    return {
+        "Present": "uploaded_present",
+        "Legacy": "uploaded_legacy",
+        "Absent": "generated",
+    }.get(status, "uploaded_unknown")
+
+
+def _sealed_snapshot_json(plan: Any) -> str:
+    """Build approved cut paths before any approval pointer changes."""
+
+    from copy import deepcopy
+
+    from almdina_erp.almdina_erp.application.cnc.program import build_approved_cut_paths_document
+    from almdina_erp.almdina_erp.domain.cutting.approved_cut_paths import ApprovedCutPathsError
+    from almdina_erp.almdina_erp.infrastructure.cutting.cnc_dxf_source import read_operational_dxf
+    from almdina_erp.almdina_erp.infrastructure.frappe.cnc_operational_file_repository import (
+        _dxf_disk_path,
+    )
+
+    snapshot = deepcopy(frappe.parse_json(plan.snapshot_json or "{}") or {})
+    if not isinstance(snapshot, dict):
+        frappe.throw(_approval_cut_message("geometry_invalid"), frappe.ValidationError)
+    pieces = _snapshot_pieces_for_cut_paths(snapshot)
+    mode = _manufacturing_mode_for_approval(plan)
+    uploaded: dict[int, dict[str, Any]] = {}
+    if mode == "uploaded_present":
+        path = _dxf_disk_path(str(getattr(plan, "dxf_file", "") or ""))
+        if not path:
+            frappe.throw(_approval_cut_message("dxf_unreadable"), frappe.ValidationError)
+        kerf = flt(getattr(plan, "kerf_mm", None) or snapshot.get("kerf_mm") or 0)
+        allowance = kerf / 2.0 if kerf > 0 else 0.0
+        for index, sheet in enumerate(snapshot.get("sheets") or []):
+            if not isinstance(sheet, dict) or not sheet.get("pieces"):
+                continue
+            sheet_no = int(sheet.get("sheet_no") or index + 1)
+            try:
+                uploaded[sheet_no] = read_operational_dxf(
+                    path,
+                    sheet_no=sheet_no,
+                    boundary_allowance_mm=allowance,
+                )
+            except Exception:
+                frappe.throw(_approval_cut_message("dxf_unreadable"), frappe.ValidationError)
+    try:
+        snapshot["approved_cut_paths"] = build_approved_cut_paths_document(
+            snapshot,
+            pieces,
+            manufacturing_mode=mode,
+            uploaded_by_sheet=uploaded,
+        )
+    except ApprovedCutPathsError as exc:
+        frappe.throw(_approval_cut_message(exc.code), frappe.ValidationError)
+    return frappe.as_json(snapshot)
+
+
 def approve_order_plan(
     order: Any,
     plan_source: str,
@@ -780,6 +870,11 @@ def approve_order_plan(
             frappe.ValidationError,
         )
 
+    # Seal cutter centers before superseding the previous approval. A failed
+    # seal leaves every approval pointer unchanged.
+    original_snapshot = str(plan.snapshot_json or "")
+    sealed_snapshot = _sealed_snapshot_json(plan)
+
     for previous in repository.approved_documents(order.name, exclude=plan.name):
         previous.status = SUPERSEDED
         repository.save_document(previous, allow_status_transition=True)
@@ -792,7 +887,13 @@ def approve_order_plan(
             frappe.ValidationError,
         )
     _assert_plan_ready_for_approval(order, plan)
+    if frappe.parse_json(plan.snapshot_json or "{}") != frappe.parse_json(original_snapshot or "{}"):
+        frappe.throw(
+            _("تعارض اعتماد: تغيّرت هندسة الخطة أثناء العملية ولم يُغيَّر مؤشر الاعتماد."),
+            frappe.ValidationError,
+        )
 
+    plan.snapshot_json = sealed_snapshot
     plan.status = APPROVED
     plan.approved_by = frappe.session.user
     plan.approved_on = now_datetime()

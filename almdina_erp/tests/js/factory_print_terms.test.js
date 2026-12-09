@@ -92,7 +92,10 @@ assert.ok(measurements.indexOf("ملاحظة الطلب") < measurements.indexOf
 assert.ok(measurements.indexOf('class="factory-print-terms"') < measurements.indexOf('class="footer"'));
 const measurementsFooter = measurements.split('class="footer"')[1];
 assert.match(measurementsFooter, /This system was developed by Horizon Tech/);
+assert.match(measurementsFooter, /0983876811/);
 assert.match(measurementsFooter, /horizon-tech-print\.png/);
+assert.equal(measurements.includes("Factory Print Terms and Instructions"), false);
+assert.equal(measurements.includes("factory-print-terms-title"), false);
 assert.doesNotMatch(measurementsFooter, /Order number:|Printed on:/);
 assert.equal(measurements.split('class="footer"').length - 1, 1);
 assert.match(measurements, /<strong>تأكد<\/strong>/);

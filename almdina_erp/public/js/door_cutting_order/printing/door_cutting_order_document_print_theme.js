@@ -72,7 +72,8 @@
     function css(mode, shapeCss = "") {
         const measurements = mode === "measurements";
         const direction = documentDirection();
-        const pageMargin = measurements ? "6mm" : "7mm";
+        const pageMargin = "0";
+        const bodyPadding = measurements ? "6mm 6mm 12mm" : "7mm 7mm 12mm";
         const bodySize = measurements ? "8.1pt" : "8.5pt";
         const tableSize = measurements ? "7.65pt" : "8.05pt";
         const rowPadding = measurements ? "1.05mm 1.1mm" : "1.35mm 1.3mm";
@@ -83,22 +84,26 @@
             @page{size:A4 portrait;margin:${pageMargin}}
             *{box-sizing:border-box}
             html,body{margin:0;padding:0;background:#fff;color:#172033;direction:${direction};font-family:Tahoma,"Segoe UI",Arial,sans-serif}
-            body{font-size:${bodySize};line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+            body{padding:${bodyPadding};font-size:${bodySize};line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
             ${headerCss()}
             .info{display:grid;gap:1.2mm;margin:0 0 2.2mm}
             .shared-info{grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)}
             .financial-info{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:1.2mm}
             .info>div{min-width:0;padding:1.05mm 1.5mm;border:.55pt solid #e4e8ee;border-radius:1.5mm;background:#f4f6f8;line-height:1.25;overflow-wrap:anywhere}
+            .shared-info>div{display:flex;flex-wrap:wrap;align-items:center;column-gap:1.6mm;row-gap:.15mm}
             .info b{display:block;margin-bottom:.55mm;color:#5d6874;font-size:${measurements ? "6.35pt" : "6.65pt"};font-weight:800}
-            .shared-info-primary{display:block;color:#172033;font-size:${measurements ? "8pt" : "8.3pt"};font-weight:850;line-height:1.2;overflow-wrap:anywhere}
-            .shared-info-phone{display:flex;align-items:baseline;gap:1mm;margin-top:.65mm;color:#5d6874;font-size:${measurements ? "6.35pt" : "6.65pt"};font-weight:700;line-height:1.25}
+            .shared-info>div>b{display:inline;margin:0;flex:0 0 auto}
+            .shared-info-primary{display:block;flex:0 1 auto;min-width:0;color:#172033;font-size:${measurements ? "8pt" : "8.3pt"};font-weight:850;line-height:1.2;overflow-wrap:anywhere}
+            .shared-info-phone{display:flex;align-items:baseline;gap:1mm;margin-top:0;flex:0 1 auto;color:#5d6874;font-size:${measurements ? "6.35pt" : "6.65pt"};font-weight:700;line-height:1.25}
+            .shared-info-customer .shared-info-phone{flex:1 0 100%}
+            .shared-info-board .shared-info-detail{flex:1 0 100%}
             .shared-info-phone-label{flex:0 0 auto}
             .shared-info-phone-value{min-width:0;direction:ltr;unicode-bidi:plaintext;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-            .shared-info-detail{display:block;margin-top:.45mm;color:#303a44;font-size:${measurements ? "6.55pt" : "6.8pt"};font-weight:750;line-height:1.35;overflow-wrap:anywhere}
+            .shared-info-detail{display:block;flex:0 1 auto;min-width:0;margin-top:0;color:#303a44;font-size:${measurements ? "6.55pt" : "6.8pt"};font-weight:750;line-height:1.35;overflow-wrap:anywhere}
             .shared-info-detail-label,.shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
             .shared-info-metric{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;white-space:nowrap}
             .shared-info-detail-value{overflow-wrap:anywhere}
-            .shared-info-production-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);column-gap:2.2mm;row-gap:.35mm;margin-top:.35mm}
+            .shared-info-production-grid{display:grid;flex:1 1 28mm;min-width:0;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);column-gap:2.2mm;row-gap:.35mm;margin-top:0}
             .shared-info-line{display:block;min-width:0;overflow-wrap:anywhere;color:#303a44;font-size:${measurements ? "6.55pt" : "6.8pt"};font-weight:750;line-height:1.3}
             .title{margin:${measurements ? "1.4mm" : "1.8mm"} 0 1mm;font-size:${measurements ? "8pt" : "8.4pt"};font-weight:800;color:#394550}
             .table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:.75pt solid #98a2ac;border-radius:2mm;overflow:hidden}
@@ -142,13 +147,13 @@
             .line-note{display:block;margin-top:.65mm;color:#66717c;font-size:6.8pt;font-weight:500;line-height:1.3}
             .total{display:flex;justify-content:space-between;align-items:center;width:42%;margin:2.4mm 0 0 auto;padding:2mm 2.5mm;border:1.4pt solid #172033;border-radius:1.8mm;font-size:11pt;font-weight:900}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-            .footer{display:flex;justify-content:center;align-items:center;gap:1.5mm;margin-top:2.2mm;padding-top:1.1mm;border-top:.45pt solid #e4e8ec;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
+            .footer{position:fixed;right:6mm;bottom:0;left:6mm;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:1.5mm 3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #e4e8ec;background:#fff;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
+            .footer-contact{display:inline-flex;align-items:baseline;gap:1mm;color:#172033;font-size:9px;font-weight:800}
+            .footer-contact-value{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
             .developer-signature__logo{height:18px;width:auto;max-width:90px;object-fit:contain;background:transparent;box-shadow:none}
             .developer-signature__fallback{color:#172033;font-size:8.5px;font-weight:800;letter-spacing:.03em}
             .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
-            .factory-print-terms-title{margin:0 0 1.2mm;font-size:9pt;font-weight:900;line-height:1.3;color:#172033;break-after:avoid;page-break-after:avoid}
             .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
-            .factory-print-terms-title + .factory-print-terms-body > :first-child{break-before:avoid;page-break-before:avoid}
             .factory-print-terms-body p{margin:0 0 1mm}
             .factory-print-terms-body p:last-child{margin-bottom:0}
             .factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}

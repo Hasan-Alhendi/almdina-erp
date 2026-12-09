@@ -338,53 +338,168 @@
         );
     }
 
+    const TOAST_ICONS = {
+        success: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z"/></svg>',
+        info: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM7.2 7.2h1.6V12H7.2zm0-3.1h1.6v1.6H7.2z"/></svg>',
+        danger: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 1.6 15 14.2H1L8 1.6zm-.8 4.8h1.6v3.6H7.2zm0 4.6h1.6V13H7.2z"/></svg>',
+    };
+    const TOAST_CLOSE_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3.2 2.3 8 7.1l4.8-4.8 1 1L9 8.1l4.8 4.8-1 1L8 9.1l-4.8 4.8-1-1L7 8.1 2.2 3.3z"/></svg>';
+
+    function toastTone(stateName) {
+        if (stateName === "ERROR") return "danger";
+        if (stateName === "LOCAL_SAVED") return "success";
+        return "info";
+    }
+
+    const unownedStatusNotices = new WeakMap();
+
+    function statusNotice(frm, sessionState) {
+        if (sessionState) {
+            if (!sessionState.statusNotice) sessionState.statusNotice = {};
+            return sessionState.statusNotice;
+        }
+        let notice = frm ? unownedStatusNotices.get(frm) : null;
+        if (!notice) {
+            notice = {};
+            if (frm) unownedStatusNotices.set(frm, notice);
+        }
+        return notice;
+    }
+
+    function recoveryToastHost(frm) {
+        const pageRoot = domNode(frm && frm.page && frm.page.wrapper);
+        const formRoot = domNode(frm && (frm.$wrapper || frm.wrapper));
+        const pageHead = pageRoot && typeof pageRoot.querySelector === "function"
+            ? pageRoot.querySelector(".page-head")
+            : null;
+        const anchor = pageHead
+            || (formRoot && formRoot.classList && formRoot.classList.contains("page-head") ? formRoot : null);
+        const parent = anchor && anchor.parentNode ? anchor.parentNode : (formRoot || pageRoot);
+        return { parent, anchor };
+    }
+
+    function buildRecoveryToast(element) {
+        if (!element || element.dataset.recoveryBuilt === "1") return element;
+        const icon = document.createElement("span");
+        icon.className = "dco-recovery-toast__icon";
+        icon.setAttribute("aria-hidden", "true");
+        const message = document.createElement("span");
+        message.className = "dco-recovery-toast__message";
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "dco-recovery-toast__close";
+        close.innerHTML = TOAST_CLOSE_ICON;
+        element.appendChild(icon);
+        element.appendChild(message);
+        element.appendChild(close);
+        element.dataset.recoveryBuilt = "1";
+        return element;
+    }
+
+    function paintRecoveryToast(element, spec) {
+        const tone = toastTone(spec.stateName);
+        element.hidden = false;
+        element.dataset.recoveryConcealed = "0";
+        element.dataset.recoveryFinished = "0";
+        element.dataset.recoveryState = spec.stateName;
+        element.dataset.recoveryMessage = spec.message;
+        element.className = "dco-recovery-status dco-recovery-toast dco-recovery-toast--" + tone + " dco-recovery-toast--in";
+        element.setAttribute("role", spec.stateName === "ERROR" ? "alert" : "status");
+        element.setAttribute("aria-live", spec.stateName === "ERROR" ? "assertive" : "polite");
+        element.dir = uiDirection();
+        if (element.style) {
+            element.style.position = "fixed";
+            element.style.left = "50%";
+            element.style.right = "auto";
+            element.style.transform = "translateX(-50%)";
+            element.style.margin = "0";
+            element.style.zIndex = "40";
+            element.style.maxWidth = "min(420px, calc(100vw - 32px))";
+        }
+        const icon = element.querySelector(".dco-recovery-toast__icon");
+        const message = element.querySelector(".dco-recovery-toast__message");
+        const close = element.querySelector(".dco-recovery-toast__close");
+        if (icon) icon.innerHTML = TOAST_ICONS[tone];
+        if (message) message.textContent = spec.message;
+        if (close) close.setAttribute("aria-label", translate("Close"));
+        const toast = window.AlmdinaDcoRecoveryToast;
+        if (toast && typeof toast.attach === "function") {
+            toast.attach(element, {
+                persistent: spec.stateName === "ERROR",
+                restart: true,
+                anchor: spec.anchor,
+                onDismiss: spec.onDismiss,
+            });
+        }
+        return element;
+    }
+
     function renderCheckpointStatus(frm, state, snapshot) {
         const message = checkpointStatusText(snapshot);
-        let element = state && state.statusElement;
+        const next = String(snapshot && snapshot.state || "");
+        const sessionState = state || currentState(frm);
+        const notice = statusNotice(frm, sessionState);
+        let element = sessionState && sessionState.statusElement;
         if (!element || !element.isConnected) {
-            const pageRoot = domNode(frm && frm.page && frm.page.wrapper);
-            const formRoot = domNode(frm && (frm.$wrapper || frm.wrapper));
-            const host = pageRoot && pageRoot.querySelector(".page-head") || formRoot || pageRoot;
-            if (!host || typeof document.createElement !== "function") {
-                if (snapshot && snapshot.state === "ERROR" && typeof frappe.show_alert === "function") {
-                    frappe.show_alert({
-                        message,
-                        indicator: "red",
-                    });
-                }
-                return false;
-            }
-            element = host.querySelector(".dco-recovery-status");
-            if (!element) {
-                element = document.createElement("div");
-                element.className = "dco-recovery-status alert";
-                element.setAttribute("role", "status");
-                host.appendChild(element);
-            }
+            const located = recoveryToastHost(frm);
+            element = located.parent && typeof located.parent.querySelector === "function"
+                ? located.parent.querySelector(".dco-recovery-status")
+                : null;
+            if (element && !element.isConnected) element = null;
         }
-        if (state) state.statusElement = element;
-        else if (snapshot && snapshot.state === "ERROR") ownErrorStatusForGeneration(frm, element);
+        const connected = Boolean(element && element.isConnected);
+        if (!message) {
+            if (connected) element.hidden = true;
+            if (notice) notice.visible = false;
+            return connected ? element : false;
+        }
+        const repeated = connected
+            && notice
+            && notice.state === next
+            && notice.message === message
+            && (notice.visible || notice.dismissed);
+        if (repeated && next !== "ERROR") return element;
+        if (repeated && next === "ERROR" && notice.visible) return element;
         if (
-            element.dataset.recoveryState === String(snapshot && snapshot.state || "")
-            && element.textContent === message
-        ) return element;
-        element.hidden = !message;
-        element.dataset.recoveryState = String(snapshot && snapshot.state || "");
-        element.className = "dco-recovery-status alert";
-        if (snapshot && snapshot.state === "ERROR") {
-            element.classList.add("alert-danger");
-            element.setAttribute("role", "alert");
-            element.setAttribute("aria-live", "assertive");
-        } else if (snapshot && snapshot.state === "LOCAL_SAVED") {
-            element.classList.add("alert-success");
-            element.setAttribute("role", "status");
-            element.setAttribute("aria-live", "polite");
-        } else {
-            element.classList.add("alert-info");
-            element.setAttribute("role", "status");
-            element.setAttribute("aria-live", "polite");
+            notice
+            && notice.successSettled
+            && !notice.failedSince
+            && (next === "DIRTY" || next === "LOCAL_SAVING" || next === "LOCAL_SAVED")
+        ) return connected ? element : false;
+        const located = recoveryToastHost(frm);
+        if (!located.parent || typeof document.createElement !== "function") {
+            if (next === "ERROR" && typeof frappe.show_alert === "function") {
+                frappe.show_alert({ message, indicator: "red" });
+            }
+            return false;
         }
-        element.textContent = message;
+        if (!connected) {
+            element = document.createElement("div");
+            buildRecoveryToast(element);
+            located.parent.appendChild(element);
+        } else {
+            buildRecoveryToast(element);
+        }
+        paintRecoveryToast(element, {
+            stateName: next,
+            message,
+            anchor: located.anchor,
+            onDismiss: () => {
+                notice.visible = false;
+                notice.dismissed = true;
+            },
+        });
+        if (sessionState) sessionState.statusElement = element;
+        else if (next === "ERROR") ownErrorStatusForGeneration(frm, element);
+        notice.state = next;
+        notice.message = message;
+        notice.visible = true;
+        notice.dismissed = false;
+        if (next === "ERROR") notice.failedSince = true;
+        if (next === "LOCAL_SAVED") {
+            notice.successSettled = true;
+            notice.failedSince = false;
+        }
         return element;
     }
 
@@ -482,9 +597,7 @@
                 sessionOriginModified: mode === "EDIT"
                     ? String(recovered && recovered.session_origin_modified || modified)
                     : null,
-                expectedServerModified: mode === "EDIT"
-                    ? String(recovered && recovered.expected_server_modified || modified)
-                    : null,
+                expectedServerModified: mode === "EDIT" ? modified : null,
                 recoveryRevision: recovered ? Number(recovered.recovery_revision) : 0,
                 savedRevision: recovered ? Number(recovered.recovery_revision) : 0,
                 dirtyScope: recovered ? recovered.dirty_scope : null,
@@ -1218,12 +1331,9 @@
                 <div><strong>${escapeHtml(translate("Last local save"))}:</strong> <bdi>${escapeHtml(userTimestamp(summary.captured_at))}</bdi></div>
                 <div><strong>${escapeHtml(translate("Customer"))}:</strong> ${escapeHtml(summary.customer || translate("Not specified"))}</div>
                 <div><strong>${escapeHtml(translate("Draft piece count"))}:</strong> ${summary.piece_count}</div>
-                ${summary.versionConflict
-                    ? `<div class="text-warning">${escapeHtml(translate("The server order changed after this draft was saved. It will not be applied automatically."))}</div>`
-                    : ""}
                 <div class="dco-recovery-card__actions almdina-ui">
                     ${uiButton({
-                        label: translate(summary.versionConflict ? "Review draft differences" : "Restore edits"),
+                        label: translate("Restore edits"),
                         variant: "primary",
                         size: "btn-sm",
                         attrs: {
@@ -1312,93 +1422,6 @@
         });
         state.departureFlush = flushing;
         return flushing;
-    }
-
-    function displayConflictValue(value) {
-        if (value === null || value === undefined || value === "") return "—";
-        const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-        return text.length > 240 ? `${text.slice(0, 237)}…` : text;
-    }
-
-    function renderEditConflict(card, details) {
-        if (!card || !details || !document || typeof document.createElement !== "function") return false;
-        const oldPanel = card.querySelector("[data-edit-recovery-conflict]");
-        if (oldPanel) oldPanel.remove();
-        const panel = document.createElement("section");
-        panel.setAttribute("data-edit-recovery-conflict", "true");
-        const differences = details.differences || [];
-        const rows = differences.slice(0, 40).map((difference) => {
-            const fieldLabel = (doctype, field) => translate(frappe.meta?.get_docfield?.(
-                doctype, field, details.source.target_name
-            )?.label || field);
-            const rawIdentity = difference.identity === "persisted_row_order"
-                ? translate("Persisted piece order")
-                : difference.identity;
-            const label = difference.section === "header"
-                ? fieldLabel("Door Cutting Order", rawIdentity)
-                : `${rawIdentity}${difference.fieldname ? ` / ${fieldLabel("Door Cutting Order Detail", difference.fieldname)}` : ""}`;
-            const description = difference.kind === "local_addition"
-                ? translate("Local addition")
-                : (difference.kind === "server_row_omitted"
-                    ? translate("Server row removed in the local draft")
-                    : (difference.kind === "order"
-                        ? translate("Server order: {0}; local draft: {1}", [displayConflictValue(difference.server_value), displayConflictValue(difference.draft_value)])
-                        : `${displayConflictValue(difference.server_value)} ← ${displayConflictValue(difference.draft_value)}`));
-            return `<li><strong>${escapeHtml(label)}</strong>: ${escapeHtml(description)}</li>`;
-        }).join("");
-        const more = differences.length > 40
-            ? `<li>${escapeHtml(translate("{0} more differences", [differences.length - 40]))}</li>`
-            : "";
-        panel.innerHTML = `
-            <div class="text-warning"><strong>${escapeHtml(translate("Server version conflict"))}</strong></div>
-            <div>${escapeHtml(translate("Source"))}: ${escapeHtml(details.source.target_doctype)} / ${escapeHtml(details.source.target_name)}</div>
-            <div>${escapeHtml(translate("Draft saved at"))}: ${escapeHtml(details.source.captured_at || translate("Not specified"))}</div>
-            <div>${escapeHtml(translate("Expected server version"))}: ${escapeHtml(details.versions.draft_expected)}</div>
-            <div>${escapeHtml(translate("Loaded form version"))}: ${escapeHtml(details.versions.loaded_form)}</div>
-            <div>${escapeHtml(translate("Current server version"))}: ${escapeHtml(details.versions.current_server)}</div>
-            <div>${escapeHtml(translate("Reviewable allowed-input differences"))}:</div>
-            <ul>${rows || `<li>${escapeHtml(translate("No differences were found in the allowed DCO input fields."))}</li>`}${more}</ul>
-            <div>${escapeHtml(translate("The draft was not applied. Copy its data or delete it after review."))}</div>
-            <div class="almdina-ui">${uiButton({
-                label: translate("Copy draft data"),
-                variant: "secondary",
-                size: "btn-sm",
-                attrs: { "data-edit-recovery-action": "copy" },
-            })}</div>
-        `;
-        card.appendChild(panel);
-        const continueButton = card.querySelector('[data-edit-recovery-action="continue"]');
-        if (continueButton) continueButton.disabled = true;
-        return true;
-    }
-
-    async function copyEditDraft(card, contents, isCurrent) {
-        try {
-            if (!window.navigator?.clipboard?.writeText) throw new Error("Clipboard is not available");
-            await window.navigator.clipboard.writeText(contents);
-            if (isCurrent()) frappe.show_alert?.({
-                message: translate("Local draft data was copied."),
-                indicator: "green",
-            });
-        } catch (error) {
-            if (!isCurrent()) return;
-            const panel = card.querySelector("[data-edit-recovery-conflict]");
-            if (!panel) throw error;
-            const label = translate("Copy the local draft data manually");
-            let textarea = panel.querySelector(".dco-recovery-copy");
-            if (!textarea) {
-                textarea = document.createElement("textarea");
-                textarea.className = "form-control dco-recovery-copy";
-                textarea.rows = 8;
-                textarea.readOnly = true;
-                textarea.setAttribute("aria-label", label);
-                textarea.setAttribute("dir", "ltr");
-                panel.appendChild(textarea);
-            }
-            textarea.value = contents;
-            textarea.select();
-            frappe.show_alert?.({ message: label, indicator: "orange" });
-        }
     }
 
     function writableRecoveryField(frm, row, fieldname, writeFields, grid = null) {
@@ -1521,8 +1544,12 @@
             if (eligibility.edit_recovery_pre_dispatch !== true) {
                 throw new root.EditRecovery.EditRecoveryError("production_locked", "The order left pre-dispatch Draft");
             }
-            if (eligibility.edit_recovery_eligible !== true || eligibility.modified !== selected.expected_server_modified) {
-                throw forbidden();
+            if (eligibility.edit_recovery_eligible !== true) throw forbidden();
+            if (String(eligibility.modified || "") !== String(frm.doc.modified || "")) {
+                throw new root.EditRecovery.EditRecoveryError(
+                    "stale_document",
+                    "The order changed before the local draft could be restored"
+                );
             }
             writeFields = eligibility.edit_recovery_write_fields;
         };
@@ -1655,6 +1682,72 @@
         }
     }
 
+    function adoptOfficialOrder(frm, official) {
+        const doc = frm && frm.doc;
+        if (!cleanLoadedDocument(frm) || !doc || !official) return false;
+        if (official.doctype !== "Door Cutting Order"
+            || String(official.name || "") !== String(doc.name || "")) return false;
+        const officialModified = String(official.modified || "").trim();
+        if (!officialModified) return false;
+        if (String(doc.modified || "") === officialModified) return true;
+
+        const tableName = "Door Cutting Order Detail";
+        const officialPieces = Array.isArray(official.pieces) ? official.pieces : [];
+        const currentPieces = Array.isArray(doc.pieces) ? doc.pieces : [];
+        const currentByName = new Map(currentPieces.map((row) => [String(row && row.name || ""), row]));
+        const planned = officialPieces.map((source) => {
+            const name = String(source && source.name || "");
+            if (!name) return null;
+            const current = currentByName.get(name);
+            if (current === source) return { kind: "same", row: current };
+            if (current) return { kind: "update", row: current, values: cloneHydrationValue(source) };
+            const created = cloneHydrationValue(source);
+            created.doctype = created.doctype || tableName;
+            return { kind: "create", row: created };
+        }).filter(Boolean);
+
+        const headerUpdates = {};
+        Object.keys(official).forEach((key) => {
+            if (key === "pieces") return;
+            headerUpdates[key] = cloneHydrationValue(official[key]);
+        });
+        Object.assign(doc, headerUpdates);
+        Object.keys(doc).forEach((key) => {
+            if (key === "pieces" || key.startsWith("__") || key === "doctype") return;
+            if (!Object.prototype.hasOwnProperty.call(official, key)) delete doc[key];
+        });
+        delete doc.__unsaved;
+
+        const localStore = window.locals || (frappe.model && frappe.model.locals) || null;
+        let table = localStore && localStore[tableName];
+        if (localStore && !table) {
+            table = {};
+            localStore[tableName] = table;
+        }
+        const nextRows = planned.map((entry) => {
+            if (entry.kind === "update") {
+                Object.keys(entry.row).forEach((key) => {
+                    if (key !== "doctype" && !Object.prototype.hasOwnProperty.call(entry.values, key)) {
+                        delete entry.row[key];
+                    }
+                });
+                Object.assign(entry.row, entry.values);
+                entry.row.doctype = entry.row.doctype || tableName;
+            }
+            if (table && entry.row.name) table[entry.row.name] = entry.row;
+            return entry.row;
+        });
+        const retained = new Set(nextRows);
+        currentPieces.forEach((row) => {
+            const name = String(row && row.name || "");
+            if (!retained.has(row) && table && name && table[name] === row) delete table[name];
+        });
+        if (Array.isArray(doc.pieces)) doc.pieces.splice(0, doc.pieces.length, ...nextRows);
+        else doc.pieces = nextRows;
+        if (Object.prototype.hasOwnProperty.call(frm, "dirtyState")) frm.dirtyState = false;
+        return String(doc.modified || "") === officialModified && cleanLoadedDocument(frm);
+    }
+
     function showEditRecoveryDialog(frm, records, initialization, eligibility, official) {
         const app = root.EditRecovery;
         const identity = initialization.identity;
@@ -1664,16 +1757,13 @@
             try {
                 const dco = permittedDraftInput(app.validateRecord(
                     record,
-                    { ...identity, draft_id: record.draft_id },
-                    record.expected_server_modified
+                    { ...identity, draft_id: record.draft_id }
                 ), eligibility, identity.target_name);
                 const summary = Object.freeze({
                     draft_id: String(record.draft_id),
                     captured_at: String(record.captured_at),
                     customer: String(dco.customer || "").trim(),
                     piece_count: dco.pieces.length,
-                    versionConflict: String(record.expected_server_modified || "")
-                        !== official.modified || official.modified !== frm.doc.modified,
                 });
                 summaries.push(summary);
                 accepted.set(summary.draft_id, record);
@@ -1714,11 +1804,9 @@
         const buttons = () => typeof wrapper.querySelectorAll === "function"
             ? [...wrapper.querySelectorAll("[data-edit-recovery-action]")]
             : [];
-        const reviewed = new Set();
         const lockButtons = (locked) => buttons().forEach((button) => {
-            const card = button.closest("[data-draft-id]");
             button.disabled = locked || (button.dataset.editRecoveryAction === "continue"
-                && (reviewed.has(card?.dataset.draftId) || !cleanLoadedDocument(frm)));
+                && !cleanLoadedDocument(frm));
         });
         wrapper.addEventListener("click", async (event) => {
             const button = event.target.closest("[data-edit-recovery-action]");
@@ -1728,26 +1816,6 @@
             const selected = card && accepted.get(card.dataset.draftId);
             if (!selected) return;
             const scopedIdentity = { ...identity, draft_id: selected.draft_id };
-            if (action === "copy") {
-                actionInFlight = true;
-                lockButtons(true);
-                try {
-                    const local = await app.readSelected(repository(), scopedIdentity, selected);
-                    const fresh = await root.EditRecoveryApi.readEditContext(identity.target_name);
-                    if (!ownsDiscovery() || !fresh.edit_recovery_eligible) return;
-                    const contents = JSON.stringify(permittedDraftInput(
-                        app.validateRecord(local, scopedIdentity, local.expected_server_modified),
-                        fresh, identity.target_name
-                    ), null, 2);
-                    await copyEditDraft(card, contents, ownsDiscovery);
-                } catch (error) {
-                    if (ownsDiscovery()) showRecoveryError(translate("Could not copy the local draft data."));
-                } finally {
-                    actionInFlight = false;
-                    if (ownsDiscovery()) lockButtons(false);
-                }
-                return;
-            }
             actionInFlight = true;
             lockButtons(true);
             if (action === "continue") {
@@ -1786,6 +1854,7 @@
                     modified: String(frm.doc.modified || ""),
                     currentModified: () => String(frm.doc.modified || ""),
                     doc: frm.doc,
+                    adoptOfficialDocument: (official) => guard() && adoptOfficialOrder(frm, official),
                     isCurrent: guard,
                     isClean: () => cleanLoadedDocument(frm),
                     isSessionGenerationCurrent,
@@ -1801,7 +1870,6 @@
                         if (freshDoc.modified !== freshContext.modified) throw new Error("Server order changed during verification");
                         return freshDoc;
                     },
-                    projectConflict: dco => permittedDraftInput(dco, freshContext, identity.target_name),
                     canEdit: capability,
                     reuseSession: () => Boolean(
                         initialization.activeOrderSession
@@ -1864,15 +1932,9 @@
                         if (!ownsDiscovery()) return;
                         actionInFlight = false;
                         lockButtons(false);
-                        if (error?.code === "version_conflict" && error.details) {
-                            reviewed.add(selected.draft_id);
-                            renderEditConflict(card, error.details);
-                        }
                         const message = error && error.code === "dirty_document"
                             ? translate("Save or cancel the current form changes before restoring the draft.")
-                            : (error && error.code === "version_conflict"
-                                ? translate("The server order changed. The local draft was retained and was not applied.")
-                                : translateEditRecoveryError(error));
+                            : translateEditRecoveryError(error);
                         showRecoveryError(message);
                     });
                 return;

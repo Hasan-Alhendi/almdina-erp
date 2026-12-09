@@ -36,8 +36,7 @@
 
     const INTAKE_ROWS = Object.freeze({
         pair: Object.freeze(["customer", "order_date"]),
-        notes: Object.freeze(["order_notes"]),
-        machine: Object.freeze(["order_cutting_machine"]),
+        notes: Object.freeze(["order_notes", "order_cutting_machine"]),
     });
 
     const MATERIAL_ROWS = Object.freeze({
@@ -49,8 +48,6 @@
         edge: Object.freeze([
             "default_edge_type",
             "edge_color",
-        ]),
-        mirroring: Object.freeze([
             "allow_piece_mirroring",
         ]),
     });
@@ -382,6 +379,55 @@
                     margin-bottom: 0 !important;
                 }
 
+                /* Desktop-only radio placement. The same original Frappe field
+                 * wrappers remain the keyboard and value owners. */
+                @media (min-width: 981px) {
+                    .${ROOT_CLASS} .dco-order-intake-card,
+                    .${ROOT_CLASS} .dco-material-edge-card,
+                    .${ROOT_CLASS} .dco-order-intake-card.form-section,
+                    .${ROOT_CLASS} .dco-material-edge-card.form-section {
+                        padding-inline: 16px !important;
+                        height: auto;
+                        align-self: start;
+                    }
+                    .${ROOT_CLASS} .dco-measurements-card,
+                    .${ROOT_CLASS} .dco-measurements-card.form-section {
+                        padding-inline: 16px !important;
+                    }
+                    .${ROOT_CLASS} .dco-intake-row--notes {
+                        grid-template-columns: minmax(0, 1.2fr) minmax(210px, 1fr);
+                    }
+                    .${ROOT_CLASS} .dco-intake-row--notes [data-fieldname="order_cutting_machine"] .dco-cutting-machine-row {
+                        flex-direction: column !important;
+                        align-items: flex-start !important;
+                        gap: 6px !important;
+                        width: 100% !important;
+                        max-width: 100% !important;
+                    }
+                    .${ROOT_CLASS} .dco-intake-row--notes [data-fieldname="order_cutting_machine"] .dco-cutting-machine-radios {
+                        width: 100%;
+                        max-width: 100%;
+                    }
+                    .${ROOT_CLASS} .dco-intake-row--notes [data-fieldname="order_cutting_machine"] .dco-cutting-machine-option {
+                        white-space: nowrap;
+                    }
+                    .${ROOT_CLASS} .dco-material-row--edge {
+                        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(180px, .8fr);
+                    }
+                    .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="allow_piece_mirroring"] .dco-piece-mirroring-row {
+                        flex-direction: column;
+                        align-items: flex-start;
+                        gap: 6px;
+                        width: 100%;
+                        max-width: 100%;
+                    }
+                    .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="allow_piece_mirroring"] .dco-piece-mirroring-radios {
+                        width: 100%;
+                        max-width: 100%;
+                        flex-wrap: nowrap;
+                    }
+                }
+
                 .${ROOT_CLASS} .dco-keep-empty-field {
                     display: block !important;
                     visibility: visible !important;
@@ -411,12 +457,13 @@
                     color: var(--text-color,#26313b) !important;
                     opacity: 1 !important;
                 }
-                .${ROOT_CLASS} [data-fieldname="board_description"] .help-box,
-                .${ROOT_CLASS} [data-fieldname="edge_color"] .help-box {
-                    margin-top: 5px !important;
-                    color: var(--text-muted,#7b8793) !important;
-                    font-size: 10px !important;
-                    line-height: 1.45 !important;
+                /* Keep field descriptions in metadata for other surfaces, but
+                 * remove their fixed instructional footprint from this card.
+                 * The help-box remains in the DOM so Frappe validation state is
+                 * unaffected. */
+                .${ROOT_CLASS} .dco-material-edge-card [data-fieldname="board_description"] .help-box,
+                .${ROOT_CLASS} .dco-material-edge-card [data-fieldname="edge_color"] .help-box {
+                    display: none !important;
                 }
                 .${ROOT_CLASS} .dco-edge-color-origin {
                     display: inline-flex;
@@ -451,8 +498,17 @@
                     .${ROOT_CLASS} .dco-intake-row--pair {
                         grid-template-columns: 1fr;
                     }
+                    .${ROOT_CLASS} .dco-intake-row--notes {
+                        grid-template-columns: minmax(0, 1fr);
+                    }
                     .${ROOT_CLASS} .dco-material-row--primary {
                         grid-template-columns: minmax(0,1.5fr) minmax(120px,1fr) minmax(120px,1fr);
+                    }
+                    .${ROOT_CLASS} .dco-material-row--edge {
+                        grid-template-columns: repeat(2,minmax(0,1fr));
+                    }
+                    .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="allow_piece_mirroring"] {
+                        grid-column: 1 / -1;
                     }
                 }
                 @media (max-width: 700px) { 
@@ -636,10 +692,14 @@
         const heading = body.querySelector(":scope > .dco-order-section-heading");
         const pair = ensureIntakeRow(body, "pair");
         const notes = ensureIntakeRow(body, "notes");
-        const machine = ensureIntakeRow(body, "machine");
+        const legacyMachine = body.querySelector(":scope > .dco-intake-row--machine");
+        if (legacyMachine) {
+            while (legacyMachine.firstElementChild) notes.appendChild(legacyMachine.firstElementChild);
+            legacyMachine.remove();
+        }
 
         let anchor = heading || null;
-        [pair, notes, machine].forEach((row) => {
+        [pair, notes].forEach((row) => {
             if (anchor) {
                 if (row.previousElementSibling !== anchor) {
                     anchor.insertAdjacentElement("afterend", row);
@@ -657,10 +717,6 @@
         INTAKE_ROWS.notes.forEach((fieldname) => {
             const node = fieldNode(frm, fieldname);
             if (node && node.parentElement !== notes) notes.appendChild(node);
-        });
-        INTAKE_ROWS.machine.forEach((fieldname) => {
-            const node = fieldNode(frm, fieldname);
-            if (node && node.parentElement !== machine) machine.appendChild(node);
         });
     }
 
@@ -681,7 +737,11 @@
 
         const primary = ensureMaterialRow(body, "primary");
         const edge = ensureMaterialRow(body, "edge");
-        const mirroring = ensureMaterialRow(body, "mirroring");
+        const legacyMirroring = body.querySelector(":scope > .dco-material-row--mirroring");
+        if (legacyMirroring) {
+            while (legacyMirroring.firstElementChild) edge.appendChild(legacyMirroring.firstElementChild);
+            legacyMirroring.remove();
+        }
 
         MATERIAL_ROWS.primary.forEach((fieldname) => {
             const node = fieldNode(frm, fieldname);
@@ -690,10 +750,6 @@
         MATERIAL_ROWS.edge.forEach((fieldname) => {
             const node = fieldNode(frm, fieldname);
             if (node && node.parentElement !== edge) edge.appendChild(node);
-        });
-        MATERIAL_ROWS.mirroring.forEach((fieldname) => {
-            const node = fieldNode(frm, fieldname);
-            if (node && node.parentElement !== mirroring) mirroring.appendChild(node);
         });
     }
 

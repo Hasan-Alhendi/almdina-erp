@@ -873,6 +873,21 @@ def _present_overlay_boundary(
     return None
 
 
+def _finished_outline_layer(params: dict[str, Any]) -> str | None:
+    """Layer named in a count error.
+
+    Missing key keeps the historical CUT_PATH wording. An empty or unknown
+    value means the file did not prove a layer, so the message stays generic.
+    """
+
+    if "outline_layer" not in params:
+        return "CUT_PATH"
+    layer = str(params.get("outline_layer") or "").strip().upper()
+    if layer in {"GEOMETRY", "CUT_PATH"}:
+        return layer
+    return ""
+
+
 def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
     params = dict(issue.params or {})
     target_text = present_target(issue.target, params=params)
@@ -1356,20 +1371,44 @@ def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
         missing_sizes = [str(item) for item in (params.get("missing_sizes") or []) if item]
         missing_count = int(params.get("missing_count") or len(missing_sizes) or 1)
         preview = str(params.get("preview") or "").strip()
+        layer = _finished_outline_layer(params)
         if missing_count == 1:
             problem = "يوجد درفة ناقصة في ملف DXF."
         else:
             problem = f"يوجد {missing_count} درفات ناقصة في ملف DXF."
-        if missing_sizes:
-            action = (
-                f"أضف على CUT_PATH الدرفة الناقصة بمقاس {missing_sizes[0]}."
-                if missing_count == 1
-                else f"أضف على CUT_PATH الدرفات الناقصة بهذه المقاسات: {'، '.join(missing_sizes)}."
-            )
-        elif preview:
-            action = f"أضف الدرفات الناقصة على CUT_PATH: {preview}."
+        if layer == "CUT_PATH":
+            if missing_sizes:
+                action = (
+                    f"أضف على CUT_PATH الدرفة الناقصة بمقاس {missing_sizes[0]}."
+                    if missing_count == 1
+                    else f"أضف على CUT_PATH الدرفات الناقصة بهذه المقاسات: {'، '.join(missing_sizes)}."
+                )
+            elif preview:
+                action = f"أضف الدرفات الناقصة على CUT_PATH: {preview}."
+            else:
+                action = "أضف الدرفة الناقصة على CUT_PATH ثم أعد الرفع."
+        elif layer == "GEOMETRY":
+            if missing_sizes:
+                action = (
+                    f"أضف على GEOMETRY الدرفة الناقصة بمقاس {missing_sizes[0]}."
+                    if missing_count == 1
+                    else f"أضف على GEOMETRY الدرفات الناقصة بهذه المقاسات: {'، '.join(missing_sizes)}."
+                )
+            elif preview:
+                action = f"تحقق من محيطات الدرف الناقصة على GEOMETRY: {preview}."
+            else:
+                action = "تحقق من محيط الدرفة الناقصة على طبقة GEOMETRY ثم أعد الرفع."
         else:
-            action = "أضف الدرفة الناقصة على CUT_PATH ثم أعد الرفع."
+            if missing_sizes:
+                action = (
+                    f"أضف الدرفة الناقصة بمقاس {missing_sizes[0]}."
+                    if missing_count == 1
+                    else f"أضف الدرفات الناقصة بهذه المقاسات: {'، '.join(missing_sizes)}."
+                )
+            elif preview:
+                action = f"أضف الدرفات الناقصة: {preview}."
+            else:
+                action = "أضف الدرفة الناقصة ثم أعد الرفع."
         count_target = present_target(issue.target, params=params)
         return PresentedDxfError(problem, count_target, action, code, issue.category)
 
@@ -1377,20 +1416,46 @@ def present_issue(issue: DxfValidationIssue) -> PresentedDxfError:
         extra_sizes = [str(item) for item in (params.get("extra_sizes") or []) if item]
         extra_labels = [str(item) for item in (params.get("labels") or []) if item]
         extra_count = int(params.get("extra_count") or len(extra_sizes) or 1)
-        if extra_count == 1:
-            problem = "يوجد مسار قص زائد في ملف DXF."
+        layer = _finished_outline_layer(params)
+        if layer == "GEOMETRY":
+            if extra_count == 1:
+                problem = "يوجد محيط زائد في ملف DXF."
+            else:
+                problem = f"يوجد {extra_count} محيطات زائدة في ملف DXF."
         else:
-            problem = f"يوجد {extra_count} مسارات قص زائدة في ملف DXF."
+            if extra_count == 1:
+                problem = "يوجد مسار قص زائد في ملف DXF."
+            else:
+                problem = f"يوجد {extra_count} مسارات قص زائدة في ملف DXF."
         if extra_labels:
             action = f"أزل القطع غير المطلوبة من الخطة: {', '.join(extra_labels)}."
-        elif extra_sizes:
-            action = (
-                f"احذف من CUT_PATH المسار الزائد بمقاس {extra_sizes[0]}."
-                if extra_count == 1
-                else f"احذف من CUT_PATH المسارات الزائدة بهذه المقاسات: {'، '.join(extra_sizes)}."
-            )
+        elif layer == "CUT_PATH":
+            if extra_sizes:
+                action = (
+                    f"احذف من CUT_PATH المسار الزائد بمقاس {extra_sizes[0]}."
+                    if extra_count == 1
+                    else f"احذف من CUT_PATH المسارات الزائدة بهذه المقاسات: {'، '.join(extra_sizes)}."
+                )
+            else:
+                action = "احذف المسارات الزائدة من CUT_PATH ثم أعد الرفع."
+        elif layer == "GEOMETRY":
+            if extra_sizes:
+                action = (
+                    f"احذف من GEOMETRY المحيط الزائد بمقاس {extra_sizes[0]}."
+                    if extra_count == 1
+                    else f"احذف من GEOMETRY المحيطات الزائدة بهذه المقاسات: {'، '.join(extra_sizes)}."
+                )
+            else:
+                action = "احذف المحيط الزائد من طبقة GEOMETRY ثم أعد الرفع."
         else:
-            action = "احذف المسارات الزائدة من CUT_PATH ثم أعد الرفع."
+            if extra_sizes:
+                action = (
+                    f"احذف المحيط الزائد بمقاس {extra_sizes[0]}."
+                    if extra_count == 1
+                    else f"احذف المحيطات الزائدة بهذه المقاسات: {'، '.join(extra_sizes)}."
+                )
+            else:
+                action = "احذف المحيط الزائد ثم أعد الرفع."
         return PresentedDxfError(
             problem,
             present_target(issue.target, params=params),

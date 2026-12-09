@@ -73,6 +73,7 @@ import "./door_cutting_order/notes/door_cutting_order_notes_ux.js";
 import "./door_cutting_order/production/shop_floor_order_ux.js";
 import "./door_cutting_order/core/door_cutting_order_toolbar_stability_ux.js";
 import "./door_cutting_order/core/door_cutting_order_revision_ux.js";
+import "./door_cutting_order/presentation/door_cutting_order_recovery_toast.js";
 import "./door_cutting_order/recovery/presentation/door_cutting_order_local_checkpoint.js";
 import "./door_cutting_order/recovery/presentation/door_cutting_order_cost_checkpoint.js";
 import "./door_cutting_order/core/door_cutting_order_edit_save_intent_ux.js";

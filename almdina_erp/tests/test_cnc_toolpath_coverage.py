@@ -12,7 +12,7 @@ import ezdxf
 import pytest
 
 from almdina_erp.almdina_erp.application.cnc.nc_export import build_simulation_nc
-from almdina_erp.almdina_erp.application.cnc.program import _midpoint, compile_sheet_program
+from almdina_erp.almdina_erp.application.cnc.program import _hole_keys, _midpoint, compile_sheet_program
 from almdina_erp.almdina_erp.application.cnc.machining_setup import (
     accept_sheet_machining,
     calculation_preset_injection,
@@ -35,6 +35,12 @@ from almdina_erp.almdina_erp.domain.cutting.liner_geometry import (
     LinerPiece,
     sawn_liner_ends,
     transform_point,
+)
+from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
+    arc_segment,
+    circle_segment,
+    line_segment,
+    sample_loop,
 )
 from almdina_erp.almdina_erp.domain.cutting.machining_overlay import (
     generate_liner_set_toolpaths,
@@ -137,6 +143,7 @@ def _compile(pieces, **kwargs):
         cut_path_early_confirmed=kwargs.pop("cut_path_early_confirmed", False),
         manufacturing_mode=kwargs.pop("manufacturing_mode", "generated"),
         uploaded=kwargs.pop("uploaded", None),
+        perimeter_join_mode=kwargs.pop("perimeter_join_mode", "separate"),
     )
 
 
@@ -258,6 +265,70 @@ def test_a_sheet_with_only_cut_path_is_ready_when_the_diameter_matches_the_kerf(
     sheet = [(point[0], 2440 - point[1]) for point in shape]
     expected = cutter_center_paths([(sheet, [])], 2.5)[0].points
     assert _same_sequence(cuts[0]["points"], expected)
+
+
+@pytest.mark.parametrize("join", ["separate", "connected"])
+def test_operational_shared_cuts_keep_curved_center_motions(join):
+    center = (300.0, 300.0)
+    radius = 100.0
+    start = (center[0] + radius, center[1])
+    end = (center[0], center[1] + radius)
+    segments = [
+        line_segment(center, start),
+        arc_segment(start, end, center, radius, ccw=True),
+        line_segment(end, center),
+    ]
+    if join == "connected":
+        top_left, bottom_left, bottom_right = (300.0, 200.0), (300.0, 500.0), (400.0, 500.0)
+        segments = [line_segment(top_left, bottom_left), line_segment(bottom_left, bottom_right),
+                    line_segment(bottom_right, start), arc_segment(start, top_left, center, radius, ccw=False)]
+    curved = _piece("curved", sample_loop(segments, closed=True), label="1.1")
+    curved["geometry"]["manufacturing"] = {
+        "loops": [{"closed": True, "role": "outer", "segments": segments}]
+    }
+    regular_shape = _rect(195, 200, 100, 300) if join == "connected" else _rect(195, 300, 100, 100)
+    regular = _piece("regular", regular_shape, label="2.1")
+
+    program = _compile([curved, regular], perimeter_join_mode=join)
+    cuts = _paths(program, "cut_path") + _paths(program, "sheet_perimeter")
+
+    assert program["ready"] is True, program["issues"]
+    assert any(path["closed"] is False and len(path["points"]) == 2 for path in cuts)
+    [cut] = [path for path in cuts if any(motion["kind"] == "arc" for motion in path["motions"])]
+    [arc] = [motion for motion in cut["motions"] if motion["kind"] == "arc"]
+    if join == "separate":
+        assert [cut["motions"][0]["x_mm"], cut["motions"][0]["y_mm"]] == cut["points"][0]
+        assert [arc["x_mm"], arc["y_mm"]] == pytest.approx(cut["points"][-1])
+    else:
+        assert cut["operation_key"] == "sheet_perimeter"
+        assert [motion["kind"] for motion in cut["motions"]].count("plunge") == 1
+
+
+def test_operational_curve_holes_keep_their_geometry_after_key_ordering():
+    centers = [(100, 100), (220, 220)]
+    circles = [circle_segment(center, 20) for center in centers]
+    holes = [sample_loop([circle], closed=True) for circle in circles]
+    if _hole_keys("piece", holes)[0][1] == 0:
+        holes.reverse()
+        centers.reverse()
+        circles.reverse()
+    assert _hole_keys("piece", holes)[0][1] == 1
+    outer = _rect(30, 30, 300, 300)
+    piece = _piece("piece", outer, holes=holes)
+    piece["geometry"]["manufacturing"] = {"loops": [
+        {"role": "outer", "closed": True, "segments": [
+            line_segment(start, end) for start, end in zip(outer, outer[1:] + outer[:1])
+        ]},
+        *[{"role": "hole", "closed": True, "segments": [circle]} for circle in circles],
+    ]}
+
+    program = _compile([piece])
+    cuts = {path["path_key"]: path for path in _paths(program, "cut_path")}
+
+    assert program["ready"] is True
+    for key, index in _hole_keys("piece", holes):
+        points = cuts[key]["points"]
+        assert max(point[0] for point in points) == pytest.approx(centers[index][0] + 17.5)
 
 
 def test_tool_diameter_must_match_the_approved_kerf_and_is_not_recalculated():

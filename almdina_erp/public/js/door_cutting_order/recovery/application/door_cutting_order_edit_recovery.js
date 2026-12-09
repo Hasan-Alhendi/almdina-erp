@@ -16,7 +16,7 @@
         throw new EditRecoveryError(code, message);
     }
 
-    function validateRecord(record, identity, modified) {
+    function validateRecord(record, identity) {
         if (
             !record
             || !identity
@@ -35,9 +35,6 @@
             || !Number.isSafeInteger(Number(record.recovery_revision))
         ) {
             fail("invalid_edit_draft", "Only this user's matching DCO edit draft can be restored");
-        }
-        if (String(record.expected_server_modified || "") !== String(modified || "")) {
-            fail("version_conflict", "The server DCO changed after this edit draft was captured");
         }
         const projection = root.Projection;
         if (!projection) fail("dependency_unavailable", "Recovery projection is unavailable");
@@ -72,16 +69,13 @@
             rowsByName.set(name, row);
         });
         const seen = new Set();
-        const piecePatches = dco.pieces.map((piece, index) => {
+        const piecePatches = dco.pieces.map((piece) => {
             const key = String(piece && piece.piece_key || "").trim();
             if (!key || seen.has(key)) {
                 fail("row_identity_conflict", "The DCO edit draft contains a duplicate piece identity");
             }
             seen.add(key);
             const existing = rowsByName.has(key);
-            if (!existing && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
-                fail("row_identity_conflict", `Piece ${index} has no current or recovery-local identity`);
-            }
             const values = {};
             projection.PIECE_FIELDS.forEach((fieldname) => {
                 // The drawing workspace owns documentation and persists it separately.
@@ -148,91 +142,14 @@
         return selected;
     }
 
-    function conflictDetails(record, identity, serverDoc, loadedModified, permittedInput = null) {
-        const projection = root.Projection;
-        const localDco = permittedInput || validateRecord(record, identity, record.expected_server_modified);
+    function assertCurrentServerDocument(serverDoc, identity) {
+        const serverModified = String(serverDoc && serverDoc.modified || "").trim();
         if (!serverDoc || serverDoc.doctype !== "Door Cutting Order"
             || String(serverDoc.name || "") !== String(identity.target_name || "")
-            || !String(serverDoc.modified || "").trim()) {
+            || !serverModified) {
             fail("version_check_unavailable", "The current server DCO version could not be verified");
         }
-        const differences = [];
-        const same = (left, right) => JSON.stringify(left === undefined ? null : left)
-            === JSON.stringify(right === undefined ? null : right);
-        projection.HEADER_FIELDS.forEach((fieldname) => {
-            if (Object.prototype.hasOwnProperty.call(localDco, fieldname)
-                && !same(localDco[fieldname], serverDoc[fieldname])) {
-                differences.push(Object.freeze({
-                    section: "header",
-                    identity: fieldname,
-                    server_value: serverDoc[fieldname] ?? null,
-                    draft_value: localDco[fieldname] ?? null,
-                }));
-            }
-        });
-        const localKeys = new Set(localDco.pieces.map((piece) => String(piece.piece_key)));
-        const serverRows = Array.isArray(serverDoc.pieces) ? serverDoc.pieces : [];
-        const serverByName = new Map(serverRows.map((row) => [String(row && row.name || ""), row]));
-        localDco.pieces.forEach((piece) => {
-            const key = String(piece.piece_key || "");
-            const serverRow = serverByName.get(key);
-            if (!serverRow) {
-                differences.push(Object.freeze({ section: "piece", identity: key, kind: "local_addition" }));
-                return;
-            }
-            projection.PIECE_FIELDS.forEach((fieldname) => {
-                if (Object.prototype.hasOwnProperty.call(piece, fieldname)
-                    && !same(piece[fieldname], serverRow[fieldname])) {
-                    differences.push(Object.freeze({
-                        section: "piece",
-                        identity: key,
-                        fieldname,
-                        server_value: serverRow[fieldname] ?? null,
-                        draft_value: piece[fieldname] ?? null,
-                    }));
-                }
-            });
-        });
-        const localPersistedOrder = localDco.pieces
-            .map((piece) => String(piece.piece_key || ""))
-            .filter((name) => serverByName.has(name));
-        const serverPersistedOrder = serverRows
-            .map((row) => String(row && row.name || ""))
-            .filter((name) => localKeys.has(name));
-        if (!same(localPersistedOrder, serverPersistedOrder)) {
-            differences.push(Object.freeze({
-                section: "piece",
-                identity: "persisted_row_order",
-                kind: "order",
-                server_value: serverPersistedOrder,
-                draft_value: localPersistedOrder,
-            }));
-        }
-        serverRows.forEach((row) => {
-            const name = String(row && row.name || "");
-            if (name && !localKeys.has(name)) {
-                differences.push(Object.freeze({ section: "piece", identity: name, kind: "server_row_omitted" }));
-            }
-        });
-        return Object.freeze({
-            source: Object.freeze({
-                target_doctype: "Door Cutting Order",
-                target_name: String(identity.target_name),
-                captured_at: String(record.captured_at || ""),
-                tab_session_id: String(record.tab_session_id || ""),
-            }),
-            versions: Object.freeze({
-                draft_expected: String(record.expected_server_modified || ""),
-                loaded_form: String(loadedModified || ""),
-                current_server: String(serverDoc.modified),
-            }),
-            differences: Object.freeze(differences),
-        });
-    }
-
-    function exportDcoProjection(record, identity) {
-        const dco = validateRecord(record, identity, record && record.expected_server_modified);
-        return JSON.stringify(dco, null, 2);
+        return serverModified;
     }
 
     async function discover(repository, identity) {
@@ -266,7 +183,7 @@
         if (!options.isClean()) {
             fail("dirty_document", "Save or discard current DCO changes before restoring a local draft");
         }
-        const dco = validateRecord(selected, identity, selected.expected_server_modified);
+        const dco = validateRecord(selected, identity);
 
         if (typeof options.fetchServerDocument !== "function") {
             fail("version_check_unavailable", "The current server DCO version could not be verified");
@@ -288,26 +205,40 @@
         if (typeof options.isClean !== "function" || options.isClean() !== true) {
             fail("dirty_document", "The DCO changed while its server version was being checked");
         }
-        const serverModified = String(serverDoc && serverDoc.modified || "");
-        if (!serverModified) fail("version_check_unavailable", "The current server DCO version could not be verified");
+        if (!options.canEdit || options.canEdit() !== true) {
+            fail("permission_denied", "Current DCO edit permission is required to restore this draft");
+        }
+        const serverModified = assertCurrentServerDocument(serverDoc, identity);
         const loadedModified = typeof options.currentModified === "function"
             ? String(options.currentModified() || "")
             : String(modified || "");
-        if (
-            serverModified !== loadedModified
-            || serverModified !== String(selected.expected_server_modified || "")
-        ) {
-            const conflict = new EditRecoveryError("version_conflict", "The server DCO changed after this edit draft was captured");
-            const permitted = typeof options.projectConflict === "function" ? options.projectConflict(dco) : dco;
-            conflict.details = conflictDetails(selected, identity, serverDoc, loadedModified, permitted);
-            throw conflict;
+        // The open form must carry the current official modified token before the
+        // draft is applied, so a later explicit Save is checked against that
+        // version rather than the older token stored on the local draft.
+        if (loadedModified !== serverModified) {
+            if (typeof options.adoptOfficialDocument !== "function"
+                || options.adoptOfficialDocument(serverDoc) !== true) {
+                fail("stale_document", "The loaded order could not be aligned to the current server version");
+            }
+            if (!options.isCurrent()) {
+                fail("stale_document", "The DCO form changed while aligning it to the current server version");
+            }
+            if (options.isSessionGenerationCurrent() !== true) {
+                fail("stale_session", "The DCO edit session changed while aligning it to the current server version");
+            }
+            if (typeof options.isClean !== "function" || options.isClean() !== true) {
+                fail("dirty_document", "The DCO changed while its server version was being checked");
+            }
+            const alignedModified = typeof options.currentModified === "function"
+                ? String(options.currentModified() || "")
+                : String(options.doc && options.doc.modified || "");
+            if (alignedModified !== serverModified) {
+                fail("stale_document", "The loaded order could not be aligned to the current server version");
+            }
         }
         const patch = buildAllowlistedPatch(options.doc, dco);
 
         if (!options.isCurrent()) fail("stale_document", "The DCO form changed before the edit session could start");
-        if (!options.canEdit || options.canEdit() !== true) {
-            fail("permission_denied", "Current DCO edit permission is required to restore this draft");
-        }
         const reusingSession = typeof options.reuseSession === "function" && options.reuseSession() === true;
         if (!reusingSession && (!options.canStart || options.canStart() !== true)) {
             fail("session_unavailable", "The current DCO edit session cannot be started");
@@ -343,8 +274,6 @@
         inputsMatch,
         valuesMatch,
         readSelected,
-        conflictDetails,
-        exportDcoProjection,
         discover,
         restore,
     });

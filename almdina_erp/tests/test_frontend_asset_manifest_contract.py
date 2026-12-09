@@ -75,4 +75,7 @@ def test_door_cutting_order_asset_order_is_frozen_during_manifest_extraction():
     assert "Replacement Piece" not in manifest["doctype_js"]
     assert manifest["doctype_list_js"] == {
         "Door Cutting Order": "public/js/door_cutting_order/list_view/door_cutting_order_list.js",
+        "Customer": "public/js/customer/customer_list_mobile_toolbar.js",
+        "Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js",
+        "Role": "public/js/customer/customer_list_mobile_toolbar.js",
     }

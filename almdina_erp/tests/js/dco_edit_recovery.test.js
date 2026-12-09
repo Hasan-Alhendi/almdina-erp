@@ -172,52 +172,118 @@ function fakeRepository(selected) {
     assert.equal(repository.calls.deletes, 0, "successful restore retains the recovery record");
     assert.deepEqual(JSON.parse(JSON.stringify(repository.calls.readIdentity)), identity);
 
-    await assert.rejects(
-        Recovery.EditRecovery.restore(selected, {
-            repository,
-            identity,
-            modified: "2026-09-12 10:00:00.000000",
-            doc: document(),
-            isSessionGenerationCurrent: () => true,
-            async fetchServerDocument() { return document(); },
-            isCurrent: () => true,
-            isClean: () => true,
-            canEdit: () => true,
-            canStart: () => { throw new Error("must not start on version conflict"); },
-        }),
-        (error) => error.code === "version_conflict"
-    );
-    assert.equal(repository.calls.deletes, 0, "version conflict retains the draft");
+    const newerModified = "2026-09-12 10:00:00.000000";
+    const staleDoc = document();
+    const latestServer = {
+        ...document(),
+        modified: newerModified,
+        customer: "SERVER-CHANGED",
+        production_path: "OTHER-USER-ROUTE",
+        pieces: [
+            { doctype: "Door Cutting Order Detail", name: "ROW-2", idx: 1, width_cm: 99, owner: "server-2" },
+            { doctype: "Door Cutting Order Detail", name: "ROW-NEW", idx: 2, width_cm: 5, owner: "other-user" },
+        ],
+    };
+    let adopted = 0;
+    let newerStarts = 0;
+    let newerPatch = null;
+    const newerRestore = await Recovery.EditRecovery.restore(selected, {
+        repository: fakeRepository(selected),
+        identity,
+        modified,
+        doc: staleDoc,
+        currentModified: () => String(staleDoc.modified || ""),
+        adoptOfficialDocument(official) {
+            adopted += 1;
+            const pieces = official.pieces.map((row) => ({ ...row }));
+            Object.keys(staleDoc).forEach((key) => {
+                if (key !== "pieces") delete staleDoc[key];
+            });
+            Object.assign(staleDoc, official, { pieces });
+            return staleDoc.modified === official.modified;
+        },
+        isCurrent: () => true,
+        isSessionGenerationCurrent: () => true,
+        async fetchServerDocument() { return latestServer; },
+        isClean: () => true,
+        canEdit: () => true,
+        canStart: () => true,
+        async startEdit() { newerStarts += 1; return true; },
+        isSessionCurrent: () => true,
+        apply(patch) { newerPatch = patch; },
+    });
+    assert.equal(adopted, 1, "a newer server order becomes the restore baseline");
+    assert.equal(newerStarts, 1, "a different server version still enters edit mode");
+    assert.equal(newerRestore.piece_count, 2);
+    assert.equal(staleDoc.modified, newerModified, "the restored form carries the current official modified token");
+    assert.equal(staleDoc.production_path, "OTHER-USER-ROUTE", "adoption keeps fields outside the draft patch");
+    assert.equal(newerPatch.headers.customer, "CUST-LOCAL", "the local draft wins the shared header input");
+    assert.deepEqual(newerPatch.pieces.map((item) => item.piece_key), ["ROW-1", "ROW-2"]);
+    assert.deepEqual(newerPatch.pieces.map((item) => item.existing_name), [null, "ROW-2"],
+        "a door deleted on the server is re-added and a door still present is updated in place");
+    assert.deepEqual(newerPatch.pieces.map((item) => item.values.width_cm), [40, 80]);
+    assert.equal(repository.calls.deletes, 0, "version difference does not delete the local draft");
 
-    let conflictDetails = null;
-    const latestServer = { ...document(), modified: "2026-09-12 10:00:00.000000", customer: "SERVER-CHANGED" };
-    let conflictStarts = 0;
+    const aligned = document();
+    aligned.modified = newerModified;
+    aligned.customer = "SERVER-CURRENT";
+    let alignedAdopt = 0;
+    let alignedPatch = null;
+    await Recovery.EditRecovery.restore(selected, {
+        repository: fakeRepository(selected),
+        identity,
+        modified: newerModified,
+        doc: aligned,
+        currentModified: () => aligned.modified,
+        adoptOfficialDocument() { alignedAdopt += 1; return false; },
+        isCurrent: () => true,
+        isSessionGenerationCurrent: () => true,
+        async fetchServerDocument() { return aligned; },
+        isClean: () => true,
+        canEdit: () => true,
+        canStart: () => true,
+        async startEdit() { return true; },
+        isSessionCurrent: () => true,
+        apply(patch) { alignedPatch = patch; },
+    });
+    assert.equal(alignedAdopt, 0, "an already current form is not rewritten before the draft is applied");
+    assert.equal(alignedPatch.headers.customer, "CUST-LOCAL");
+    assert.equal(aligned.customer, "SERVER-CURRENT", "application restore returns the patch and does not merge it itself");
+
+    let rejectedStarts = 0;
     await assert.rejects(
         Recovery.EditRecovery.restore(selected, {
             repository: fakeRepository(selected),
             identity,
             modified,
             doc: document(),
-            isCurrent: () => true,
             isSessionGenerationCurrent: () => true,
             async fetchServerDocument() { return latestServer; },
+            isCurrent: () => true,
             isClean: () => true,
             canEdit: () => true,
-            canStart: () => { conflictStarts += 1; return true; },
-            async startEdit() { conflictStarts += 1; return true; },
-            isSessionCurrent: () => true,
-            apply() { throw new Error("freshness conflict must not apply"); },
+            canStart: () => { rejectedStarts += 1; return true; },
+            async startEdit() { rejectedStarts += 1; return true; },
         }),
-        (error) => {
-            conflictDetails = error.details;
-            return error.code === "version_conflict";
-        }
+        (error) => error.code === "stale_document"
     );
-    assert.equal(conflictStarts, 0, "external server updates after form load never start EDIT restore");
-    assert.equal(conflictDetails.versions.loaded_form, modified);
-    assert.equal(conflictDetails.versions.draft_expected, modified);
-    assert.equal(conflictDetails.versions.current_server, latestServer.modified);
-    assert.ok(conflictDetails.differences.some((item) => item.section === "header" && item.identity === "customer"));
+    assert.equal(rejectedStarts, 0, "restore does not enter edit mode when the form cannot adopt the current order");
+
+    await assert.rejects(
+        Recovery.EditRecovery.restore(selected, {
+            repository: fakeRepository(selected),
+            identity,
+            modified,
+            doc: document(),
+            isSessionGenerationCurrent: () => true,
+            async fetchServerDocument() { return { ...document(), name: "DCO-OTHER" }; },
+            isCurrent: () => true,
+            isClean: () => true,
+            canEdit: () => true,
+            canStart: () => true,
+        }),
+        (error) => error.code === "version_check_unavailable"
+    );
 
     let fetchFailureStarts = 0;
     let fetchFailureDeletes = 0;

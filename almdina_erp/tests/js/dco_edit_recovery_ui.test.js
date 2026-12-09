@@ -695,6 +695,253 @@ async function runSaveFences() {
     }
 }
 
+async function runOfficialVersionRestore() {
+    const owner = fakeWindow.AlmdinaDcoRecovery.LocalCheckpoint;
+    const events = handlers["Door Cutting Order"];
+    const origin = "2026-09-12 09:30:00.000000";
+    const newer = "2026-09-12 10:00:00.000000";
+    const savedModified = "2026-09-12 11:00:00.000000";
+
+    const unchanged = form();
+    fakeWindow.cur_frm = unchanged;
+    latestServerDocument = null;
+    selectedRecord = makeRecord();
+    const savesBeforeUnchanged = officialSaves;
+    await loaded(unchanged);
+    const unchangedHtml = dialogs.at(-1).options.fields[0].options;
+    assert.match(unchangedHtml, /استعادة التعديلات/);
+    assert.match(unchangedHtml, /حذف المسودة/);
+    assert.doesNotMatch(unchangedHtml, /مراجعة فروقات المسودة/);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    assert.equal(unchanged.doc.customer, "LOCAL-CUSTOMER");
+    assert.equal(unchanged.doc.modified, origin, "an unchanged server order keeps its modified token");
+    assert.equal(unchanged.dirtyState, true);
+    assert.equal(officialSaves, savesBeforeUnchanged, "restore does not save officially");
+    assert.equal(owner.snapshot(unchanged).expected_server_modified, origin);
+
+    const otherUser = form();
+    fakeWindow.cur_frm = otherUser;
+    selectedRecord = makeRecord();
+    latestServerDocument = {
+        ...structuredClone(otherUser.doc),
+        modified: newer,
+        customer: "SERVER-OTHER-CUSTOMER",
+        production_path: "ROUTE-FROM-OTHER",
+        pieces: otherUser.doc.pieces.map((row) => ({ ...row, width_cm: 77 })),
+    };
+    const startsBeforeOther = coordinatorStarts;
+    const deletesBeforeOther = deletes;
+    const savesBeforeOther = officialSaves;
+    await loaded(otherUser);
+    const otherHtml = dialogs.at(-1).options.fields[0].options;
+    assert.match(otherHtml, /استعادة التعديلات/);
+    assert.match(otherHtml, /حذف المسودة/);
+    assert.doesNotMatch(otherHtml, /مراجعة فروقات المسودة/);
+    assert.doesNotMatch(otherHtml, /data-edit-recovery-action="copy"/);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    assert.equal(coordinatorStarts, startsBeforeOther + 1, "a newer server order still enters edit mode");
+    assert.equal(otherUser.doc.customer, "LOCAL-CUSTOMER", "the local draft wins a field another user changed");
+    assert.equal(otherUser.doc.pieces.map((row) => row.width_cm).join(","), "44,82");
+    assert.equal(otherUser.doc.modified, newer, "the edit session is based on the current official modified token");
+    assert.equal(otherUser.doc.production_path, "ROUTE-FROM-OTHER", "fields outside the recovery allowlist stay official");
+    assert.equal(otherUser.doc.status, "Draft");
+    assert.equal(otherUser.doc.pieces[0].owner, "server-1");
+    assert.equal(otherUser.dirtyState, true);
+    assert.equal(officialSaves, savesBeforeOther);
+    assert.equal(deletes, deletesBeforeOther, "restore keeps the local draft until an explicit save or delete");
+    assert.equal(owner.snapshot(otherUser).session_origin_modified, origin);
+    assert.equal(owner.snapshot(otherUser).expected_server_modified, newer);
+    latestServerDocument = null;
+
+    const doors = form();
+    const surviving = doors.doc.pieces[1];
+    fakeWindow.cur_frm = doors;
+    selectedRecord = makeRecord();
+    latestServerDocument = {
+        ...structuredClone(doors.doc),
+        modified: newer,
+        customer: "SERVER-DOOR-EDITOR",
+        pieces: [
+            {
+                ...surviving,
+                width_cm: 99,
+                owner: "other-owner",
+                special_shape_drawing_json: "{\"notes\":\"official drawing\"}",
+            },
+            { doctype: "Door Cutting Order Detail", name: "EDIT-ROW-NEW", idx: 2, width_cm: 5, owner: "other-user" },
+        ],
+    };
+    await loaded(doors);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    assert.deepEqual(doors.doc.pieces.map((row) => row.name), ["new-row-2", "EDIT-ROW-2"],
+        "the draft row set is restored without duplicating the other user's added door");
+    assert.equal(doors.doc.pieces[1], surviving, "a door that still exists keeps its row object");
+    assert.equal(doors.doc.pieces[0].width_cm, 44, "a door deleted on the server is restored from the draft");
+    assert.equal(doors.doc.pieces[1].width_cm, 82, "the draft value wins the same door field");
+    assert.equal(doors.doc.pieces[1].owner, "other-owner");
+    assert.equal(doors.doc.pieces[1].special_shape_drawing_json, "{\"notes\":\"official drawing\"}");
+    assert.equal(doors.doc.pieces.filter((row) => row.name === "EDIT-ROW-NEW").length, 0);
+    assert.equal(doors.doc.pieces.filter((row) => row.name === "EDIT-ROW-2").length, 1);
+    assert.equal(doors.doc.customer, "LOCAL-CUSTOMER");
+    assert.equal(officialSaves, savesBeforeOther);
+    latestServerDocument = null;
+
+    const timestampOnly = form();
+    fakeWindow.cur_frm = timestampOnly;
+    selectedRecord = makeRecord();
+    latestServerDocument = {
+        ...structuredClone(timestampOnly.doc),
+        modified: newer,
+    };
+    await loaded(timestampOnly);
+    assert.doesNotMatch(dialogs.at(-1).options.fields[0].options, /مراجعة فروقات المسودة/);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    assert.equal(timestampOnly.doc.modified, newer);
+    assert.equal(timestampOnly.doc.customer, "LOCAL-CUSTOMER");
+    assert.equal(timestampOnly.doc.pieces.map((row) => row.width_cm).join(","), "44,82");
+    assert.equal(timestampOnly.dirtyState, true);
+    assert.equal(officialSaves, savesBeforeOther);
+    latestServerDocument = null;
+
+    const discard = form();
+    discard.doc.modified = newer;
+    discard.doc.customer = "SERVER-LATEST";
+    discard.doc.pieces[0].width_cm = 77;
+    fakeWindow.cur_frm = discard;
+    latestServerDocument = null;
+    selectedRecord = makeRecord();
+    const savesBeforeDiscard = officialSaves;
+    const deletesBeforeDiscard = deletes;
+    await loaded(discard);
+    assert.match(dialogs.at(-1).options.fields[0].options, /استعادة التعديلات/);
+    assert.doesNotMatch(dialogs.at(-1).options.fields[0].options, /مراجعة فروقات المسودة/);
+    dialogs.at(-1).wrapper.fire("delete");
+    await confirmCallbacks.yes();
+    await settle();
+    assert.equal(deletes, deletesBeforeDiscard + 1);
+    assert.equal(discard.doc.customer, "SERVER-LATEST", "deleting the draft leaves the current official inputs");
+    assert.equal(discard.doc.pieces[0].width_cm, 77);
+    assert.equal(discard.doc.modified, newer);
+    assert.equal(officialSaves, savesBeforeDiscard);
+    assert.equal(discard.dirtyState, false);
+
+    const persisted = form();
+    fakeWindow.cur_frm = persisted;
+    selectedRecord = makeRecord();
+    latestServerDocument = {
+        ...structuredClone(persisted.doc),
+        modified: newer,
+        customer: "SERVER-BEFORE-SAVE",
+    };
+    persisted.save = async (_action, callback) => {
+        fakeFrappe.validated = true;
+        await events.before_save(persisted);
+        assert.equal(fakeFrappe.validated, true, "explicit Save is allowed against the adopted official version");
+        const official = structuredClone(persisted.doc);
+        official.modified = savedModified;
+        persisted.doc.modified = savedModified;
+        persisted.dirtyState = false;
+        callback({ docs: [official] });
+        await events.after_save(persisted);
+    };
+    const deletesBeforeSave = deletes;
+    await loaded(persisted);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    assert.equal(persisted.doc.customer, "LOCAL-CUSTOMER");
+    assert.equal(persisted.doc.modified, newer);
+    await persisted.save();
+    assert.equal(deletes, deletesBeforeSave + 1, "an acknowledged official Save removes the restored draft");
+    assert.equal(owner.snapshot(persisted), null);
+    latestServerDocument = null;
+
+    const cancelled = form();
+    fakeWindow.cur_frm = cancelled;
+    selectedRecord = makeRecord();
+    latestServerDocument = {
+        ...structuredClone(cancelled.doc),
+        modified: newer,
+        customer: "SERVER-BEFORE-CANCEL",
+    };
+    const deletesBeforeCancel = deletes;
+    const draftPayload = JSON.stringify(selectedRecord.payload);
+    await loaded(cancelled);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    assert.equal(await owner.beforeEditCancel(cancelled), true);
+    assert.equal(deletes, deletesBeforeCancel, "cancel keeps the local draft");
+    assert.equal(owner.snapshot(cancelled), null, "cancel releases only the in-memory edit session");
+    assert.equal(JSON.stringify(selectedRecord.payload), draftPayload, "cancel does not replace the stored draft payload");
+    assert.equal(writes.at(-1).payload.dco.customer, "LOCAL-CUSTOMER");
+    assert.equal(writes.at(-1).expected_server_modified, newer);
+    latestServerDocument = null;
+
+    const offline = form();
+    fakeWindow.cur_frm = offline;
+    selectedRecord = makeRecord();
+    latestServerDocument = {
+        ...structuredClone(offline.doc),
+        modified: newer,
+        customer: "SERVER-BEFORE-OFFLINE",
+    };
+    const originalWrite = repository.write;
+    repository.write = async () => ({ ok: false, error: { code: "storage_failure", message: "offline" } });
+    const deletesBeforeOffline = deletes;
+    const savesBeforeOffline = officialSaves;
+    await loaded(offline);
+    dialogs.at(-1).wrapper.fire("continue");
+    await settle();
+    const queued = checkpointFrames.get(offline);
+    assert.equal(typeof queued, "function");
+    queued();
+    await settle();
+    assert.equal(offline.doc.customer, "LOCAL-CUSTOMER", "a failed local flush keeps the restored inputs on the form");
+    assert.equal(offline.dirtyState, true);
+    assert.equal(deletes, deletesBeforeOffline);
+    assert.equal(officialSaves, savesBeforeOffline);
+    assert.equal(selectedRecord.payload.dco.customer, "LOCAL-CUSTOMER");
+    repository.write = originalWrite;
+    latestServerDocument = null;
+
+    const dialogsBeforeEmpty = dialogs.length;
+    selectedRecord = null;
+    const empty = form();
+    fakeWindow.cur_frm = empty;
+    await loaded(empty);
+    assert.equal(dialogs.length, dialogsBeforeEmpty, "no local draft means no recovery dialog");
+
+    const dialogsBeforeInvalid = dialogs.length;
+    selectedRecord = makeRecord({ target_name: "DCO-OTHER-USER" });
+    const foreign = form();
+    fakeWindow.cur_frm = foreign;
+    await loaded(foreign);
+    assert.equal(dialogs.length, dialogsBeforeInvalid, "a draft for another order is not offered");
+    assert.equal(foreign.doc.customer, "SERVER-CUSTOMER");
+    selectedRecord = makeRecord({ mode: "NEW", expected_server_modified: null, session_origin_modified: null });
+    const malformed = form();
+    fakeWindow.cur_frm = malformed;
+    await loaded(malformed);
+    assert.equal(dialogs.length, dialogsBeforeInvalid, "an invalid edit draft is refused");
+    assert.equal(malformed.doc.customer, "SERVER-CUSTOMER");
+
+    const checkpointSource = fs.readFileSync(path.resolve(__dirname,
+        "../../public/js/door_cutting_order/recovery/presentation/door_cutting_order_local_checkpoint.js"), "utf8");
+    const costSource = fs.readFileSync(path.resolve(__dirname,
+        "../../public/js/door_cutting_order/recovery/presentation/door_cutting_order_cost_checkpoint.js"), "utf8");
+    const newSource = fs.readFileSync(path.resolve(__dirname,
+        "../../public/js/door_cutting_order/recovery/application/door_cutting_order_new_recovery.js"), "utf8");
+    assert.match(checkpointSource, /Continue the order/);
+    assert.doesNotMatch(checkpointSource, /Review draft differences/);
+    assert.match(costSource, /Server version conflict/);
+    assert.match(newSource, /function hydrate/);
+    selectedRecord = makeRecord();
+    latestServerDocument = null;
+}
+
 (async () => {
     await runNativeMetadataRegressions();
     selectedRecord = makeRecord();
@@ -1022,8 +1269,12 @@ async function runSaveFences() {
     assert.equal(returnedToDraft.dirtyState, false);
     dialogs.at(-1).wrapper.fire("continue");
     await settle();
-    assert.equal(coordinatorStarts, startsBeforeReturn, "return to Draft still requires a matching official version");
-    assert.equal(returnedToDraft.doc.customer, "SERVER-CUSTOMER");
+    assert.equal(coordinatorStarts, startsBeforeReturn + 1,
+        "return to Draft restores the local draft onto the current official order");
+    assert.equal(returnedToDraft.doc.customer, "LOCAL-CUSTOMER");
+    assert.equal(returnedToDraft.doc.modified, "2026-09-12 10:00:00.000000",
+        "restore keeps the current official modified token instead of the draft's older token");
+    assert.equal(returnedToDraft.dirtyState, true);
     assert.equal(deletes, deletesBeforeActiveStageChecks);
 
     const reassigned = form();
@@ -1191,30 +1442,7 @@ async function runSaveFences() {
     assert.equal(writes.length, writesBeforePostHook, "hook callbacks cannot checkpoint a partial projection");
     assert.equal(deletes, deletesBeforePostHook, "the draft remains available after rollback");
 
-    const conflictForm = form();
-    fakeWindow.cur_frm = conflictForm;
-    selectedRecord = makeRecord();
-    const beforeConflictStarts = coordinatorStarts;
-    await loaded(conflictForm);
-    const conflictDialog = dialogs.at(-1);
-    latestServerDocument = {
-        ...conflictForm.doc,
-        modified: "2026-09-12 10:00:00.000000",
-        customer: "SERVER-UPDATED-AFTER-LOAD",
-    };
-    const continueButton = conflictDialog.wrapper.buttons.find((button) => button.dataset.editRecoveryAction === "continue");
-    conflictDialog.wrapper.fire("continue");
-    await settle();
-    assert.equal(coordinatorStarts, beforeConflictStarts, "server version conflict never enters edit mode");
-    assert.equal(deletes, 0, "server version conflict retains the local draft");
-    assert.equal(continueButton.disabled, true, "conflicting draft cannot be applied");
-    assert.ok(continueButton.card.panel.innerHTML.includes("2026-09-12 10:00:00.000000"));
-    assert.ok(continueButton.card.panel.innerHTML.includes("SERVER-UPDATED-AFTER-LOAD"));
-    conflictDialog.wrapper.fire("copy");
-    await settle();
-    assert.ok(clipboardCopy.includes("LOCAL-CUSTOMER"), "conflict review can copy the allowlisted local draft");
-    assert.equal(conflictForm.doc.customer, "SERVER-CUSTOMER", "conflict review leaves the live form untouched");
-    latestServerDocument = null;
+    await runOfficialVersionRestore();
 
     const staleForm = form();
     fakeWindow.cur_frm = staleForm;
@@ -1318,7 +1546,7 @@ async function runSaveFences() {
     permission = false;
     windowListeners.get("almdina:permissions-updated")();
     assert.equal(forcedDialog.hidden, true, "permission revocation dismisses discovery");
-    assert.equal(deletes, 1, "forced capability cancellation never discards the user's recovery data");
+    assert.equal(deletes, deletesBeforeCancel + 1, "forced capability cancellation never discards the user's recovery data");
     assert.equal(coordinatorStarts, startsBeforeForcedDismiss, "permission revocation does not open an edit session");
     assert.equal(coordinatorCancels, cancelsBeforeForcedDismiss, "permission revocation does not cancel an unrelated edit session");
 
@@ -1383,6 +1611,8 @@ async function runSaveFences() {
     assert.equal(dialogs.at(-1).options.title, "Restore order edits");
     assert.match(dialogs.at(-1).options.fields[0].options, /dir="ltr"/);
     assert.match(dialogs.at(-1).options.fields[0].options, /Official piece count/);
+    assert.match(dialogs.at(-1).options.fields[0].options, /Restore edits/);
+    assert.doesNotMatch(dialogs.at(-1).options.fields[0].options, /Review draft differences/);
     delete fakeWindow.AlmdinaLocale;
 
     await runSaveFences();

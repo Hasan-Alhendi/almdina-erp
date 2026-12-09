@@ -1236,6 +1236,7 @@ Customer invoice,فاتورة الزبون
 Customer invoice document,فاتورة العميل
 Measurements,قياسات
 Phone,الهاتف
+Contact,للتواصل
 Edge color,لون القشاط
 Cutting machine,آلة القص
 Door count,عدد الدرف
@@ -3432,6 +3433,12 @@ A shared cut cannot use a different preset for each piece.,القص المشتر
 The approved drawing does not contain this machining path.,الرسم المعتمد لا يحتوي مسار التشغيل هذا.
 "The uploaded milling path could not be assigned to exactly one door, so it was not used.",تعذر ربط مسار التفريز المرفوع بدرفة واحدة بشكل مؤكد، لذلك لم يُستخدم.
 The uploaded cut does not match the approved cutter centers.,القص المرفوع لا يطابق مراكز الريشة المعتمدة.
+"The saved cut paths do not match this approved plan, so machining was stopped.",مسارات القص المحفوظة لا تطابق هذه الخطة المعتمدة، لذلك توقف التشغيل.
+"This sheet has no approved cut paths, so machining was stopped.",هذا اللوح لا يحتوي مسارات قص معتمدة، لذلك توقف التشغيل.
+"The approved cut paths are incomplete, so machining was stopped.",مسارات القص المعتمدة ناقصة، لذلك توقف التشغيل.
+"These cut paths are not verified cutter centers, so machining was stopped.",هذه المسارات ليست مراكز ريشة موثوقة، لذلك توقف التشغيل.
+"Saved machining no longer matches the approved cut paths, so the NC file was not created.",التشغيل المحفوظ لم يعد يطابق مسارات القص المعتمدة، لذلك لم يُنشأ ملف NC.
+"Approved cut paths are missing for this sheet, so the manufacturing DXF was not created.",مسارات القص المعتمدة غير موجودة لهذا اللوح، لذلك لم يُنشأ ملف DXF التصنيع.
 The operational drawing could not be read.,تعذر قراءة رسم التشغيل.
 "{0} RPM",{0} دورة/دقيقة
 "Feed {0} mm/min",تغذية {0} مم/دقيقة
@@ -4632,35 +4639,21 @@ Could not approve the cutting plan,تعذر اعتماد خطة القص
 "A local edit draft is retained, but it cannot be restored after production starts. Use Return to draft with the required permission.",توجد مسودة تعديل محلية محفوظة، لكن لا يمكن استعادتها بعد بدء الإنتاج. استخدم إعادة الطلب إلى المسودة مع الصلاحية المطلوبة.
 Copy draft data,نسخ بيانات المسودة
 Could not confirm local draft deletion. The draft was retained for later verification.,تعذر تأكيد حذف المسودة المحلية. احتُفظ بها للتحقق لاحقًا.
-Could not copy the local draft data.,تعذر نسخ بيانات المسودة المحلية.
-Current server version,نسخة الخادم الحالية
 Delete draft,حذف المسودة
 Delete this local edit draft permanently?,هل تريد حذف مسودة التعديل المحلية نهائيًا؟
 Draft piece count,عدد الدرف في المسودة
-Draft saved at,وقت حفظ المسودة
-Expected server version,نسخة الخادم المتوقعة
 Last local save,آخر حفظ محلي
-Loaded form version,نسخة النموذج المحمّلة
-Local addition,إضافة محلية
-Local draft data was copied.,تم نسخ بيانات المسودة المحلية.
 Local edit draft,مسودة تعديل محلية
-No differences were found in the allowed DCO input fields.,لم توجد فروقات في حقول مدخلات الطلب المسموح بها.
 Not now,تجاهل مؤقتًا
-Persisted piece order,ترتيب الدرف المحفوظة
+Official piece count,عدد الدرف المحفوظة رسميًا
 Restore edits,استعادة التعديلات
 Restore order edits,استعادة تعديلات الطلب
-Reviewable allowed-input differences,فروقات المدخلات المسموح بمراجعتها
 Save or cancel the current form changes before restoring the draft.,احفظ تغييرات النموذج الحالية أو ألغها قبل استعادة المسودة.
-Server order: {0}; local draft: {1},ترتيب الخادم: {0}؛ ترتيب المسودة المحلية: {1}
-Server row removed in the local draft,صف موجود على الخادم ومحذوف في المسودة المحلية
 Server version conflict,تعارض مع نسخة الخادم
-The draft was not applied. Copy its data or delete it after review.,لم تُطبّق المسودة. انسخ بياناتها أو احذفها بعد مراجعتها.
 The draft was restored to edit mode. Press Save to persist it officially.,استُعيدت المسودة إلى وضع التعديل. اضغط حفظ لتخزينها رسميًا.
 The local draft changed or could not be deleted. It was retained for later verification.,تغيرت المسودة المحلية أو تعذر حذفها. احتُفظ بها للتحقق لاحقًا.
-The server order changed after this draft was saved. It will not be applied automatically.,تغير الطلب على الخادم بعد حفظ هذه المسودة. لن تُطبّق تلقائيًا.
 The server order changed. The local draft was retained and was not applied.,تغير الطلب على الخادم. احتُفظ بالمسودة المحلية ولم تُطبّق.
 "This local draft is not saved officially. Its allowed inputs will be restored after the server version is verified, and you must press Save to persist them officially.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد مدخلاتها المسموح بها بعد التحقق من نسخة الخادم، ويجب الضغط على حفظ لتخزينها رسميًا.
-{0} more differences,{0} فروقات إضافية
 The selected local edit draft is invalid.,مسودة التعديل المحلية المحددة غير صالحة.
 Local recovery is unavailable.,الاستعادة المحلية غير متاحة.
 The local draft contains conflicting piece identities.,تحتوي المسودة المحلية على هويات درف متعارضة.
@@ -4674,15 +4667,12 @@ Current order edit permission is required to restore this draft.,تلزم صلا
 The current order edit session could not be started.,تعذر بدء جلسة تعديل الطلب الحالية.
 Local edit recovery is unavailable.,استعادة التعديلات المحلية غير متاحة.
 Could not restore the local edit draft.,تعذر استعادة مسودة التعديل المحلية.
-Official piece count,عدد الدرف المحفوظة رسميًا
-Review draft differences,مراجعة فروقات المسودة
 Wait for local recovery to finish before saving.,انتظر انتهاء الاستعادة المحلية قبل الحفظ.
 The order changed after it was opened. Reload it before saving the edge profile.,تغير الطلب بعد فتحه. أعد تحميله قبل حفظ نوع القشاط.
 Official save could not be confirmed. The latest changes are saved locally.,تعذر تأكيد الحفظ الرسمي. أحدث التغييرات محفوظة محليًا.
 Official save could not be confirmed. Keep the order open because local protection is incomplete.,تعذر تأكيد الحفظ الرسمي. أبقِ الطلب مفتوحًا لأن الحفظ المحلي غير مكتمل.
 A recovery copy is saved on this device.,نُسخة الاستعادة محفوظة على هذا الجهاز.
 This order is no longer an editable draft. Its local draft was kept.,لم يعد الطلب مسودة قابلة للتعديل. احتُفظ بمسودته المحلية.
-Copy the local draft data manually,انسخ بيانات المسودة المحلية يدويًا
 The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?,تعذر حفظ أحدث التغييرات محليًا. هل تريد تجاهل تغييرات النموذج الحالية والإبقاء على أي مسودة محلية سابقة؟
 Restore cost edits,استعادة تعديلات التكلفة
 Local cost draft,مسودة تكلفة محلية

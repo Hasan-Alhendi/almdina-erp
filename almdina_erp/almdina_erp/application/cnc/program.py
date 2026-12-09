@@ -30,11 +30,13 @@ from almdina_erp.almdina_erp.domain.cnc.overlay_binding import (
 )
 from almdina_erp.almdina_erp.domain.cnc.perimeter import (
     PERIMETER_JOIN_CONNECTED,
+    POINT_QUANTUM_MM,
     SHEET_PERIMETER_PATH_KEY,
     extract_connected_perimeter,
     normalize_perimeter_join_mode,
     polyline_segments,
     prefer_uploaded_perimeter_polyline,
+    quantize_point,
     remaining_segments_after_perimeter,
     segment_edge_multiset,
     split_segments_at_vertices,
@@ -46,9 +48,11 @@ from almdina_erp.almdina_erp.domain.cnc.program import (
     chain_line_paths,
     keyed_source_vectors,
     program_payload,
+    reverse_curves,
 )
 from almdina_erp.almdina_erp.domain.cnc.tool_preset import ToolPresetError, normalize_tool_preset
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
+    CutterCenterGeometryError,
     classify_saw_center_segments,
     cutter_center_from_manufacturing,
     cutter_center_paths,
@@ -282,14 +286,14 @@ def _finished_geometry_for_piece(piece: Mapping[str, Any]) -> tuple[list[list[fl
     return _usable_geometry(rebuilt)
 
 
-def _hole_keys(piece_id: str, holes: Sequence[Any]) -> list[tuple[str, Any]]:
-    ranked = sorted((_fingerprint(hole), hole) for hole in holes)
+def _hole_keys(piece_id: str, holes: Sequence[Any]) -> list[tuple[str, int]]:
+    ranked = sorted((_fingerprint(hole), index) for index, hole in enumerate(holes))
     seen: dict[str, int] = {}
-    keys: list[tuple[str, Any]] = []
-    for digest, hole in ranked:
+    keys: list[tuple[str, int]] = []
+    for digest, index in ranked:
         seen[digest] = seen.get(digest, 0) + 1
         suffix = digest if seen[digest] == 1 else f"{digest}:{seen[digest]}"
-        keys.append((f"cut_path:{piece_id}:hole:{suffix}", hole))
+        keys.append((f"cut_path:{piece_id}:hole:{suffix}", index))
     return keys
 
 
@@ -304,6 +308,619 @@ def _complete_order(requested: Sequence[str], present: set[str]) -> list[str]:
         if str(raw or "").strip() in CNC_OPERATIONS_BY_KEY
     ]
     return list(merge_operation_order(sorted(present), known))
+
+
+def _near_point(left: Sequence[float], right: Sequence[float], tolerance: float = 0.001) -> bool:
+    return math.hypot(float(left[0]) - float(right[0]), float(left[1]) - float(right[1])) <= tolerance
+
+
+def _polylines_from_segments(segments: Sequence[Any]) -> list[tuple[list[tuple[float, float]], bool]]:
+    """Chain uploaded center segments without offsetting them again."""
+
+    unused: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for segment in segments:
+        if not isinstance(segment, Sequence) or len(segment) != 2:
+            continue
+        start, end = segment
+        if isinstance(start, (str, bytes)) or isinstance(end, (str, bytes)) or len(start) < 2 or len(end) < 2:
+            continue
+        unused.append(((float(start[0]), float(start[1])), (float(end[0]), float(end[1]))))
+    paths: list[tuple[list[tuple[float, float]], bool]] = []
+    while unused:
+        start, end = unused.pop(0)
+        points = [start, end]
+        closed = False
+        progressed = True
+        while progressed and not closed:
+            progressed = False
+            for index, (left, right) in enumerate(unused):
+                if _near_point(points[-1], left):
+                    nxt = right
+                elif _near_point(points[-1], right):
+                    nxt = left
+                else:
+                    continue
+                unused.pop(index)
+                if len(points) >= 3 and _near_point(nxt, points[0]):
+                    closed = True
+                else:
+                    points.append(nxt)
+                progressed = True
+                break
+        if closed and len(points) >= 2 and _near_point(points[0], points[-1]):
+            points = points[:-1]
+        if len(points) >= 2:
+            paths.append((points, closed))
+    return paths
+
+
+def _uploaded_center_paths(uploaded: Mapping[str, Any]) -> list[dict[str, Any]]:
+    raw_paths = uploaded.get("cut_paths") if isinstance(uploaded, Mapping) else None
+    if isinstance(raw_paths, Sequence) and not isinstance(raw_paths, (str, bytes)) and raw_paths:
+        paths = []
+        for path in raw_paths:
+            if not isinstance(path, Mapping):
+                continue
+            points = [
+                (float(point[0]), float(point[1]))
+                for point in path.get("points") or ()
+                if isinstance(point, Sequence) and not isinstance(point, (str, bytes)) and len(point) >= 2
+            ]
+            if len(points) < 2:
+                continue
+            closed = bool(path.get("closed"))
+            if closed and len(points) >= 2 and _near_point(points[0], points[-1]):
+                points = points[:-1]
+            paths.append({"points": points, "closed": closed, "curves": tuple(path.get("curves") or ())})
+        return paths
+    return [
+        {"points": points, "closed": closed, "curves": ()}
+        for points, closed in _polylines_from_segments((uploaded or {}).get("cut_segments") or ())
+    ]
+
+
+def _ring_records(hosts: Sequence[Mapping[str, Any]]) -> list[tuple[str, str, str, str, Sequence[tuple[float, float]]]]:
+    rings = []
+    for host in hosts:
+        for key, hole in zip(host["hole_keys"], host["holes"]):
+            rings.append(("hole", str(host["piece_id"]), str(host["label"]), str(key), hole))
+        rings.append(("outer", str(host["piece_id"]), str(host["label"]), str(host["outer_key"]), host["outer"]))
+    return rings
+
+
+def _edge_midpoints(points: Sequence[tuple[float, float]], closed: bool) -> list[tuple[float, float]]:
+    if len(points) < 2:
+        return []
+    sequence = list(points)
+    if closed:
+        sequence.append(points[0])
+    return [
+        ((start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0)
+        for start, end in zip(sequence, sequence[1:])
+    ]
+
+
+def _assign_center_keys(
+    paths: Sequence[Mapping[str, Any]],
+    hosts: Sequence[Mapping[str, Any]],
+    radius: float,
+) -> list[tuple[str, str, str, str]]:
+    """Bind each uploaded center to the same piece key the closed-ring zip uses."""
+
+    rings = _ring_records(hosts)
+    limit = max(float(radius) + _BIND_TOLERANCE_MM, 0.5)
+    if paths and rings and len(paths) == len(rings) and all(path.get("closed") for path in paths):
+        used: set[int] = set()
+        assigned: list[tuple[str, str, str, str]] = []
+        for path in paths:
+            mids = _edge_midpoints(path["points"], True)
+            best_index = None
+            best_distance = math.inf
+            for index, (_ring, _piece_id, _label, _key, ring) in enumerate(rings):
+                if index in used or not mids:
+                    continue
+                distance = min(_distance_to_ring(point, ring) for point in mids)
+                if distance < best_distance:
+                    best_distance = distance
+                    best_index = index
+            if best_index is None or best_distance > limit:
+                assigned = []
+                break
+            used.add(best_index)
+            ring, piece_id, label, key, _points = rings[best_index]
+            assigned.append((ring, piece_id, label, key))
+        if len(assigned) == len(paths):
+            return assigned
+        return [(ring, piece_id, label, key) for ring, piece_id, label, key, _points in rings]
+    assigned = []
+    for path in paths:
+        piece_id, label, ring, key = _bind_open_path(path["points"], hosts, radius)
+        if not key:
+            from almdina_erp.almdina_erp.domain.cnc.program import _source_path_key
+
+            key = _source_path_key("cut_path", path["points"], bool(path.get("closed")))
+            ring = "open"
+        assigned.append((ring, piece_id, label, key))
+    return assigned
+
+
+def _append_matched_uploaded_centers(
+    entities: list[CncSourceEntity],
+    uploaded: Mapping[str, Any],
+    hosts: Sequence[Mapping[str, Any]],
+    radius: float,
+) -> bool:
+    """Use the uploaded cutter centers that already matched. Do not substitute generated ones."""
+
+    paths = _uploaded_center_paths(uploaded)
+    if not paths:
+        return False
+    for path, (ring, piece_id, label, path_key) in zip(paths, _assign_center_keys(paths, hosts, radius), strict=True):
+        entities.append(
+            _entity(
+                layer="CUT_PATH",
+                points=path["points"],
+                closed=bool(path["closed"]),
+                entity_type="LWPOLYLINE" if path["closed"] or len(path["points"]) > 2 or path["curves"] else "LINE",
+                role="tool_center",
+                ring=ring,
+                path_key=path_key,
+                piece_id=piece_id,
+                piece_label=label,
+                curves=path["curves"],
+            )
+        )
+    return True
+
+
+def _sheet_frame(snapshot: Mapping[str, Any], sheet_no: int) -> tuple[Mapping[str, Any], float, float, float, float] | None:
+    sheet = _sheet_record(snapshot, int(sheet_no))
+    _width_mm, length_mm = _sheet_size_mm(snapshot, sheet)
+    if length_mm is None:
+        return None
+    trim_x = _trim_cm(snapshot, sheet, "x") * 10.0
+    trim_y = _trim_cm(snapshot, sheet, "y") * 10.0
+    return sheet, trim_x, trim_y, float(length_mm), float(_sheet_size_mm(snapshot, sheet)[0] or 0.0)
+
+
+def _usable_from_sheet(point: tuple[float, float], *, trim_x: float, trim_y: float, length_mm: float) -> tuple[float, float]:
+    return (float(point[0]) - trim_x, length_mm - trim_y - float(point[1]))
+
+
+def _sheet_from_usable(point: tuple[float, float], *, trim_x: float, trim_y: float, length_mm: float) -> tuple[float, float]:
+    return (trim_x + float(point[0]), length_mm - trim_y - float(point[1]))
+
+
+def _curves_to_space(curves: Sequence[Mapping[str, Any]], mapper, *, closed: bool) -> tuple[dict, ...]:
+    if not curves:
+        return ()
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import map_loops
+
+    mapped = map_loops([{"role": "outer", "closed": closed, "segments": list(curves)}], mapper, reflection=True)
+    return tuple(mapped[0]["segments"])
+
+
+def _line_curves(points: Sequence[tuple[float, float]], closed: bool) -> tuple[dict, ...]:
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import line_segment
+
+    if len(points) < 2:
+        return ()
+    segments = [line_segment(start, end) for start, end in zip(points, points[1:])]
+    if closed and len(points) >= 3:
+        segments.append(line_segment(points[-1], points[0]))
+    return tuple(segments)
+
+
+def _entity_to_stored_path(
+    entity: CncSourceEntity,
+    *,
+    trim_x: float,
+    trim_y: float,
+    length_mm: float,
+    source: str,
+) -> dict[str, Any]:
+    def mapper(point: tuple[float, float]) -> tuple[float, float]:
+        return _usable_from_sheet(point, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+
+    curves = entity.curves or _line_curves(entity.points, entity.closed)
+    segments = _curves_to_space(curves, mapper, closed=entity.closed)
+    return {
+        "path_id": entity.path_key,
+        "piece_instance_id": entity.piece_instance_id,
+        "piece_label": entity.piece_label,
+        "ring": entity.ring,
+        "closed": bool(entity.closed),
+        "entity_type": entity.entity_type,
+        "source": source,
+        "segments": [dict(segment) for segment in segments],
+    }
+
+
+def _stored_path_to_entity(
+    path: Mapping[str, Any],
+    *,
+    trim_x: float,
+    trim_y: float,
+    length_mm: float,
+) -> CncSourceEntity | None:
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import sample_loop
+
+    segments = path.get("segments") or ()
+    if not isinstance(segments, Sequence) or isinstance(segments, (str, bytes)) or not segments:
+        return None
+
+    def mapper(point: tuple[float, float]) -> tuple[float, float]:
+        return _sheet_from_usable(point, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+
+    curves = _curves_to_space(segments, mapper, closed=bool(path.get("closed")))
+    points = sample_loop(curves, closed=bool(path.get("closed")))
+    if len(points) < 2:
+        return None
+    return _entity(
+        layer="CUT_PATH",
+        points=points,
+        closed=bool(path.get("closed")),
+        entity_type=str(path.get("entity_type") or "LWPOLYLINE"),
+        role="tool_center",
+        ring=str(path.get("ring") or "outer"),
+        path_key=str(path.get("path_id") or ""),
+        piece_id=str(path.get("piece_instance_id") or ""),
+        piece_label=str(path.get("piece_label") or ""),
+        curves=curves,
+    )
+
+
+def _cut_geometry_material(snapshot: Mapping[str, Any], pieces: Sequence[Mapping[str, Any]]) -> dict[str, Any] | str:
+    kerf = _kerf_mm(snapshot)
+    if kerf == "conflict" or kerf is None:
+        return "kerf_unknown"
+    sheets = []
+    seen: set[int] = set()
+    raw_sheets = snapshot.get("sheets") if isinstance(snapshot.get("sheets"), Sequence) else ()
+    if isinstance(raw_sheets, (str, bytes)):
+        raw_sheets = ()
+    for index, sheet in enumerate(raw_sheets, start=1):
+        if not isinstance(sheet, Mapping):
+            continue
+        sheet_no = int(sheet.get("sheet_no") or index)
+        seen.add(sheet_no)
+        frame = _sheet_frame(snapshot, sheet_no)
+        if frame is None:
+            return "geometry_invalid"
+        _sheet, trim_x, trim_y, length_mm, width_mm = frame
+        stored_pieces = [
+            piece for piece in (sheet.get("pieces") or ())
+            if isinstance(piece, Mapping) and ((piece.get("geometry") or {}).get("outer") if isinstance(piece.get("geometry"), Mapping) else None)
+        ]
+        source_pieces = []
+        if stored_pieces:
+            for piece in stored_pieces:
+                row = dict(piece)
+                row["sheet_no"] = sheet_no
+                source_pieces.append(row)
+        else:
+            source_pieces = [piece for piece in pieces if int(piece.get("sheet_no") or 0) == sheet_no]
+        piece_rows = []
+        for piece in source_pieces:
+            parsed = _finished_geometry_for_piece(piece)
+            if isinstance(parsed, str):
+                return parsed
+            outer, holes = parsed
+            geometry = piece.get("geometry") if isinstance(piece.get("geometry"), Mapping) else {}
+            loops = ((geometry or {}).get("manufacturing") or {}).get("loops") if isinstance(geometry, Mapping) else []
+            piece_rows.append(
+                {
+                    "piece_instance_id": str(piece.get("piece_instance_id") or ""),
+                    "outer": outer,
+                    "holes": holes,
+                    "manufacturing": loops or [],
+                }
+            )
+        piece_rows.sort(key=lambda row: row["piece_instance_id"])
+        sheets.append(
+            {
+                "sheet_no": sheet_no,
+                "width_mm": width_mm,
+                "length_mm": length_mm,
+                "trim_x_mm": trim_x,
+                "trim_y_mm": trim_y,
+                "pieces": piece_rows,
+            }
+        )
+    sheets.sort(key=lambda row: row["sheet_no"])
+    return {"kerf_mm": float(kerf), "sheets": sheets}
+
+
+def _sheet_hosts_for_pieces(
+    snapshot: Mapping[str, Any],
+    pieces: Sequence[Mapping[str, Any]],
+    sheet_no: int,
+) -> tuple[list[dict[str, Any]], list[tuple[list[tuple[float, float]], list[list[tuple[float, float]]]]], float, float, float] | str:
+    frame = _sheet_frame(snapshot, int(sheet_no))
+    if frame is None:
+        return "geometry_invalid"
+    _sheet, trim_x, trim_y, length_mm, _width = frame
+    hosts: list[dict[str, Any]] = []
+    shapes: list[tuple[list[tuple[float, float]], list[list[tuple[float, float]]]]] = []
+    for piece in pieces:
+        if int(piece.get("sheet_no") or 0) != int(sheet_no):
+            continue
+        piece_id = str(piece.get("piece_instance_id") or "")
+        label = str(piece.get("label") or "")
+        parsed = _finished_geometry_for_piece(piece)
+        if isinstance(parsed, str):
+            return parsed
+        outer_raw, holes_raw = parsed
+        outer = _to_sheet(outer_raw, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+        hole_pairs = []
+        keyed_holes = _hole_keys(piece_id, holes_raw)
+        if outer is None:
+            return "geometry_invalid"
+        for key, index in keyed_holes:
+            converted = _to_sheet(holes_raw[index], trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+            if converted is None:
+                return "geometry_invalid"
+            hole_pairs.append((key, converted))
+        host_loops = _sheet_manufacturing_loops(
+            piece,
+            trim_x=trim_x,
+            trim_y=trim_y,
+            length_mm=length_mm,
+            hole_count=len(hole_pairs),
+        )
+        if host_loops:
+            host_loops = [host_loops[0], *(host_loops[index + 1] for _key, index in keyed_holes)]
+        hosts.append(
+            {
+                "piece_id": piece_id,
+                "label": label,
+                "outer": outer,
+                "outer_key": f"cut_path:{piece_id}:outer",
+                "holes": [points for _key, points in hole_pairs],
+                "hole_keys": [key for key, _points in hole_pairs],
+                "loops": host_loops,
+            }
+        )
+        shapes.append((outer, [points for _key, points in hole_pairs]))
+    return hosts, shapes, trim_x, trim_y, length_mm
+
+
+def _generated_center_entities(
+    hosts: Sequence[dict[str, Any]],
+    shapes: Sequence[tuple[list[tuple[float, float]], list[list[tuple[float, float]]]]],
+    radius: float,
+) -> list[CncSourceEntity]:
+    if any(host.get("loops") for host in hosts):
+        manufactured = []
+        for host in hosts:
+            loops = list(host.get("loops") or [])
+            while len(loops) < 1 + len(host["holes"]):
+                loops.append([])
+            manufactured.append((host["outer"], host["holes"], loops[: 1 + len(host["holes"])]))
+        try:
+            generated = cutter_center_from_manufacturing(manufactured, radius)
+        except CutterCenterGeometryError as exc:
+            from almdina_erp.almdina_erp.domain.cutting.approved_cut_paths import ApprovedCutPathsError
+
+            raise ApprovedCutPathsError("geometry_invalid") from exc
+    else:
+        generated = cutter_center_paths(shapes, radius)
+    entities: list[CncSourceEntity] = []
+    rings = _ring_records(hosts)
+    if generated and all(path.closed for path in generated) and len(generated) == len(rings):
+        paired = zip(generated, rings, strict=True)
+        for path, (ring, piece_id, label, path_key, _points) in paired:
+            entities.append(
+                _entity(
+                    layer="CUT_PATH",
+                    points=path.points,
+                    closed=True,
+                    entity_type="LWPOLYLINE",
+                    role="tool_center",
+                    ring=ring,
+                    path_key=path_key,
+                    piece_id=piece_id,
+                    piece_label=label,
+                    curves=path.curves,
+                )
+            )
+        return entities
+    for path in generated:
+        piece_id, label, ring, path_key = _bind_open_path(path.points, hosts, radius)
+        if not path_key:
+            from almdina_erp.almdina_erp.domain.cnc.program import _source_path_key
+
+            path_key = _source_path_key("cut_path", path.points, path.closed)
+        entities.append(
+            _entity(
+                layer="CUT_PATH",
+                points=path.points,
+                closed=path.closed,
+                entity_type="LWPOLYLINE",
+                role="tool_center",
+                ring=ring if path.closed else "open",
+                path_key=path_key,
+                piece_id=piece_id,
+                piece_label=label,
+                curves=path.curves,
+            )
+        )
+    return entities
+
+
+def _entities_to_sheet_record(
+    entities: Sequence[CncSourceEntity],
+    *,
+    sheet_no: int,
+    trim_x: float,
+    trim_y: float,
+    length_mm: float,
+    source: str,
+) -> dict[str, Any]:
+    return {
+        "sheet_no": int(sheet_no),
+        "paths": [
+            _entity_to_stored_path(
+                entity,
+                trim_x=trim_x,
+                trim_y=trim_y,
+                length_mm=length_mm,
+                source=source,
+            )
+            for entity in entities
+        ],
+    }
+
+
+def build_approved_cut_paths_document(
+    snapshot: Mapping[str, Any],
+    pieces: Sequence[Mapping[str, Any]],
+    *,
+    manufacturing_mode: str,
+    uploaded_by_sheet: Mapping[int, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Seal cutter centers for one approval. Raises instead of returning a partial document."""
+
+    from almdina_erp.almdina_erp.domain.cutting.approved_cut_paths import (
+        DISPOSITION_LEGACY,
+        DISPOSITION_SEALED,
+        DISPOSITION_UNVERIFIED,
+        ApprovedCutPathsError,
+        document,
+        fingerprint_for,
+    )
+
+    material = _cut_geometry_material(snapshot, pieces)
+    if isinstance(material, str):
+        raise ApprovedCutPathsError(material)
+    fingerprint = fingerprint_for(material)
+    kerf = float(material["kerf_mm"])
+    mode = str(manufacturing_mode or _GENERATED)
+    if mode == _LEGACY:
+        return document(fingerprint=fingerprint, kerf_mm=kerf, disposition=DISPOSITION_LEGACY, sheets=[])
+    if mode == _UNKNOWN:
+        return document(fingerprint=fingerprint, kerf_mm=kerf, disposition=DISPOSITION_UNVERIFIED, sheets=[])
+    sheets = []
+    for sheet in material["sheets"]:
+        sheet_no = int(sheet["sheet_no"])
+        if not sheet["pieces"]:
+            continue
+        prepared = _sheet_hosts_for_pieces(snapshot, pieces, sheet_no)
+        if isinstance(prepared, str):
+            raise ApprovedCutPathsError(prepared)
+        hosts, shapes, trim_x, trim_y, length_mm = prepared
+        radius = kerf / 2.0
+        if mode == _PRESENT:
+            uploaded = (uploaded_by_sheet or {}).get(sheet_no)
+            if not isinstance(uploaded, Mapping) or uploaded.get("unreadable") or uploaded.get("read_error"):
+                raise ApprovedCutPathsError(str((uploaded or {}).get("read_error") or "dxf_unreadable"))
+            if str(uploaded.get("units") or "mm") != "mm" or uploaded.get("origin") is None:
+                raise ApprovedCutPathsError("dxf_unreadable")
+            if any(host.get("loops") for host in hosts):
+                manufactured = []
+                for host in hosts:
+                    loops = list(host.get("loops") or [])
+                    while len(loops) < 1 + len(host["holes"]):
+                        loops.append([])
+                    manufactured.append((host["outer"], host["holes"], loops[: 1 + len(host["holes"])]))
+                try:
+                    generated = cutter_center_from_manufacturing(manufactured, radius)
+                except CutterCenterGeometryError as exc:
+                    raise ApprovedCutPathsError("geometry_invalid") from exc
+            else:
+                generated = cutter_center_paths(shapes, radius)
+            expected = cutter_center_segments(shapes, radius)
+            observed = list(uploaded.get("cut_segments") or [])
+            if not _uploaded_centers_match(uploaded, observed, expected, generated, shapes):
+                raise ApprovedCutPathsError("cut_path_does_not_match_approved_centers")
+            entities: list[CncSourceEntity] = []
+            if not _append_matched_uploaded_centers(entities, uploaded, hosts, radius):
+                raise ApprovedCutPathsError("approved_cut_paths_missing")
+            source = "uploaded"
+        else:
+            entities = _generated_center_entities(hosts, shapes, radius)
+            source = "generated"
+            if not entities:
+                raise ApprovedCutPathsError("approved_cut_paths_incomplete")
+        record = _entities_to_sheet_record(
+            entities,
+            sheet_no=sheet_no,
+            trim_x=trim_x,
+            trim_y=trim_y,
+            length_mm=length_mm,
+            source=source,
+        )
+        if not record["paths"] or any(not path["segments"] for path in record["paths"]):
+            raise ApprovedCutPathsError("approved_cut_paths_incomplete")
+        sheets.append(record)
+    if not sheets:
+        raise ApprovedCutPathsError("approved_cut_paths_incomplete")
+    return document(fingerprint=fingerprint, kerf_mm=kerf, disposition=DISPOSITION_SEALED, sheets=sheets)
+
+
+def _consume_approved_cut_paths(
+    entities: list[CncSourceEntity],
+    snapshot: Mapping[str, Any],
+    pieces: Sequence[Mapping[str, Any]],
+    sheet_no: int,
+    blocked_path,
+    manufacturing_mode: str,
+) -> str:
+    """Apply a sealed document. ``absent`` leaves the legacy resolver in charge.
+
+    A stored document that does not match the plan blocks the sheet. It is not
+    replaced by a fresh multi-offset.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.approved_cut_paths import (
+        APPROVED_CUT_PATHS_KEY,
+        DISPOSITION_SEALED,
+        ApprovedCutPathsError,
+        fingerprint_for,
+        require_consumable,
+    )
+
+    stored = snapshot.get(APPROVED_CUT_PATHS_KEY) if isinstance(snapshot, Mapping) else None
+    if not isinstance(stored, Mapping) or not stored:
+        return "absent"
+    material = _cut_geometry_material(snapshot, pieces)
+    if isinstance(material, str):
+        blocked_path(material if material != "kerf_unknown" else "kerf_unknown", "")
+        return "blocked"
+    try:
+        disposition = require_consumable(
+            stored,
+            fingerprint=fingerprint_for(material),
+            kerf_mm=float(material["kerf_mm"]),
+        )
+    except ApprovedCutPathsError as exc:
+        blocked_path(exc.code, "")
+        return "blocked"
+    if disposition != DISPOSITION_SEALED:
+        if manufacturing_mode in {_LEGACY, _UNKNOWN}:
+            return disposition
+        blocked_path("approved_cut_paths_unverified", "")
+        return "blocked"
+    sheet = next(
+        (item for item in stored.get("sheets") or () if isinstance(item, Mapping) and int(item.get("sheet_no") or 0) == int(sheet_no)),
+        None,
+    )
+    frame = _sheet_frame(snapshot, int(sheet_no))
+    paths = list((sheet or {}).get("paths") or []) if isinstance(sheet, Mapping) else []
+    if frame is None or not paths:
+        blocked_path("approved_cut_paths_missing", "")
+        return "blocked"
+    _sheet, trim_x, trim_y, length_mm, _width = frame
+    for path in paths:
+        if not isinstance(path, Mapping):
+            blocked_path("approved_cut_paths_incomplete", "")
+            return "blocked"
+        entity = _stored_path_to_entity(path, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+        if entity is None or len(entity.points) < 2:
+            blocked_path("approved_cut_paths_incomplete", str(path.get("path_id") or ""))
+            return "blocked"
+        entities.append(entity)
+    return "applied"
 
 
 def _uploaded_centers_match(uploaded, observed, expected, generated, shapes) -> bool:
@@ -409,22 +1026,182 @@ def _apply_connected_perimeter(
         blocked_path("perimeter_unavailable", SHEET_PERIMETER_PATH_KEY)
         return entities
     network = _cut_center_segments(cut_entities)
+    curved = [entity for entity in cut_entities if any(p["kind"] in {"arc", "circle"} for p in entity.curves)]
+    # The straight-network grid can mistake neighbouring arc chords for
+    # overlapping edges. A finer grid is used only to trace curved networks.
+    quantum = 0.001 if curved else POINT_QUANTUM_MM
     try:
         preferred = None
         if isinstance(uploaded, Mapping):
             preferred = prefer_uploaded_perimeter_polyline(
                 list(uploaded.get("cut_paths") or []),
                 network,
+                quantum=quantum,
             )
-        perimeter = preferred or extract_connected_perimeter(network)
-        leftovers = remaining_segments_after_perimeter(network, perimeter)
+        perimeter = preferred or extract_connected_perimeter(network, quantum=quantum)
+        leftovers = remaining_segments_after_perimeter(network, perimeter, quantum=quantum)
     except OperationalFileError as exc:
         blocked_path(exc.code, SHEET_PERIMETER_PATH_KEY)
         return entities
-    planar_network = split_segments_at_vertices(network)
+    planar_network = split_segments_at_vertices(network, quantum=quantum)
     network_vertices = sorted({point for segment in planar_network for point in segment})
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
+        arc_segment,
+        line_segment,
+        sample_segment,
+    )
+
+    def key(a, b):
+        return undirected_edge(a, b, quantum=quantum)
+
+    def vertex(point):
+        return quantize_point(point, quantum=quantum)
+
+    def edge_counts(segments):
+        # Planarize at every approved-network vertex first. A straight cut may
+        # be stored whole while the perimeter analysis split it at a junction,
+        # and those two representations cover the same geometry.
+        planar = split_segments_at_vertices(
+            segments,
+            extra_vertices=network_vertices,
+            quantum=quantum,
+        )
+        return segment_edge_multiset(planar, quantum=quantum)
+
+    def restore_curves(points, closed):
+        """Rebuild original arcs from the analytic chords that belong to this path.
+
+        A chord run may be the whole arc or a contiguous piece split at a real
+        network junction. The piece keeps the source center, radius, and sweep.
+        """
+
+        edges = list(polyline_segments(points, closed=closed))
+        if not edges:
+            return points, ()
+        keys = [key(*edge) for edge in edges]
+        path_edges = set(keys)
+        owned: dict = {}
+        exact_points: dict = {}
+        for entity in curved:
+            if closed and entity.closed and edge_counts(edges) == edge_counts(
+                polyline_segments(entity.points, closed=True)
+            ):
+                return entity.points, entity.curves
+            for primitive in entity.curves:
+                if primitive["kind"] not in {"arc", "circle"}:
+                    continue
+                sampled = sample_segment(primitive)
+                chord_edges = split_segments_at_vertices(
+                    list(zip(sampled, sampled[1:])),
+                    extra_vertices=network_vertices,
+                    quantum=quantum,
+                )
+                ordered = tuple(key(*edge) for edge in chord_edges)
+                if not ordered or not (path_edges & set(ordered)):
+                    continue
+                for point in (*sampled, primitive["start"], primitive["end"]):
+                    position = vertex(point)
+                    previous = exact_points.get(position)
+                    if previous is not None and math.dist(previous, point) > 1e-6:
+                        raise OperationalFileError("perimeter_geometry_invalid")
+                    exact_points[position] = point
+                for arc_key in ordered:
+                    if arc_key not in path_edges:
+                        continue
+                    previous = owned.get(arc_key)
+                    if previous is not None and previous[0] is not primitive:
+                        raise OperationalFileError("perimeter_geometry_invalid")
+                    owned[arc_key] = (primitive, ordered)
+        if not owned:
+            return points, ()
+
+        def slice_index(ordered_keys, run_keys):
+            size = len(ordered_keys)
+            if not run_keys or len(run_keys) > size:
+                return None
+            doubled = tuple(ordered_keys) + tuple(ordered_keys)
+            for index in range(size):
+                if doubled[index:index + len(run_keys)] == tuple(run_keys):
+                    return index
+            return None
+
+        def exact(point):
+            return exact_points.get(vertex(point), point)
+
+        def emit_run(primitive, ordered_keys, run_edges, run_keys):
+            forward = slice_index(ordered_keys, run_keys)
+            backward = slice_index(tuple(reversed(ordered_keys)), run_keys)
+            if forward is None and backward is None:
+                raise OperationalFileError("perimeter_geometry_invalid")
+            start = exact(run_edges[0][0])
+            end = exact(run_edges[-1][1])
+            full = len(run_keys) == len(ordered_keys)
+            if full and primitive["kind"] == "circle":
+                return dict(primitive)
+            if full and vertex(start) == vertex(primitive["start"]) and vertex(end) == vertex(primitive["end"]):
+                return dict(primitive)
+            if full and vertex(start) == vertex(primitive["end"]) and vertex(end) == vertex(primitive["start"]):
+                return reverse_curves([primitive])[0]
+            center = primitive["center"]
+            radius = float(primitive["radius"])
+
+            def directed_sweep(origin, target, ccw):
+                if math.dist(origin, target) <= 1e-6:
+                    return 0.0
+                delta = (
+                    math.atan2(target[1] - center[1], target[0] - center[0])
+                    - math.atan2(origin[1] - center[1], origin[0] - center[0])
+                )
+                if ccw and delta <= 1e-12:
+                    delta += math.tau
+                if not ccw and delta >= -1e-12:
+                    delta -= math.tau
+                return delta
+
+            middle = exact(run_edges[len(run_edges) // 2][0])
+            for ccw in (bool(primitive.get("ccw", True)), not bool(primitive.get("ccw", True))):
+                sweep = directed_sweep(start, end, ccw)
+                covered = directed_sweep(start, middle, ccw)
+                on_sweep = (
+                    sweep > 0 and 0 <= covered <= sweep + 1e-9
+                    or sweep < 0 and sweep - 1e-9 <= covered <= 0
+                )
+                if on_sweep:
+                    return arc_segment(start, end, center, radius, ccw=ccw)
+            raise OperationalFileError("perimeter_geometry_invalid")
+
+        if closed:
+            def owner_at(index):
+                info = owned.get(keys[index % len(keys)])
+                return id(info[0]) if info else None
+
+            start_index = next(
+                (index for index in range(len(edges)) if owner_at(index) != owner_at(index - 1)),
+                0,
+            )
+            edges = edges[start_index:] + edges[:start_index]
+            keys = keys[start_index:] + keys[:start_index]
+        primitives = []
+        index = 0
+        while index < len(edges):
+            info = owned.get(keys[index])
+            if info is None:
+                start, end = edges[index]
+                primitives.append(line_segment(exact(start), exact(end)))
+                index += 1
+                continue
+            primitive, ordered_keys = info
+            stop = index + 1
+            while stop < len(edges) and owned.get(keys[stop]) is not None and owned[keys[stop]][0] is primitive:
+                stop += 1
+            run_edges = edges[index:stop]
+            run_keys = keys[index:stop]
+            primitives.append(emit_run(primitive, ordered_keys, run_edges, run_keys))
+            index = stop
+        return points, tuple(primitives)
+
     perimeter_remaining = Counter(
-        segment_edge_multiset(polyline_segments(perimeter.points, closed=True))
+        edge_counts(polyline_segments(perimeter.points, closed=True))
     )
     rebuilt: list[CncSourceEntity] = []
     rebuilt_cut_segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
@@ -437,11 +1214,12 @@ def _apply_connected_perimeter(
             planar_entity = split_segments_at_vertices(
                 source_segments,
                 extra_vertices=network_vertices,
+                quantum=quantum,
             )
             retained: list[tuple[tuple[float, float], tuple[float, float]]] = []
             removed = 0
             for segment in planar_entity:
-                edge = undirected_edge(segment[0], segment[1])
+                edge = key(*segment)
                 if perimeter_remaining.get(edge, 0) > 0:
                     perimeter_remaining[edge] -= 1
                     removed += 1
@@ -453,12 +1231,14 @@ def _apply_connected_perimeter(
                 rebuilt.append(entity)
                 rebuilt_cut_segments.extend(source_segments)
                 continue
-            for points, closed in chain_line_paths(merge_collinear_segments(retained)):
+            remaining = retained if entity in curved else merge_collinear_segments(retained)
+            for points, closed in chain_line_paths(remaining):
                 if len(points) < 2:
                     continue
+                restored_points, curves = restore_curves(points, closed)
                 replacement = _entity(
                     layer=entity.layer,
-                    points=points,
+                    points=restored_points,
                     closed=closed,
                     entity_type="LWPOLYLINE" if len(points) > 2 or closed else "LINE",
                     role=entity.role,
@@ -466,6 +1246,7 @@ def _apply_connected_perimeter(
                     path_key="",
                     piece_id=entity.piece_instance_id,
                     piece_label=entity.piece_label,
+                    curves=curves,
                 )
                 rebuilt.append(replacement)
                 rebuilt_cut_segments.extend(polyline_segments(points, closed=closed))
@@ -476,9 +1257,14 @@ def _apply_connected_perimeter(
     if any(perimeter_remaining.values()):
         blocked_path("perimeter_geometry_invalid", SHEET_PERIMETER_PATH_KEY)
         return entities
+    try:
+        perimeter_points, perimeter_curves = restore_curves(perimeter.points, True)
+    except OperationalFileError as exc:
+        blocked_path(exc.code, SHEET_PERIMETER_PATH_KEY)
+        return entities
     perimeter_entity = _entity(
         layer="CUT_PATH",
-        points=perimeter.points,
+        points=perimeter_points,
         closed=True,
         entity_type="LWPOLYLINE",
         role="tool_center",
@@ -486,12 +1272,13 @@ def _apply_connected_perimeter(
         path_key=SHEET_PERIMETER_PATH_KEY,
         piece_id="",
         piece_label="",
+        curves=perimeter_curves,
     )
     perimeter_segments = polyline_segments(perimeter.points, closed=True)
-    if segment_edge_multiset(rebuilt_cut_segments) != segment_edge_multiset(leftovers):
+    if edge_counts(rebuilt_cut_segments) != edge_counts(leftovers):
         blocked_path("perimeter_geometry_invalid", SHEET_PERIMETER_PATH_KEY)
         return entities
-    if segment_edge_multiset(rebuilt_cut_segments + perimeter_segments) != segment_edge_multiset(network):
+    if edge_counts(rebuilt_cut_segments + perimeter_segments) != edge_counts(network):
         blocked_path("perimeter_geometry_invalid", SHEET_PERIMETER_PATH_KEY)
         return entities
     rebuilt.append(perimeter_entity)
@@ -587,9 +1374,10 @@ def compile_sheet_program(
         outer = _to_sheet(outer_raw, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
         hole_pairs = []
         hole_failed = outer is None
+        keyed_holes = _hole_keys(piece_id, holes_raw)
         if outer is not None:
-            for key, hole in _hole_keys(piece_id, holes_raw):
-                converted = _to_sheet(hole, trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
+            for key, index in keyed_holes:
+                converted = _to_sheet(holes_raw[index], trim_x=trim_x, trim_y=trim_y, length_mm=length_mm)
                 if converted is None:
                     hole_failed = True
                     break
@@ -604,6 +1392,8 @@ def compile_sheet_program(
             length_mm=length_mm,
             hole_count=len(hole_pairs),
         )
+        if host_loops:
+            host_loops = [host_loops[0], *(host_loops[index + 1] for _key, index in keyed_holes)]
         hosts.append(
             {
                 "piece_id": piece_id,
@@ -624,7 +1414,17 @@ def compile_sheet_program(
     use_file_overlays = mode == _PRESENT or (
         mode in {_LEGACY, _UNKNOWN} and bool(uploaded_overlays)
     )
-    if kerf == "conflict" or kerf is None:
+    sealed_state = _consume_approved_cut_paths(
+        entities,
+        plan,
+        pieces,
+        int(sheet_no),
+        blocked_path,
+        mode,
+    )
+    if sealed_state in {"applied", "blocked"}:
+        pass
+    elif kerf == "conflict" or kerf is None:
         if mode in {_GENERATED, _PRESENT}:
             blocked_path("kerf_unknown", "")
     elif mode in {_GENERATED, _PRESENT} and shapes:
@@ -636,7 +1436,11 @@ def compile_sheet_program(
                 while len(loops) < 1 + len(host["holes"]):
                     loops.append([])
                 manufactured.append((host["outer"], host["holes"], loops[: 1 + len(host["holes"])]))
-            generated = cutter_center_from_manufacturing(manufactured, radius)
+            try:
+                generated = cutter_center_from_manufacturing(manufactured, radius)
+            except CutterCenterGeometryError:
+                generated = []
+                blocked_path("geometry_invalid", "")
         else:
             generated = cutter_center_paths(shapes, radius)
         expected = cutter_center_segments(shapes, radius)
@@ -672,8 +1476,11 @@ def compile_sheet_program(
                     )
                 if not observed:
                     blocked_path("cut_path_does_not_match_approved_centers", "")
+            elif not _append_matched_uploaded_centers(entities, uploaded if isinstance(uploaded, Mapping) else {}, hosts, radius):
+                use_generated = False
+                blocked_path("approved_cut_paths_missing", "")
             else:
-                use_generated = True
+                use_generated = False
         if use_generated:
             rings: list[tuple[str, str, str, str]] = []
             for host in hosts:
@@ -710,6 +1517,7 @@ def compile_sheet_program(
                             path_key=path_key if piece_id else "",
                             piece_id=piece_id,
                             piece_label=label,
+                            curves=path.curves,
                         )
                     )
     elif mode == _LEGACY:

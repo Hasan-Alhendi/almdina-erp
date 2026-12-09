@@ -413,10 +413,10 @@ def _cnc_raw_rect_geometry_mm(piece: Mapping[str, Any]) -> dict[str, Any] | None
         return None
     x = float(piece.get("x") or 0) * 10.0
     y = float(piece.get("y") or 0) * 10.0
+    # Placed w/h are already the occupied sheet size. rotated records the
+    # door orientation; swapping here grows the stock past the nest reservation.
     width = float(piece.get("w")) * 10.0
     height = float(piece.get("h")) * 10.0
-    if bool(piece.get("rotated")):
-        width, height = height, width
     return serialize_geometry_mm(
         PartGeometry(
             outer=(

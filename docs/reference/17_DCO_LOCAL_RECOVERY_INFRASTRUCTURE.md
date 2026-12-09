@@ -294,12 +294,14 @@ parent order version under its lock so an already opened native form cannot
 overwrite it. Recovery excludes Plan, Cost, invoice, NC, approval and workflow
 state. Browser-local assets still have no active DCO producer.
 
-A server version conflict offers an allowed-field comparison and an explicit
-copy action. Clipboard export rechecks document authorization and the selected
-local revision. While the user remains on the order, discovery offers only
-restore and delete; Escape, the dialog close control, and an outside click do
-not bypass that decision, and a conflicting or unauthorized draft is still not
-applied. Leaving the order closes the dialog without deleting any draft.
+A different server `modified` value does not open difference review and does not
+reject a valid local edit draft. Restore aligns the open form to the current
+official order, then applies the draft's allowlisted inputs with draft priority.
+It does not merge those inputs with another user's edits and it does not save
+officially. While the user remains on the order, discovery offers only restore
+and delete; Escape, the dialog close control, and an outside click do not bypass
+that decision, and an invalid or unauthorized draft is still not applied.
+Leaving the order closes the dialog without deleting any draft.
 Returning to the same order, including when Frappe reuses the Form object, is
 a new document visit: the previous edit session is not resumed, the official
 document is shown for reading, and discovery opens again. Subsequent edits use
@@ -307,15 +309,16 @@ a new draft identity.
 Delete uses confirmation and the displayed revision and attempt fences. Cancel
 uses the existing edit owner and retains the last local checkpoint.
 
-Explicit Save uses Frappe's native permission and timestamp checks. A matching
-document in the native Save response and matching saved inputs are required
-before compare-and-delete of the acknowledged local revision. Newer or
-unconfirmed records remain available. The existing internal pre-plan Save
-keeps the edit session, acknowledges the version from its own native response,
-and advances the expected token when the acknowledged inputs match the sent
-checkpoint. The original version remains immutable. A missing response preserves
-the draft and original expected token. Reopening compares against official
-state and presents a conflict if the outcome cannot safely be proven.
+Explicit Save uses Frappe's native permission and timestamp checks against the
+official `modified` adopted at restore. A matching document in the native Save
+response and matching saved inputs are required before compare-and-delete of the
+acknowledged local revision. Newer or unconfirmed records remain available. The
+existing internal pre-plan Save keeps the edit session, acknowledges the version
+from its own native response, and advances the expected token when the
+acknowledged inputs match the sent checkpoint. The original
+`session_origin_modified` remains immutable. A missing response preserves the
+draft and the expected token from the restored session. Reopening offers restore
+or delete again; it does not review content differences.
 
 The pinned Frappe v16 Integration suite `al131_edit` exercises actual Desk
 recovery including offline local capture, ignore, explicit restore, native

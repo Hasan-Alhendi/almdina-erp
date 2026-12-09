@@ -16,6 +16,7 @@ import ezdxf
 import pytest
 
 from almdina_erp.almdina_erp.domain.cutting.catalog import DEFAULT_OPTIMIZATION_MODE_ID
+from almdina_erp.almdina_erp.services.dxf_import_service import DxfImportError
 from almdina_erp.almdina_erp.domain.cutting.cutter_center_paths import (
     classify_saw_center_segments,
     cutter_center_paths,
@@ -448,7 +449,6 @@ def test_new_geometry_layer_wins_and_legacy_cut_path_still_imports():
         modelspace.add_line(start, end, dxfattribs={"layer": "GEOMETRY"})
     for start, end in zip(center, (*center[1:], center[0])):
         modelspace.add_line(start, end, dxfattribs={"layer": "CUT_PATH"})
-    modelspace.add_lwpolyline(_rect(40, 40, 80, 80), dxfattribs={"layer": "GEOMETRY"}, close=True)
     modelspace.add_lwpolyline(_rect(700, 700, 100, 100), dxfattribs={"layer": "0"}, close=True)
     modelspace.add_text("1", dxfattribs={"layer": "TEXT", "insert": (250, 250), "height": 12})
     order = _order([
@@ -457,6 +457,13 @@ def test_new_geometry_layer_wins_and_legacy_cut_path_still_imports():
     piece = _import(_write(document), order, kerf_mm=5, trim_mm=5)["sheets"][0]["pieces"][0]
     assert piece["w"] == 50
     assert piece["h"] == 50
+
+    # An unexplained closed contour inside the door is an opening. A regular
+    # door cannot own one, and the contour is not dropped or counted as a door.
+    modelspace.add_lwpolyline(_rect(40, 40, 80, 80), dxfattribs={"layer": "GEOMETRY"}, close=True)
+    with pytest.raises(DxfImportError) as opening:
+        _import(_write(document), order, kerf_mm=5, trim_mm=5)
+    assert opening.value.codes == ["REGULAR_OPENING_UNEXPECTED"]
 
     legacy = ezdxf.new("R2010")
     for name in ("SHEET_OUTLINE", "CUT_PATH", "text"):

@@ -35,7 +35,7 @@ const french = {
     "Phone": "Téléphone",
     "Board": "Panneau",
     "Board specifications": "Spécifications du panneau",
-    "Manufacturing information": "Informations de fabrication",
+    "Edge banding": "Chant",
     "Measurement details": "Détails des mesures",
     "Cost details": "Détails du coût",
     "Customer invoice document": "Facture client",
@@ -51,7 +51,8 @@ const french = {
     "Width": "Largeur",
     "Length": "Longueur",
     "cm": "cm",
-    "Default type": "Type par défaut",
+    "Edge type": "Type de chant",
+    "Contact": "Contact",
     "Qty": "Qté",
     "Notes": "Notes",
     "Quotation details": "Détails du devis",
@@ -85,11 +86,12 @@ const arabic = {
     "Measurement details": "تفاصيل القياسات",
     "Order measurements table": "جدول قياسات الطلب",
     "Board specifications": "مواصفات اللوح",
-    "Manufacturing information": "معلومات التصنيع",
+    "Edge banding": "القشاط",
     "Length": "الطول",
     "Width": "العرض",
     "cm": "سم",
-    "Default type": "النوع الافتراضي",
+    "Edge type": "نوع القشاط",
+    "Contact": "للتواصل",
 };
 
 let active = french;
@@ -225,6 +227,7 @@ const frenchHtml = fakeWindow.AlmdinaOrderDocumentPrint.html(
 );
 
 assert.match(frenchHtml, /This system was developed by Horizon Tech/);
+assert.match(frenchHtml, /0983876811/);
 assert.match(frenchHtml, /horizon-tech-print\.png/);
 assert.equal(frenchHtml.split('class="footer"').length - 1, 1);
 assert.doesNotMatch(frenchHtml.split('class="footer"')[1], /Order number:|Printed on:|Numéro|Imprimé/);
@@ -234,12 +237,13 @@ assert.match(frenchHtml, /direction:ltr/);
 assert.match(frenchHtml, /Client/);
 assert.match(frenchHtml, /Téléphone/);
 assert.match(frenchHtml, /Spécifications du panneau/);
-assert.match(frenchHtml, /Informations de fabrication/);
+assert.match(frenchHtml, /<b>Chant<\/b>/);
 assert.match(frenchHtml, /Facture client/);
 assert.match(frenchHtml, /Couleur de chant/);
 assert.match(frenchHtml, /\.dco-unified-print-reference\{[^}]*color:#2563eb/);
 assert.match(frenchHtml, /shared-info-customer/);
 assert.match(frenchHtml, /shared-info-board/);
+assert.match(frenchHtml, /\.shared-info-board \.shared-info-detail\{flex:1 0 100%\}/);
 assert.match(frenchHtml, /shared-info-production/);
 assert.match(frenchHtml, /Porte spéciale/);
 assert.match(frenchHtml, /<em>Sur mesure<\/em>/);
@@ -262,7 +266,8 @@ assert.match(frenchHtml, /CNC/);
 assert.match(frenchHtml, /class="shared-info-metric" dir="ltr">244</);
 assert.match(frenchHtml, /class="shared-info-metric" dir="ltr">122\.5</);
 assert.doesNotMatch(frenchHtml, /244\.000|122\.500/);
-assert.match(frenchHtml, /Type par défaut:/);
+assert.match(frenchHtml, /<span class="shared-info-detail-label">Type de chant<\/span>/);
+assert.doesNotMatch(frenchHtml, /Type par défaut/);
 assert.match(frenchHtml, /PVC glossy 1mm/);
 assert.match(frenchHtml, /\$ 29\.00/);
 assert.doesNotMatch(frenchHtml, /،/);
@@ -287,7 +292,10 @@ assert.match(arabicHtml, /<em>مخصص<\/em>/);
 assert.match(arabicHtml, /إضافات: لاينر، فرزة ظهر/);
 assert.match(arabicHtml, /تفاصيل القياسات/);
 assert.match(arabicHtml, /مواصفات اللوح/);
-assert.match(arabicHtml, /معلومات التصنيع/);
+assert.match(arabicHtml, /<b>القشاط<\/b>/);
+assert.doesNotMatch(arabicHtml, /معلومات التصنيع/);
+assert.match(arabicHtml, /للتواصل/);
+assert.match(arabicHtml, /0983876811/);
 assert.match(arabicHtml, /مقبض/);
 assert.match(arabicHtml, /PVC 1mm/);
 const arabicHead = arabicHtml.split("<thead>")[1].split("</thead>")[0];
@@ -302,14 +310,15 @@ assert.ok(frenchHead.indexOf("Notes") < frenchHead.indexOf("Chant personnalisé"
 assert.doesNotMatch(arabicHtml, /<em>Custom<\/em>/);
 assert.match(arabicHtml, /<span class="shared-info-detail-sep">×<\/span>/);
 assert.match(arabicHtml, /<span class="shared-info-detail-unit">سم<\/span>/);
-assert.match(arabicHtml, /<span class="shared-info-detail-label">النوع الافتراضي:<\/span>/);
+assert.match(arabicHtml, /<span class="shared-info-detail-label">نوع القشاط<\/span>/);
+assert.doesNotMatch(arabicHtml, /النوع الافتراضي/);
 assert.match(arabicHtml, /class="shared-info-metric" dir="ltr">244</);
 assert.match(arabicHtml, /class="shared-info-metric" dir="ltr">122\.5</);
 assert.match(arabicHtml, /unicode-bidi:isolate/);
 assert.doesNotMatch(arabicHtml, /text-overflow:\s*ellipsis/);
 
 const catalog = fs.readFileSync(path.resolve(__dirname, "../../translations/ar.csv"), "utf8");
-for (const row of ["Length,الطول", "Width,العرض", "cm,سم", "Default type,النوع الافتراضي"]) {
+for (const row of ["Length,الطول", "Width,العرض", "cm,سم", "Edge type,نوع القشاط", "Edge banding,القشاط", "Contact,للتواصل"]) {
     assert.ok(catalog.includes(row), row);
 }
 
