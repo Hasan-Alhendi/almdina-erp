@@ -40,6 +40,13 @@ def _html_to_pdf(html: str) -> bytes:
     def fallback(markup: str) -> bytes:
         from frappe.utils.pdf import get_pdf
 
+        # Legacy PDF engines do not support native CSS page margin boxes.
+        # Keep the in-flow signature instead of hiding it or overlaying rows.
+        before, marker, after = markup.partition('<style id="masar-page-footer">')
+        if marker:
+            _, closing, remainder = after.partition('</style>')
+            if closing:
+                markup = before + remainder
         return bytes(get_pdf(markup) or b"")
 
     try:
