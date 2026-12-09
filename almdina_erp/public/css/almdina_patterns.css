@@ -143,7 +143,7 @@
 .almdina-ui .alm-toolbar__kicker,
 .almdina-ui .alm-filterbar__kicker {
     display: block;
-    color: var(--alm-primary);
+    color: var(--alm-brand-text);
     font-size: var(--alm-font-size-xs);
     font-weight: var(--alm-font-weight-heavy);
     letter-spacing: 0.02em;

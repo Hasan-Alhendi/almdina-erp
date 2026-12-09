@@ -13,8 +13,8 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/almdina_design_tokens.css?v=3",
     "/assets/almdina_erp/css/almdina_components.css?v=3",
     "/assets/almdina_erp/css/almdina_patterns.css",
-    "/assets/almdina_erp/css/almdina_page_templates.css?v=1",
-    "/assets/almdina_erp/css/almdina_desk_theme.css?v=4",
+    "/assets/almdina_erp/css/almdina_page_templates.css?v=2",
+    "/assets/almdina_erp/css/almdina_desk_theme.css?v=5",
     "/assets/almdina_erp/css/almdina_desk_sidebar.css?v=4",
     "/assets/almdina_erp/css/almdina_workspace_home.css?v=12",
     "/assets/almdina_erp/css/almdina_list_table.css?v=1",
@@ -26,7 +26,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=10",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=16",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5",
+    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=5",
     "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
@@ -245,4 +245,7 @@ doctype_js = {
 
 doctype_list_js = {
     "Door Cutting Order": "public/js/door_cutting_order/list_view/door_cutting_order_list.js",
+    "Customer": "public/js/customer/customer_list_mobile_toolbar.js",
+    "Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js",
+    "Role": "public/js/customer/customer_list_mobile_toolbar.js",
 }

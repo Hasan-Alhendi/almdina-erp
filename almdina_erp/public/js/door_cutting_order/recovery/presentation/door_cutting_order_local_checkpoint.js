@@ -597,9 +597,7 @@
                 sessionOriginModified: mode === "EDIT"
                     ? String(recovered && recovered.session_origin_modified || modified)
                     : null,
-                expectedServerModified: mode === "EDIT"
-                    ? String(recovered && recovered.expected_server_modified || modified)
-                    : null,
+                expectedServerModified: mode === "EDIT" ? modified : null,
                 recoveryRevision: recovered ? Number(recovered.recovery_revision) : 0,
                 savedRevision: recovered ? Number(recovered.recovery_revision) : 0,
                 dirtyScope: recovered ? recovered.dirty_scope : null,
@@ -1333,12 +1331,9 @@
                 <div><strong>${escapeHtml(translate("Last local save"))}:</strong> <bdi>${escapeHtml(userTimestamp(summary.captured_at))}</bdi></div>
                 <div><strong>${escapeHtml(translate("Customer"))}:</strong> ${escapeHtml(summary.customer || translate("Not specified"))}</div>
                 <div><strong>${escapeHtml(translate("Draft piece count"))}:</strong> ${summary.piece_count}</div>
-                ${summary.versionConflict
-                    ? `<div class="text-warning">${escapeHtml(translate("The server order changed after this draft was saved. It will not be applied automatically."))}</div>`
-                    : ""}
                 <div class="dco-recovery-card__actions almdina-ui">
                     ${uiButton({
-                        label: translate(summary.versionConflict ? "Review draft differences" : "Restore edits"),
+                        label: translate("Restore edits"),
                         variant: "primary",
                         size: "btn-sm",
                         attrs: {
@@ -1427,93 +1422,6 @@
         });
         state.departureFlush = flushing;
         return flushing;
-    }
-
-    function displayConflictValue(value) {
-        if (value === null || value === undefined || value === "") return "—";
-        const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-        return text.length > 240 ? `${text.slice(0, 237)}…` : text;
-    }
-
-    function renderEditConflict(card, details) {
-        if (!card || !details || !document || typeof document.createElement !== "function") return false;
-        const oldPanel = card.querySelector("[data-edit-recovery-conflict]");
-        if (oldPanel) oldPanel.remove();
-        const panel = document.createElement("section");
-        panel.setAttribute("data-edit-recovery-conflict", "true");
-        const differences = details.differences || [];
-        const rows = differences.slice(0, 40).map((difference) => {
-            const fieldLabel = (doctype, field) => translate(frappe.meta?.get_docfield?.(
-                doctype, field, details.source.target_name
-            )?.label || field);
-            const rawIdentity = difference.identity === "persisted_row_order"
-                ? translate("Persisted piece order")
-                : difference.identity;
-            const label = difference.section === "header"
-                ? fieldLabel("Door Cutting Order", rawIdentity)
-                : `${rawIdentity}${difference.fieldname ? ` / ${fieldLabel("Door Cutting Order Detail", difference.fieldname)}` : ""}`;
-            const description = difference.kind === "local_addition"
-                ? translate("Local addition")
-                : (difference.kind === "server_row_omitted"
-                    ? translate("Server row removed in the local draft")
-                    : (difference.kind === "order"
-                        ? translate("Server order: {0}; local draft: {1}", [displayConflictValue(difference.server_value), displayConflictValue(difference.draft_value)])
-                        : `${displayConflictValue(difference.server_value)} ← ${displayConflictValue(difference.draft_value)}`));
-            return `<li><strong>${escapeHtml(label)}</strong>: ${escapeHtml(description)}</li>`;
-        }).join("");
-        const more = differences.length > 40
-            ? `<li>${escapeHtml(translate("{0} more differences", [differences.length - 40]))}</li>`
-            : "";
-        panel.innerHTML = `
-            <div class="text-warning"><strong>${escapeHtml(translate("Server version conflict"))}</strong></div>
-            <div>${escapeHtml(translate("Source"))}: ${escapeHtml(details.source.target_doctype)} / ${escapeHtml(details.source.target_name)}</div>
-            <div>${escapeHtml(translate("Draft saved at"))}: ${escapeHtml(details.source.captured_at || translate("Not specified"))}</div>
-            <div>${escapeHtml(translate("Expected server version"))}: ${escapeHtml(details.versions.draft_expected)}</div>
-            <div>${escapeHtml(translate("Loaded form version"))}: ${escapeHtml(details.versions.loaded_form)}</div>
-            <div>${escapeHtml(translate("Current server version"))}: ${escapeHtml(details.versions.current_server)}</div>
-            <div>${escapeHtml(translate("Reviewable allowed-input differences"))}:</div>
-            <ul>${rows || `<li>${escapeHtml(translate("No differences were found in the allowed DCO input fields."))}</li>`}${more}</ul>
-            <div>${escapeHtml(translate("The draft was not applied. Copy its data or delete it after review."))}</div>
-            <div class="almdina-ui">${uiButton({
-                label: translate("Copy draft data"),
-                variant: "secondary",
-                size: "btn-sm",
-                attrs: { "data-edit-recovery-action": "copy" },
-            })}</div>
-        `;
-        card.appendChild(panel);
-        const continueButton = card.querySelector('[data-edit-recovery-action="continue"]');
-        if (continueButton) continueButton.disabled = true;
-        return true;
-    }
-
-    async function copyEditDraft(card, contents, isCurrent) {
-        try {
-            if (!window.navigator?.clipboard?.writeText) throw new Error("Clipboard is not available");
-            await window.navigator.clipboard.writeText(contents);
-            if (isCurrent()) frappe.show_alert?.({
-                message: translate("Local draft data was copied."),
-                indicator: "green",
-            });
-        } catch (error) {
-            if (!isCurrent()) return;
-            const panel = card.querySelector("[data-edit-recovery-conflict]");
-            if (!panel) throw error;
-            const label = translate("Copy the local draft data manually");
-            let textarea = panel.querySelector(".dco-recovery-copy");
-            if (!textarea) {
-                textarea = document.createElement("textarea");
-                textarea.className = "form-control dco-recovery-copy";
-                textarea.rows = 8;
-                textarea.readOnly = true;
-                textarea.setAttribute("aria-label", label);
-                textarea.setAttribute("dir", "ltr");
-                panel.appendChild(textarea);
-            }
-            textarea.value = contents;
-            textarea.select();
-            frappe.show_alert?.({ message: label, indicator: "orange" });
-        }
     }
 
     function writableRecoveryField(frm, row, fieldname, writeFields, grid = null) {
@@ -1636,8 +1544,12 @@
             if (eligibility.edit_recovery_pre_dispatch !== true) {
                 throw new root.EditRecovery.EditRecoveryError("production_locked", "The order left pre-dispatch Draft");
             }
-            if (eligibility.edit_recovery_eligible !== true || eligibility.modified !== selected.expected_server_modified) {
-                throw forbidden();
+            if (eligibility.edit_recovery_eligible !== true) throw forbidden();
+            if (String(eligibility.modified || "") !== String(frm.doc.modified || "")) {
+                throw new root.EditRecovery.EditRecoveryError(
+                    "stale_document",
+                    "The order changed before the local draft could be restored"
+                );
             }
             writeFields = eligibility.edit_recovery_write_fields;
         };
@@ -1770,6 +1682,72 @@
         }
     }
 
+    function adoptOfficialOrder(frm, official) {
+        const doc = frm && frm.doc;
+        if (!cleanLoadedDocument(frm) || !doc || !official) return false;
+        if (official.doctype !== "Door Cutting Order"
+            || String(official.name || "") !== String(doc.name || "")) return false;
+        const officialModified = String(official.modified || "").trim();
+        if (!officialModified) return false;
+        if (String(doc.modified || "") === officialModified) return true;
+
+        const tableName = "Door Cutting Order Detail";
+        const officialPieces = Array.isArray(official.pieces) ? official.pieces : [];
+        const currentPieces = Array.isArray(doc.pieces) ? doc.pieces : [];
+        const currentByName = new Map(currentPieces.map((row) => [String(row && row.name || ""), row]));
+        const planned = officialPieces.map((source) => {
+            const name = String(source && source.name || "");
+            if (!name) return null;
+            const current = currentByName.get(name);
+            if (current === source) return { kind: "same", row: current };
+            if (current) return { kind: "update", row: current, values: cloneHydrationValue(source) };
+            const created = cloneHydrationValue(source);
+            created.doctype = created.doctype || tableName;
+            return { kind: "create", row: created };
+        }).filter(Boolean);
+
+        const headerUpdates = {};
+        Object.keys(official).forEach((key) => {
+            if (key === "pieces") return;
+            headerUpdates[key] = cloneHydrationValue(official[key]);
+        });
+        Object.assign(doc, headerUpdates);
+        Object.keys(doc).forEach((key) => {
+            if (key === "pieces" || key.startsWith("__") || key === "doctype") return;
+            if (!Object.prototype.hasOwnProperty.call(official, key)) delete doc[key];
+        });
+        delete doc.__unsaved;
+
+        const localStore = window.locals || (frappe.model && frappe.model.locals) || null;
+        let table = localStore && localStore[tableName];
+        if (localStore && !table) {
+            table = {};
+            localStore[tableName] = table;
+        }
+        const nextRows = planned.map((entry) => {
+            if (entry.kind === "update") {
+                Object.keys(entry.row).forEach((key) => {
+                    if (key !== "doctype" && !Object.prototype.hasOwnProperty.call(entry.values, key)) {
+                        delete entry.row[key];
+                    }
+                });
+                Object.assign(entry.row, entry.values);
+                entry.row.doctype = entry.row.doctype || tableName;
+            }
+            if (table && entry.row.name) table[entry.row.name] = entry.row;
+            return entry.row;
+        });
+        const retained = new Set(nextRows);
+        currentPieces.forEach((row) => {
+            const name = String(row && row.name || "");
+            if (!retained.has(row) && table && name && table[name] === row) delete table[name];
+        });
+        if (Array.isArray(doc.pieces)) doc.pieces.splice(0, doc.pieces.length, ...nextRows);
+        else doc.pieces = nextRows;
+        if (Object.prototype.hasOwnProperty.call(frm, "dirtyState")) frm.dirtyState = false;
+        return String(doc.modified || "") === officialModified && cleanLoadedDocument(frm);
+    }
+
     function showEditRecoveryDialog(frm, records, initialization, eligibility, official) {
         const app = root.EditRecovery;
         const identity = initialization.identity;
@@ -1779,16 +1757,13 @@
             try {
                 const dco = permittedDraftInput(app.validateRecord(
                     record,
-                    { ...identity, draft_id: record.draft_id },
-                    record.expected_server_modified
+                    { ...identity, draft_id: record.draft_id }
                 ), eligibility, identity.target_name);
                 const summary = Object.freeze({
                     draft_id: String(record.draft_id),
                     captured_at: String(record.captured_at),
                     customer: String(dco.customer || "").trim(),
                     piece_count: dco.pieces.length,
-                    versionConflict: String(record.expected_server_modified || "")
-                        !== official.modified || official.modified !== frm.doc.modified,
                 });
                 summaries.push(summary);
                 accepted.set(summary.draft_id, record);
@@ -1829,11 +1804,9 @@
         const buttons = () => typeof wrapper.querySelectorAll === "function"
             ? [...wrapper.querySelectorAll("[data-edit-recovery-action]")]
             : [];
-        const reviewed = new Set();
         const lockButtons = (locked) => buttons().forEach((button) => {
-            const card = button.closest("[data-draft-id]");
             button.disabled = locked || (button.dataset.editRecoveryAction === "continue"
-                && (reviewed.has(card?.dataset.draftId) || !cleanLoadedDocument(frm)));
+                && !cleanLoadedDocument(frm));
         });
         wrapper.addEventListener("click", async (event) => {
             const button = event.target.closest("[data-edit-recovery-action]");
@@ -1843,26 +1816,6 @@
             const selected = card && accepted.get(card.dataset.draftId);
             if (!selected) return;
             const scopedIdentity = { ...identity, draft_id: selected.draft_id };
-            if (action === "copy") {
-                actionInFlight = true;
-                lockButtons(true);
-                try {
-                    const local = await app.readSelected(repository(), scopedIdentity, selected);
-                    const fresh = await root.EditRecoveryApi.readEditContext(identity.target_name);
-                    if (!ownsDiscovery() || !fresh.edit_recovery_eligible) return;
-                    const contents = JSON.stringify(permittedDraftInput(
-                        app.validateRecord(local, scopedIdentity, local.expected_server_modified),
-                        fresh, identity.target_name
-                    ), null, 2);
-                    await copyEditDraft(card, contents, ownsDiscovery);
-                } catch (error) {
-                    if (ownsDiscovery()) showRecoveryError(translate("Could not copy the local draft data."));
-                } finally {
-                    actionInFlight = false;
-                    if (ownsDiscovery()) lockButtons(false);
-                }
-                return;
-            }
             actionInFlight = true;
             lockButtons(true);
             if (action === "continue") {
@@ -1901,6 +1854,7 @@
                     modified: String(frm.doc.modified || ""),
                     currentModified: () => String(frm.doc.modified || ""),
                     doc: frm.doc,
+                    adoptOfficialDocument: (official) => guard() && adoptOfficialOrder(frm, official),
                     isCurrent: guard,
                     isClean: () => cleanLoadedDocument(frm),
                     isSessionGenerationCurrent,
@@ -1916,7 +1870,6 @@
                         if (freshDoc.modified !== freshContext.modified) throw new Error("Server order changed during verification");
                         return freshDoc;
                     },
-                    projectConflict: dco => permittedDraftInput(dco, freshContext, identity.target_name),
                     canEdit: capability,
                     reuseSession: () => Boolean(
                         initialization.activeOrderSession
@@ -1979,15 +1932,9 @@
                         if (!ownsDiscovery()) return;
                         actionInFlight = false;
                         lockButtons(false);
-                        if (error?.code === "version_conflict" && error.details) {
-                            reviewed.add(selected.draft_id);
-                            renderEditConflict(card, error.details);
-                        }
                         const message = error && error.code === "dirty_document"
                             ? translate("Save or cancel the current form changes before restoring the draft.")
-                            : (error && error.code === "version_conflict"
-                                ? translate("The server order changed. The local draft was retained and was not applied.")
-                                : translateEditRecoveryError(error));
+                            : translateEditRecoveryError(error);
                         showRecoveryError(message);
                     });
                 return;

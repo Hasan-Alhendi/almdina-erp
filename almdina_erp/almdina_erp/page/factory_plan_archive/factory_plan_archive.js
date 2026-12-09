@@ -35,7 +35,7 @@ frappe.pages["factory-plan-archive"].on_page_load = function (wrapper) {
         archive: "almdina_erp.almdina_erp.services.archive_service.archive_approved_plan_pdf",
     });
     const FOUNDATION = "/assets/almdina_erp/js/frontend_foundation.js";
-    const STYLESHEET = "/assets/almdina_erp/css/factory_plan_archive.css?v=1";
+    const STYLESHEET = "/assets/almdina_erp/css/factory_plan_archive.css?v=2";
     const page = frappe.ui.make_app_page({
         parent: wrapper,
         title: translate("Approved cutting plans archive"),

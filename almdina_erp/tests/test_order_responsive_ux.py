@@ -316,7 +316,7 @@ def test_mobile_order_list_uses_reference_card_and_server_authorized_actions():
     assert 'if (!applyCardLayoutClass(listview)) {' in list_source
     assert "containers.forEach(removeMobileCard);" in list_source
     assert "ensureMobileCardStylesheet();" in list_source
-    assert 'MOBILE_CARD_STYLESHEET_HREF = "/assets/almdina_erp/css/door_cutting_order_mobile_list.css?v=11"' in list_source
+    assert 'MOBILE_CARD_STYLESHEET_HREF = "/assets/almdina_erp/css/door_cutting_order_mobile_list.css?v=12"' in list_source
     assert ".dco-order-list.dco-order-card-layout" in mobile_css
     scoped_result_rule = mobile_css.split(
         ".dco-order-list.dco-order-card-layout .result {",
@@ -382,6 +382,17 @@ def test_order_list_status_filter_uses_frappe_standard_filter_contract():
     assert ".dco-order-list.dco-order-card-layout .page-form" in css
     assert "data-dco-list-toolbar-slot" in css
     assert "grid-template-columns: repeat(6, minmax(0, 1fr))" in css
+    page_form_rule = css.split(".dco-order-list.dco-order-card-layout .page-form {", 1)[1]
+    page_form_rule = page_form_rule.split("}", 1)[0]
+    assert "repeat(6, minmax(0, 1fr))" not in page_form_rule
+    assert "overflow-x: clip" not in page_form_rule
+    assert "minmax(0, 1fr) minmax(0, 1fr) var(--dco-list-icon)" in page_form_rule
+    assert ':has(.input-group-btn)' in css
+    assert "grid-column: 1 / 3" in css
+    assert ".match-type-dropdown-btn" in css
+    assert ".match-type-dropdown-menu" in css
+    assert 'data-dco-list-toolbar-slot="secondary"' in css
+    assert "tagToolbarSlot(node, \"secondary\")" in list_source
     assert ".dco-order-list .dco-status-filter-slot > .frappe-control" in css
     assert ".dco-order-list .filter-section" in css
     assert 'root.querySelector(".filter-section")' in list_source

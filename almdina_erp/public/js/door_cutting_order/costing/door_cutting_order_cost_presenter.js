@@ -427,6 +427,8 @@
             .dco-invoice-total-card .dco-invoice-total-label small{display:block;margin-top:0;font-size:10px;color:var(--text-muted,#687481);font-weight:700}
             .dco-invoice-total-amount{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:8px 16px;border:1px solid color-mix(in srgb, var(--alm-warning,#b45309) 45%, #fff);border-radius:12px;background:#fff;font-size:28px;font-weight:900;direction:ltr;text-align:left;color:var(--alm-warning,#b45309);letter-spacing:.01em;flex:0 0 auto}
             .dco-invoice-total-card.is-pending .dco-invoice-total-amount{color:var(--alm-warning,#b45309)}
+            [data-theme="dark"] .dco-invoice-total-amount{background:var(--alm-control-surface);border-color:var(--alm-control-border);color:var(--alm-text-strong)}
+            [data-theme="dark"] .dco-invoice-total-card.is-pending .dco-invoice-total-amount{border-color:var(--alm-status-warning-border);color:var(--alm-warning)}
             .dco-price-approval-slot{display:flex;align-items:center;flex:0 1 auto;min-width:0}
             .dco-cost-empty{padding:24px;text-align:center;color:var(--text-muted,#687481)}
             .dco-cost-plan-stale-notice{margin:0;padding:10px 14px;border-bottom:1px solid rgba(190,125,25,.28);background:rgba(190,125,25,.08);color:#875812;font-size:11px;font-weight:800;line-height:1.55}

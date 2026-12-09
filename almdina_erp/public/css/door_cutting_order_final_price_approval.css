@@ -13,7 +13,7 @@
 .dco-price-approval-note-label{font-size:10px;font-weight:800;color:var(--text-muted,#687481)}
 .dco-price-approval-note-text{font-size:11px;font-weight:600;color:var(--text-color,#1f272e);line-height:1.45;white-space:pre-wrap;word-break:break-word;max-width:100%}
 .dco-price-approval-note-text.is-collapsed{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.dco-price-approval-note-more{appearance:none;border:0;background:transparent;padding:0;margin:0;font-size:10px;font-weight:800;color:var(--alm-primary,#172033);cursor:pointer;text-decoration:underline}
+.dco-price-approval-note-more{appearance:none;border:0;background:transparent;padding:0;margin:0;font-size:10px;font-weight:800;color:var(--alm-brand-text,#172033);cursor:pointer;text-decoration:underline}
 .dco-invoice-total-card .dco-approve-final-price.alm-btn-primary,
 .dco-invoice-total-card .dco-cancel-final-price.alm-btn-secondary{
     box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;

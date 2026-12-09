@@ -63,6 +63,35 @@ body:has(.frappe-list) .page-head {
     background: transparent;
 }
 
+/*
+ * Frappe insets only .frappe-list by margin: 0 var(--margin-md). The list
+ * page body already has no container padding, while the page head's .row
+ * cancels its container padding and .page-form fills the section. Both bars
+ * therefore run wider than the table. Clear that head padding once, then
+ * reuse the list margin so the head, filters, table, and paging share one
+ * outer edge. Inner control padding stays on each bar. Below 601px the
+ * bars stay full width. The order-card toolbar resets this inset in its
+ * own stylesheet so the phone grid does not shrink.
+ */
+@media (min-width: 601px) {
+    body:has(.frappe-list) .page-head {
+        border-bottom-color: transparent;
+    }
+
+    body:has(.frappe-list) .page-head > .container {
+        padding-inline: 0;
+    }
+
+    body:has(.frappe-list) .page-head > .container > .page-head-content {
+        margin-inline: var(--margin-md);
+        box-shadow: inset 0 -1px 0 var(--border-color);
+    }
+
+    body:has(.frappe-list) .layout-main-section > .page-form {
+        margin-inline: var(--margin-md);
+    }
+}
+
 @media (max-width: 900px) {
     .almdina-ui.alm-page {
         padding-inline: 0;
