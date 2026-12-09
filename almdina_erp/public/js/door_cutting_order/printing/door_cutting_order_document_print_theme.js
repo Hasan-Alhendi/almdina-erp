@@ -85,7 +85,7 @@
         );
         return `
             @page{
-                @bottom-left{content:"";width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;background:url("/assets/almdina_erp/images/masar/MASAR-print-horizontal.svg") left center / 24mm 6mm no-repeat;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                @bottom-left{content:url("/assets/almdina_erp/images/masar/MASAR-print-horizontal.svg");width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;text-align:left;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
                 @bottom-right{content:${copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:${direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}
             }
             @media print{.footer{display:none}}
