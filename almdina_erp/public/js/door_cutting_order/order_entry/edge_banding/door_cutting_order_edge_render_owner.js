@@ -19,6 +19,12 @@
                 color:var(--alm-on-primary,#ffffff)!important;
                 box-shadow:0 2px 7px rgba(15,23,42,.16)!important;
             }
+            [data-theme="dark"] .dco-operator-form .dco-fast-table tbody tr:not(.dco-special-row)
+            .dco-check-toggle.dco-edge-profile-target.is-edge-missing.is-checked {
+                background:var(--alm-accent,#2563eb)!important;
+                border-color:var(--alm-accent,#2563eb)!important;
+                color:var(--alm-on-primary,#ffffff)!important;
+            }
             .dco-operator-form .dco-fast-table tbody tr.dco-special-row
             .dco-check-toggle.is-checked,
             .dco-operator-form .dco-fast-table tbody tr.dco-special-row
