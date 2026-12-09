@@ -63,7 +63,7 @@
 
     function footerCss() {
         return `
-            .footer{position:fixed;right:6mm;bottom:0;left:6mm;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
+            .footer{position:static;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
             .footer-copy{text-align:right;min-width:0;overflow-wrap:anywhere}
             .footer-contact{display:block;color:inherit;font-size:7pt;font-weight:400}
             .footer-contact-value{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
@@ -195,7 +195,7 @@
             .total span:last-child{font-size:18pt;direction:ltr;unicode-bidi:isolate}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
             ${footerCss()}
-            .footer{position:static;margin-top:3mm}
+            .footer{margin-top:3mm}
             ${typeof window.CSSMarginRule === "function" ? pageFooterCss(translate, direction) : ""}
             .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
             .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
