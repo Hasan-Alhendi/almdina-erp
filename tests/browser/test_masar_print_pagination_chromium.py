@@ -105,5 +105,5 @@ def test_measurement_footer_has_its_own_page_region(browser, origin, count, engi
         )
     page.set_content(markup, wait_until="networkidle")
     page.evaluate("document.fonts.ready")
-    assert_pdf_layout(page.pdf(prefer_css_page_size=True, print_background=True), count)
+    assert_pdf_layout(page.pdf(prefer_css_page_size=True, print_background=False), count)
     page.close()
