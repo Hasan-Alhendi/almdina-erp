@@ -17,7 +17,7 @@ assert.match(renderer, /computePolylineHudPosition/);
 assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /controller\.js\?v=60/);
 assert.match(page, /drawing_space\.js\?v=7/);
-assert.match(page, /board_editor\.css\?v=55/);
+assert.match(page, /board_editor\.css\?v=58/);
 assert.match(catalog, /Delete,حذف\n/);
 assert.match(catalog, /Drawing X \(mm\),X \(مم\)/);
 assert.match(catalog, /Drawing Y \(mm\),Y \(مم\)/);

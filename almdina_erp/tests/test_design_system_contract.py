@@ -509,9 +509,21 @@ class TestDesignSystemContract(unittest.TestCase):
         editor = (ROOT / "public" / "css" / "board_editor.css").read_text(encoding="utf-8")
         editor_pin = editor.index('[data-theme="dark"] .abe-page,')
         editor_block = editor[editor_pin:editor.index("}", editor_pin)]
-        self.assertIn("background: #1c1f25;", editor_block)
+        self.assertIn("--alm-bg: var(--alm-canvas);", editor_block)
+        self.assertIn("--alm-surface: var(--alm-nav-dock);", editor_block)
+        self.assertNotIn("#1c1f25", editor)
+        self.assertNotIn("#121821", editor)
+        self.assertNotIn("#243041", editor)
         host_pin = editor.index('[data-theme="dark"] .abe-canvas-host')
-        self.assertIn("background-color: #121821;", editor[host_pin:editor.index("}", host_pin)])
+        self.assertIn("background-color: var(--alm-canvas);", editor[host_pin:editor.index("}", host_pin)])
+        self.assertIn("[data-theme=\"dark\"] .abe-sidebar,", editor)
+        self.assertIn("background: var(--alm-nav-dock);", editor)
+        self.assertIn("[data-theme=\"dark\"] .abe-page-actions,", editor)
+        self.assertIn("background: var(--alm-control-surface);", editor)
+        self.assertIn("background: var(--alm-brand-soft);", editor)
+        self.assertIn("background: var(--alm-bg, #f3f5f8);", editor)
+        self.assertIn("background: var(--alm-surface, #fff);", editor)
+        self.assertNotIn("!important", editor[editor_pin:])
 
     def test_native_list_chrome_reads_design_tokens(self) -> None:
         list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")

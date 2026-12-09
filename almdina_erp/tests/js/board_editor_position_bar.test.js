@@ -515,7 +515,7 @@ assert.doesNotMatch(controllerSource, /applyPositionEdge|proposeEdgeMove/);
 assert.match(pageSource, /position_geometry\.js\?v=4/);
 assert.match(pageSource, /right_sidebar_renderer\.js\?v=5/);
 assert.match(pageSource, /controller\.js\?v=60/);
-assert.match(pageSource, /board_editor\.css\?v=55/);
+assert.match(pageSource, /board_editor\.css\?v=58/);
 assert.match(cssSource, /\.abe-right-sidebar/);
 assert.match(cssSource, /\.abe-pos-axis-label/);
 assert.doesNotMatch(cssSource, /\.abe-right-sidebar\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)\s+auto/);
