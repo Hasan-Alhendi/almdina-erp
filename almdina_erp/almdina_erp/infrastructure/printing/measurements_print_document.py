@@ -82,11 +82,12 @@ def _print_logo_source() -> str:
 
 
 MEASUREMENTS_PRINT_CSS = """
-@page{size:A4 portrait;margin:0}
+/* Reserve a footer band on every page, including intermediate pages. */
+@page{size:A4 portrait;margin:6mm 0 15mm}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:rtl;font-family:Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif}
 .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
-body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{padding:0 6mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 .dco-unified-print-header{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(42mm,.62fr);align-items:start;gap:5mm;padding-bottom:1.5mm;margin-bottom:1.6mm;border-bottom:.9pt solid #0062fc}
 .dco-unified-print-brand{min-width:0;text-align:right;line-height:1.25;overflow-wrap:anywhere}
 .dco-unified-print-factory-name{font-size:14pt;font-weight:700;line-height:1.15;color:#0d223b}
@@ -146,7 +147,7 @@ body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-a
 .notes-cell{font-size:7.35pt;line-height:1.35}
 .row-with-drawing td{padding-top:1.6mm;padding-bottom:1.6mm}
 .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-.footer{position:fixed;right:6mm;bottom:0;left:6mm;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
+.footer{position:fixed;right:6mm;bottom:-12mm;left:6mm;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
 .footer-copy{text-align:right;min-width:0;overflow-wrap:anywhere}
 .footer-contact{display:block;color:inherit;font-size:7pt;font-weight:400}
 .footer-contact-value{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
