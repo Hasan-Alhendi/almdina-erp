@@ -71,7 +71,6 @@ assert.ok(darkBoard > lightBoard, "dark surface board follows the light board");
 const darkTokens = TOKENS.slice(darkBoard);
 const lightTokens = TOKENS.slice(lightBoard, darkBoard);
 for (const [name, hex] of [
-    ["--alm-nav-sidebar", "#202020"],
     ["--alm-nav-dock", "#1c1c1c"],
     ["--alm-nav-border", "#303030"],
     ["--alm-nav-hover", "#2a2a2a"],
@@ -79,6 +78,12 @@ for (const [name, hex] of [
     assert.match(darkTokens, new RegExp(`${name}:\\s*${hex}`));
     assert.doesNotMatch(lightTokens, new RegExp(`${name}:`));
 }
+assert.match(darkTokens, /--alm-nav-sidebar:\s*var\(--alm-nav-dock\)/);
+assert.doesNotMatch(darkTokens, /--alm-nav-sidebar:\s*#202020/);
+assert.match(darkTokens, /--alm-card:\s*var\(--alm-nav-dock\)/);
+assert.match(darkTokens, /--alm-control-surface:\s*#262626/);
+assert.match(darkTokens, /--alm-surface-muted:\s*#202020/);
+assert.match(darkTokens, /--alm-section-bar:\s*var\(--alm-surface-muted\)/);
 assert.match(darkTokens, /--alm-canvas:\s*#171717/);
 assert.match(lightTokens, /--alm-canvas:\s*#eef1f6/);
 assert.match(TOKENS, /--alm-primary:\s*#172033/);

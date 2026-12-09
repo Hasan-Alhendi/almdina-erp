@@ -178,10 +178,7 @@
     --alm-interactive-text: #60a5fa;
     --alm-brand-text: var(--alm-interactive-text);
     --alm-focus-color: var(--alm-interactive-text);
-    --alm-control-surface: #242830;
-    --alm-control-border: #707c8d;
     --alm-placeholder: #a1aec2;
-    --alm-interactive-hover: #2b3039;
 
     /*
      * Page floor only. Matches the Frappe apps screen (Espresso dark
@@ -190,16 +187,22 @@
      */
     --alm-canvas: #171717;
     /*
-     * Navigation chrome only: sidebar, icon dock, their separators, and
-     * non-selected hover. One step off the page floor. Not cards, controls,
-     * the top bar, or the light theme.
+     * Neutral surfaces. Cards follow the dock gray. Inputs sit one step
+     * lighter. Muted bars and readonly fields stay distinct from both.
+     * Modals keep --alm-surface-elevated. Not the light theme.
      */
-    --alm-nav-sidebar: #202020;
     --alm-nav-dock: #1c1c1c;
+    --alm-nav-sidebar: var(--alm-nav-dock);
     --alm-nav-border: #303030;
     --alm-nav-hover: #2a2a2a;
-    --alm-card: #1c1f25;
-    --alm-card-border: #303640;
+    --alm-card: var(--alm-nav-dock);
+    --alm-card-border: var(--alm-nav-border);
+    --alm-border-subtle: var(--alm-nav-border);
+    --alm-control-surface: #262626;
+    --alm-control-border: var(--alm-nav-border);
+    --alm-interactive-hover: var(--alm-nav-hover);
+    --alm-surface-muted: #202020;
+    --alm-section-bar: var(--alm-surface-muted);
     --alm-surface-elevated: #22262d;
     --alm-accent-soft: rgba(37, 99, 235, 0.18);
     --alm-warning: #fbbf24;
@@ -211,9 +214,7 @@
     --alm-text-secondary: #d0d5dd;
     --alm-text-subtle: #98a2b3;
     --alm-text-faint: #98a2b3;
-    --alm-border-subtle: #303640;
     --alm-border-hover: #444b56;
-    --alm-surface-muted: #181b21;
 
     /* Status pairs: muted dark backgrounds + readable light foregrounds. */
     --alm-status-success-fg: #4ade80;

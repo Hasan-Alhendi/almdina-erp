@@ -1907,7 +1907,8 @@ button.abe-drawing-tool:disabled {
 [data-theme="dark"] .abe-drawing-cursor,
 [data-theme="dark"] .abe-float-tools,
 [data-theme="dark"] .abe-state {
-  background: var(--alm-surface, #1b2430);
+  /* Drawing shell stays on its previous graphite and does not follow form cards. */
+  background: #1c1f25;
   color: var(--alm-text, #e8eef7);
 }
 

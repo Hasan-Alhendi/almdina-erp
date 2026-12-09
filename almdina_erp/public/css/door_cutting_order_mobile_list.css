@@ -636,3 +636,22 @@
         transition: none;
     }
 }
+
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-mobile-order-card,
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-mobile-order-card.is-ready,
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-mobile-order-card.is-neutral {
+    --dco-card-bg: var(--alm-nav-dock);
+    --dco-card-border: var(--alm-nav-border);
+}
+
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-card-info-tile,
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-card-date-row,
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-card-stage,
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-card-order-link {
+    background-color: var(--alm-nav-dock);
+}
+
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-card-info-tile,
+[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-card-date-row {
+    border-color: var(--alm-nav-border);
+}

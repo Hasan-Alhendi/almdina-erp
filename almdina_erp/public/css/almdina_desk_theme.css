@@ -79,7 +79,8 @@
     --modal-bg: var(--alm-surface-elevated);
     --popover-bg: var(--alm-surface-elevated);
     --placeholder-color: var(--alm-placeholder);
-    --input-disabled-bg: var(--alm-surface-muted);
+    --input-disabled-bg: var(--alm-canvas);
+    --disabled-control-bg: var(--alm-canvas);
     --focus-default: var(--alm-shadow-focus);
     --btn-default-hover-bg: var(--alm-interactive-hover);
 
@@ -137,6 +138,20 @@
     border-color: var(--alm-nav-border);
 }
 
+/* Page path bar and desk navbar. List pages otherwise leave the head transparent. */
+[data-theme="dark"] .navbar,
+[data-theme="dark"] .page-head,
+[data-theme="dark"] body:has(.frappe-list) .page-head {
+    background-color: var(--alm-nav-dock);
+}
+
+/* Dark icon buttons on the page path bar. Solid and ghost actions stay put. */
+[data-theme="dark"] .page-head .es-button:not([data-variant="solid"]):not([data-variant="ghost"]):not([data-theme="red"]),
+[data-theme="dark"] .page-head .btn-default:not(.btn-primary) {
+    --bt-fill-bg: var(--alm-nav-dock);
+    background-color: var(--alm-nav-dock);
+}
+
 /* Frappe dark.scss declares these locally, overriding inherited root aliases.
    Controls use inset borders so dense grid geometry does not change. */
 [data-theme="dark"] .modal,
@@ -147,7 +162,7 @@
 
 [data-theme="dark"] .grid-body .editable-row {
     --control-bg: var(--alm-control-surface);
-    --input-disabled-bg: var(--alm-surface-muted);
+    --input-disabled-bg: var(--alm-canvas);
 }
 
 [data-theme="dark"] .frappe-control .form-control:not(:disabled):not([readonly]):not([type="hidden"]) {

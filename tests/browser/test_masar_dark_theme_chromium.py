@@ -18,15 +18,19 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
             <aside class="body-sidebar"><div class="body-sidebar-top"></div></aside>
             <div class="dock"></div>
             <div class="page-container">
-                <div class="page-head"></div>
+                <div class="page-head"><button class="es-button icon-btn"></button><button class="es-button" data-variant="solid"></button><button class="es-button" data-variant="ghost"></button></div>
                 <div class="page-body">
                     <div class="layout-main">
                         <div class="layout-main-section-wrapper">
                             <div class="layout-main-section frappe-card">
-                                <div class="std-form-layout"><div class="form-layout"><div class="form-page"></div></div></div>
+                                <div class="page-form list-filter"><input class="form-control" placeholder="Find"><button class="es-button filter-button"></button></div>
+                                <div class="std-form-layout"><div class="form-layout"><div class="form-page"><div class="like-disabled-input">Locked</div></div></div></div>
                                 <div class="number-widget-box"></div>
                                 <div class="frappe-list"><div class="list-row-head"></div><div class="list-row-container"><div class="list-subject"><a href="#">Order</a></div></div></div>
+                                <div class="form-grid"><div class="grid-heading-row"></div><div class="grid-body"></div></div>
+                                <div class="datatable"><div class="dt-cell"></div><div class="dt-cell dt-cell--header"></div></div>
                             </div>
+                            <div class="layout-main-section frappe-card form-only"><div class="page-form"></div></div>
                         </div>
                     </div>
                 </div>
@@ -61,10 +65,16 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
         .body-sidebar {background:var(--desk-sidebar-bg,transparent);}
         .dock {background:var(--dock-bg,var(--desk-sidebar-bg,transparent));}
         .layout-main-section.frappe-card,.std-form-layout>.form-layout>.form-page {background-color:var(--card-bg);}
+        .page-form {background-color:var(--card-bg);}
+        .es-button {--bt-fill-bg:var(--surface-gray-2);background:var(--bt-fill-bg);}
+        .es-button[data-variant="solid"] {background:var(--btn-primary,#172033);}
+        .es-button[data-variant="ghost"] {background:transparent;}
         .number-widget-box {background-color:var(--surface-base);}
         .modal {background:var(--modal-bg,var(--surface-base));}
         .popover {background:var(--popover-bg,var(--surface-base));}
         .form-control {background:var(--control-bg);color:var(--text-color);border:0;padding:8px;}
+        .form-control:disabled,.form-control[readonly] {background-color:var(--input-disabled-bg,var(--control-bg));}
+        .like-disabled-input {background-color:var(--disabled-control-bg,var(--control-bg));}
     """)
     for name in ("almdina_design_tokens", "almdina_components", "almdina_patterns",
                  "almdina_desk_theme", "almdina_list_table"):
@@ -106,39 +116,58 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
     assert paint(".dock", "background-color") == "rgb(23, 32, 51)"
     assert paint(".body-sidebar-top", "background-color") == "rgba(0, 0, 0, 0)"
+    assert paint(".layout-main-section:has(.frappe-list) > .page-form", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".page-form .form-control", "background-color") == "rgb(238, 238, 238)"
+    assert paint(".page-head .es-button:not([data-variant])", "background-color") == "rgb(238, 238, 238)"
     theme("dark")
     page_floor = "rgb(23, 23, 23)"
-    for selector in ("body", ".page-container", ".page-head", ".layout-main-section", ".form-page"):
+    for selector in ("body", ".page-container", ".layout-main-section", ".form-page"):
         assert paint(selector, "background-color") == page_floor, selector
+    assert paint(".page-head", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".navbar", "background-color") == "rgb(28, 28, 28)"
     for selector in (".page-body", ".layout-main", ".layout-main-section-wrapper"):
         assert paint(selector, "background-color") == "rgba(0, 0, 0, 0)", selector
-    assert paint(".frappe-list", "background-color") == "rgb(28, 31, 37)"
+    assert paint(".frappe-list", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".list-row-container", "border-bottom-color") == "rgb(48, 48, 48)"
+    assert paint(".form-grid", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".grid-heading-row", "background-color") == "rgb(32, 32, 32)"
+    assert paint(".grid-body", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".datatable .dt-cell:not(.dt-cell--header)", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".dt-cell--header", "background-color") == page_floor
+    assert paint(".layout-main-section:has(.frappe-list) > .page-form", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".page-form .form-control", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".page-form .es-button", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".page-head .es-button:not([data-variant])", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".page-head .es-button[data-variant='solid']", "background-color") == "rgb(219, 228, 240)"
+    assert paint(".page-head .es-button[data-variant='ghost']", "background-color") == "rgba(0, 0, 0, 0)"
+    assert paint(".form-only > .page-form", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".like-disabled-input", "background-color") == page_floor
     assert paint(".list-row-head", "background-color") == page_floor
-    assert paint(".number-widget-box", "background-color") == "rgb(28, 31, 37)"
-    assert paint(".body-sidebar", "background-color") == "rgb(32, 32, 32)"
+    assert paint(".number-widget-box", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".body-sidebar", "background-color") == "rgb(28, 28, 28)"
     assert paint(".body-sidebar-top", "background-color") == "rgba(0, 0, 0, 0)"
     assert paint(".dock", "background-color") == "rgb(28, 28, 28)"
     assert paint(".body-sidebar", "border-right-color") == "rgb(48, 48, 48)"
-    assert paint(".navbar", "background-color") == "rgba(0, 0, 0, 0)"
+    assert paint(".navbar", "background-color") == "rgb(28, 28, 28)"
     assert paint(".list-subject a", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-toolbar__kicker", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-btn-primary", "background-color") == "rgb(219, 228, 240)"
-    assert paint(".frappe-list", "background-color") == "rgb(28, 31, 37)"
+    assert paint(".frappe-list", "background-color") == "rgb(28, 28, 28)"
     for selector in (".modal", ".popover"):
         assert paint(selector, "background-color") == "rgb(34, 38, 45)"
     for state, ink in ((":not(.is-pending)", "rgb(230, 234, 240)"), (".is-pending", "rgb(251, 191, 36)")):
         selector = f".dco-invoice-total-card{state} .dco-invoice-total-amount"
-        assert paint(selector, "background-color") == "rgb(36, 40, 48)"
+        assert paint(selector, "background-color") == "rgb(38, 38, 38)"
         assert paint(selector, "color") == ink
     for selector in (".modal input", ".editable-row input"):
-        assert paint(selector, "background-color") == "rgb(36, 40, 48)"
+        assert paint(selector, "background-color") == "rgb(38, 38, 38)"
         assert paint(selector, "color", "::placeholder") == "rgb(161, 174, 194)"
-        assert "rgb(112, 124, 141)" in paint(selector, "box-shadow")
+        assert "rgb(48, 48, 48)" in paint(selector, "box-shadow")
         page.locator(selector).focus()
         assert "rgb(96, 165, 250)" in paint(selector, "box-shadow")
         page.locator(selector).blur()
     page.locator(".list-row-container").hover()
-    assert paint(".list-row-container", "background-color") == "rgb(43, 48, 57)"
+    assert paint(".list-row-container", "background-color") == "rgb(42, 42, 42)"
     page.locator(".modal .frappe-control").evaluate("el=>el.classList.add('has-error')")
     assert "rgb(248, 113, 113)" in paint(".modal input", "box-shadow")
     page.locator(".modal input").focus()
@@ -148,6 +177,7 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     for attr in ("readonly", "disabled"):
         page.locator(".modal input").evaluate("(el,attr)=>el.setAttribute(attr,'')", attr)
         assert paint(".modal input", "box-shadow") == "none"
+        assert paint(".modal input", "background-color") == page_floor
         page.locator(".modal input").evaluate("(el,attr)=>el.removeAttribute(attr)", attr)
     page.screenshot(path=str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"masar-theme-dark-{direction}.png"))
     theme("light")
@@ -156,6 +186,12 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
     assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
     assert paint(".dock", "background-color") == "rgb(23, 32, 51)"
+    assert paint(".layout-main-section:has(.frappe-list) > .page-form", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".page-form .form-control", "background-color") == "rgb(238, 238, 238)"
+    assert paint(".page-head .es-button:not([data-variant])", "background-color") == "rgb(238, 238, 238)"
+    assert paint(".page-head", "background-color") == "rgba(0, 0, 0, 0)"
+    assert paint(".frappe-list", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".form-grid", "background-color") == "rgba(0, 0, 0, 0)"
     assert paint("body", "background-color") != "rgb(23, 23, 23)"
     page.screenshot(path=str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"masar-theme-light-{direction}.png"))
     page.close()

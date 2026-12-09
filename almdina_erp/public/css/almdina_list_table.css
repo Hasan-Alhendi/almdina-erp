@@ -10,6 +10,19 @@
     color: var(--alm-text-strong, #101828);
 }
 
+/*
+ * Search and filter band above a table. Dark only: the band is the sidebar
+ * chrome, and the fields and filter buttons on it are one step darker
+ * (--alm-nav-dock). Fields outside this band keep --control-bg.
+ * Light keeps Frappe's --card-bg and control fill.
+ */
+[data-theme="dark"] .layout-main-section:has(.frappe-list) > .page-form,
+[data-theme="dark"] .layout-main-section:has(.report-wrapper) > .page-form {
+    background-color: var(--alm-nav-sidebar);
+    --control-bg: var(--alm-nav-dock);
+    --surface-gray-2: var(--alm-nav-dock);
+}
+
 .layout-main-section .frappe-list .list-row-head {
     background: var(--alm-canvas, #eef1f6);
     border-bottom: 1px solid var(--alm-card-border, #e4e8ee);
@@ -39,8 +52,51 @@
     font-weight: var(--alm-font-weight-bold);
 }
 
-[data-theme="dark"] .layout-main-section .frappe-list .list-row-container:hover {
-    background: var(--alm-interactive-hover);
+[data-theme="dark"] .layout-main-section .frappe-list,
+[data-theme="dark"] .layout-main-section .frappe-list .list-paging,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row:not(.list-row-head) .level-right,
+[data-theme="dark"] .form-grid,
+[data-theme="dark"] .grid-body,
+[data-theme="dark"] .grid-body .col:last-child,
+[data-theme="dark"] .datatable,
+[data-theme="dark"] .datatable .dt-cell:not(.dt-cell--header) {
+    background-color: var(--alm-nav-dock);
+}
+
+[data-theme="dark"] .form-grid,
+[data-theme="dark"] .datatable {
+    --table-border-color: var(--alm-nav-border);
+    --dt-cell-bg: var(--alm-nav-dock);
+    --dt-border-color: var(--alm-nav-border);
+    --dt-header-cell-bg: var(--alm-canvas);
+    border-color: var(--alm-nav-border);
+}
+
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-container,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head,
+[data-theme="dark"] .layout-main-section .frappe-list .list-paging,
+[data-theme="dark"] .grid-heading-row {
+    border-color: var(--alm-nav-border);
+}
+
+[data-theme="dark"] .grid-heading-row,
+[data-theme="dark"] .grid-heading-row .grid-row {
+    background-color: var(--alm-section-bar);
+}
+
+[data-theme="dark"] .datatable .dt-cell--header,
+[data-theme="dark"] .datatable .dt-header .dt-cell__content,
+[data-theme="dark"] .datatable .dt-row-header,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .level-right {
+    background-color: var(--alm-canvas);
+}
+
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-container:hover,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-container:hover .level-right,
+[data-theme="dark"] .grid-body .grid-row:not(.grid-row-open) .data-row:not(.editable-row):hover .grid-static-col,
+[data-theme="dark"] .grid-body .grid-row:not(.grid-row-open) .data-row:not(.editable-row):hover .row-check,
+[data-theme="dark"] .datatable .dt-row:hover > .dt-cell:not(.dt-cell--header) {
+    background-color: var(--alm-nav-hover);
 }
 
 .layout-main-section .frappe-list .list-paging {
