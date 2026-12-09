@@ -412,6 +412,21 @@
             .dco-inline-price-input:not(:disabled):not([readonly]):focus{
                 outline:2px solid var(--alm-primary,#172033);outline-offset:1px;
             }
+            [data-theme="dark"] .dco-inline-price-input{
+                background:var(--alm-control-surface,#262626);border-color:var(--alm-control-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);color-scheme:dark;
+            }
+            [data-theme="dark"] .dco-inline-price-input::placeholder{color:var(--alm-placeholder,#a1aec2)}
+            [data-theme="dark"] .dco-inline-price-input:hover:not(:disabled):not([readonly]){
+                background:var(--alm-nav-hover,#2a2a2a);
+            }
+            [data-theme="dark"] .dco-inline-price-input:disabled,[data-theme="dark"] .dco-inline-price-input[readonly]{
+                background:var(--alm-control-surface,#262626);border-color:var(--alm-control-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);opacity:1;
+            }
+            [data-theme="dark"] .dco-inline-price-input:not(:disabled):not([readonly]):focus{
+                outline:2px solid var(--alm-focus-color,#60a5fa);outline-offset:1px;
+            }
             .dco-special-price-actions{display:flex;flex-direction:column;gap:6px;min-width:118px}
             .dco-special-price-note{grid-column:1/-1;font-size:10px;color:var(--text-muted,#687481)}
             .dco-cost-section{border-color:var(--alm-card-border,#e4e8ee);border-radius:var(--alm-radius-card,16px);box-shadow:var(--alm-shadow-card,0 8px 24px rgba(15,23,42,.045))}

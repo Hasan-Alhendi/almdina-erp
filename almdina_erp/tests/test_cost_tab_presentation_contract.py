@@ -211,6 +211,23 @@ class CostTabPresentationContractTest(unittest.TestCase):
         self.assertNotIn("replaceWith", source)
         self.assertNotIn(".html(", source)
 
+    def test_special_price_inputs_follow_dark_control_tokens(self) -> None:
+        source = COST_PRESENTER_PATH.read_text(encoding="utf-8")
+        dark = source.split('[data-theme="dark"] .dco-inline-price-input{', 1)[1].split(
+            ".dco-special-price-actions", 1
+        )[0]
+
+        self.assertIn("background:#fff", source.split('[data-theme="dark"] .dco-inline-price-input{', 1)[0])
+        self.assertIn("background:var(--alm-control-surface,#262626)", dark)
+        self.assertIn("border-color:var(--alm-control-border,#303030)", dark)
+        self.assertIn("color:var(--alm-list-header-ink,#e5e5e5)", dark)
+        self.assertIn("color:var(--alm-placeholder,#a1aec2)", dark)
+        self.assertIn("background:var(--alm-nav-hover,#2a2a2a)", dark)
+        self.assertIn("outline:2px solid var(--alm-focus-color,#60a5fa)", dark)
+        self.assertIn(":disabled", dark)
+        self.assertIn("[readonly]", dark)
+        self.assertNotIn("background:#fff", dark)
+
 
 if __name__ == "__main__":
     unittest.main()
