@@ -233,7 +233,7 @@ const frenchHtml = fakeWindow.AlmdinaOrderDocumentPrint.html(
 
 assert.match(frenchHtml, /Issued via MASAR — developed by Horizon Tech/);
 assert.match(frenchHtml, /0983876811/);
-assert.match(frenchHtml, /MASAR-print-horizontal\.svg/);
+assert.match(frenchHtml, /data:image\/svg\+xml;base64,/);
 assert.equal(frenchHtml.split('class="footer"').length - 1, 1);
 assert.doesNotMatch(frenchHtml.split('class="footer"')[1], /Order number:|Printed on:|Numéro|Imprimé/);
 assert.match(frenchHtml, /lang="fr"/);

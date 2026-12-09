@@ -2,6 +2,9 @@
     "use strict";
 
     const FRAME_ID = "dco-unified-document-print-frame";
+    const PRINT_READY_TIMEOUT_MS = 8000;
+    const PRINT_CLEANUP_TIMEOUT_MS = 120000;
+    let activePrintCleanup = null;
     // Invariant: customer invoice = the exact measurement document + authorized quote details at the end.
     let activeFrm = null;
     let activeIdentity = "";
@@ -447,71 +450,59 @@
         return printThemeApi().footerHtml(__);
     }
 
-    function replaceBrokenSignature(img) {
-        const fallback = img.ownerDocument.createElement("span");
-        fallback.className = "developer-signature__fallback";
-        fallback.textContent = "MASAR";
-        img.replaceWith(fallback);
-    }
-
-    function waitForPrintImages(win) {
-        const images = Array.from(win.document && win.document.images || []);
-        if (!images.length) return Promise.resolve();
-        return Promise.all(images.map((img) => new Promise((resolve) => {
-            if (img.complete && img.naturalWidth > 0) {
-                resolve();
-                return;
-            }
-            if (img.complete) {
-                replaceBrokenSignature(img);
-                resolve();
-                return;
-            }
-            img.addEventListener("load", () => resolve(), { once: true });
-            img.addEventListener("error", () => {
-                replaceBrokenSignature(img);
-                resolve();
-            }, { once: true });
-        })));
-    }
-
     function printHtml(html) {
+        activePrintCleanup?.();
         document.getElementById(FRAME_ID)?.remove();
         const frame = document.createElement("iframe");
         frame.id = FRAME_ID;
         frame.setAttribute("aria-hidden", "true");
         frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;z-index:-1";
         let cleaned = false;
+        let readyTimer;
+        let cleanupTimer;
         const cleanup = () => {
             if (cleaned) return;
             cleaned = true;
+            clearTimeout(readyTimer);
+            clearTimeout(cleanupTimer);
+            frame.onload = null;
             frame.remove();
+            if (activePrintCleanup === cleanup) activePrintCleanup = null;
         };
-        frame.onload = () => {
+        activePrintCleanup = cleanup;
+        const fail = error => {
+            if (cleaned) return;
+            console.error("Unified order print failed", error);
+            cleanup();
+            frappe.msgprint(__("The print window could not be opened. Reload the page and try again."));
+        };
+        frame.onload = async () => {
+            frame.onload = null;
             try {
                 const win = frame.contentWindow;
                 if (!win) throw new Error("Print window unavailable");
-                win.addEventListener("afterprint", cleanup, { once: true });
-                const imagesReady = Promise.all([
-                    waitForPrintImages(win),
+                const logo = win.document.querySelector(".footer .developer-signature__logo");
+                if (!logo || !logo.complete || !logo.naturalWidth) {
+                    throw new Error("Embedded print logo unavailable");
+                }
+                const ready = Promise.all([
+                    typeof logo.decode === "function" ? logo.decode() : Promise.resolve(),
                     win.document.fonts?.ready || Promise.resolve(),
-                    printThemeApi()?.preparePageFooter?.(win.document),
                 ]);
-                const imageLimit = new Promise((resolve) => setTimeout(resolve, 1500));
-                Promise.race([imagesReady, imageLimit]).then(() => {
-                    if (cleaned || !frame.isConnected) return;
-                    win.focus();
-                    win.print();
-                });
+                await ready;
+                if (cleaned || !frame.isConnected) return;
+                clearTimeout(readyTimer);
+                win.addEventListener("afterprint", cleanup, { once: true });
+                cleanupTimer = setTimeout(cleanup, PRINT_CLEANUP_TIMEOUT_MS);
+                win.focus();
+                win.print();
             } catch (error) {
-                console.error("Unified order print failed", error);
-                cleanup();
-                frappe.msgprint(__("The print window could not be opened. Reload the page and try again."));
+                fail(error);
             }
         };
         frame.srcdoc = html;
+        readyTimer = setTimeout(() => fail(new Error("Print resources not ready")), PRINT_READY_TIMEOUT_MS);
         document.body.appendChild(frame);
-        setTimeout(cleanup, 120000);
     }
 
     async function printMeasurements(frm) {

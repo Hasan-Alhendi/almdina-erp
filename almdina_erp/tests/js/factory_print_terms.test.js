@@ -93,7 +93,7 @@ assert.ok(measurements.indexOf('class="factory-print-terms"') < measurements.ind
 const measurementsFooter = measurements.split('class="footer"')[1];
 assert.match(measurementsFooter, /Issued via MASAR — developed by Horizon Tech/);
 assert.match(measurementsFooter, /0983876811/);
-assert.match(measurementsFooter, /MASAR-print-horizontal\.svg/);
+assert.match(measurementsFooter, /data:image\/svg\+xml;base64,/);
 assert.equal(measurements.includes("Factory Print Terms and Instructions"), false);
 assert.equal(measurements.includes("factory-print-terms-title"), false);
 assert.doesNotMatch(measurementsFooter, /Order number:|Printed on:/);

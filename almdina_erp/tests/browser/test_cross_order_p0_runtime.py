@@ -536,9 +536,9 @@ def test_saved_server_plan_print_runtime():
                     operator_html = page.evaluate('__p0PrintWrites.at(-1)')
                     # Plan identifiers can contain another order's numeric suffix.
                     # Check the printed order field, rather than an unrelated plan name.
-                    assert (f'<div><b>Order number</b><span>{order["name"]}</span></div>'
+                    assert (f'<div class="dco-unified-print-reference">{order["name"]}</div>'
                             in operator_html)
-                    assert (f'<div><b>Order number</b><span>{other["name"]}</span></div>'
+                    assert (f'<div class="dco-unified-print-reference">{other["name"]}</div>'
                             not in operator_html)
                     assert order["board"] in operator_html
                     piece = saved_plan[label]["first_piece"]
@@ -577,9 +577,9 @@ def test_saved_server_plan_print_runtime():
                     key: value for key, value in result.items() if key != "html"}
                 assert result["result"] is True and result["row"] == saved_plan[label]["name"], result
                 html = result.pop("html")
-                assert (f'<div><b>Order number</b><span>{order["name"]}</span></div>'
+                assert (f'<div class="dco-unified-print-reference">{order["name"]}</div>'
                         in html), result
-                assert (f'<div><b>Order number</b><span>{other["name"]}</span></div>'
+                assert (f'<div class="dco-unified-print-reference">{other["name"]}</div>'
                         not in html), result
                 assert order["board"] in html and other["board"] not in html, result
                 # The printed document deliberately omits internal plan names
