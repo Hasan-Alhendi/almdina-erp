@@ -450,7 +450,7 @@
     function replaceBrokenSignature(img) {
         const fallback = img.ownerDocument.createElement("span");
         fallback.className = "developer-signature__fallback";
-        fallback.textContent = "MASAR | مسار";
+        fallback.textContent = "MASAR";
         img.replaceWith(fallback);
     }
 

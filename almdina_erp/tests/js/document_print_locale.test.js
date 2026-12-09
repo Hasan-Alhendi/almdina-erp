@@ -32,6 +32,8 @@ const french = {
     "No customization": "Aucune personnalisation",
     "Draft": "Brouillon",
     "Customer": "Client",
+    "Customer name": "Client",
+    "Board size": "Dimensions du panneau",
     "Phone": "Téléphone",
     "Board": "Panneau",
     "Board specifications": "Spécifications du panneau",
@@ -77,6 +79,9 @@ const french = {
 
 const arabic = {
     "Customer": "الزبون",
+    "Customer name": "اسم الزبون",
+    "Board size": "قياس اللوح",
+    "Issued via MASAR — developed by Horizon Tech": "صادر عبر نظام مسار — من تطوير Horizon Tech",
     "Add-ons": "إضافات",
     "Liner": "لاينر",
     "Back groove": "فرزة ظهر",
@@ -237,14 +242,14 @@ assert.match(frenchHtml, /direction:ltr/);
 assert.match(frenchHtml, /Client/);
 assert.match(frenchHtml, /Téléphone/);
 assert.match(frenchHtml, /Spécifications du panneau/);
-assert.match(frenchHtml, /<b>Chant<\/b>/);
+assert.match(frenchHtml, /<span class="shared-info-detail-label">Type de chant<\/span>/);
 assert.match(frenchHtml, /Facture client/);
 assert.match(frenchHtml, /Couleur de chant/);
 assert.match(frenchHtml, /\.dco-unified-print-reference\{[^}]*color:#0062fc/);
 assert.match(frenchHtml, /shared-info-customer/);
 assert.match(frenchHtml, /shared-info-board/);
 assert.match(frenchHtml, /\.shared-info\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
-assert.match(frenchHtml, /Board size/);
+assert.match(frenchHtml, /Dimensions du panneau/);
 assert.match(frenchHtml, /shared-info-production/);
 assert.match(frenchHtml, /Porte spéciale/);
 assert.match(frenchHtml, /<em>Sur mesure<\/em>/);
@@ -288,12 +293,13 @@ const arabicHtml = fakeWindow.AlmdinaOrderDocumentPrint.html(
 assert.match(arabicHtml, /lang="ar"/);
 assert.match(arabicHtml, /dir="rtl"/);
 assert.match(arabicHtml, /direction:rtl/);
-assert.match(arabicHtml, /<b>الزبون<\/b>/);
+assert.match(arabicHtml, /اسم الزبون/);
 assert.match(arabicHtml, /<em>مخصص<\/em>/);
 assert.match(arabicHtml, /إضافات: لاينر، فرزة ظهر/);
 assert.match(arabicHtml, /تفاصيل القياسات/);
 assert.match(arabicHtml, /مواصفات اللوح/);
-assert.match(arabicHtml, /<b>القشاط<\/b>/);
+assert.match(arabicHtml, /قياس اللوح/);
+assert.match(arabicHtml, /صادر عبر نظام مسار — من تطوير Horizon Tech/);
 assert.doesNotMatch(arabicHtml, /معلومات التصنيع/);
 assert.match(arabicHtml, /للتواصل/);
 assert.match(arabicHtml, /0983876811/);

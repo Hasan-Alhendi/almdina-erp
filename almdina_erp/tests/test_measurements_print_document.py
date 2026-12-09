@@ -52,6 +52,9 @@ _ARABIC_LABELS = {
     "Measurements table": "جدول القياسات",
     "Measurement details": "تفاصيل القياسات",
     "Board specifications": "مواصفات اللوح",
+    "Board size": "قياس اللوح",
+    "Customer name": "اسم الزبون",
+    "Issued via MASAR — developed by Horizon Tech": "صادر عبر نظام مسار — من تطوير Horizon Tech",
     "Edge banding": "القشاط",
     "Contact": "للتواصل",
     "Exceptional customization": "تخصيص استثنائي",
@@ -684,7 +687,9 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn('class="ltr"', arabic)
         self.assertIn("تفاصيل القياسات", arabic)
         self.assertIn("مواصفات اللوح", arabic)
-        self.assertIn(">القشاط</b>", arabic)
+        self.assertIn('class="shared-info-detail-label">نوع القشاط</span>', arabic)
+        self.assertIn("قياس اللوح", arabic)
+        self.assertIn("اسم الزبون", arabic)
         self.assertNotIn("معلومات التصنيع", arabic)
         self.assertIn(">سم</span>", arabic)
         self.assertIn(">×</span>", arabic)
