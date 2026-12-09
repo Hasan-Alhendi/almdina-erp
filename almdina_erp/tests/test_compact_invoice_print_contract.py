@@ -235,8 +235,8 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
 
         self.assertIn("theme.headerHtml(printIdentity", presenter)
         self.assertIn("theme.headerHtml(printIdentity", financial)
-        self.assertIn("return theme.headerHtml(identity, { title, meta })", renderer)
-        self.assertIn("return theme.headerCss()", renderer)
+        self.assertIn("return theme.headerHtml(identity, { title, meta, reference })", renderer)
+        self.assertIn("return theme.fontCss() + theme.headerCss() + theme.footerCss()", renderer)
         self.assertIn("AlmdinaFactoryPrintIdentity", financial)
         self.assertIn("AlmdinaFactoryPrintIdentity", renderer)
 
@@ -261,7 +261,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
             'const rowPadding = measurements ? "1.05mm 1.1mm"', source
         )
         self.assertIn(
-            "grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)",
+            "grid-template-columns:repeat(4,minmax(0,1fr))",
             source,
         )
         self.assertIn("table-layout:fixed", source)
