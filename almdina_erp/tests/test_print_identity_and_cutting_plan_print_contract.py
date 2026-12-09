@@ -105,7 +105,8 @@ def test_cutting_plan_print_uses_landscape_dynamic_pages_of_at_most_ten_boards()
     assert 'displayContext === "historical"' not in meta
     assert "items.splice" not in meta
     assert 'translate("Order number")' not in meta
-    assert 'footerHtml(translate, false)' in source
+    assert 'footerHtml(translate)' in source
+    assert 'footerHtml(translate, false)' not in source
     assert "minmax(0,1.3fr) repeat(4,minmax(0,1fr))" in source
     for label in ("Customer name", "Board color", "Board count", "Piece count", "Board size"):
         assert f'translate("{label}")' in meta
