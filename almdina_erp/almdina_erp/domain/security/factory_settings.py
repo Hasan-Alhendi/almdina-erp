@@ -82,7 +82,7 @@ SECTION_FIELDS = MappingProxyType(
             }
         ),
         FactorySettingsSection.CNC_OPERATION_DEFAULTS: frozenset(
-            {"cnc_operation_defaults_json"}
+            {"cnc_operation_defaults_json", "cnc_default_operational_machine"}
         ),
         FactorySettingsSection.CNC: frozenset(
             {

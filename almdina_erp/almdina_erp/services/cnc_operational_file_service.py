@@ -64,6 +64,15 @@ from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
     selected_vector_conflicts,
     should_provision,
 )
+from almdina_erp.almdina_erp.domain.cnc.order_operational_settings import (
+    OrderSettingsError,
+    accepted_sheet_machine,
+    apply_order_settings_save,
+    effective_order_settings,
+    factory_restore_settings,
+    seed_order_settings,
+    visible_order_sources,
+)
 from almdina_erp.almdina_erp.domain.cnc.operational_file import (
     OperationalFileError,
     align_saved_settings_to_catalog,
@@ -92,7 +101,10 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cnc_operational_file_reposito
     approved_plan_ref,
     approved_plan_snapshot,
     factory_cnc_operation_default_rows,
+    factory_default_operational_machine,
     factory_operation_defaults,
+    read_order_operational_settings,
+    write_order_operational_settings,
     get_cnc_machine,
     known_tool_presets,
     list_cnc_machines,
@@ -230,7 +242,7 @@ _MESSAGES = {
     "sheet_settings_required": "Save the sheet settings before reversing a machining path.",
     "sheet_settings_required_for_nc": "Save the sheet settings before generating the NC file.",
     "perimeter_join_mode_invalid": "The sheet perimeter join mode is not valid.",
-    "out_default_profile_required": "Set the default OUT profile in Factory settings before connecting the sheet perimeter while a CUT operation exists.",
+    "out_default_profile_required": "Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.",
     "selected_vectors_perimeter_conflict": "Selected vectors no longer match this sheet after the perimeter change. Edit those assignments before connecting or disconnecting the perimeter.",
     "operation_calculation_incomplete": "These operations are not calculated, so the NC file was not created: {0}.",
     "perimeter_unavailable": "A connected sheet perimeter could not be formed from the approved cut network.",
@@ -246,6 +258,10 @@ _MESSAGES = {
     "cnc_machine_required": "Choose a CNC machine before generating the NC file.",
     "cnc_machine_not_found": "The selected CNC machine was not found.",
     "cnc_machine_disabled": "The selected CNC machine is disabled.",
+    "cnc_machine_unavailable": "The default CNC machine is disabled or no longer available. Choose another machine. A different machine was not selected automatically.",
+    "cnc_machine_does_not_fit_sheet": "The default CNC machine does not fit this sheet. Choose a machine that can hold the sheet. A different machine was not selected automatically.",
+    "order_settings_revision_conflict": "Order operational settings were saved by someone else. Reload them before saving again.",
+    "perimeter_join_invalid": "Choose a connected or separate perimeter.",
     "cnc_machine_name_required": "CNC machine name is required.",
     "cnc_machine_width_invalid": "CNC machine width must be a positive number of centimetres.",
     "cnc_machine_length_invalid": "CNC machine length must be a positive number of centimetres.",
@@ -436,7 +452,18 @@ def _workspace_for(order: Any, *, can_prepare: bool, can_generate_nc: bool = Tru
     workspace["message"] = _message(workspace["reason_code"]) if workspace["reason_code"] else ""
     workspace["can_edit_factory_cnc"] = doctype_has_capability(Capability.EDIT_FACTORY_CNC_DEFAULTS)
     workspace["machining_profile_catalog"] = machining_profile_catalog()
-    workspace["operation_defaults"] = display_operation_defaults(factory_cnc_operation_default_rows())
+    if plan is not None:
+        order_settings = _effective_order_settings(order, persist_if_missing=False)
+        workspace["operation_defaults"] = order_settings["sources"]
+        workspace["order_perimeter_join_mode"] = order_settings["perimeter_join_mode"]
+        workspace["order_cnc_machine"] = order_settings["cnc_machine"]
+        workspace["order_settings_revision"] = order_settings["settings_revision"]
+    else:
+        workspace["operation_defaults"] = display_operation_defaults(factory_cnc_operation_default_rows())
+    workspace["can_edit_order_cnc"] = document_has_capability(
+        order,
+        Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
+    )
     try:
         workspace["layout"] = (
             operational_board_layout(approved_plan_snapshot(order))
@@ -1900,6 +1927,133 @@ def _displayed_operation_defaults() -> list[dict[str, Any]]:
     return display_operation_defaults(factory_cnc_operation_default_rows())
 
 
+def _profiles_by_id() -> dict[str, dict[str, Any]]:
+    return {
+        str(row.get("profile_id") or ""): row
+        for row in machining_profile_catalog()
+        if str(row.get("profile_id") or "").strip()
+    }
+
+
+def _present_operation_keys(order: Any) -> set[str]:
+    pieces = placed_piece_views(order)
+    sheets = sorted(
+        {
+            int(piece.get("sheet_no") or 0)
+            for piece in pieces
+            if isinstance(piece, Mapping) and int(piece.get("sheet_no") or 0) > 0
+        }
+    )
+    present: set[str] = set()
+    for sheet_no in sheets:
+        present.update(
+            _available_operation_sources(
+                catalog_sheet(sheet_no, pieces, include_sheet_perimeter=False)
+            )
+        )
+    return present
+
+
+def _effective_order_settings(order: Any, *, persist_if_missing: bool) -> dict[str, Any]:
+    """Resolve order settings. The first provision or settings open stores them once."""
+
+    present = _present_operation_keys(order)
+    factory_rows = factory_cnc_operation_default_rows()
+    profiles = _profiles_by_id()
+    factory_machine = factory_default_operational_machine()
+    stored = read_order_operational_settings(str(order.name))
+    if stored is None and persist_if_missing:
+        seeded = seed_order_settings(factory_rows, profiles, machine=factory_machine)
+        seeded["sources"] = effective_order_settings(
+            seeded,
+            present,
+            factory_rows,
+            profiles,
+            factory_machine=factory_machine,
+        )["sources"]
+        seeded["initialized"] = True
+        seeded["settings_revision"] = 1
+        try:
+            stored = write_order_operational_settings(str(order.name), seeded)
+        except Exception as exc:
+            stored = read_order_operational_settings(str(order.name))
+            if stored is None and "not available until migrate" not in str(exc):
+                raise
+    resolved = effective_order_settings(
+        stored,
+        present,
+        factory_rows,
+        profiles,
+        factory_machine=factory_machine,
+    )
+    if stored is not None and persist_if_missing:
+        stored_keys = [str(row.get("source_key") or "") for row in stored.get("sources") or []]
+        resolved_keys = [str(row.get("source_key") or "") for row in resolved["sources"]]
+        if resolved_keys != stored_keys:
+            resolved["initialized"] = True
+            resolved["settings_revision"] = int(stored.get("settings_revision") or 0) + 1
+            try:
+                stored = write_order_operational_settings(str(order.name), resolved)
+            except Exception as exc:
+                stored = read_order_operational_settings(str(order.name))
+                if stored is None and "not available until migrate" not in str(exc):
+                    raise
+            if stored is not None:
+                return effective_order_settings(
+                    stored,
+                    present,
+                    factory_rows,
+                    profiles,
+                    factory_machine=factory_machine,
+                )
+    return resolved
+
+
+def _accept_order_machine(order: Any, sheet_no: int, requested: str) -> tuple[str, str]:
+    name = str(requested or "").strip()
+    machine = get_cnc_machine(name) if name else None
+    enabled = None if machine is None else bool(machine.get("enabled"))
+    fits = False
+    if enabled:
+        try:
+            width_cm, length_cm = approved_sheet_size_cm(
+                approved_plan_snapshot(order),
+                sheet_no=sheet_no,
+            )
+            resolve_sheet_placement(
+                machine=machine,
+                sheet_width_cm=width_cm,
+                sheet_length_cm=length_cm,
+            )
+            fits = True
+        except (PlacementError, OperationalFileError, TypeError, ValueError):
+            fits = False
+    return accepted_sheet_machine(name, enabled=enabled, fits=fits)
+
+
+def _order_settings_payload(order: Any, settings: Mapping[str, Any], *, can_edit: bool) -> dict[str, Any]:
+    machine_name = str(settings.get("cnc_machine") or "").strip()
+    machine = get_cnc_machine(machine_name) if machine_name else None
+    width = machine.get("width_cm") if machine else None
+    length = machine.get("length_cm") if machine else None
+    size = ""
+    if width not in (None, "") and length not in (None, ""):
+        size = f"{width:g} × {length:g} cm"
+    return {
+        "order_name": str(order.name),
+        "cnc_machine": machine_name,
+        "machine_label": str((machine or {}).get("machine_name") or machine_name),
+        "machine_size": size,
+        "perimeter_join_mode": settings.get("perimeter_join_mode"),
+        "settings_revision": int(settings.get("settings_revision") or 0),
+        "initialized": bool(settings.get("initialized")),
+        "sources": visible_order_sources(settings),
+        "can_edit": can_edit,
+        "profiles": machining_profile_catalog(),
+        "machines": [row for row in list_cnc_machines() if row.get("enabled")],
+    }
+
+
 def _available_operation_sources(catalog_rows: Sequence[Mapping[str, Any]]) -> set[str]:
     return {
         str(row.get("operation_key") or "")
@@ -1990,9 +2144,15 @@ def _failure_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
     return payload
 
 
-def _workspace_with_failures(order: Any, failures: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _workspace_with_failures(
+    order: Any,
+    failures: Sequence[Mapping[str, Any]],
+    notice: str = "",
+) -> dict[str, Any]:
     workspace = _workspace_for(order, can_prepare=True)
     workspace["provision_failures"] = _failure_rows(failures)
+    if notice:
+        workspace["order_settings_notice"] = _message(notice)
     return workspace
 
 
@@ -2009,6 +2169,7 @@ def _persist_calculated_sheet(
     base_revision: int | str | None,
     perimeter_cut_early_confirmed: bool | None = None,
     mark_initialized: bool | None = None,
+    cnc_machine: str | None = None,
 ) -> None:
     operations, paths, _order_keys, confirmed, _sources, sequence, perimeter_early = _settings_for_target_geometry(
         order,
@@ -2037,7 +2198,11 @@ def _persist_calculated_sheet(
         perimeter_join_mode=join_mode,
         cut_path_sequence=sequence or None,
         perimeter_cut_early_confirmed=perimeter_early,
-        cnc_machine=None if saved is None else saved.get("cnc_machine"),
+        cnc_machine=(
+            (None if not cnc_machine else cnc_machine)
+            if cnc_machine is not None
+            else (None if saved is None else saved.get("cnc_machine"))
+        ),
         machine_catalog=list_cnc_machines(),
         plan_snapshot=approved_plan_snapshot(order),
         toolpath_snapshots=list(snapshots),
@@ -2218,7 +2383,7 @@ def provision_cnc_sheet_operations(
     viewed_plan_token: str | None = None,
     base_revision: int | str | None = None,
 ) -> dict[str, Any]:
-    """Create and calculate factory-default operations once for one uninitialized sheet."""
+    """Create and calculate order-default operations once for one uninitialized sheet."""
 
     order = _authorized_order(order_name, Capability.PREPARE_CNC_OPERATIONAL_FILES)
     plan = approved_plan_ref(order)
@@ -2226,9 +2391,15 @@ def provision_cnc_sheet_operations(
     if saved and not should_provision(bool(saved.get("operation_defaults_initialized"))):
         return _workspace_with_failures(order, [])
     _reject_stale_sheet(saved, base_revision)
-    join_mode = normalize_perimeter_join_mode((saved or {}).get("perimeter_join_mode"))
+    order_settings = _effective_order_settings(order, persist_if_missing=True)
+    join_mode = normalize_perimeter_join_mode(order_settings.get("perimeter_join_mode"))
+    notice = ""
     try:
         assert_viewed_plan_token(plan, viewed_plan_token)
+        requested_machine = str((saved or {}).get("cnc_machine") or "").strip() or str(
+            order_settings.get("cnc_machine") or ""
+        )
+        chosen_machine, notice = _accept_order_machine(order, cint(sheet_no), requested_machine)
         catalog = _catalog_for_join(
             order,
             saved,
@@ -2237,9 +2408,25 @@ def provision_cnc_sheet_operations(
             viewed_plan_token=viewed_plan_token,
         )
         drafted = build_initial_associations(
-            _displayed_operation_defaults(),
+            order_settings["sources"],
             _available_operation_sources(catalog),
         )
+        if join_mode == PERIMETER_JOIN_CONNECTED:
+            try:
+                transition = plan_connect(drafted, order_settings["sources"], _enabled_profile_ids())
+            except OperationDefaultsError as exc:
+                join_mode = normalize_perimeter_join_mode("separate")
+                notice = notice or exc.code
+                catalog = _catalog_for_join(
+                    order,
+                    saved,
+                    sheet_no=cint(sheet_no),
+                    join_mode=join_mode,
+                    viewed_plan_token=viewed_plan_token,
+                )
+            else:
+                drafted = transition.associations
+                join_mode = transition.mode
         incoming = provision_rows((saved or {}).get("vector_associations"), drafted)
         profiles, associations = _accept_rows(
             saved,
@@ -2271,6 +2458,7 @@ def provision_cnc_sheet_operations(
             viewed_plan_token=viewed_plan_token,
             base_revision=base_revision,
             mark_initialized=True,
+            cnc_machine=chosen_machine,
         )
     except OperationalFileError as exc:
         latest = _existing_sheet(str(order.name), plan, cint(sheet_no))
@@ -2281,7 +2469,7 @@ def provision_cnc_sheet_operations(
         frappe.throw(_failure_message(exc), frappe.ValidationError)
     except _CALCULATION_ERRORS as exc:
         frappe.throw(_failure_message(exc), frappe.ValidationError)
-    return _workspace_with_failures(order, failures)
+    return _workspace_with_failures(order, failures, notice)
 
 
 @frappe.whitelist()
@@ -2373,7 +2561,7 @@ def apply_cnc_perimeter_join(
     current = normalize_perimeter_join_mode((saved or {}).get("perimeter_join_mode"))
     if target == current:
         return _workspace_for(order, can_prepare=True)
-    defaults = _displayed_operation_defaults()
+    defaults = _effective_order_settings(order, persist_if_missing=True)["sources"]
     associations = list((saved or {}).get("vector_associations") or [])
     try:
         if target == "connected":
@@ -2391,6 +2579,189 @@ def apply_cnc_perimeter_join(
         base_revision=base_revision,
         perimeter_cut_early_confirmed=bool(cint(perimeter_cut_early_confirmed)),
     )
+
+
+def _submitted_order_settings(raw: str | dict[str, Any] | None) -> dict[str, Any]:
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw) if raw.strip() else {}
+        except json.JSONDecodeError as exc:
+            raise OrderSettingsError("operation_default_order_invalid") from exc
+    elif isinstance(raw, Mapping):
+        parsed = dict(raw)
+    else:
+        raise OrderSettingsError("operation_default_order_invalid")
+    if not isinstance(parsed, dict):
+        raise OrderSettingsError("operation_default_order_invalid")
+    return parsed
+
+
+def _validated_order_machine(machine: str) -> str:
+    name = str(machine or "").strip()
+    if not name:
+        return ""
+    row = get_cnc_machine(name)
+    if row is None or not row.get("enabled"):
+        frappe.throw(_message("cnc_machine_unavailable"), frappe.ValidationError)
+    return str(row.get("name") or name)
+
+
+@frappe.whitelist()
+def get_cnc_order_operational_settings(
+    order_name: str,
+    factory_seed: int | str | bool | None = None,
+) -> dict[str, Any]:
+    """Return order settings. The first call stores the factory seed once; later calls only read."""
+
+    order = _authorized_order(order_name, Capability.VIEW_CNC_OPERATIONAL_FILES)
+    can_edit = document_has_capability(order, Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS)
+    if cint(factory_seed):
+        if not can_edit:
+            frappe.throw(
+                _("You do not have permission to edit operational settings for this order."),
+                frappe.PermissionError,
+            )
+        present = _present_operation_keys(order)
+        profiles = _profiles_by_id()
+        restored = factory_restore_settings(
+            factory_cnc_operation_default_rows(),
+            profiles,
+            present,
+            machine=factory_default_operational_machine(),
+        )
+        stored = read_order_operational_settings(str(order.name))
+        restored["settings_revision"] = int((stored or {}).get("settings_revision") or 0)
+        restored["initialized"] = bool((stored or {}).get("initialized"))
+        return _order_settings_payload(order, restored, can_edit=True)
+    settings = _effective_order_settings(order, persist_if_missing=True)
+    return _order_settings_payload(order, settings, can_edit=can_edit)
+
+
+@frappe.whitelist()
+def save_cnc_order_operational_settings(
+    order_name: str,
+    values: str | dict[str, Any] | None = None,
+    base_revision: int | str | None = None,
+) -> dict[str, Any]:
+    """Save the whole order settings draft. This does not recalculate prepared sheets."""
+
+    order = _authorized_order(order_name, Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS)
+    try:
+        submitted = _submitted_order_settings(values)
+        submitted["cnc_machine"] = _validated_order_machine(str(submitted.get("cnc_machine") or ""))
+        stored = read_order_operational_settings(str(order.name))
+        if stored is None:
+            stored = _effective_order_settings(order, persist_if_missing=True)
+        saved = apply_order_settings_save(
+            stored,
+            submitted,
+            _present_operation_keys(order),
+            set(_profiles_by_id()),
+            expected_revision=int(stored.get("settings_revision") or 0)
+            if base_revision in (None, "")
+            else int(base_revision),
+        )
+        write_order_operational_settings(str(order.name), saved)
+    except (OrderSettingsError, OperationDefaultsError) as exc:
+        frappe.throw(_failure_message(exc), frappe.ValidationError)
+    settings = _effective_order_settings(order, persist_if_missing=False)
+    return _order_settings_payload(order, settings, can_edit=True)
+
+
+@frappe.whitelist()
+def restore_cnc_sheet_from_order(
+    order_name: str,
+    sheet_no: int | str,
+    viewed_plan_token: str | None = None,
+    base_revision: int | str | None = None,
+    perimeter_cut_early_confirmed: int | str | bool | None = None,
+) -> dict[str, Any]:
+    """Replace one sheet from the current order settings, or leave it unchanged when calculation fails."""
+
+    order = _authorized_order(order_name, Capability.PREPARE_CNC_OPERATIONAL_FILES)
+    plan = approved_plan_ref(order)
+    saved = _existing_sheet(str(order.name), plan, cint(sheet_no))
+    _reject_stale_sheet(saved, base_revision)
+    settings = _effective_order_settings(order, persist_if_missing=True)
+    chosen_machine, warning = _accept_order_machine(
+        order,
+        cint(sheet_no),
+        str(settings.get("cnc_machine") or ""),
+    )
+    if warning:
+        frappe.throw(_message(warning), frappe.ValidationError)
+    join_mode = normalize_perimeter_join_mode(settings.get("perimeter_join_mode"))
+    try:
+        assert_viewed_plan_token(plan, viewed_plan_token)
+        catalog = _catalog_for_join(
+            order,
+            saved,
+            sheet_no=cint(sheet_no),
+            join_mode=join_mode,
+            viewed_plan_token=viewed_plan_token,
+        )
+        drafted = build_initial_associations(
+            settings["sources"],
+            _available_operation_sources(catalog),
+        )
+        if join_mode == PERIMETER_JOIN_CONNECTED:
+            transition = plan_connect(drafted, settings["sources"], _enabled_profile_ids())
+            drafted = transition.associations
+            join_mode = transition.mode
+            catalog = _catalog_for_join(
+                order,
+                saved,
+                sheet_no=cint(sheet_no),
+                join_mode=join_mode,
+                viewed_plan_token=viewed_plan_token,
+            )
+        if association_perimeter_precedes_milling(drafted) and not cint(perimeter_cut_early_confirmed):
+            frappe.throw(_message("perimeter_cut_early_unconfirmed"), frappe.ValidationError)
+        archived = []
+        for snapshot in list((saved or {}).get("toolpath_snapshots") or []):
+            if not isinstance(snapshot, Mapping):
+                continue
+            row = dict(snapshot)
+            row["archived"] = True
+            row["superseded_by"] = row.get("superseded_by") or "order-settings-restored"
+            archived.append(row)
+        profiles, associations = _accept_rows(
+            saved,
+            catalog=catalog,
+            associations=drafted,
+            snapshots=archived,
+        )
+        associations, snapshots, _failures = _calculate_rows(
+            order,
+            saved,
+            sheet_no=cint(sheet_no),
+            join_mode=join_mode,
+            profiles=profiles,
+            associations=associations,
+            snapshots=archived,
+            catalog=catalog,
+            association_ids=ids_needing_calculation(associations),
+            viewed_plan_token=viewed_plan_token,
+            atomic=True,
+        )
+        _persist_calculated_sheet(
+            order,
+            saved,
+            sheet_no=cint(sheet_no),
+            join_mode=join_mode,
+            profiles=profiles,
+            associations=associations,
+            snapshots=snapshots,
+            viewed_plan_token=viewed_plan_token,
+            base_revision=base_revision,
+            mark_initialized=True,
+            cnc_machine=chosen_machine,
+        )
+    except (OperationalFileError, OperationDefaultsError) as exc:
+        frappe.throw(_failure_message(exc), frappe.ValidationError)
+    except _CALCULATION_ERRORS as exc:
+        frappe.throw(_failure_message(exc), frappe.ValidationError)
+    return _workspace_for(order, can_prepare=True)
 
 
 def _existing_sheet(order_name: str, plan: Any, sheet_no: int) -> dict[str, Any] | None:

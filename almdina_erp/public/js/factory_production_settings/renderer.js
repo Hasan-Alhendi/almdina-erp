@@ -150,6 +150,22 @@
                 className: "aps-operation-defaults-save",
                 attrs: { "data-save-operation-defaults": "1" },
             }) : "";
+            const machines = (Array.isArray(panel.machines) ? panel.machines : []).filter(machine => machine && machine.enabled);
+            const selectedMachine = String(panel.defaultMachine || "");
+            const selected = machines.find(machine => machine.name === selectedMachine);
+            const machineSize = selected
+                ? `${Number(selected.width_cm)} × ${Number(selected.length_cm)} cm`
+                : "";
+            const machineOptions = [`<option value="">${esc(t("No default machine"))}</option>`]
+                .concat(machines.map(machine => `<option value="${esc(machine.name)}"${machine.name === selectedMachine ? " selected" : ""}>${esc(machine.machine_name || machine.name)}</option>`))
+                .join("");
+            const machineField = `<div class="aps-operation-defaults__machine">
+                <label class="aps-operation-defaults__machine-field">
+                    <span>${esc(t("Default machine"))}</span>
+                    <select class="form-control" data-default-machine ${editable ? "" : "disabled"}>${machineOptions}</select>
+                </label>
+                <p class="aps-operation-defaults__machine-size" data-default-machine-size>${machineSize ? `${esc(t("Machine size"))}: ${esc(machineSize)}` : ""}</p>
+            </div>`;
             const head = rows.length ? `<li class="aps-operation-defaults__head" aria-hidden="true">
                     <span class="aps-operation-default__order"></span>
                     <span>${esc(t("Vector Source"))}</span>
@@ -168,6 +184,7 @@
                     </div>
                     <div class="aps-section-tools">${save}</div>
                 </div>
+                ${machineField}
                 <ol class="aps-operation-defaults">${head}${body}</ol>
                 ${editable ? "" : `<p class="aps-readonly-note">${t("You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.")}</p>`}
             </article>`;

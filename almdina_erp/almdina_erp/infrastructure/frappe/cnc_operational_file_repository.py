@@ -488,6 +488,64 @@ def factory_cnc_operation_default_rows() -> list[dict[str, Any]]:
     return [row for row in parsed if isinstance(row, dict)]
 
 
+def factory_default_operational_machine() -> str:
+    """Stored factory machine. A missing Single field returns an empty choice."""
+
+    if not frappe.get_meta("Almdina ERP Settings").has_field("cnc_default_operational_machine"):
+        return ""
+    return str(
+        frappe.db.get_single_value("Almdina ERP Settings", "cnc_default_operational_machine") or ""
+    ).strip()
+
+
+_ORDER_SETTINGS = "CNC Order Operational Settings"
+
+
+def order_operational_settings_ready() -> bool:
+    return bool(frappe.db.exists("DocType", _ORDER_SETTINGS))
+
+
+def read_order_operational_settings(order_name: str) -> dict[str, Any] | None:
+    if not order_operational_settings_ready():
+        return None
+    name = frappe.db.get_value(_ORDER_SETTINGS, {"door_cutting_order": order_name}, "name")
+    if not name:
+        return None
+    document = _without_permission_check(lambda: frappe.get_doc(_ORDER_SETTINGS, name))
+    raw = document.sources_json
+    parsed = json.loads(raw) if isinstance(raw, str) and raw else raw
+    sources = parsed if isinstance(parsed, list) else []
+    return {
+        "name": document.name,
+        "cnc_machine": str(document.cnc_machine or "").strip(),
+        "perimeter_join_mode": str(document.perimeter_join_mode or "separate"),
+        "settings_revision": int(document.settings_revision or 0),
+        "initialized": bool(cint(document.initialized)),
+        "sources": [row for row in sources if isinstance(row, dict)],
+    }
+
+
+def write_order_operational_settings(order_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if not order_operational_settings_ready():
+        raise frappe.ValidationError("CNC order operational settings are not available until migrate has run.")
+    existing = frappe.db.get_value(_ORDER_SETTINGS, {"door_cutting_order": order_name}, "name")
+    document = (
+        _without_permission_check(lambda: frappe.get_doc(_ORDER_SETTINGS, existing))
+        if existing
+        else frappe.new_doc(_ORDER_SETTINGS)
+    )
+    document.door_cutting_order = order_name
+    document.cnc_machine = str(payload.get("cnc_machine") or "").strip() or None
+    document.perimeter_join_mode = str(payload.get("perimeter_join_mode") or "separate")
+    document.settings_revision = int(payload.get("settings_revision") or 0)
+    document.initialized = 1 if payload.get("initialized") else 0
+    document.sources_json = json.dumps(payload.get("sources") or [], ensure_ascii=True, separators=(",", ":"))
+    document.flags.ignore_permissions = True
+    document.flags.ignore_links = True
+    document.save()
+    return read_order_operational_settings(order_name) or payload
+
+
 def factory_operation_defaults() -> dict[str, str]:
     return {
         operation.key: str(
@@ -847,7 +905,11 @@ __all__ = [
     "approved_plan_ref",
     "approved_plan_snapshot",
     "factory_cnc_operation_default_rows",
+    "factory_default_operational_machine",
     "factory_operation_defaults",
+    "order_operational_settings_ready",
+    "read_order_operational_settings",
+    "write_order_operational_settings",
     "get_cnc_machine",
     "known_tool_presets",
     "list_cnc_machines",

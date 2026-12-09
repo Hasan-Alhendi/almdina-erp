@@ -152,6 +152,20 @@ def test_operation_defaults_permission_is_separate_from_cnc_tool_defaults():
     assert implied[Capability.VIEW_FACTORY_SETTINGS] is True
     assert implied[Capability.EDIT_FACTORY_CNC_DEFAULTS] is False
     assert implied[Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS] is True
+    machine_allowed = decide_settings_update(
+        [Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS],
+        {"cnc_default_operational_machine": "CNC-01"},
+    )
+    assert machine_allowed.allowed is True
+    machine_denied = decide_settings_update(
+        [Capability.EDIT_FACTORY_CNC_DEFAULTS],
+        {"cnc_default_operational_machine": "CNC-01"},
+    )
+    assert machine_denied.allowed is False
+    order_edit = normalize_capability_state({Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS: True})
+    assert order_edit[Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS] is True
+    assert order_edit[Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS] is False
+    assert order_edit[Capability.VIEW_CNC_OPERATIONAL_FILES] is True
 
 
 def test_initial_provision_skips_missing_profiles_out_and_selected_vectors():

@@ -38,6 +38,7 @@ GATEWAY = ROOT / "almdina_erp" / "infrastructure" / "frappe" / "authorization_ga
 _OPERATIONAL_KEYS = (
     Capability.VIEW_CNC_OPERATIONAL_FILES,
     Capability.PREPARE_CNC_OPERATIONAL_FILES,
+    Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
     Capability.EDIT_FACTORY_CNC_DEFAULTS,
     Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
 )

@@ -211,6 +211,7 @@
                 machines,
                 profiles,
                 operationDefaults: Array.isArray(current.cnc_operation_defaults) ? current.cnc_operation_defaults : [],
+                defaultMachine: String(current.cnc_default_operational_machine || ""),
             };
         }
 

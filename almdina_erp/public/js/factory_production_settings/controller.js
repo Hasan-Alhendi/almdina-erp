@@ -80,8 +80,20 @@
                 profile_id: String((row.querySelector("[data-default-profile]") || {}).value || ""),
             }));
         }
+        function readDefaultMachine(root) {
+            const node = root && root.get ? root.get(0) : root;
+            const field = node && node.querySelector ? node.querySelector("[data-default-machine]") : null;
+            return field ? String(field.value || "") : "";
+        }
         const cncPresets = window.AlmdinaFactoryProductionSettingsCncPresets ? window.AlmdinaFactoryProductionSettingsCncPresets.attach({ editable: cncEditable }) : null;
         const cncMachines = window.AlmdinaFactoryProductionSettingsCncMachines ? window.AlmdinaFactoryProductionSettingsCncMachines.attach({ editable: cncEditable }) : null;
+        $body.off("change.almdinaDefaultsMachine").on("change.almdinaDefaultsMachine", "[data-default-machine]", event => {
+            const name = String((event.target && event.target.value) || "");
+            const machines = (state.current && state.current.cnc_machines) || [];
+            const machine = machines.find(item => item && item.name === name);
+            const size = $body.find("[data-default-machine-size]");
+            size.text(machine ? `${translate("Machine size")}: ${Number(machine.width_cm)} × ${Number(machine.length_cm)} cm` : "");
+        });
         interactionsModule.bind({
             $body,
             lifecycle: store.lifecycle,
@@ -122,7 +134,10 @@
                     if (generation === null) return;
                     const rows = readOperationDefaultRows($body);
                     return api.updateSettings(
-                        { cnc_operation_defaults_json: rows },
+                        {
+                            cnc_operation_defaults_json: rows,
+                            cnc_default_operational_machine: readDefaultMachine($body),
+                        },
                         freezeOptions(translate("Saving settings..."))
                     ).then(data => {
                         if (!isCurrentGeneration(generation)) {

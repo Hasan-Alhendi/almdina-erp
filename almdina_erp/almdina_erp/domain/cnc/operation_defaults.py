@@ -59,6 +59,15 @@ OPERATION_NAME_FALLBACK = {
     SOURCE_SELECTED: "Selected Vectors",
 }
 AUTO_EXCLUDED_SOURCES = frozenset({SOURCE_OUT, SOURCE_SELECTED})
+LOCAL_VALUE_KEYS = (
+    "profile_id",
+    "tool_preset",
+    "final_depth_mm",
+    "safe_z_mm",
+    "home_x_mm",
+    "home_y_mm",
+    "home_z_mm",
+)
 _NAME_LIMIT = 140
 
 
@@ -159,6 +168,28 @@ def source_of(association: Mapping[str, Any]) -> str:
     return ""
 
 
+def copied_local_values(raw: Any) -> dict[str, Any]:
+    """Copy machining values so an order or sheet edit cannot change the profile."""
+
+    if not isinstance(raw, Mapping):
+        return {}
+    values: dict[str, Any] = {}
+    for key in LOCAL_VALUE_KEYS:
+        if key not in raw or raw.get(key) in (None, ""):
+            continue
+        values[key] = raw.get(key)
+    tool = raw.get("tool_values")
+    if isinstance(tool, Mapping):
+        copied = {
+            str(key): tool[key]
+            for key in tool
+            if tool[key] not in (None, "")
+        }
+        if copied:
+            values["tool_values"] = copied
+    return values
+
+
 def default_for(defaults: Sequence[Mapping[str, Any]], source: str) -> Mapping[str, Any] | None:
     for row in defaults:
         if isinstance(row, Mapping) and str(row.get("source_key") or "") == source:
@@ -201,7 +232,7 @@ def build_initial_associations(
                 "name": name,
                 "profile_id": profile_id,
                 "selection": {"kind": "layer", "operation_key": source},
-                "local_values": {},
+                "local_values": copied_local_values(row.get("local_values")),
                 "toolpath_name": name,
             }
         )
@@ -300,7 +331,7 @@ def plan_connect(
         "name": name,
         "profile_id": profile_id,
         "selection": {"kind": "sheet_perimeter"},
-        "local_values": {},
+        "local_values": copied_local_values(default.get("local_values")),
         "toolpath_name": name,
     }
     index = insert_out_index(
@@ -459,6 +490,7 @@ __all__ = [
     "PerimeterTransition",
     "association_perimeter_precedes_milling",
     "build_initial_associations",
+    "copied_local_values",
     "default_for",
     "display_operation_defaults",
     "ids_needing_calculation",

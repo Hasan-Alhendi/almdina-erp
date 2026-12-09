@@ -214,6 +214,17 @@
             form.tool = {};
             form.toolOpen = false;
         }
+        const local = row && row.local_values && typeof row.local_values === "object" ? row.local_values : null;
+        if (local) {
+            form.fields = Object.assign({}, form.fields || {});
+            ["final_depth_mm", "safe_z_mm", "home_x_mm", "home_y_mm", "home_z_mm"].forEach(key => {
+                if (local[key] !== undefined && local[key] !== null && local[key] !== "") form.fields[key] = local[key];
+            });
+            if (local.tool_preset) form.tool_preset = String(local.tool_preset);
+            if (local.tool_values && typeof local.tool_values === "object") {
+                form.tool = Object.assign({}, form.tool || {}, local.tool_values);
+            }
+        }
         form.name = String((row && row.default_name) || "").trim() || fallback;
         return form;
     }

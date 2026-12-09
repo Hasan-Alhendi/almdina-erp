@@ -4781,7 +4781,7 @@ Save settings,حفظ الإعدادات
 "Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.",اختر اسمًا وبروفايلًا افتراضيين لكل مصدر متجهات، ورتّب التنفيذ المستخدم عند تجهيز اللوح للمرة الأولى. تبقى إعدادات البروفايل على البروفايل نفسه.
 You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.,يمكنك استخدام هذه الإعدادات عند تجهيز اللوح. تعديلها يحتاج صلاحية الإعدادات الافتراضية للملفات التشغيلية.
 Edit default operational file settings,تعديل الإعدادات الافتراضية للملفات التشغيلية
-"Edit the default operation name, machining profile, and execution order for operational vector sources. Does not change sheets that were already prepared.",عدّل اسم العملية الافتراضي وبروفايل التشغيل وترتيب مصادر المتجهات. لا يغيّر الألواح التي جُهّزت سابقًا.
+"Edit the default operation name, machining profile, execution order, and default machine for operational vector sources. Does not change sheets that were already prepared.",عدّل اسم العملية الافتراضي وبروفايل التشغيل وترتيب مصادر المتجهات والماكينة الافتراضية. لا يغيّر الألواح التي جُهّزت سابقًا.
 "Edit factory default tool presets for operational layers and the sample machine profile. Does not change operational files that were already saved, and does not edit default operational-file operations.",عدّل الريش الافتراضية لطبقات التشغيل وعينة ملف الماكينة. لا يغيّر الملفات التشغيلية المحفوظة، ولا يعدّل العمليات الافتراضية للملفات التشغيلية.
 "View and prepare CNC operational files, download NC cutting files, edit factory CNC defaults, and edit the default operational-file operations.",اعرض وجهّز الملفات التشغيلية، ونزّل ملفات القص، وعدّل إعدادات CNC الافتراضية والعمليات الافتراضية للملفات التشغيلية.
 Preparing default operations...,جارٍ تجهيز العمليات الافتراضية...
@@ -4801,3 +4801,28 @@ The operational file defaults must include each supported vector source once.,ي
 The operational file default order is not valid.,ترتيب الإعدادات الافتراضية غير صالح.
 The selected default profile does not exist.,البروفايل الافتراضي المحدد غير موجود.
 The default operation name is too long.,اسم العملية الافتراضي أطول من المسموح.
+Default machine,الماكينة الافتراضية
+No default machine,بدون ماكينة افتراضية
+Machine size,أبعاد الماكينة
+Order operational settings,إعدادات تشغيل الطلب
+Restore factory settings,استعادة إعدادات المعمل
+Restore order settings,استعادة إعدادات الطلب
+Perimeter cut,طريقة قص المحيط
+Separate,غير متصل
+Connected,متصل
+Loading order operational settings...,جارٍ تحميل إعدادات تشغيل الطلب...
+Order operational settings could not be loaded.,تعذر تحميل إعدادات تشغيل الطلب.
+Order operational settings could not be saved.,تعذر حفظ إعدادات تشغيل الطلب.
+The order settings link is incomplete.,رابط إعدادات تشغيل الطلب غير مكتمل.
+The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.,سيتم استبدال الإعدادات المخصصة لهذا الطلب بالإعدادات الافتراضية الحالية للمعمل. لن تتغير الألواح المجهزة إلا بعد الحفظ ثم استعادة لوح بعينه.
+This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.,سيتم استبدال إعدادات هذا اللوح بإعدادات تشغيل الطلب الحالية وإعادة حساب المسارات التشغيلية. ستفقد التعديلات الخاصة بهذا اللوح، ولن تتأثر الألواح الأخرى. ستزال أيضاً العمليات اليدوية التي لا يمكن إنشاؤها من إعدادات الطلب، ومنها العمليات المبنية على المتجهات المحددة.
+The sheet could not be restored from the order settings.,تعذر استعادة إعدادات الطلب داخل هذا اللوح.
+The default CNC machine is disabled or no longer available. Choose another machine. A different machine was not selected automatically.,الماكينة الافتراضية معطلة أو لم تعد متاحة. اختر ماكينة أخرى. لم يتم اختيار ماكينة بديلة تلقائياً.
+The default CNC machine does not fit this sheet. Choose a machine that can hold the sheet. A different machine was not selected automatically.,الماكينة الافتراضية لا تتسع لهذا اللوح. اختر ماكينة مناسبة. لم يتم اختيار ماكينة بديلة تلقائياً.
+Order operational settings were saved by someone else. Reload them before saving again.,تم حفظ إعدادات تشغيل الطلب من جهة أخرى. أعد تحميلها قبل الحفظ مرة أخرى.
+Choose an enabled CNC machine, or leave the default machine empty.,اختر ماكينة CNC مفعلة، أو اترك الماكينة الافتراضية فارغة.
+The default operational machine is not available until migrate has run.,حقل الماكينة الافتراضية غير متاح قبل تنفيذ الترحيل.
+Edit order operational settings,تعديل إعدادات تشغيل الطلب
+Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.,تعديل ماكينة الطلب وطريقة المحيط وأسماء العمليات والبروفايلات والقيم التشغيلية المحلية وترتيب المصادر. لا يغير إعدادات المعمل ولا الألواح التي تم تجهيزها.
+Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
+Preparing default operations...,جارٍ تجهيز العمليات الافتراضية...

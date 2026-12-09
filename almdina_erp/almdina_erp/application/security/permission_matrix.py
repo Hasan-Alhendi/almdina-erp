@@ -140,9 +140,19 @@ CAPABILITY_PRESENTATION: dict[str, dict[str, str]] = {
         "View operational files",
         "Open operational files for an order with a current approved cutting plan, and download the NC cutting file from the saved sheet settings.",
     ),
+    Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS: _presentation(
+        "Edit order operational settings",
+        "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",
+        "sensitive",
+    ),
     Capability.PREPARE_CNC_OPERATIONAL_FILES: _presentation(
         "Prepare operational files",
         "Edit sheet settings, associations, toolpaths, and path direction, then save them. Downloading NC still uses the view permission and the saved settings.",
+        "sensitive",
+    ),
+    Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS: _presentation(
+        "Edit order operational settings",
+        "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",
         "sensitive",
     ),
     Capability.VIEW_USERS: _presentation("View factory users", "View Almdina accounts only, along with their status and assigned roles."),
@@ -164,7 +174,7 @@ CAPABILITY_PRESENTATION: dict[str, dict[str, str]] = {
     ),
     Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS: _presentation(
         "Edit default operational file settings",
-        "Edit the default operation name, machining profile, and execution order for operational vector sources. Does not change sheets that were already prepared.",
+        "Edit the default operation name, machining profile, execution order, and default machine for operational vector sources. Does not change sheets that were already prepared.",
         "sensitive",
     ),
     Capability.MANAGE_WHATSAPP_SESSION: _presentation("Manage WhatsApp session", "View the factory session status, create it, link it via QR code, and reconnect. Does not grant message editing or sending customer files.", "critical"),
@@ -281,6 +291,8 @@ def normalize_capability_state(raw: Mapping[str, Any] | None) -> dict[str, bool]
         state[Capability.VIEW_APPROVED_CUTTING_PLAN] = True
         state[Capability.PRINT_CUTTING_PLAN] = True
     if state[Capability.PREPARE_CNC_OPERATIONAL_FILES]:
+        state[Capability.VIEW_CNC_OPERATIONAL_FILES] = True
+    if state[Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS]:
         state[Capability.VIEW_CNC_OPERATIONAL_FILES] = True
     if state[Capability.EDIT_FACTORY_CNC_DEFAULTS]:
         state[Capability.VIEW_FACTORY_SETTINGS] = True

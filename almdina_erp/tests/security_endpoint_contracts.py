@@ -32,7 +32,7 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("almdina_erp.almdina_erp.services.plan_settings_activity_service", D, ("get_order_plan_settings_activity",)),
     ("almdina_erp.almdina_erp.services.archive_service", C, ("archive_approved_plan_pdf", "get_archive_context")),
     ("almdina_erp.almdina_erp.services.backup_restore_service", C, ("begin_backup_upload", "cancel_backup_upload", "create_backup_now", "download_backup_zip", "finish_backup_upload", "get_backup_context", "request_restore", "test_ssh_connection", "upload_backup_chunk")),
-    ("almdina_erp.almdina_erp.services.cnc_operational_file_service", C, ("calculate_cnc_association_toolpath", "delete_cnc_association", "get_cnc_operational_workspace", "get_cnc_sheet_program", "save_cnc_operational_sheet", "generate_cnc_sheet_nc", "download_cnc_sheet_nc", "set_cnc_path_direction")),
+    ("almdina_erp.almdina_erp.services.cnc_operational_file_service", C, ("apply_cnc_perimeter_join", "calculate_cnc_association_toolpath", "delete_cnc_association", "download_cnc_sheet_nc", "generate_cnc_sheet_nc", "get_cnc_operational_workspace", "get_cnc_order_operational_settings", "get_cnc_sheet_program", "provision_cnc_sheet_operations", "restore_cnc_sheet_from_order", "retry_cnc_sheet_calculations", "save_cnc_operational_sheet", "save_cnc_order_operational_settings", "set_cnc_path_direction")),
     ("almdina_erp.almdina_erp.services.cost_document_service", C, ("get_customer_invoice_document", "get_internal_cost_report_document")),
     ("almdina_erp.almdina_erp.services.cost_permission_service", C, ("approve_special_piece_price", "get_order_cost_snapshot", "save_cost_workspace", "update_clipped_corner_edge_price", "update_order_cost_settings")),
     (

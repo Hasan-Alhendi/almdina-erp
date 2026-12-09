@@ -590,6 +590,42 @@
         return normalizePerimeterJoinMode(state && state.perimeterJoinMode) === normalizePerimeterJoinMode(modeAtRequest);
     }
 
+    function confirmRestoreOrderSettings(frm, ui, workspace, sheet, state) {
+        if (!beginSheetMutation(state)) return;
+        const message = translate("This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.");
+        const proceed = () => {
+            frappe.call({
+                method: `${METHOD}.restore_cnc_sheet_from_order`,
+                args: {
+                    order_name: frm.doc.name,
+                    sheet_no: sheet.sheet_no,
+                    viewed_plan_token: `${workspace.cutting_plan}::${workspace.plan_revision}`,
+                    base_revision: Number(state.settingsRevision || sheet.settings_revision || 0),
+                },
+                silent: true,
+                callback(response) {
+                    finishSheetMutation(state);
+                    const payload = (response && response.message) || {};
+                    if (typeof ui._almdinaOnWorkspace === "function") {
+                        ui._almdinaOnWorkspace(payload, { adoptOperations: true });
+                    }
+                },
+                error(error) {
+                    finishSheetMutation(state);
+                    frappe.msgprint({
+                        message: serverErrorText(error) || translate("The sheet could not be restored from the order settings."),
+                        indicator: "red",
+                    });
+                },
+            });
+        };
+        if (frappe && typeof frappe.confirm === "function") {
+            frappe.confirm(message, proceed, () => finishSheetMutation(state));
+            return;
+        }
+        finishSheetMutation(state);
+    }
+
     const provisionFlights = new Map();
 
     function provisionSheetOperations(orderName, sheet, workspace) {
@@ -1288,6 +1324,10 @@
         root.innerHTML = `<div class="dco-operational-files" dir="${direction}">
             <header class="dco-operational-files__header">
                 <p class="dco-operational-files__meta">${escapeHtml(translate("Approved plan"))}: ${escapeHtml(workspace.cutting_plan || "")} · ${escapeHtml(translate("Plan revision"))} ${escapeHtml(workspace.plan_revision || "")} · ${sourceLabel(workspace.plan_source_type)}</p>
+                <div class="dco-operational-files__order-settings">
+                    <button type="button" class="btn btn-default btn-sm" data-order-cnc-settings>${orderMoveIcon("settings")} ${escapeHtml(translate("Order operational settings"))}</button>
+                    ${workspace.order_cnc_machine ? `<span class="dco-operational-files__order-machine">${escapeHtml(translate("Default machine"))}: ${escapeHtml(workspace.order_cnc_machine)}</span>` : ""}
+                </div>
                 <span class="dco-plan-context-chip is-boards" role="status" aria-label="${escapeHtml(translate("{0} sheets", [boardCount]))}"><span class="dco-plan-context-boards-value" style="direction:ltr;">${escapeHtml(boardCount)}</span><span class="dco-plan-context-boards-label">${escapeHtml(translate("Sheets"))}</span></span>
             </header>
             <div class="alert alert-warning dco-operational-files__banner" role="status">${escapeHtml(approval)}</div>
@@ -1314,6 +1354,14 @@
             });
         }
         bindOperationalGallery(root);
+        const orderSettings = root.querySelector("[data-order-cnc-settings]");
+        if (orderSettings) {
+            orderSettings.addEventListener("click", () => {
+                if (window.frappe && typeof frappe.set_route === "function") {
+                    frappe.set_route("cnc-order-settings", frm.doc.name);
+                }
+            });
+        }
         root.querySelectorAll(".dco-operational-files__open").forEach(button => {
             button.addEventListener("click", () => {
                 const sheetNo = Number(button.getAttribute("data-sheet-no"));
@@ -1449,6 +1497,8 @@
             const icon = frappe.utils.icon(name, "sm");
             if (icon && !String(icon).includes("es-icon-missing")) return icon;
         }
+        if (name === "settings") return "⚙";
+        if (name === "refresh-cw") return "↺";
         if (name === "eye") return "◉";
         if (name === "eye-off") return "◌";
         if (name === "trash-2") return "✕";
@@ -1464,10 +1514,12 @@
         });
         const downloadLabel = translate("Download cutting file");
         const downloadTitle = control.disabled ? (control.reason || "") : downloadLabel;
+        const restoreLabel = translate("Restore order settings");
         return `<div class="dco-operational-sheet__export" data-cnc-export-bar>
             <div class="dco-operational-sheet__export-actions almdina-ui">
-                <button type="button" class="btn alm-btn-primary btn-sm" data-cnc-save-sheet${canPrepare ? "" : " disabled"}>${escapeHtml(translate("Save sheet settings"))}</button>
+                <button type="button" class="btn btn-default btn-sm" data-restore-order-settings${canPrepare ? "" : " disabled"} title="${escapeHtml(restoreLabel)}">${orderMoveIcon("refresh-cw")} ${escapeHtml(restoreLabel)}</button>
                 <button type="button" class="btn btn-default btn-sm" data-cnc-generate-nc data-cnc-page-action="generate"${control.disabled ? " disabled" : ""} title="${escapeHtml(downloadTitle)}">${escapeHtml(downloadLabel)}</button>
+                <button type="button" class="btn alm-btn-primary btn-sm" data-cnc-save-sheet${canPrepare ? "" : " disabled"}>${escapeHtml(translate("Save sheet settings"))}</button>
             </div>
         </div>`;
     }
@@ -2868,6 +2920,14 @@
                     _cncPresetRequest: 0,
                 };
                 pageRoot.addEventListener("click", event => {
+                    const restore = event.target && event.target.closest
+                        ? event.target.closest("[data-restore-order-settings]")
+                        : null;
+                    if (restore && !restore.disabled) {
+                        const live = ui._almdinaSheet || { workspace, sheet, state };
+                        confirmRestoreOrderSettings(frm, ui, live.workspace || workspace, live.sheet || sheet, live.state || state);
+                        return;
+                    }
                     const save = event.target && event.target.closest
                         ? event.target.closest("[data-cnc-save-sheet]")
                         : null;
@@ -2901,6 +2961,9 @@
                         nextWorkspace.order_name = nextWorkspace.order_name || orderName;
                         const nextSheet = (nextWorkspace.sheets || []).find(item => Number(item.sheet_no) === sheetNo) || sheet;
                         openLoadedSheet(nextWorkspace, nextSheet);
+                        if (next && next.order_settings_notice && window.frappe && frappe.msgprint) {
+                            frappe.msgprint({ message: String(next.order_settings_notice), indicator: "orange" });
+                        }
                     }).catch(error => {
                         if (main.__cncSheetPageRequest !== request) return;
                         workspace.provision_failures = [{

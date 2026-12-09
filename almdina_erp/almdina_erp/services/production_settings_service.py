@@ -222,6 +222,7 @@ _SETTINGS_FIELDS = (
     "allow_unplaced_approval",
     *_CNC_PRESET_FIELDS,
     "cnc_operation_defaults_json",
+    "cnc_default_operational_machine",
     *_CNC_MACHINE_FIELDS,
     *_PRINT_IDENTITY_FIELDS,
     *_WHATSAPP_MESSAGE_FIELDS,
@@ -460,6 +461,22 @@ def _validated_operation_defaults_json(raw: Any) -> str:
 
 
 def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
+    if "cnc_default_operational_machine" in payload:
+        if not frappe.get_meta("Almdina ERP Settings").has_field("cnc_default_operational_machine"):
+            frappe.throw(
+                _("The default operational machine is not available until migrate has run."),
+                frappe.ValidationError,
+            )
+        machine = str(payload.get("cnc_default_operational_machine") or "").strip()
+        if machine:
+            row = frappe.db.get_value("CNC Machine", machine, ["name", "enabled"], as_dict=True)
+            if not row or not cint(row.enabled):
+                frappe.throw(
+                    _("Choose an enabled CNC machine, or leave the default machine empty."),
+                    frappe.ValidationError,
+                )
+            machine = row.name
+        settings.set("cnc_default_operational_machine", machine or None)
     if "cnc_operation_defaults_json" in payload:
         try:
             settings.set(
@@ -977,6 +994,14 @@ def _settings_values(settings: Any, *, include_backups: bool = True) -> dict[str
             continue
         if fieldname == "cnc_operation_defaults_json":
             values[fieldname] = _stored_operation_defaults(settings)
+            continue
+        if fieldname == "cnc_default_operational_machine":
+            meta = frappe.get_meta("Almdina ERP Settings")
+            values[fieldname] = (
+                ""
+                if not meta.has_field(fieldname)
+                else str(settings.get(fieldname) or "").strip()
+            )
             continue
         value = settings.get(fieldname)
         if fieldname == "default_deduct_edge_thickness":

@@ -1,0 +1,15 @@
+{
+  "content": null,
+  "docstatus": 0,
+  "doctype": "Page",
+  "idx": 0,
+  "module": "Almdina ERP",
+  "name": "cnc-order-settings",
+  "page_name": "cnc-order-settings",
+  "roles": [],
+  "script": null,
+  "standard": "Yes",
+  "style": null,
+  "system_page": 0,
+  "title": "Order operational settings"
+}

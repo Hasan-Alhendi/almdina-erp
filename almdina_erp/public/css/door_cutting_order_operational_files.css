@@ -20,6 +20,90 @@
     gap: 8px;
     min-inline-size: 0;
 }
+.dco-operational-files__order-settings {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-inline-size: 0;
+}
+.dco-operational-files__order-machine {
+    color: var(--alm-text-subtle, var(--text-muted));
+    font-size: 12px;
+}
+.dco-order-settings {
+    display: grid;
+    gap: 1rem;
+    min-inline-size: 0;
+}
+.dco-order-settings__toolbar,
+.dco-order-settings__general,
+.dco-order-settings__work {
+    min-inline-size: 0;
+}
+.dco-order-settings__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+.dco-order-settings__actions,
+.dco-order-settings__general {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: end;
+}
+.dco-order-settings__general label,
+.dco-order-settings__fields label {
+    display: grid;
+    gap: 0.25rem;
+    min-inline-size: 0;
+    flex: 1 1 12rem;
+}
+.dco-order-settings__work {
+    display: grid;
+    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+    gap: 1rem;
+}
+.dco-order-settings__sources,
+.dco-order-settings__editor {
+    min-inline-size: 0;
+}
+.dco-order-settings__sources {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.35rem;
+}
+.dco-order-settings__source {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-inline-size: 0;
+}
+.dco-order-settings__source button[data-select-source] {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    text-align: start;
+}
+.dco-order-settings__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+.dco-order-settings__fields .form-control {
+    inline-size: 100%;
+    min-inline-size: 0;
+}
+@media (max-width: 760px) {
+    .dco-order-settings__work,
+    .dco-order-settings__fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
 .dco-operational-files__banner,
 .dco-operational-files__note,
 .dco-operational-files__meta {

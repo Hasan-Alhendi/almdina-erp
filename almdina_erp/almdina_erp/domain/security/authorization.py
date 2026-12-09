@@ -53,6 +53,7 @@ class Capability:
     SET_OFFCUT_EXECUTION_OWNER = "set_offcut_execution_owner"
     VIEW_CNC_OPERATIONAL_FILES = "view_cnc_operational_files"
     PREPARE_CNC_OPERATIONAL_FILES = "prepare_cnc_operational_files"
+    EDIT_ORDER_CNC_OPERATION_DEFAULTS = "edit_order_cnc_operation_defaults"
 
     # Production workflow
     DISPATCH_ORDER = "dispatch_order"
@@ -201,6 +202,12 @@ _CAPABILITY_DEFINITIONS = (
     CapabilityDefinition(
         Capability.PREPARE_CNC_OPERATIONAL_FILES,
         Capability.PREPARE_CNC_OPERATIONAL_FILES,
+        _ORDER_DOCTYPE,
+        "operational_files",
+    ),
+    CapabilityDefinition(
+        Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
+        Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
         _ORDER_DOCTYPE,
         "operational_files",
     ),
