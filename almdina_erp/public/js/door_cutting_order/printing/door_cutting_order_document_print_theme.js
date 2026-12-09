@@ -72,6 +72,26 @@
         `;
     }
 
+    function cssString(value) {
+        return '"' + String(value).replace(/[\\'"<>\r\n\f]/g, character =>
+            "\\" + character.codePointAt(0).toString(16) + " "
+        ) + '"';
+    }
+
+    function pageFooterCss(translate, direction) {
+        const copy = cssString(
+            translate("Issued via MASAR — developed by Horizon Tech") + "\n"
+            + translate("Contact") + ": \u20660983876811\u2069"
+        );
+        return `
+            @page{
+                @bottom-left{content:"";width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;background:url("/assets/almdina_erp/images/masar/MASAR-print-horizontal.svg") left center / 24mm 6mm no-repeat;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                @bottom-right{content:${copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:${direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}
+            }
+            @media print{.footer{display:none}}
+        `;
+    }
+
     function headerCss() {
         return `
             .dco-unified-print-header{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(42mm,.62fr);align-items:start;gap:5mm;padding-bottom:1.5mm;margin-bottom:1.6mm;border-bottom:.9pt solid #0062fc}
@@ -98,12 +118,12 @@
         return direction === "ltr" ? "ltr" : "rtl";
     }
 
-    function css(mode, shapeCss = "") {
+    function css(mode, shapeCss = "", translate = value => value) {
         const measurements = mode === "measurements";
         const direction = documentDirection();
-        // Reserve the footer band on every printed page, not just at the end of body.
-        const pageMargin = measurements ? "6mm 0 15mm" : "7mm 0 15mm";
-        const bodyPadding = measurements ? "0 6mm" : "0 7mm";
+        // Native page margin boxes keep content and footer in disjoint regions.
+        const pageMargin = measurements ? "6mm 6mm 15mm" : "7mm 7mm 15mm";
+        const bodyPadding = "0";
         const bodySize = measurements ? "8.1pt" : "8.5pt";
         const tableSize = measurements ? "7.65pt" : "8.05pt";
         const rowPadding = measurements ? "1.05mm 1.1mm" : "1.35mm 1.3mm";
@@ -132,11 +152,11 @@
             .shared-info-size-values{white-space:nowrap;font-weight:600;color:#0d223b}
             .shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
             .title{margin:${measurements ? "1.4mm" : "1.8mm"} 0 1mm;padding-inline-start:1.6mm;border-inline-start:1.6pt solid #0062fc;font-size:10pt;font-weight:700;color:#0d223b}
-            .table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:.55pt solid #d3dce8;border-radius:0;overflow:hidden}
+            .table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:0;border-radius:0;overflow:visible}
             .table thead{display:table-header-group}
             .table th,.table td{padding:${rowPadding};text-align:center;vertical-align:middle;border-inline-start:.55pt solid #d3dce8;border-bottom:.55pt solid #d3dce8;line-height:1.2}
-            .table th:first-child,.table td:first-child{border-inline-start:0}
-            .table tbody tr:last-child td{border-bottom:0}
+            .table th:last-child,.table td:last-child{border-inline-end:.55pt solid #d3dce8}
+            .table thead th{border-top:.55pt solid #d3dce8}
             .table th{background:#0d223b;color:#fff;font-size:${measurements ? "7.15pt" : "7.45pt"};font-weight:900;white-space:nowrap}
             .table tr{break-inside:avoid;page-break-inside:avoid}
             .right{text-align:right!important;white-space:normal}
@@ -175,7 +195,8 @@
             .total span:last-child{font-size:18pt;direction:ltr;unicode-bidi:isolate}
             .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
             ${footerCss()}
-            .footer{bottom:-12mm}
+            .footer{position:static;margin-top:3mm}
+            ${typeof window.CSSMarginRule === "function" ? pageFooterCss(translate, direction) : ""}
             .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
             .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
             .factory-print-terms-body p{margin:0 0 1mm}
