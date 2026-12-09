@@ -252,6 +252,31 @@
     min-height: var(--dco-touch-target, 44px);
 }
 
+/* Card toolbars stay full width. The shared list inset starts at 601px. */
+@media (min-width: 601px) {
+    .dco-order-list.dco-order-card-layout .page-head {
+        border-bottom-color: var(--border-color);
+    }
+
+    .dco-order-list.dco-order-card-layout .page-head > .container {
+        padding-inline: unset;
+    }
+
+    .dco-order-list.dco-order-card-layout .page-head > .container > .page-head-content {
+        margin-inline: unset;
+        box-shadow: none;
+        background-color: transparent;
+    }
+
+    .dco-order-list.dco-order-card-layout .layout-main-section > .page-form {
+        margin-inline: 0;
+    }
+
+    [data-theme="dark"] .dco-order-list.dco-order-card-layout .page-head {
+        background-color: var(--alm-nav-dock);
+    }
+}
+
 .dco-order-list.dco-order-card-layout .filter-toggle {
     display: none !important;
 }

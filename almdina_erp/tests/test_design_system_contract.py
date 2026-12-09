@@ -527,6 +527,8 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertNotIn("body:has(.frappe-list) .page-body", list_table)
         self.assertIn("body:has(.frappe-list) .page-body", templates)
         self.assertIn("background: var(--alm-canvas, #eef1f6);", templates)
+        self.assertIn("margin-inline: var(--margin-md);", templates)
+        self.assertNotIn("margin-inline: var(--margin-md);", list_table)
         filter_band = re.search(
             r'\[data-theme="dark"\] \.layout-main-section:has\(\.frappe-list\) > \.page-form,\s*'
             r'\[data-theme="dark"\] \.layout-main-section:has\(\.report-wrapper\) > \.page-form \{\s*'
@@ -598,6 +600,55 @@ class TestDesignSystemContract(unittest.TestCase):
         )
         self.assertIsNotNone(head_buttons, msg="Dark page-head buttons use --alm-nav-dock")
         self.assertNotIn("!important", head_buttons.group(0))
+
+    def test_list_sections_share_the_table_side_inset(self) -> None:
+        templates = PAGE_TEMPLATES.read_text(encoding="utf-8")
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")
+        forms = (ROOT / "public" / "css" / "door_cutting_order_form_presentation.css").read_text(encoding="utf-8")
+        responsive = (ROOT / "public" / "css" / "door_cutting_order_responsive.css").read_text(encoding="utf-8")
+
+        inset = re.search(
+            r"@media \(min-width: 601px\) \{\s*"
+            r"body:has\(\.frappe-list\) \.page-head \{\s*"
+            r"border-bottom-color: transparent;\s*"
+            r"\}\s*"
+            r"body:has\(\.frappe-list\) \.page-head > \.container \{\s*"
+            r"padding-inline: 0;\s*"
+            r"\}\s*"
+            r"body:has\(\.frappe-list\) \.page-head > \.container > \.page-head-content \{\s*"
+            r"margin-inline: var\(--margin-md\);\s*"
+            r"box-shadow: inset 0 -1px 0 var\(--border-color\);\s*"
+            r"\}\s*"
+            r"body:has\(\.frappe-list\) \.layout-main-section > \.page-form \{\s*"
+            r"margin-inline: var\(--margin-md\);\s*"
+            r"\}",
+            templates,
+        )
+        self.assertIsNotNone(inset, msg="List head and filters reuse the table margin token")
+        self.assertNotIn("!important", inset.group(0))
+        self.assertNotIn("margin-", inset.group(0).replace("margin-inline: var(--margin-md);", ""))
+        self.assertNotIn(".frappe-list {", templates)
+        self.assertNotIn(".list-paging", templates)
+        self.assertNotIn("margin-inline: var(--margin-md);", list_table)
+
+        dark_inset = re.search(
+            r"@media \(min-width: 601px\) \{\s*"
+            r'\[data-theme="dark"\] body:has\(\.frappe-list\) \.page-head \{\s*'
+            r"background-color: transparent;\s*"
+            r"\}\s*"
+            r'\[data-theme="dark"\] body:has\(\.frappe-list\) \.page-head > \.container > \.page-head-content \{\s*'
+            r"background-color: var\(--alm-nav-dock\);\s*"
+            r"\}",
+            desk,
+        )
+        self.assertIsNotNone(dark_inset, msg="Dark list path bar fill follows the inset row")
+        self.assertNotIn("!important", dark_inset.group(0))
+        self.assertNotIn("margin-inline: var(--margin-md);", forms)
+        self.assertIn(".dco-order-list.dco-order-card-layout .layout-main-section > .page-form", responsive)
+        self.assertIn("margin-inline: 0;", responsive)
+        self.assertNotIn(".dco-order-card-layout", templates)
+        self.assertNotIn(".dco-order-card-layout", desk)
 
     def test_final_price_approval_uses_registered_static_styles(self) -> None:
         script = DCO_FINAL_PRICE_APPROVAL.read_text(encoding="utf-8")

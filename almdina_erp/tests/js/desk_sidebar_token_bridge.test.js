@@ -128,7 +128,7 @@ assert.ok(contrastOnWhite("1c1c1c") >= 4.5, "white icons stay readable on the da
 assert.ok(contrastOnWhite("2a2a2a") >= 4.5, "white labels stay readable on dark hover");
 assert.match(
     ASSETS,
-    /almdina_desk_theme\.css\?v=4/,
+    /almdina_desk_theme\.css\?v=5/,
     "theme cache-buster bumped so browsers load the bridge"
 );
 assert.match(

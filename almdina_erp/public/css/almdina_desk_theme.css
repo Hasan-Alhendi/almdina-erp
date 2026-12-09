@@ -145,6 +145,18 @@
     background-color: var(--alm-nav-dock);
 }
 
+/* List pages: the path bar follows the table's side inset, so the fill sits on
+   the aligned inner row. Forms and phone/card lists keep the full-width bar. */
+@media (min-width: 601px) {
+    [data-theme="dark"] body:has(.frappe-list) .page-head {
+        background-color: transparent;
+    }
+
+    [data-theme="dark"] body:has(.frappe-list) .page-head > .container > .page-head-content {
+        background-color: var(--alm-nav-dock);
+    }
+}
+
 /* Dark icon buttons on the page path bar. Solid and ghost actions stay put. */
 [data-theme="dark"] .page-head .es-button:not([data-variant="solid"]):not([data-variant="ghost"]):not([data-theme="red"]),
 [data-theme="dark"] .page-head .btn-default:not(.btn-primary) {
