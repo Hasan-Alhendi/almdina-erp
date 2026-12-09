@@ -961,7 +961,7 @@ def _page_footer_css(direction: str, translator: Any = None) -> str:
     )
     source = _print_logo_source()
     logo = (
-        f'content:"";background:url("{source}") left center / 24mm 6mm no-repeat;'
+        f'content:url("{source}");text-align:left;vertical-align:middle;'
         if source else 'content:"MASAR";text-align:left;vertical-align:middle;'
     )
     return f"""
