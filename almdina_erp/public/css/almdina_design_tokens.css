@@ -199,6 +199,8 @@
     --alm-card-border: var(--alm-nav-border);
     --alm-border-subtle: var(--alm-nav-border);
     --alm-control-surface: #262626;
+    --alm-list-header-border: #363636;
+    --alm-list-header-ink: #e5e5e5;
     --alm-control-border: var(--alm-nav-border);
     --alm-interactive-hover: var(--alm-nav-hover);
     --alm-surface-muted: #202020;

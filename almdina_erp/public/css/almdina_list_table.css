@@ -73,7 +73,6 @@
 }
 
 [data-theme="dark"] .layout-main-section .frappe-list .list-row-container,
-[data-theme="dark"] .layout-main-section .frappe-list .list-row-head,
 [data-theme="dark"] .layout-main-section .frappe-list .list-paging,
 [data-theme="dark"] .grid-heading-row {
     border-color: var(--alm-nav-border);
@@ -86,9 +85,46 @@
 
 [data-theme="dark"] .datatable .dt-cell--header,
 [data-theme="dark"] .datatable .dt-header .dt-cell__content,
-[data-theme="dark"] .datatable .dt-row-header,
-[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .level-right {
+[data-theme="dark"] .datatable .dt-row-header {
     background-color: var(--alm-canvas);
+}
+
+/*
+ * List column header sits one step above the records. The fill covers the
+ * select-all cell and the trailing band. Form grids and report headers stay
+ * on their own tokens. Light keeps the shared rule above.
+ */
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .level-left,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .level-right {
+    background-color: var(--alm-control-surface);
+    color: var(--alm-list-header-ink);
+}
+
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head {
+    border-bottom: 1px solid var(--alm-list-header-border);
+    font-weight: var(--alm-font-weight-semibold);
+    border-start-start-radius: var(--radius);
+    border-start-end-radius: var(--radius);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+}
+
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .list-row-col,
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .list-subject {
+    color: var(--alm-list-header-ink);
+    font-weight: var(--alm-font-weight-semibold);
+}
+
+/* The resting tick is decorative. The resize handle stays, and shows while used. */
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .list-col-resize-handle::before {
+    background-color: transparent;
+}
+
+[data-theme="dark"] .layout-main-section .frappe-list .list-row-head .list-col-resize-handle:hover::before,
+[data-theme="dark"] body.list-col-resizing .layout-main-section .frappe-list .list-row-head .list-col-resize-handle::before {
+    background-color: var(--alm-list-header-ink);
+    opacity: 0.85;
 }
 
 [data-theme="dark"] .layout-main-section .frappe-list .list-row-container:hover,

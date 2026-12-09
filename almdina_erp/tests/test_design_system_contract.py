@@ -406,6 +406,8 @@ class TestDesignSystemContract(unittest.TestCase):
             ("--alm-section-bar", "var(--alm-surface-muted)"),
             ("--alm-surface-elevated", "#22262d"),
             ("--alm-control-surface", "#262626"),
+            ("--alm-list-header-border", "#363636"),
+            ("--alm-list-header-ink", "#e5e5e5"),
             ("--alm-control-border", "var(--alm-nav-border)"),
             ("--alm-interactive-hover", "var(--alm-nav-hover)"),
             ("--alm-card-border", "var(--alm-nav-border)"),
@@ -547,12 +549,32 @@ class TestDesignSystemContract(unittest.TestCase):
             r"\}",
             list_table,
         ))
-        self.assertIsNotNone(re.search(
+        header = re.search(
+            r'\[data-theme="dark"\] \.layout-main-section \.frappe-list \.list-row-head,\s*'
+            r'\[data-theme="dark"\] \.layout-main-section \.frappe-list \.list-row-head \.level-left,\s*'
             r'\[data-theme="dark"\] \.layout-main-section \.frappe-list \.list-row-head \.level-right \{\s*'
-            r"background-color: var\(--alm-canvas\);\s*"
+            r"background-color: var\(--alm-control-surface\);\s*"
+            r"color: var\(--alm-list-header-ink\);\s*"
             r"\}",
             list_table,
-        ))
+        )
+        self.assertIsNotNone(header, msg="Dark list header fill covers the full row")
+        self.assertNotIn("!important", header.group(0))
+        self.assertIn("border-bottom: 1px solid var(--alm-list-header-border);", list_table)
+        self.assertIn("font-weight: var(--alm-font-weight-semibold);", list_table)
+        self.assertIn("border-end-start-radius: 0;", list_table)
+        self.assertIn("border-end-end-radius: 0;", list_table)
+        self.assertIn(".list-col-resize-handle::before", list_table)
+        self.assertIn("background-color: transparent;", list_table)
+        self.assertIn("--alm-list-header-border: #363636", self.tokens)
+        self.assertIn("--alm-list-header-ink: #e5e5e5", self.tokens)
+        light = re.search(
+            r":root,\s*\[data-theme=\"light\"\]\s*\{([^}]+)\}",
+            self.tokens,
+            flags=re.S,
+        ).group(1)
+        self.assertNotIn("--alm-list-header-border", light)
+        self.assertNotIn("--alm-list-header-ink", light)
         self.assertIn("background-color: var(--alm-nav-hover);", list_table)
         self.assertIn("border-color: var(--alm-nav-border);", list_table)
         self.assertIn("[data-theme=\"dark\"] .form-grid,", list_table)

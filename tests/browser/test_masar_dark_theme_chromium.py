@@ -142,7 +142,12 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".page-head .es-button[data-variant='ghost']", "background-color") == "rgba(0, 0, 0, 0)"
     assert paint(".form-only > .page-form", "background-color") == "rgb(28, 28, 28)"
     assert paint(".like-disabled-input", "background-color") == page_floor
-    assert paint(".list-row-head", "background-color") == page_floor
+    assert paint(".list-row-head", "background-color") == "rgb(38, 38, 38)"
+    assert paint(".list-row-head", "color") == "rgb(229, 229, 229)"
+    assert paint(".list-row-head", "border-bottom-color") == "rgb(54, 54, 54)"
+    assert paint(".list-row-head", "border-bottom-width") == "1px"
+    assert paint(".list-row-head", "border-end-start-radius") == "0px"
+    assert paint(".list-row-head", "font-weight") == "600"
     assert paint(".number-widget-box", "background-color") == "rgb(28, 28, 28)"
     assert paint(".body-sidebar", "background-color") == "rgb(28, 28, 28)"
     assert paint(".body-sidebar-top", "background-color") == "rgba(0, 0, 0, 0)"
