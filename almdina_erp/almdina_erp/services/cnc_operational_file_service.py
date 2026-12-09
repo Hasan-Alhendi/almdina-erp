@@ -1946,11 +1946,13 @@ def _present_operation_keys(order: Any) -> set[str]:
     )
     present: set[str] = set()
     for sheet_no in sheets:
-        present.update(
-            _available_operation_sources(
-                catalog_sheet(sheet_no, pieces, include_sheet_perimeter=False)
-            )
+        # Geometric catalog only. Toolpaths are not compiled to discover sources.
+        catalog = catalog_sheet(
+            sheet_no,
+            pieces,
+            include_sheet_perimeter=False,
         )
+        present.update(catalog.operations)
     return present
 
 
