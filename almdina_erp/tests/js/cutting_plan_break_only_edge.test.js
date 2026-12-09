@@ -36,6 +36,9 @@ const fakeWindow = {
     AlmdinaOrderDocumentPrintTheme: {
         headerHtml() { return ""; },
         headerCss() { return ""; },
+        fontCss() { return ""; },
+        footerCss() { return ""; },
+        footerHtml() { return ""; },
     },
     open() {
         return {

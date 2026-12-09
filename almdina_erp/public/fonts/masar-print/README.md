@@ -1,0 +1,1 @@
+Print-only MASAR typography. Unmodified fonts from google/fonts at commit 1179807583d55291a13604e30b6affd988d08bb4 (ofl/ibmplexsansarabic and ofl/inter); SIL Open Font License texts included. No Desk font changes.
