@@ -251,6 +251,8 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         source = THEME_PATH.read_text(encoding="utf-8")
 
         self.assertIn('@page{size:A4 portrait;margin:${pageMargin}}', source)
+        self.assertIn('"6mm 0 15mm" : "7mm 0 15mm"', source)
+        self.assertIn('.footer{bottom:-12mm}', source)
         self.assertIn(
             'const bodySize = measurements ? "8.1pt" : "8.5pt"', source
         )
