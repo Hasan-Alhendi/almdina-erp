@@ -398,16 +398,24 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIsNotNone(dark_match, msg="Dark surface board must exist")
         dark_block = dark_match.group(1)
         for token, value in (
-            ("--alm-card", "#1a2030"),
-            ("--alm-canvas", "#12161e"),
-            ("--alm-text-strong", "#f2f4f7"),
+            ("--alm-card", "var(--alm-nav-dock)"),
+            ("--alm-canvas", "#171717"),
+            ("--alm-text-strong", "#e6eaf0"),
             ("--alm-text-subtle", "#98a2b3"),
-            ("--alm-surface-muted", "#151b27"),
+            ("--alm-surface-muted", "#202020"),
+            ("--alm-section-bar", "var(--alm-surface-muted)"),
+            ("--alm-surface-elevated", "#22262d"),
+            ("--alm-control-surface", "#262626"),
+            ("--alm-list-header-border", "#363636"),
+            ("--alm-list-header-ink", "#e5e5e5"),
+            ("--alm-control-border", "var(--alm-nav-border)"),
+            ("--alm-interactive-hover", "var(--alm-nav-hover)"),
+            ("--alm-card-border", "var(--alm-nav-border)"),
             ("--alm-status-info-bg", "#0f2748"),
             ("--alm-status-info-fg", "#93c5fd"),
             ("--alm-status-success-fg", "#4ade80"),
             ("--alm-status-danger-fg", "#f87171"),
-            ("--alm-status-neutral-bg", "#1e2533"),
+            ("--alm-status-neutral-bg", "#242830"),
             ("--alm-action", "#dbe4f0"),
             ("--alm-on-action", "#101828"),
             ("--alm-brand-soft", "#0f2748"),
@@ -450,6 +458,61 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("data-theme", ownership)
         self.assertIn("Brand vs action", ownership)
 
+    def test_dark_page_floor_uses_one_canvas_token(self) -> None:
+        dark = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', self.tokens, re.S).group(1)
+        light = re.search(
+            r":root,\s*\[data-theme=\"light\"\]\s*\{([^}]+)\}",
+            self.tokens,
+            re.S,
+        ).group(1)
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        dark_desk = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', desk, re.S).group(1)
+        preview = (ROOT / "public" / "css" / "door_cutting_order_operational_files.css").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("--alm-canvas: #171717", dark)
+        self.assertNotIn("--alm-canvas: #171717", light)
+        self.assertIn("--alm-canvas: #eef1f6", light)
+        self.assertIn("--bg-color: var(--alm-canvas)", dark_desk)
+        self.assertIn("--input-disabled-bg: var(--alm-canvas)", dark_desk)
+        self.assertIn("--disabled-control-bg: var(--alm-canvas)", dark_desk)
+        self.assertIn("--desk-sidebar-bg: var(--alm-nav-sidebar)", dark_desk)
+        self.assertNotIn("--desk-sidebar-bg: var(--alm-primary)", dark_desk)
+        self.assertIn("--surface-base: var(--alm-card)", dark_desk)
+        self.assertIn("--modal-bg: var(--alm-surface-elevated)", dark_desk)
+        self.assertIn("--popover-bg: var(--alm-surface-elevated)", dark_desk)
+        self.assertNotIn("--alm-card: var(--alm-canvas)", desk)
+        self.assertNotIn("--control-bg: var(--alm-canvas)", desk)
+
+        floor = re.search(
+            r'\[data-theme="dark"\] \.layout-main-section\.frappe-card,\s*'
+            r'\[data-theme="dark"\] \.layout-main-section \.std-form-layout > \.form-layout > \.form-page \{\s*'
+            r"background-color: var\(--alm-canvas\);\s*"
+            r"\}",
+            desk,
+        )
+        self.assertIsNotNone(floor, msg="Dark page shells must share --alm-canvas")
+        self.assertNotIn("!important", floor.group(0))
+        self.assertNotIn('[data-theme="light"] .layout-main-section.frappe-card', desk)
+
+        preview_pin = preview.index(
+            '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill'
+        )
+        preview_block = preview[preview_pin:preview.index("}", preview_pin)]
+        self.assertIn("fill: #12161e;", preview_block)
+        self.assertNotIn("var(--alm-canvas)", preview_block)
+        self.assertIn(
+            ".dco-cnc-cut-preview__canvas-fill {\n    fill: var(--alm-canvas, #eef1f6);",
+            preview,
+        )
+        editor = (ROOT / "public" / "css" / "board_editor.css").read_text(encoding="utf-8")
+        editor_pin = editor.index('[data-theme="dark"] .abe-page,')
+        editor_block = editor[editor_pin:editor.index("}", editor_pin)]
+        self.assertIn("background: #1c1f25;", editor_block)
+        host_pin = editor.index('[data-theme="dark"] .abe-canvas-host')
+        self.assertIn("background-color: #121821;", editor[host_pin:editor.index("}", host_pin)])
+
     def test_native_list_chrome_reads_design_tokens(self) -> None:
         list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")
         templates = PAGE_TEMPLATES.read_text(encoding="utf-8")
@@ -464,6 +527,128 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertNotIn("body:has(.frappe-list) .page-body", list_table)
         self.assertIn("body:has(.frappe-list) .page-body", templates)
         self.assertIn("background: var(--alm-canvas, #eef1f6);", templates)
+        self.assertIn("margin-inline: var(--margin-md);", templates)
+        self.assertNotIn("margin-inline: var(--margin-md);", list_table)
+        filter_band = re.search(
+            r'\[data-theme="dark"\] \.layout-main-section:has\(\.frappe-list\) > \.page-form,\s*'
+            r'\[data-theme="dark"\] \.layout-main-section:has\(\.report-wrapper\) > \.page-form \{\s*'
+            r"background-color: var\(--alm-nav-sidebar\);\s*"
+            r"--control-bg: var\(--alm-nav-dock\);\s*"
+            r"--surface-gray-2: var\(--alm-nav-dock\);\s*"
+            r"\}",
+            list_table,
+        )
+        self.assertIsNotNone(filter_band, msg="Dark list filter band uses --alm-nav-sidebar")
+        self.assertNotIn("!important", filter_band.group(0))
+        self.assertNotIn('[data-theme="light"]', list_table)
+        self.assertNotIn("#202020", list_table)
+        self.assertNotIn("#1c1c1c", list_table)
+        self.assertIn("background-color: var(--alm-nav-dock);", list_table)
+        self.assertIsNotNone(re.search(
+            r'\[data-theme="dark"\] \.grid-heading-row,\s*'
+            r'\[data-theme="dark"\] \.grid-heading-row \.grid-row \{\s*'
+            r"background-color: var\(--alm-section-bar\);\s*"
+            r"\}",
+            list_table,
+        ))
+        header = re.search(
+            r'\[data-theme="dark"\] \.layout-main-section \.frappe-list \.list-row-head,\s*'
+            r'\[data-theme="dark"\] \.layout-main-section \.frappe-list \.list-row-head \.level-left,\s*'
+            r'\[data-theme="dark"\] \.layout-main-section \.frappe-list \.list-row-head \.level-right \{\s*'
+            r"background-color: var\(--alm-control-surface\);\s*"
+            r"color: var\(--alm-list-header-ink\);\s*"
+            r"\}",
+            list_table,
+        )
+        self.assertIsNotNone(header, msg="Dark list header fill covers the full row")
+        self.assertNotIn("!important", header.group(0))
+        self.assertIn("border-bottom: 1px solid var(--alm-list-header-border);", list_table)
+        self.assertIn("font-weight: var(--alm-font-weight-semibold);", list_table)
+        self.assertIn("border-end-start-radius: 0;", list_table)
+        self.assertIn("border-end-end-radius: 0;", list_table)
+        self.assertIn(".list-col-resize-handle::before", list_table)
+        self.assertIn("background-color: transparent;", list_table)
+        self.assertIn("--alm-list-header-border: #363636", self.tokens)
+        self.assertIn("--alm-list-header-ink: #e5e5e5", self.tokens)
+        light = re.search(
+            r":root,\s*\[data-theme=\"light\"\]\s*\{([^}]+)\}",
+            self.tokens,
+            flags=re.S,
+        ).group(1)
+        self.assertNotIn("--alm-list-header-border", light)
+        self.assertNotIn("--alm-list-header-ink", light)
+        self.assertIn("background-color: var(--alm-nav-hover);", list_table)
+        self.assertIn("border-color: var(--alm-nav-border);", list_table)
+        self.assertIn("[data-theme=\"dark\"] .form-grid,", list_table)
+        self.assertIn("[data-theme=\"dark\"] .datatable,", list_table)
+        self.assertIn("background-color: var(--alm-nav-dock);", DESK_THEME.read_text(encoding="utf-8"))
+        mobile = (ROOT / "public" / "css" / "door_cutting_order_mobile_list.css").read_text(encoding="utf-8")
+        self.assertIn(
+            '[data-theme="dark"] .dco-order-list.dco-order-card-layout .dco-mobile-order-card.is-ready',
+            mobile,
+        )
+        self.assertIn("--dco-card-bg: var(--alm-nav-dock);", mobile)
+        self.assertIn("--dco-card-bg: color-mix(in srgb, var(--dco-accent) 6%, var(--alm-card, #ffffff));", mobile)
+        head = DESK_THEME.read_text(encoding="utf-8")
+        head_buttons = re.search(
+            r'\[data-theme="dark"\] \.page-head \.es-button:not\(\[data-variant="solid"\]\):not\(\[data-variant="ghost"\]\):not\(\[data-theme="red"\]\),\s*'
+            r'\[data-theme="dark"\] \.page-head \.btn-default:not\(\.btn-primary\) \{\s*'
+            r"--bt-fill-bg: var\(--alm-nav-dock\);\s*"
+            r"background-color: var\(--alm-nav-dock\);\s*"
+            r"\}",
+            head,
+        )
+        self.assertIsNotNone(head_buttons, msg="Dark page-head buttons use --alm-nav-dock")
+        self.assertNotIn("!important", head_buttons.group(0))
+
+    def test_list_sections_share_the_table_side_inset(self) -> None:
+        templates = PAGE_TEMPLATES.read_text(encoding="utf-8")
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")
+        forms = (ROOT / "public" / "css" / "door_cutting_order_form_presentation.css").read_text(encoding="utf-8")
+        responsive = (ROOT / "public" / "css" / "door_cutting_order_responsive.css").read_text(encoding="utf-8")
+
+        inset = re.search(
+            r"@media \(min-width: 601px\) \{\s*"
+            r"body:has\(\.frappe-list\) \.page-head \{\s*"
+            r"border-bottom-color: transparent;\s*"
+            r"\}\s*"
+            r"body:has\(\.frappe-list\) \.page-head > \.container \{\s*"
+            r"padding-inline: 0;\s*"
+            r"\}\s*"
+            r"body:has\(\.frappe-list\) \.page-head > \.container > \.page-head-content \{\s*"
+            r"margin-inline: var\(--margin-md\);\s*"
+            r"box-shadow: inset 0 -1px 0 var\(--border-color\);\s*"
+            r"\}\s*"
+            r"body:has\(\.frappe-list\) \.layout-main-section > \.page-form \{\s*"
+            r"margin-inline: var\(--margin-md\);\s*"
+            r"\}",
+            templates,
+        )
+        self.assertIsNotNone(inset, msg="List head and filters reuse the table margin token")
+        self.assertNotIn("!important", inset.group(0))
+        self.assertNotIn("margin-", inset.group(0).replace("margin-inline: var(--margin-md);", ""))
+        self.assertNotIn(".frappe-list {", templates)
+        self.assertNotIn(".list-paging", templates)
+        self.assertNotIn("margin-inline: var(--margin-md);", list_table)
+
+        dark_inset = re.search(
+            r"@media \(min-width: 601px\) \{\s*"
+            r'\[data-theme="dark"\] body:has\(\.frappe-list\) \.page-head \{\s*'
+            r"background-color: transparent;\s*"
+            r"\}\s*"
+            r'\[data-theme="dark"\] body:has\(\.frappe-list\) \.page-head > \.container > \.page-head-content \{\s*'
+            r"background-color: var\(--alm-nav-dock\);\s*"
+            r"\}",
+            desk,
+        )
+        self.assertIsNotNone(dark_inset, msg="Dark list path bar fill follows the inset row")
+        self.assertNotIn("!important", dark_inset.group(0))
+        self.assertNotIn("margin-inline: var(--margin-md);", forms)
+        self.assertIn(".dco-order-list.dco-order-card-layout .layout-main-section > .page-form", responsive)
+        self.assertIn("margin-inline: 0;", responsive)
+        self.assertNotIn(".dco-order-card-layout", templates)
+        self.assertNotIn(".dco-order-card-layout", desk)
 
     def test_final_price_approval_uses_registered_static_styles(self) -> None:
         script = DCO_FINAL_PRICE_APPROVAL.read_text(encoding="utf-8")
@@ -752,9 +937,70 @@ class TestDesignSystemContract(unittest.TestCase):
         dark_vars = dark_bridge.group(1)
         self.assertIn("--btn-primary: var(--alm-action)", dark_vars)
         self.assertIn("--surface-menu-bar: var(--alm-primary)", dark_vars)
-        self.assertIn("--primary: var(--alm-accent)", dark_vars)
+        self.assertIn("--primary: var(--alm-interactive-text)", dark_vars)
+        self.assertIn("--ink-blue-link: var(--alm-interactive-text)", dark_vars)
+        self.assertIn("--sidebar-active-color: var(--alm-accent", dark_vars)
+        self.assertIn("--desk-sidebar-bg: var(--alm-nav-sidebar)", dark_vars)
+        self.assertIn("--dock-bg: var(--alm-nav-dock)", dark_vars)
+        self.assertIn("--sidebar-hover-color: var(--alm-nav-hover)", dark_vars)
+        self.assertNotIn("--desk-sidebar-bg: var(--alm-primary)", dark_vars)
         self.assertNotIn("#ffffff", dark_vars)
         self.assertNotIn("color-mix(in srgb, var(--alm-primary) 10%, #ffffff)", source)
+
+    def test_dark_contrast_roles_and_native_local_bridges(self) -> None:
+        dark = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', self.tokens, re.S).group(1)
+        raw = dict(re.findall(r"(--alm-[\w-]+):\s*([^;]+);", dark))
+
+        def resolve(name, seen=None):
+            seen = seen or set()
+            value = raw[name].strip()
+            if value.startswith("#"):
+                return value
+            ref = re.fullmatch(r"var\((--alm-[\w-]+)\)", value)
+            self.assertIsNotNone(ref, msg=f"{name} must be a hex or a single token alias")
+            self.assertNotIn(ref.group(1), seen, msg=f"{name} alias cycle")
+            return resolve(ref.group(1), seen | {name})
+
+        colors = {
+            name: resolve(name)
+            for name, value in raw.items()
+            if value.strip().startswith("#") or re.fullmatch(r"var\(--alm-[\w-]+\)", value.strip())
+        }
+        self.assertEqual(colors["--alm-card"], "#1c1c1c")
+        self.assertEqual(colors["--alm-control-surface"], "#262626")
+        self.assertEqual(colors["--alm-control-border"], "#303030")
+        self.assertEqual(colors["--alm-surface-muted"], "#202020")
+        self.assertEqual(colors["--alm-interactive-hover"], "#2a2a2a")
+
+        def luminance(value):
+            channels = [int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+            return sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+
+        for foreground, background, minimum in (
+            ("interactive-text", "card", 4.5),
+            ("interactive-text", "interactive-hover", 4.5),
+            ("placeholder", "control-surface", 4.5),
+            ("text-subtle", "control-surface", 4.5),
+            ("text-strong", "card", 4.5),
+            ("text-strong", "control-surface", 4.5),
+            ("text-strong", "surface-elevated", 4.5),
+            ("warning", "control-surface", 4.5),
+            ("status-neutral-fg", "status-neutral-bg", 4.5),
+            ("on-action", "action", 4.5),
+        ):
+            with self.subTest(foreground=foreground, background=background):
+                a, b = sorted(luminance(colors[f"--alm-{role}"]) for role in (foreground, background))
+                self.assertGreaterEqual((b + .05) / (a + .05), minimum)
+
+        bridge = DESK_THEME.read_text(encoding="utf-8")
+        for selector in ('.modal', '.form-in-grid', '.grid-body .editable-row'):
+            self.assertIn(f'[data-theme="dark"] {selector}', bridge)
+        self.assertIn("--control-bg: var(--alm-control-surface)", bridge)
+        self.assertIn("--focus-default: var(--alm-shadow-focus)", bridge)
+        for role in ("surface-elevation-1", "surface-elevation-2", "modal-bg", "popover-bg"):
+            self.assertIn(f"--{role}: var(--alm-surface-elevated)", bridge)
+        self.assertIn("--alm-interactive-text: var(--alm-accent)", self.tokens)
 
         # Components consume action tokens so Alm buttons match Frappe page CTAs.
         self.assertIn("var(--alm-action, var(--alm-primary))", self.components)
@@ -923,7 +1169,7 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("disposeControls", self.factory_plan_archive_page)
         self.assertNotIn('class="btn btn-primary apa-archive"', self.factory_plan_archive_page)
         # Dark Mode: archive paints live in static CSS via --alm-* (no JS <style> board).
-        self.assertIn('factory_plan_archive.css?v=1', self.factory_plan_archive_page)
+        self.assertIn('factory_plan_archive.css?v=2', self.factory_plan_archive_page)
         self.assertIn("ensureArchiveStyles", self.factory_plan_archive_page)
         self.assertNotIn('createElement("style")', self.factory_plan_archive_page)
         self.assertIn("background: var(--alm-card, var(--fg-color, #fff));", archive_css)

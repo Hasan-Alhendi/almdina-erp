@@ -129,8 +129,8 @@ def test_static_styles_load_with_manifest_and_are_not_injected_at_refresh():
     toolbar = text(TOOLBAR)
 
     assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_sidebar.css"') == 1
-    assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"') == 1
-    assert '"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"' in assets
+    assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=7"') == 1
+    assert '"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=7"' in assets
     assert "door_cutting_order_page_action_icons.js" in assets
     assert ".dco-sticky-tabs .nav-link.active" in css
     assert ".page-head.dco-stable-actions-head .page-actions" in css
@@ -240,3 +240,32 @@ def test_sticky_anchor_uses_native_shell_width_without_forcing_frappes_main_colu
     assert "new window.ResizeObserver(schedule)" in header
     assert "observer.observe(nodes.head)" in header
     assert "observer.disconnect()" in header
+
+
+def test_dark_dco_selection_uses_accent_and_l_edge_box_is_not_cream():
+    css = text(PRESENTATION_CSS)
+    owner = text(PUBLIC / "order_entry" / "edge_banding" / "door_cutting_order_edge_render_owner.js")
+    operator = text(OPERATOR)
+
+    dark = css.split('[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active,', 1)[1]
+    assert "background: var(--alm-accent, #2563eb) !important;" in dark
+    assert "color: var(--alm-on-primary, #fff) !important;" in dark
+    assert ".dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle)" in dark
+    assert ".dco-rotate-toggle.is-checked" in dark
+    assert ".dco-corner-edges-summary" in dark
+    assert "background: var(--alm-control-surface, #262626);" in dark
+    assert ".dco-clipped-corner-row .dco-col-edges" in dark
+    assert "background: var(--alm-card, #1c1c1c);" in dark
+    assert "#fffaf0" not in dark
+    assert "#ffffff" not in dark.split('[data-theme="dark"] .dco-operator-form .dco-corner-edges-summary {', 1)[0]
+
+    light_tabs = css.split('[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active,', 1)[0]
+    assert "background: var(--alm-primary, #172033) !important;" in light_tabs
+    assert "background:#fffaf0" in operator or "background:#fffaf0;" in operator.replace(" ", "")
+    assert "background:#fffaf0;" in operator.replace(" ", "")
+    assert "[data-theme=\"dark\"]" not in operator
+
+    assert "background:var(--alm-primary,#172033)!important;" in owner
+    assert '[data-theme="dark"]' in owner
+    assert "background:var(--alm-accent,#2563eb)!important;" in owner
+    assert "background:#b5701c!important;" in owner

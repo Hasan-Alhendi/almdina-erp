@@ -6,10 +6,11 @@
  * Keeps Frappe markup; does not restyle arbitrary .btn / icon selectors.
  *
  * Roles (must stay independent):
- * - Brand / sidebar: --alm-primary (+ --surface-menu-bar)
+ * - Brand: --alm-primary (+ --surface-menu-bar). Light sidebar uses it.
+ *   Dark sidebar and dock use --alm-nav-*; selected rows stay --alm-accent.
  * - Primary CTA fill: --alm-action → --btn-primary
  *   (Frappe paints .btn-primary text with --neutral: white in Light, black in Dark)
- * - Interactive / soft info chrome: --alm-accent + --alm-brand-soft*
+ * - Interactive ink / soft info chrome: --alm-interactive-text + --alm-brand-soft*
  */
 
 /* -------------------------------------------------------------------------- */
@@ -47,14 +48,41 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Dark — action fills stay light; brand/sidebar stay navy                    */
+/* Dark — action fills stay light; navigation chrome is neutral gray          */
 /* -------------------------------------------------------------------------- */
 
 [data-theme="dark"] {
     /* Interactive accent for focus-adjacent / progress-adjacent Frappe roles. */
-    --primary: var(--alm-accent);
-    --primary-color: var(--alm-accent);
-    --border-primary: var(--alm-border-hover);
+    --primary: var(--alm-interactive-text);
+    --primary-color: var(--alm-interactive-text);
+    --border-primary: var(--alm-focus-color);
+
+    /* Espresso semantic roles, not its raw gray scale. Keep neutral/inverted
+       ink and the high-contrast solid button surface owned by Frappe. */
+    --surface-base: var(--alm-card);
+    --surface-gray-1: var(--alm-surface-muted);
+    --surface-gray-2: var(--alm-control-surface);
+    --surface-gray-3: var(--alm-interactive-hover);
+    --surface-elevation-1: var(--alm-surface-elevated);
+    --surface-elevation-2: var(--alm-surface-elevated);
+    --ink-gray-4: var(--alm-placeholder);
+    --ink-gray-5: var(--alm-text-subtle);
+    --ink-gray-6: var(--alm-text-secondary);
+    --ink-gray-7: var(--alm-text-secondary);
+    --ink-gray-8: var(--alm-text-strong);
+    --ink-gray-9: var(--alm-text-strong);
+    --ink-blue-link: var(--alm-interactive-text);
+    --outline-gray-1: var(--alm-card-border);
+    --outline-gray-2: var(--alm-control-border);
+    --outline-gray-3: var(--alm-control-border);
+    --bg-color: var(--alm-canvas);
+    --modal-bg: var(--alm-surface-elevated);
+    --popover-bg: var(--alm-surface-elevated);
+    --placeholder-color: var(--alm-placeholder);
+    --input-disabled-bg: var(--alm-canvas);
+    --disabled-control-bg: var(--alm-canvas);
+    --focus-default: var(--alm-shadow-focus);
+    --btn-default-hover-bg: var(--alm-interactive-hover);
 
     /* CTA fill must contrast with Frappe --neutral (black) button text. */
     --btn-primary: var(--alm-action);
@@ -69,16 +97,109 @@
     --text-on-light-blue: var(--alm-brand-soft-fg);
 
     --surface-menu-bar: var(--alm-primary);
-    --desk-sidebar-bg: var(--alm-primary);
+    /*
+     * Frappe paints .body-sidebar from --desk-sidebar-bg and .dock from
+     * --dock-bg, which otherwise copies the sidebar. Inner bands are
+     * transparent, so these two tokens cover each bar. Selected rows stay blue.
+     */
+    --desk-sidebar-bg: var(--alm-nav-sidebar);
+    --dock-bg: var(--alm-nav-dock);
     --dock-ink: color-mix(in srgb, var(--alm-on-primary, #fff) 72%, transparent);
     --dock-ink-hover: var(--alm-on-primary, #fff);
     --dock-ink-active: var(--alm-on-primary, #fff);
-    --sidebar-hover-color: color-mix(in srgb, var(--alm-on-primary) 12%, var(--alm-primary));
+    --sidebar-hover-color: var(--alm-nav-hover);
     --sidebar-active-color: var(--alm-accent, #2563eb);
-    --sidebar-border-color: transparent;
+    --sidebar-border-color: var(--alm-nav-border);
 }
 
-/* Sidebar text on brand navy (both themes). */
+/*
+ * Frappe paints the content well as a borderless card (--card-bg) and the
+ * document sheet the same way. Those layers read as the page floor, so in
+ * Dark they follow --alm-canvas. Widget cards, lists, and controls keep
+ * --alm-card / --card-bg / --surface-base. Light is unchanged.
+ */
+[data-theme="dark"] .layout-main-section.frappe-card,
+[data-theme="dark"] .layout-main-section .std-form-layout > .form-layout > .form-page {
+    background-color: var(--alm-canvas);
+}
+
+/*
+ * Separators between the dock, the sidebar, and the work area.
+ * --outline-gray-1 stays the card border. A closed mobile drawer uses a
+ * more specific transparent border and keeps it.
+ */
+[data-theme="dark"] .body-sidebar,
+[data-theme="dark"] body.dock-pinned .dock {
+    border-color: var(--alm-nav-border);
+}
+
+[data-theme="dark"] .dock .dock-logo,
+[data-theme="dark"] .dock .dock-utilities:not(:empty) {
+    border-color: var(--alm-nav-border);
+}
+
+/* Page path bar and desk navbar. List pages otherwise leave the head transparent. */
+[data-theme="dark"] .navbar,
+[data-theme="dark"] .page-head,
+[data-theme="dark"] body:has(.frappe-list) .page-head {
+    background-color: var(--alm-nav-dock);
+}
+
+/* List pages: the path bar follows the table's side inset, so the fill sits on
+   the aligned inner row. Forms and phone/card lists keep the full-width bar. */
+@media (min-width: 601px) {
+    [data-theme="dark"] body:has(.frappe-list) .page-head {
+        background-color: transparent;
+    }
+
+    [data-theme="dark"] body:has(.frappe-list) .page-head > .container > .page-head-content {
+        background-color: var(--alm-nav-dock);
+    }
+}
+
+/* Dark icon buttons on the page path bar. Solid and ghost actions stay put. */
+[data-theme="dark"] .page-head .es-button:not([data-variant="solid"]):not([data-variant="ghost"]):not([data-theme="red"]),
+[data-theme="dark"] .page-head .btn-default:not(.btn-primary) {
+    --bt-fill-bg: var(--alm-nav-dock);
+    background-color: var(--alm-nav-dock);
+}
+
+/* Frappe dark.scss declares these locally, overriding inherited root aliases.
+   Controls use inset borders so dense grid geometry does not change. */
+[data-theme="dark"] .modal,
+[data-theme="dark"] .form-in-grid {
+    --control-bg: var(--alm-control-surface);
+    --border-color: var(--alm-card-border);
+}
+
+[data-theme="dark"] .grid-body .editable-row {
+    --control-bg: var(--alm-control-surface);
+    --input-disabled-bg: var(--alm-canvas);
+}
+
+[data-theme="dark"] .frappe-control .form-control:not(:disabled):not([readonly]):not([type="hidden"]) {
+    box-shadow: inset 0 0 0 1px var(--alm-control-border);
+}
+
+[data-theme="dark"] .frappe-control .form-control:not(:disabled):not([readonly]):focus {
+    box-shadow: var(--alm-shadow-focus);
+}
+
+[data-theme="dark"] .frappe-control.has-error .form-control:not(:disabled):not([readonly]),
+[data-theme="dark"] .frappe-control .form-control.invalid:not(:disabled):not([readonly]) {
+    box-shadow: inset 0 0 0 1px var(--alm-status-danger-fg);
+}
+
+[data-theme="dark"] .frappe-control.has-error .form-control:not(:disabled):not([readonly]):focus,
+[data-theme="dark"] .frappe-control .form-control.invalid:not(:disabled):not([readonly]):focus {
+    box-shadow: inset 0 0 0 1px var(--alm-status-danger-fg), var(--alm-shadow-focus);
+}
+
+[data-theme="dark"] .form-control::placeholder {
+    color: var(--alm-placeholder);
+}
+
+/* Rail ink stays white on navy (Light) and on the neutral bars (Dark). */
 .body-sidebar,
 .body-sidebar .sidebar-toggle-btn {
     color: var(--alm-on-primary, #fff);

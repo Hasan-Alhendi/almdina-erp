@@ -101,8 +101,14 @@ body.almdina-shared-shell .body-sidebar .standard-sidebar-item .item-anchor:hove
     --icon-stroke: var(--alm-on-primary, #fff);
 }
 
-/* Frappe 16.60 uses light gray fills for hover/active rows even on a navy rail. */
+/* Frappe paints row hover from surface grays. The shared shell uses the theme hover token. */
 body.almdina-shared-shell .body-sidebar .standard-sidebar-item:not(.active-sidebar):has(a:not(.section-break)):hover {
+    background-color: var(--sidebar-hover-color);
+}
+
+[data-theme="dark"] body.almdina-shared-shell .body-sidebar-container:not(.expanded) .body-sidebar .sidebar-user-button:hover,
+[data-theme="dark"] body.almdina-shared-shell .body-sidebar-container:not(.expanded) .body-sidebar .sidebar-user-button.user-menu-active,
+[data-theme="dark"] body.almdina-shared-shell.dock-pinned .dock .dock-user-button.user-menu-active {
     background-color: var(--sidebar-hover-color);
 }
 

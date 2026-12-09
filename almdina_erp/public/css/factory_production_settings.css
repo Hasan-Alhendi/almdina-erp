@@ -341,7 +341,7 @@
     border-radius: 8px;
     border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 28%, transparent);
     background: var(--alm-accent-soft, #eff6ff);
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     font-size: 11px;
     font-weight: 800;
     box-shadow: none;
@@ -350,7 +350,7 @@
 .aps-section-tools .aps-edit.btn:hover:not(:disabled) {
     border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 45%, transparent);
     background: color-mix(in srgb, var(--alm-accent) 18%, var(--alm-card));
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
 }
 
 .aps-section-tools .aps-edit.btn::before {

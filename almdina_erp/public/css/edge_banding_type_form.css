@@ -86,7 +86,7 @@ body.ebt-form-active .ebt-form-hero-icon {
     width: 42px;
     height: 42px;
     border-radius: 12px;
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     background: var(--alm-accent-soft, #eff6ff);
     border: 1px solid #dbeafe;
 }
@@ -199,7 +199,7 @@ body.ebt-form-active .ebt-form-grid [data-fieldname="thickness_mm"] .control-inp
     transform: translateY(-50%);
     font-size: 11px;
     font-weight: 700;
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     pointer-events: none;
 }
 
@@ -247,7 +247,7 @@ body.ebt-form-active .ebt-form-callout {
 body.ebt-form-active .ebt-form-callout-icon {
     flex: 0 0 auto;
     line-height: 0;
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
 }
 
 body.ebt-form-active .ebt-form-callout strong {
