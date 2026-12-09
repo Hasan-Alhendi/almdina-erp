@@ -83,11 +83,11 @@ def _print_logo_source() -> str:
 
 MEASUREMENTS_PRINT_CSS = """
 /* Reserve a footer band on every page, including intermediate pages. */
-@page{size:A4 portrait;margin:6mm 0 15mm}
+@page{size:A4 portrait;margin:6mm 6mm 15mm}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:rtl;font-family:Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif}
 .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
-body{padding:0 6mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{padding:0;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 .dco-unified-print-header{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(42mm,.62fr);align-items:start;gap:5mm;padding-bottom:1.5mm;margin-bottom:1.6mm;border-bottom:.9pt solid #0062fc}
 .dco-unified-print-brand{min-width:0;text-align:right;line-height:1.25;overflow-wrap:anywhere}
 .dco-unified-print-factory-name{font-size:14pt;font-weight:700;line-height:1.15;color:#0d223b}
@@ -116,11 +116,11 @@ body{padding:0 6mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:e
 .shared-info-size-values{white-space:nowrap;font-weight:600;color:#0d223b}
 .shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
 .title{margin:1.4mm 0 1mm;padding-inline-start:1.6mm;border-inline-start:1.6pt solid #0062fc;font-size:10pt;font-weight:700;color:#0d223b}
-.table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:.55pt solid #d3dce8;border-radius:0;overflow:hidden}
+.table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:0;border-radius:0;overflow:visible}
 .table thead{display:table-header-group}
 .table th,.table td{padding:1.05mm 1.1mm;text-align:center;vertical-align:middle;border-inline-start:.55pt solid #d3dce8;border-bottom:.55pt solid #d3dce8;line-height:1.2}
-.table th:first-child,.table td:first-child{border-inline-start:0}
-.table tbody tr:last-child td{border-bottom:0}
+.table th:last-child,.table td:last-child{border-inline-end:.55pt solid #d3dce8}
+.table thead th{border-top:.55pt solid #d3dce8}
 .table th{background:#0d223b;color:#fff;font-size:7.15pt;font-weight:900;white-space:nowrap}
 .table tr{break-inside:avoid;page-break-inside:avoid}
 .right{text-align:right!important;white-space:normal}
@@ -147,7 +147,7 @@ body{padding:0 6mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:e
 .notes-cell{font-size:7.35pt;line-height:1.35}
 .row-with-drawing td{padding-top:1.6mm;padding-bottom:1.6mm}
 .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-.footer{position:fixed;right:6mm;bottom:-12mm;left:6mm;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
+.footer{position:static;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:3mm 0 0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
 .footer-copy{text-align:right;min-width:0;overflow-wrap:anywhere}
 .footer-contact{display:block;color:inherit;font-size:7pt;font-weight:400}
 .footer-contact-value{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
@@ -946,6 +946,33 @@ def order_print_payload(order: Any) -> dict[str, Any]:
 PRINT_FOOTER_CONTACT_PHONE = "0983876811"
 
 
+def _css_string(value: str) -> str:
+    return '"' + "".join(
+        "\\" + format(ord(char), "x") + " " if char in "\\'\"<>\r\n\f" else char
+        for char in value
+    ) + '"'
+
+
+def _page_footer_css(direction: str, translator: Any = None) -> str:
+    copy = _css_string(
+        _label("Issued via MASAR — developed by Horizon Tech", translator)
+        + "\n" + _label("Contact", translator) + ": \u2066"
+        + PRINT_FOOTER_CONTACT_PHONE + "\u2069"
+    )
+    source = _print_logo_source()
+    logo = (
+        f'content:"";background:url("{source}") left center / 24mm 6mm no-repeat;'
+        if source else 'content:"MASAR";text-align:left;vertical-align:middle;'
+    )
+    return f"""
+@page{{
+    @bottom-left{{{logo}width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+    @bottom-right{{content:{copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:{direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}}
+}}
+@media print{{.footer{{display:none}}}}
+"""
+
+
 def _developer_signature_html(translator: Any = None) -> str:
     label = _esc(_label("Issued via MASAR — developed by Horizon Tech", translator))
     contact = _esc(_label("Contact", translator))
@@ -993,7 +1020,7 @@ def _print_body_html(
     pieces = order.get("pieces") or []
     title = f"{_esc(_label(title_prefix, translator))} {_esc(reference)}"
     css = MEASUREMENTS_PRINT_CSS.replace("direction:rtl", f"direction:{direction}", 1)
-    return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{_print_font_css()}\n{css}</style></head><body>
+    return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{_print_font_css()}\n{css}</style><style id="masar-page-footer">{_page_footer_css(direction, translator)}</style></head><body>
             {_header_html(identity or {}, reference=reference, date=date, document_title=heading, translator=translator)}
             {_shared_info(order, customer_phone, translator)}
             <div class="title">{_esc(_label("Measurement details", translator))}</div>
