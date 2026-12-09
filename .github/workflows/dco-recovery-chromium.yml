@@ -42,11 +42,11 @@ jobs:
       - name: Certify Smart plan gallery RTL and mobile selection in Chromium
         run: python -m pytest -q tests/browser/test_smart_plan_gallery_chromium.py
 
-      - name: Verify MASAR shared theme computed styles in Chromium
-        run: python -m pytest -q tests/browser/test_masar_dark_theme_chromium.py
-
       - name: Certify MASAR printed PDF pagination and footer geometry
         run: python -m pytest -q tests/browser/test_masar_print_pagination_chromium.py
+
+      - name: Verify MASAR shared theme computed styles in Chromium
+        run: python -m pytest -q tests/browser/test_masar_dark_theme_chromium.py
 
       - name: Upload shared theme desktop and mobile evidence
         if: always()
