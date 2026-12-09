@@ -53,12 +53,33 @@
         `;
     }
 
+    const FOOTER_PHONE = "0983876811";
+    const FOOTER_LOGO = "/assets/almdina_erp/images/masar/MASAR-print-horizontal.svg";
+    const FOOTER_LABEL = "Issued via MASAR — developed by Horizon Tech";
+    const FOOTER_CONTACT = "Contact";
+
+    function footerCopy(translate) {
+        const locale = window.AlmdinaLocale;
+        const language = locale && typeof locale.currentLanguage === "function"
+            ? locale.currentLanguage()
+            : window.frappe?.boot?.lang || "";
+        const arabic = /^ar(?:[-_]|$)/i.test(language);
+        const label = translate(FOOTER_LABEL);
+        const contact = translate(FOOTER_CONTACT);
+        return {
+            label: arabic && label === FOOTER_LABEL
+                ? "صادر عبر نظام مسار — من تطوير Horizon Tech" : label,
+            contact: arabic && contact === FOOTER_CONTACT ? "للتواصل" : contact,
+        };
+    }
+
     function footerHtml(translate, includeContact = true) {
-        const label = esc(translate("Issued via MASAR — developed by Horizon Tech"));
+        const copy = footerCopy(translate);
+        const label = esc(copy.label);
         const contact = includeContact
-            ? `<span class="footer-contact"><span class="footer-contact-label">${esc(translate("Contact"))}:</span> <span class="footer-contact-value" dir="ltr">0983876811</span></span>`
+            ? `<span class="footer-contact"><span class="footer-contact-label">${esc(copy.contact)}:</span> <span class="footer-contact-value" dir="ltr">${FOOTER_PHONE}</span></span>`
             : "";
-        return `<div class="footer"><img class="developer-signature__logo" src="/assets/almdina_erp/images/masar/MASAR-print-horizontal.svg" alt="MASAR"><div class="footer-copy" dir="auto"><span class="developer-signature__label">${label}</span>${contact}</div></div>`;
+        return `<div class="footer"><img class="developer-signature__logo" src="${FOOTER_LOGO}" alt="MASAR"><div class="footer-copy" dir="auto"><span class="developer-signature__label">${label}</span>${contact}</div></div>`;
     }
 
     function footerCss() {
@@ -79,17 +100,42 @@
     }
 
     function pageFooterCss(translate, direction) {
+        const { label, contact } = footerCopy(translate);
+        const line = value => direction === "rtl" ? "\u202B" + value + "\u202C" : value;
         const copy = cssString(
-            translate("Issued via MASAR — developed by Horizon Tech") + "\n"
-            + translate("Contact") + ": \u20660983876811\u2069"
+            line(label.replace("Horizon Tech", "\u2066Horizon Tech\u2069")) + "\n"
+            + line(contact + ": \u2066" + FOOTER_PHONE + "\u2069")
         );
         return `
             @page{
-                @bottom-left{content:url("/assets/almdina_erp/images/masar/MASAR-print-horizontal.svg");width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;text-align:left;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                @bottom-left{content:url("${FOOTER_LOGO}");width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;text-align:left;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
                 @bottom-right{content:${copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:${direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}
             }
             @media print{.footer{display:none}}
         `;
+    }
+
+    async function preparePageFooter(doc) {
+        if (typeof window.CSSMarginRule !== "function") return;
+        const image = doc.querySelector(".footer .developer-signature__logo");
+        if (!image) return;
+        // A print margin image can be omitted by Chromium when it only has
+        // an external URL. Embed the already approved SVG in the print document.
+        try {
+            const response = await window.fetch(image.src);
+            if (!response.ok) return;
+            const source = await response.text();
+            if (!/<svg(?:\s|>)/i.test(source)) return;
+            const uri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source);
+            const embedded = new doc.defaultView.Image();
+            embedded.src = uri;
+            await embedded.decode();
+            const style = doc.createElement("style");
+            style.textContent = `@page{@bottom-left{content:url(${cssString(uri)})}}`;
+            doc.head.appendChild(style);
+        } catch (_error) {
+            // Keep the external image or the ordinary in-flow fallback.
+        }
     }
 
     function headerCss() {
@@ -118,7 +164,7 @@
         return direction === "ltr" ? "ltr" : "rtl";
     }
 
-    function css(mode, shapeCss = "", translate = value => value) {
+    function css(mode, shapeCss = "", translate = window.__ || (value => value)) {
         const measurements = mode === "measurements";
         const direction = documentDirection();
         // Native page margin boxes keep content and footer in disjoint regions.
@@ -221,5 +267,6 @@
         fontCss,
         footerHtml,
         footerCss,
+        preparePageFooter,
     });
 })();
