@@ -135,7 +135,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertIn("function measurementDocumentBody", presenter)
         self.assertIn("function quoteDetailsHtml", presenter)
         self.assertIn("function printAuthorizedInvoice", presenter)
-        self.assertIn('theme.css("measurements", shapePrintCss())', presenter)
+        self.assertIn('theme.css("measurements", shapePrintCss(), __)', presenter)
         self.assertIn(invoice_measurements, presenter)
         self.assertIn(regular_measurements, presenter)
         self.assertIn(quote, presenter)
