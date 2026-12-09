@@ -328,7 +328,7 @@ def test_form_tab_layout_css_centers_order_and_plan_surfaces() -> None:
     manifest = MANIFEST.read_text(encoding="utf-8")
 
     assert 'door_cutting_order_form_tab_layout.css' in manifest
-    assert 'door_cutting_order_form_tab_layout.css?v=10' in manifest
+    assert 'door_cutting_order_form_tab_layout.css?v=12' in manifest
     assert "--dco-tab-shell-max: 1440px" in css
     assert "--dco-tab-content-gutter:" in css
     assert "--dco-section-stack-gap: 8px" in css

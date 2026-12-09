@@ -68,6 +68,57 @@
             iconHost.innerHTML = iconMarkup(icon);
         }
         if (label) labelHost.textContent = label;
+        applyPresentation(node, options, label || labelHost.textContent || "");
+        return true;
+    }
+
+    const TONES = ["neutral", "warning", "primary", "success"];
+
+    function applyPresentation(node, options, label) {
+        const presentation = options.presentation === "icon" ? "icon" : "labeled";
+        node.classList.toggle("dco-page-action-icon-only", presentation === "icon");
+        node.classList.toggle("dco-page-action-menu", options.menu === true);
+        node.classList.toggle("dco-stage-primary-action", options.stagePrimary === true);
+        const tone = String(options.tone || "");
+        TONES.forEach(name => {
+            node.classList.toggle("dco-page-action-tone-" + name, tone === name);
+        });
+        if (presentation === "icon" && label) {
+            node.setAttribute("aria-label", label);
+            node.title = label;
+        }
+    }
+
+    // Group triggers already own a dropdown caret and item list. Decorate the
+    // trigger in place so the menu nodes and open/close behavior stay intact.
+    function presentMenu(button, options = {}) {
+        const node = buttonNode(button);
+        const icon = String(options.icon || "").trim();
+        if (!node || !node.isConnected || !icon) return false;
+        const label = options.label == null ? "" : String(options.label);
+        node.classList.add(BUTTON_CLASS);
+
+        let iconHost = node.querySelector(`[${ICON_ATTR}]`);
+        if (!iconHost) {
+            iconHost = document.createElement("span");
+            iconHost.className = "dco-page-action-icon";
+            iconHost.setAttribute("aria-hidden", "true");
+            if (typeof node.prepend === "function") node.prepend(iconHost);
+            else node.append(iconHost);
+        }
+        if (iconHost.getAttribute(ICON_ATTR) !== icon || !iconHost.childElementCount) {
+            iconHost.setAttribute(ICON_ATTR, icon);
+            iconHost.innerHTML = iconMarkup(icon);
+        }
+
+        const labelHost = node.querySelector(".es-button__label")
+            || node.querySelector(`[${LABEL_ATTR}]`);
+        if (labelHost) {
+            labelHost.classList.add("dco-page-action-label");
+            labelHost.setAttribute(LABEL_ATTR, "1");
+            if (label) labelHost.textContent = label;
+        }
+        applyPresentation(node, Object.assign({}, options, { presentation: "icon", menu: true }), label);
         return true;
     }
 
@@ -76,6 +127,7 @@
         ICON_ATTR,
         LABEL_ATTR,
         ensure,
+        presentMenu,
         iconMarkup,
     });
 })();

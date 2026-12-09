@@ -1477,6 +1477,17 @@
         height: var(--dco-mobile-header-icon) !important;
     }
 
+    .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="primary"].dco-stage-primary-action {
+        flex: 0 1 auto !important;
+        width: auto !important;
+        min-width: var(--dco-mobile-header-icon) !important;
+        max-width: none !important;
+        height: var(--dco-mobile-header-icon) !important;
+        padding-inline: 10px !important;
+        font-size: 13px !important;
+        line-height: 1.2 !important;
+    }
+
     .page-head.dco-responsive-head .page-actions.dco-mobile-actions-empty {
         display: none !important;
     }

@@ -553,6 +553,14 @@
 		}
 	}
 
+	function presentToolbarAction(button, options) {
+		const icons = window.AlmdinaDcoPageActionIcons;
+		if (button && icons && typeof icons.ensure === "function") {
+			icons.ensure(button, options);
+		}
+		return button;
+	}
+
 	function revertTargetsKey(frm) {
 		if (!frm || !frm.doc) return "";
 		return [
@@ -629,6 +637,15 @@
 				// Standalone toolbar button — rendered only after the server confirms
 				// that at least one earlier stage really exists.
 				frm.add_custom_button(translate("Return to a previous stage"), () => openRevertDialog(frm));
+				presentToolbarAction(
+					frm.custom_buttons && frm.custom_buttons[translate("Return to a previous stage")],
+					{
+						icon: "undo",
+						label: translate("Return to a previous stage"),
+						presentation: "icon",
+						tone: "warning",
+					}
+				);
 			}
 			if (current) {
 				const owner = documentContext();
@@ -1051,9 +1068,10 @@
 			const assignedTo = stage.active_stage_assigned_to || "";
 
 			if (stage.can_reassign_worker && ACTIVE_STAGE_STATUSES.has(stageStatus) && can(frm, "reassign_worker")) {
-				frm.add_custom_button(
-					translate("Change worker"),
-					() => openReassignDialog(frm, stageName, assignedTo)
+				const changeLabel = translate("Change worker");
+				presentToolbarAction(
+					frm.add_custom_button(changeLabel, () => openReassignDialog(frm, stageName, assignedTo)),
+					{ icon: "user-round-cog", label: changeLabel, presentation: "icon", tone: "neutral" }
 				);
 			}
 
@@ -1061,20 +1079,38 @@
 			if (canShowStartAction(frm, stage)) {
 				// The worker's current stage action is intentionally top-level: it is
 				// the primary next step, not a category that needs another tap.
-				frm.add_custom_button(translate("Start work"), () =>
-					callAction(
-						"almdina_erp.almdina_erp.services.shop_floor_service.start_my_stage",
-						{ stage_name: stageName },
-						translate("Work has started."),
-						frm
-					));
+				presentToolbarAction(
+					frm.add_custom_button(translate("Start work"), () =>
+						callAction(
+							"almdina_erp.almdina_erp.services.shop_floor_service.start_my_stage",
+							{ stage_name: stageName },
+							translate("Work has started."),
+							frm
+						)),
+					{
+						icon: "play",
+						label: translate("Start work"),
+						presentation: "labeled",
+						tone: "primary",
+						stagePrimary: true,
+					}
+				);
 			}
 			if (!canShowHandoffAction(frm, stage)) return;
 			// Keep the handoff dialog and server authorization unchanged; only the
 			// toolbar placement is direct so the worker reaches it in one tap.
-			frm.add_custom_button(translate("Finish and send"), () => {
-				openHandoffDialog(frm, stageName);
-			});
+			presentToolbarAction(
+				frm.add_custom_button(translate("Finish and send"), () => {
+					openHandoffDialog(frm, stageName);
+				}),
+				{
+					icon: "circle-check",
+					label: translate("Finish and send"),
+					presentation: "labeled",
+					tone: "success",
+					stagePrimary: true,
+				}
+			);
 		}).catch((error) => {
 			if (isCurrent(frm, identity)) {
 				console.error("Failed to load production actions", error);
