@@ -2390,7 +2390,7 @@
                 ${render_extra_addon_legend()}
                 ${pageIndex === 0 ? renderAddonCutterBanner(collectAddonCutterFindings(frm, plan)) : ""}
                 <div class="dco-print-sheets-grid">${gridRows}</div>
-                ${printThemeApi().footerHtml(translate, false)}
+                ${printThemeApi().footerHtml(translate)}
             </section>`;
         }).join("");
     }
