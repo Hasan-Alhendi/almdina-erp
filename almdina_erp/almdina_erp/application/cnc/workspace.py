@@ -515,6 +515,9 @@ def build_operational_workspace(
                 ),
                 "cut_path_early_confirmed": confirmed,
                 "perimeter_join_mode": join_mode,
+                "operation_defaults_initialized": bool(
+                    (saved or {}).get("operation_defaults_initialized")
+                ),
                 "cut_path_sequence": list(sequence),
                 "perimeter_cut_early_confirmed": perimeter_early,
                 "cnc_machine": str((saved or {}).get("cnc_machine") or ""),
@@ -814,6 +817,7 @@ def prepare_sheet_settings(
         "settings_revision": max(1, int((existing or {}).get("settings_revision") or 0)),
         "cut_path_early_confirmed": confirmed,
         "perimeter_join_mode": join_mode if join_mode == PERIMETER_JOIN_CONNECTED else PERIMETER_JOIN_SEPARATE,
+        "operation_defaults_initialized": bool((existing or {}).get("operation_defaults_initialized")),
         "cut_path_sequence": list(sequence),
         "perimeter_cut_early_confirmed": perimeter_early,
         "cnc_machine": placement.machine_name if placement else "",

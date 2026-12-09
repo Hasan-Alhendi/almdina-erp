@@ -4772,3 +4772,31 @@ not set,غير محدد
 "Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
 Unable to load the order form,تعذر تحميل نموذج الطلب
 The order form resources could not be loaded. Check the connection and open the order again to retry.,تعذر تحميل موارد نموذج الطلب. تحقق من الاتصال وافتح الطلب مرة أخرى لإعادة المحاولة.
+Default operational file settings,الإعدادات الافتراضية للملفات التشغيلية
+Default operation name,اسم العملية الافتراضي
+Default machining profile,البروفايل الافتراضي
+No default profile,بدون بروفايل افتراضي
+Save default operational file settings,حفظ الإعدادات الافتراضية للملفات التشغيلية
+"Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.",اختر اسمًا وبروفايلًا افتراضيين لكل مصدر متجهات، ورتّب التنفيذ المستخدم عند تجهيز اللوح للمرة الأولى. تبقى إعدادات البروفايل على البروفايل نفسه.
+You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.,يمكنك استخدام هذه الإعدادات عند تجهيز اللوح. تعديلها يحتاج صلاحية الإعدادات الافتراضية للملفات التشغيلية.
+Edit default operational file settings,تعديل الإعدادات الافتراضية للملفات التشغيلية
+"Edit the default operation name, machining profile, and execution order for operational vector sources. Does not change sheets that were already prepared.",عدّل اسم العملية الافتراضي وبروفايل التشغيل وترتيب مصادر المتجهات. لا يغيّر الألواح التي جُهّزت سابقًا.
+"Edit factory default tool presets for operational layers and the sample machine profile. Does not change operational files that were already saved, and does not edit default operational-file operations.",عدّل الريش الافتراضية لطبقات التشغيل وعينة ملف الماكينة. لا يغيّر الملفات التشغيلية المحفوظة، ولا يعدّل العمليات الافتراضية للملفات التشغيلية.
+"View and prepare CNC operational files, download NC cutting files, edit factory CNC defaults, and edit the default operational-file operations.",اعرض وجهّز الملفات التشغيلية، ونزّل ملفات القص، وعدّل إعدادات CNC الافتراضية والعمليات الافتراضية للملفات التشغيلية.
+Preparing default operations...,جارٍ تجهيز العمليات الافتراضية...
+Default operations could not be prepared. You can still add them manually.,تعذر تجهيز العمليات الافتراضية. يمكنك إضافتها يدويًا.
+"These operations were not calculated. Fix the cause, then retry. Successful operations are kept.",لم تُحسب هذه العمليات. عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
+"Fix the cause, then retry. Successful operations are kept.",عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
+Retry calculation,إعادة الحساب
+Not calculated,غير محسوبة
+"Deleting OUT disconnects the perimeter and returns its vectors to the CUT operation.",حذف OUT يفصل المحيط ويعيد متجهاته إلى عملية القص.
+"Disconnecting the perimeter removes the OUT operation because there is no CUT operation to receive the perimeter vectors.",فصل المحيط يحذف عملية OUT لأنه لا توجد عملية قص تستقبل متجهات المحيط.
+The sheet perimeter was not changed.,لم تتغير حالة المحيط.
+"Set the default OUT profile in Factory settings before connecting the sheet perimeter while a CUT operation exists.",حدد البروفايل الافتراضي لـ OUT في إعدادات المعمل قبل وصل محيط اللوح عندما توجد عملية قص.
+"Selected vectors no longer match this sheet after the perimeter change: {0}. Edit those assignments before connecting or disconnecting the perimeter.","المتجهات المحددة لم تعد تطابق هذا اللوح بعد تغيير المحيط: {0}. عدّل هذا الإسناد قبل وصل المحيط أو فصله."
+"These operations are not calculated, so the NC file was not created: {0}.","هذه العمليات غير محسوبة، لذلك لم يُنشأ ملف NC: {0}."
+"Each vector source can appear only once in the operational file defaults.",كل مصدر متجهات يظهر مرة واحدة فقط في الإعدادات الافتراضية.
+The operational file defaults must include each supported vector source once.,يجب أن تتضمن الإعدادات الافتراضية كل مصدر متجهات مدعوم مرة واحدة.
+The operational file default order is not valid.,ترتيب الإعدادات الافتراضية غير صالح.
+The selected default profile does not exist.,البروفايل الافتراضي المحدد غير موجود.
+The default operation name is too long.,اسم العملية الافتراضي أطول من المسموح.

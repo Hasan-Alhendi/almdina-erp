@@ -39,6 +39,7 @@ _OPERATIONAL_KEYS = (
     Capability.VIEW_CNC_OPERATIONAL_FILES,
     Capability.PREPARE_CNC_OPERATIONAL_FILES,
     Capability.EDIT_FACTORY_CNC_DEFAULTS,
+    Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
 )
 
 
@@ -115,11 +116,12 @@ def test_administrator_receives_all_operational_file_capabilities_by_default() -
     assert 'if resolved_user == "Administrator":\n        return True' in inspect.getsource(
         gateway.document_has_capability
     )
-    # No extra DB seed for these three keys is required once ALL_CAPABILITIES covers them.
+    # No extra DB seed is required once ALL_CAPABILITIES covers these keys.
     auth = AUTH.read_text(encoding="utf-8")
     assert "view_cnc_operational_files" in auth
     assert "prepare_cnc_operational_files" in auth
     assert "edit_factory_cnc_defaults" in auth
+    assert "edit_factory_cnc_operation_defaults" in auth
 
 
 def test_generate_nc_allows_view_with_trusted_saved_settings_only() -> None:

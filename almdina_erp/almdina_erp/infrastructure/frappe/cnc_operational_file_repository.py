@@ -230,6 +230,9 @@ def saved_operational_files(order_name: str) -> list[dict[str, Any]]:
                 ),
                 "cut_path_early_confirmed": bool(cint(document.cut_path_early_confirmed)),
                 "perimeter_join_mode": str(getattr(document, "perimeter_join_mode", None) or "separate"),
+                "operation_defaults_initialized": bool(
+                    cint(getattr(document, "operation_defaults_initialized", 0))
+                ),
                 "cut_path_sequence": _sequence_list(getattr(document, "cut_path_sequence", None)),
                 "perimeter_cut_early_confirmed": bool(cint(getattr(document, "perimeter_cut_early_confirmed", 0))),
                 "cnc_machine": str(getattr(document, "cnc_machine", None) or ""),
@@ -467,6 +470,24 @@ def machining_profile_catalog() -> list[dict[str, Any]]:
     ]
 
 
+def factory_cnc_operation_default_rows() -> list[dict[str, Any]]:
+    """Stored operation defaults. Missing storage returns an empty list, not invented profiles.
+
+    Almdina ERP Settings is a Single DocType and has no table. Field presence
+    is read from DocType meta, then the value is read from tabSingles.
+    """
+
+    if not frappe.get_meta("Almdina ERP Settings").has_field("cnc_operation_defaults_json"):
+        return []
+    raw = frappe.db.get_single_value("Almdina ERP Settings", "cnc_operation_defaults_json")
+    if raw in (None, ""):
+        return []
+    parsed = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(parsed, list):
+        return []
+    return [row for row in parsed if isinstance(row, dict)]
+
+
 def factory_operation_defaults() -> dict[str, str]:
     return {
         operation.key: str(
@@ -698,6 +719,7 @@ _SHEET_SCALAR_FIELDS = (
     "settings_fingerprint",
     "cut_path_early_confirmed",
     "perimeter_join_mode",
+    "operation_defaults_initialized",
     "perimeter_cut_early_confirmed",
     "cnc_machine",
     "offset_left_cm",
@@ -713,7 +735,11 @@ def _settings_payload(document: Any) -> str:
         value = document.get(field)
         if field in {"plan_revision", "sheet_no"}:
             return cint(value)
-        if field in {"cut_path_early_confirmed", "perimeter_cut_early_confirmed"}:
+        if field in {
+            "cut_path_early_confirmed",
+            "perimeter_cut_early_confirmed",
+            "operation_defaults_initialized",
+        }:
             return bool(cint(value))
         if field in {"offset_left_cm", "offset_bottom_cm"}:
             return float(value or 0)
@@ -820,6 +846,7 @@ def save_sheet(
 __all__ = [
     "approved_plan_ref",
     "approved_plan_snapshot",
+    "factory_cnc_operation_default_rows",
     "factory_operation_defaults",
     "get_cnc_machine",
     "known_tool_presets",

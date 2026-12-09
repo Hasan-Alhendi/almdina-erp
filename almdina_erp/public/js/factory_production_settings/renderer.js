@@ -112,6 +112,61 @@
             `;
         }
 
+        function operationDefaultsMarkup(panel) {
+            const rows = Array.isArray(panel.operationDefaults) ? panel.operationDefaults : [];
+            const editable = Boolean(panel.defaultsEditable);
+            const disabled = editable ? "" : " disabled";
+            const profiles = Array.isArray(panel.profiles) ? panel.profiles : [];
+            const last = Math.max(0, rows.length - 1);
+            const body = rows.map((row, index) => {
+                const source = String(row.source_key || "");
+                const selected = String(row.profile_id || "");
+                const options = [`<option value="">${esc(t("No default profile"))}</option>`]
+                    .concat(profiles.filter(profile => profile && profile.enabled !== false && profile.enabled !== 0).map(profile => {
+                        const id = String(profile.profile_id || profile.name || "");
+                        if (!id) return "";
+                        const label = String(profile.name || profile.profile_id || id);
+                        return `<option value="${esc(id)}"${id === selected ? " selected" : ""}>${esc(label)}</option>`;
+                    }))
+                    .join("");
+                return `<li class="aps-operation-default" data-operation-default data-source-key="${esc(source)}">
+                    <span class="aps-operation-default__order">${index + 1}</span>
+                    <span class="aps-operation-default__source">${esc(row.source_label || source)}</span>
+                    <label class="aps-operation-default__name">${esc(t("Default operation name"))}
+                        <input class="form-control" data-default-name value="${esc(row.default_name || "")}"${disabled}>
+                    </label>
+                    <label class="aps-operation-default__profile">${esc(t("Default machining profile"))}
+                        <select class="form-control" data-default-profile${disabled}>${options}</select>
+                    </label>
+                    <span class="aps-operation-default__moves">
+                        <button type="button" class="btn btn-default btn-xs" data-operation-default-move="earlier" data-source-key="${esc(source)}" title="${esc(t("Move earlier"))}" aria-label="${esc(t("Move earlier"))}"${editable && index > 0 ? "" : " disabled"}>↑</button>
+                        <button type="button" class="btn btn-default btn-xs" data-operation-default-move="later" data-source-key="${esc(source)}" title="${esc(t("Move later"))}" aria-label="${esc(t("Move later"))}"${editable && index < last ? "" : " disabled"}>↓</button>
+                    </span>
+                </li>`;
+            }).join("");
+            const save = editable ? uiButton({
+                label: t("Save default operational file settings"),
+                variant: "primary",
+                className: "aps-operation-defaults-save",
+                attrs: { "data-save-operation-defaults": "1" },
+            }) : "";
+            return `<article class="aps-section ${editable ? "is-editable" : "is-readonly"}" data-section="cnc_operation_defaults">
+                <div class="aps-section-head">
+                    <div class="aps-section-copy">
+                        <span class="aps-section-accent" aria-hidden="true"></span>
+                        <div class="aps-section-titles">
+                            <span class="aps-section-kicker">${t("Operational files")}</span>
+                            <h3>${t("Default operational file settings")}</h3>
+                            <div class="aps-section-desc">${t("Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.")}</div>
+                        </div>
+                    </div>
+                    <div class="aps-section-tools">${save}</div>
+                </div>
+                <ol class="aps-operation-defaults">${body}</ol>
+                ${editable ? "" : `<p class="aps-readonly-note">${t("You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.")}</p>`}
+            </article>`;
+        }
+
         function operationalFilesPanel(model) {
             const panel = model.operationalFiles || {};
             const count = Number(panel.presetCount || 0);
@@ -213,6 +268,7 @@
                         ${panel.editable ? "" : `<p class="aps-readonly-note">${t("A factory settings manager must create the machining profiles.")}</p>`}
                     </div>
                 </article>
+                ${operationDefaultsMarkup(panel)}
             `;
         }
 

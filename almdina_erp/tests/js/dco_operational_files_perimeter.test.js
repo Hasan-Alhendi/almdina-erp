@@ -20,7 +20,30 @@ const calls = [];
 windowObject.frappe = {
     call(options) {
         calls.push(options && options.args ? options.args : {});
-        // Record the request only. Preview DOM painting is covered separately.
+        const method = String((options && options.method) || "");
+        if (!method.endsWith("apply_cnc_perimeter_join") || typeof options.callback !== "function") return;
+        const mode = String(options.args.target_mode || "separate");
+        const operations = mode === "connected"
+            ? [
+                { operation_key: "sheet_perimeter", tool_preset: "Finish", preset_source: "factory", factory_preset: "Finish" },
+                { operation_key: "cut_path", tool_preset: "Finish", preset_source: "factory", factory_preset: "Finish" },
+            ]
+            : [{ operation_key: "cut_path", tool_preset: "Finish", preset_source: "factory", factory_preset: "Finish" }];
+        options.callback({
+            message: {
+                cutting_plan: "PLAN-1",
+                plan_revision: 1,
+                can_prepare: true,
+                sheets: [{
+                    sheet_no: 1,
+                    settings_revision: 2,
+                    perimeter_join_mode: mode,
+                    operations,
+                    paths: [],
+                    machining: { associations: [], profiles: [] },
+                }],
+            },
+        });
     },
 };
 vm.runInNewContext(

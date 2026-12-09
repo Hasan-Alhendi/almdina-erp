@@ -86,6 +86,7 @@ class Capability:
     EDIT_FACTORY_PRODUCTION_CONTROLS = "edit_factory_production_controls"
     EDIT_FACTORY_PRINT_IDENTITY = "edit_factory_print_identity"
     EDIT_FACTORY_CNC_DEFAULTS = "edit_factory_cnc_defaults"
+    EDIT_FACTORY_CNC_OPERATION_DEFAULTS = "edit_factory_cnc_operation_defaults"
     MANAGE_WHATSAPP_SESSION = "manage_whatsapp_session"
     EDIT_WHATSAPP_MESSAGES = "edit_whatsapp_messages"
     MANAGE_BACKUPS = "manage_backups"
@@ -242,6 +243,12 @@ _CAPABILITY_DEFINITIONS = (
         _SETTINGS_DOCTYPE,
         "operational_files",
     ),
+    CapabilityDefinition(
+        Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
+        Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
+        _SETTINGS_DOCTYPE,
+        "operational_files",
+    ),
     CapabilityDefinition(Capability.MANAGE_WHATSAPP_SESSION, Capability.MANAGE_WHATSAPP_SESSION, _SETTINGS_DOCTYPE, "factory_settings"),
     CapabilityDefinition(Capability.EDIT_WHATSAPP_MESSAGES, Capability.EDIT_WHATSAPP_MESSAGES, _SETTINGS_DOCTYPE, "factory_settings"),
     CapabilityDefinition(Capability.MANAGE_BACKUPS, Capability.MANAGE_BACKUPS, _SETTINGS_DOCTYPE, "factory_settings"),
@@ -300,7 +307,10 @@ WORKFORCE_CAPABILITIES = _category_capabilities("workforce")
 # CNC factory defaults are presented under Operational files, but they still
 # open the factory-settings surface and must keep that navigation grant.
 FACTORY_SETTINGS_CAPABILITIES = _category_capabilities("factory_settings") | frozenset(
-    {Capability.EDIT_FACTORY_CNC_DEFAULTS}
+    {
+        Capability.EDIT_FACTORY_CNC_DEFAULTS,
+        Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
+    }
 )
 MASTER_DATA_CAPABILITIES = _category_capabilities("master_data")
 ADMINISTRATION_CAPABILITIES = (

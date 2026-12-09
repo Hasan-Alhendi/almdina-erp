@@ -166,6 +166,7 @@
             fields: {},
             tool: {},
             toolOpen: false,
+            fromSaved: false,
         };
     }
 
@@ -180,7 +181,37 @@
             fields: Object.assign({}, current.fields || {}),
             tool: Object.assign({}, current.tool || {}),
             toolOpen: false,
+            fromSaved: false,
         };
+    }
+
+    function sourceKeyFromValue(source) {
+        const value = String(source || "");
+        if (value === "sheet_perimeter" || value === "selected_vectors") return value;
+        if (value.startsWith("layer:")) return value.slice(6);
+        return "";
+    }
+
+    function applySourceDefaults(form, context) {
+        if (!form || form.fromSaved) return form;
+        const source = sourceKeyFromValue(form.source);
+        const defaults = (context && context.workspace && context.workspace.operation_defaults) || [];
+        const row = defaults.find(item => item && item.source_key === source);
+        if (!source) return form;
+        const fallback = VECTOR_SOURCE_LABELS[source] || source;
+        form.name = String((row && row.default_name) || "").trim() || fallback;
+        const profileId = String((row && row.profile_id) || "");
+        const profile = profileId ? profilesOf(context).find(item => item.profile_id === profileId) : null;
+        if (profile) fillFromProfile(form, profile);
+        else {
+            form.profile_id = "";
+            form.tool_preset = "";
+            form.fields = {};
+            form.tool = {};
+            form.toolOpen = false;
+        }
+        form.name = String((row && row.default_name) || "").trim() || fallback;
+        return form;
     }
 
     function ensureForm(state) {
@@ -418,6 +449,7 @@
             },
             tool: toolPayload(local.tool_values || {}),
             toolOpen: false,
+            fromSaved: true,
         };
         state.vectorSelection = (row.selection && row.selection.vector_ids) || row.vector_ids || [];
     }
@@ -575,6 +607,11 @@
             if (event.target.matches("[data-field=\"source\"]")) {
                 const selected = form.source === "selected_vectors";
                 if (!selected) context.state.vectorSelection = [];
+                if (!form.fromSaved) {
+                    applySourceDefaults(form, context);
+                    if (typeof context.refresh === "function") context.refresh();
+                    return;
+                }
                 const hint = host.querySelector("[data-vector-hint]");
                 const count = host.querySelector("[data-vector-count]");
                 if (hint) hint.hidden = !selected;
@@ -626,8 +663,20 @@
             const remove = event.target.closest("[data-artcam-remove-association]");
             if (remove) {
                 event.preventDefault();
-                if (!window.confirm(translate("Remove this association from the operation order?"))) return;
                 const id = remove.getAttribute("data-artcam-remove-association");
+                const rows = (machining(context.sheet).associations) || [];
+                const row = rows.find(item => item && item.association_id === id);
+                const removesConnectedOut = Boolean(
+                    row
+                    && row.selection
+                    && row.selection.kind === "sheet_perimeter"
+                    && perimeterMode(context) === "connected"
+                    && rows.some(item => item && item.selection && item.selection.kind === "layer" && item.selection.operation_key === "cut_path")
+                );
+                const deleteMessage = removesConnectedOut
+                    ? translate("Deleting OUT disconnects the perimeter and returns its vectors to the CUT operation.")
+                    : translate("Remove this association from the operation order?");
+                if (!window.confirm(deleteMessage)) return;
                 const mutationRequest = context.beginMutation ? context.beginMutation() : 1;
                 if (!mutationRequest) return;
                 call(`${METHOD}.delete_cnc_association`, Object.assign({}, context.getArgs ? context.getArgs() : {}, {
@@ -818,6 +867,7 @@
         formAfterCalculation,
         orderedAssociations,
         sourceOptions,
+        applySourceDefaults,
         syncPerimeterSource,
         clearEditingPerimeterSource,
     });

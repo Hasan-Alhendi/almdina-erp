@@ -9,6 +9,11 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
+from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
+    OperationDefaultsError,
+    display_operation_defaults,
+    normalize_operation_defaults,
+)
 from almdina_erp.almdina_erp.domain.cnc.machine_profile import (
     MachineProfileError,
     normalize_machine_profile,
@@ -175,6 +180,13 @@ _CNC_INTEGER_FIELDS = frozenset(
         "cnc_machine_profile_production_approved",
     }
 )
+_OPERATION_DEFAULT_MESSAGES = {
+    "operation_default_source_duplicate": "Each vector source can appear only once in the operational file defaults.",
+    "operation_default_source_invalid": "The operational file defaults must include each supported vector source once.",
+    "operation_default_order_invalid": "The operational file default order is not valid.",
+    "operation_default_profile_invalid": "The selected default profile does not exist.",
+    "operation_default_name_invalid": "The default operation name is too long.",
+}
 _CNC_PRESET_MESSAGES = {
     "preset_not_found": "The selected CNC tool preset does not exist.",
     "preset_disabled": "The selected CNC tool preset is disabled.",
@@ -209,6 +221,7 @@ _SETTINGS_FIELDS = (
     "allow_stage_override",
     "allow_unplaced_approval",
     *_CNC_PRESET_FIELDS,
+    "cnc_operation_defaults_json",
     *_CNC_MACHINE_FIELDS,
     *_PRINT_IDENTITY_FIELDS,
     *_WHATSAPP_MESSAGE_FIELDS,
@@ -406,7 +419,55 @@ def _apply_tool_diameter_defaults(settings: Any, payload: dict[str, Any]) -> Non
         settings.set(fieldname, None if resolved == 0 else flt(resolved))
 
 
+def _operation_default_profile_ids() -> set[str]:
+    return {
+        str(row.get("profile_id") or "")
+        for row in machining_profile_catalog()
+        if row.get("enabled", True) and str(row.get("profile_id") or "").strip()
+    }
+
+
+def _stored_operation_defaults(settings: Any) -> list[dict[str, Any]]:
+    raw = settings.get("cnc_operation_defaults_json") if settings is not None else None
+    if raw in (None, ""):
+        parsed: list[Any] = []
+    elif isinstance(raw, str):
+        try:
+            loaded = json.loads(raw)
+        except json.JSONDecodeError:
+            loaded = []
+        parsed = loaded if isinstance(loaded, list) else []
+    elif isinstance(raw, list):
+        parsed = raw
+    else:
+        parsed = []
+    return display_operation_defaults(parsed)
+
+
+def _validated_operation_defaults_json(raw: Any) -> str:
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw) if raw.strip() else []
+        except json.JSONDecodeError as exc:
+            raise OperationDefaultsError("operation_default_order_invalid") from exc
+    else:
+        parsed = raw
+    try:
+        normalized = normalize_operation_defaults(parsed, _operation_default_profile_ids())
+    except OperationDefaultsError:
+        raise
+    return json.dumps(normalized, ensure_ascii=True, separators=(",", ":"))
+
+
 def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
+    if "cnc_operation_defaults_json" in payload:
+        try:
+            settings.set(
+                "cnc_operation_defaults_json",
+                _validated_operation_defaults_json(payload["cnc_operation_defaults_json"]),
+            )
+        except OperationDefaultsError as exc:
+            frappe.throw(_(_OPERATION_DEFAULT_MESSAGES.get(exc.code, exc.code)), frappe.ValidationError)
     if set(EDGE_PROTECTION_FIELDS).intersection(payload):
         try:
             current = EdgeProtectionPolicy.from_settings(settings).field_values()
@@ -914,6 +975,9 @@ def _settings_values(settings: Any, *, include_backups: bool = True) -> dict[str
         if fieldname == _WHATSAPP_STAGE_MESSAGES_FIELD:
             values[fieldname] = _stage_messages_dict(settings)
             continue
+        if fieldname == "cnc_operation_defaults_json":
+            values[fieldname] = _stored_operation_defaults(settings)
+            continue
         value = settings.get(fieldname)
         if fieldname == "default_deduct_edge_thickness":
             from almdina_erp.almdina_erp.domain.cutting.piece_cut_dimensions import (
@@ -1008,6 +1072,7 @@ def get_production_settings() -> dict[str, Any]:
         "cnc_tool_presets": _cnc_tool_preset_catalog(),
         "cnc_machines": _cnc_machine_catalog(),
         "cnc_machining_profiles": machining_profile_catalog(),
+        "cnc_operation_defaults": values.get("cnc_operation_defaults_json") or display_operation_defaults([]),
     }
 
 

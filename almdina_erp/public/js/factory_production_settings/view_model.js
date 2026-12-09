@@ -203,12 +203,14 @@
             const profiles = Array.isArray(current.cnc_machining_profiles) ? current.cnc_machining_profiles : [];
             return {
                 editable: sectionEditable(current, "cnc"),
+                defaultsEditable: sectionEditable(current, "cnc_operation_defaults"),
                 presetCount: presets.length,
                 machineCount: machines.length,
                 profileCount: profiles.length,
                 presets,
                 machines,
                 profiles,
+                operationDefaults: Array.isArray(current.cnc_operation_defaults) ? current.cnc_operation_defaults : [],
             };
         }
 

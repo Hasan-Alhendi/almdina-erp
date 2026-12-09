@@ -15,6 +15,7 @@ class FactorySettingsSection:
     PRINT_IDENTITY = "print_identity"
     WHATSAPP_MESSAGES = "whatsapp_messages"
     CNC = "cnc"
+    CNC_OPERATION_DEFAULTS = "cnc_operation_defaults"
     BACKUP_RESTORE = "backup_restore"
 
 
@@ -80,6 +81,9 @@ SECTION_FIELDS = MappingProxyType(
                 "whatsapp_stage_messages",
             }
         ),
+        FactorySettingsSection.CNC_OPERATION_DEFAULTS: frozenset(
+            {"cnc_operation_defaults_json"}
+        ),
         FactorySettingsSection.CNC: frozenset(
             {
                 "cnc_default_preset_cut_path",
@@ -134,6 +138,7 @@ SECTION_CAPABILITIES = MappingProxyType(
         FactorySettingsSection.PRINT_IDENTITY: Capability.EDIT_FACTORY_PRINT_IDENTITY,
         FactorySettingsSection.WHATSAPP_MESSAGES: Capability.EDIT_WHATSAPP_MESSAGES,
         FactorySettingsSection.CNC: Capability.EDIT_FACTORY_CNC_DEFAULTS,
+        FactorySettingsSection.CNC_OPERATION_DEFAULTS: Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
         FactorySettingsSection.BACKUP_RESTORE: Capability.MANAGE_BACKUPS,
     }
 )

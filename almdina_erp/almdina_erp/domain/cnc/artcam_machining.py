@@ -864,20 +864,23 @@ def normalize_associations(
             owner_names[vector_id] = association_name or association_id
         local = _local_from_profile(profile, row.get("local_values"), known_tools or {})
         seen.add(association_id)
-        normalized.append(
-            {
-                "association_id": association_id,
-                "name": str(row.get("name") or "").strip()[:_NAME_LIMIT],
-                "selection": _copy(selection),
-                "profile_id": profile["profile_id"],
-                "local_values": local,
-                "toolpath_name": str(row.get("toolpath_name") or "").strip(),
-                "toolpath_id": str(row.get("toolpath_id") or "").strip(),
-                "vector_ids": list(covered),
-                "conflict": conflict,
-                "geometry_ready": not conflict,
-            }
-        )
+        stored = {
+            "association_id": association_id,
+            "name": str(row.get("name") or "").strip()[:_NAME_LIMIT],
+            "selection": _copy(selection),
+            "profile_id": profile["profile_id"],
+            "local_values": local,
+            "toolpath_name": str(row.get("toolpath_name") or "").strip(),
+            "toolpath_id": str(row.get("toolpath_id") or "").strip(),
+            "vector_ids": list(covered),
+            "conflict": conflict,
+            "geometry_ready": not conflict,
+        }
+        calculation_error = str(row.get("calculation_error") or "").strip()[:_NAME_LIMIT]
+        if calculation_error:
+            stored["calculation_error"] = calculation_error
+            stored["geometry_ready"] = False
+        normalized.append(stored)
     _assert_single_physical_tool(
         [_preset_from_local(row["local_values"]) for row in normalized]
     )
