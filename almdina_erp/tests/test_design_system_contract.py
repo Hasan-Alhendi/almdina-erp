@@ -501,8 +501,14 @@ class TestDesignSystemContract(unittest.TestCase):
             '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill'
         )
         preview_block = preview[preview_pin:preview.index("}", preview_pin)]
-        self.assertIn("fill: #12161e;", preview_block)
-        self.assertNotIn("var(--alm-canvas)", preview_block)
+        self.assertIn("fill: var(--alm-canvas);", preview_block)
+        self.assertNotIn("#12161e", preview)
+        self.assertNotIn("#121821", preview)
+        self.assertIn("fill: #ffffff;", preview)
+        self.assertIn("stroke: #F59E0B;", preview)
+        self.assertIn("stroke: #6D597A;", preview)
+        self.assertIn("stroke: #EC4899;", preview)
+        self.assertIn("background: #1d4f91;", preview)
         self.assertIn(
             ".dco-cnc-cut-preview__canvas-fill {\n    fill: var(--alm-canvas, #eef1f6);",
             preview,
