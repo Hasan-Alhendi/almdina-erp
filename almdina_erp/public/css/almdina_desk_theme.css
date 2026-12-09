@@ -6,7 +6,8 @@
  * Keeps Frappe markup; does not restyle arbitrary .btn / icon selectors.
  *
  * Roles (must stay independent):
- * - Brand / sidebar: --alm-primary (+ --surface-menu-bar)
+ * - Brand: --alm-primary (+ --surface-menu-bar). Light sidebar uses it.
+ *   Dark sidebar and dock use --alm-nav-*; selected rows stay --alm-accent.
  * - Primary CTA fill: --alm-action → --btn-primary
  *   (Frappe paints .btn-primary text with --neutral: white in Light, black in Dark)
  * - Interactive ink / soft info chrome: --alm-interactive-text + --alm-brand-soft*
@@ -47,7 +48,7 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Dark — action fills stay light; brand/sidebar stay navy                    */
+/* Dark — action fills stay light; navigation chrome is neutral gray          */
 /* -------------------------------------------------------------------------- */
 
 [data-theme="dark"] {
@@ -95,13 +96,19 @@
     --text-on-light-blue: var(--alm-brand-soft-fg);
 
     --surface-menu-bar: var(--alm-primary);
-    --desk-sidebar-bg: var(--alm-primary);
+    /*
+     * Frappe paints .body-sidebar from --desk-sidebar-bg and .dock from
+     * --dock-bg, which otherwise copies the sidebar. Inner bands are
+     * transparent, so these two tokens cover each bar. Selected rows stay blue.
+     */
+    --desk-sidebar-bg: var(--alm-nav-sidebar);
+    --dock-bg: var(--alm-nav-dock);
     --dock-ink: color-mix(in srgb, var(--alm-on-primary, #fff) 72%, transparent);
     --dock-ink-hover: var(--alm-on-primary, #fff);
     --dock-ink-active: var(--alm-on-primary, #fff);
-    --sidebar-hover-color: color-mix(in srgb, var(--alm-on-primary) 12%, var(--alm-primary));
+    --sidebar-hover-color: var(--alm-nav-hover);
     --sidebar-active-color: var(--alm-accent, #2563eb);
-    --sidebar-border-color: transparent;
+    --sidebar-border-color: var(--alm-nav-border);
 }
 
 /*
@@ -113,6 +120,21 @@
 [data-theme="dark"] .layout-main-section.frappe-card,
 [data-theme="dark"] .layout-main-section .std-form-layout > .form-layout > .form-page {
     background-color: var(--alm-canvas);
+}
+
+/*
+ * Separators between the dock, the sidebar, and the work area.
+ * --outline-gray-1 stays the card border. A closed mobile drawer uses a
+ * more specific transparent border and keeps it.
+ */
+[data-theme="dark"] .body-sidebar,
+[data-theme="dark"] body.dock-pinned .dock {
+    border-color: var(--alm-nav-border);
+}
+
+[data-theme="dark"] .dock .dock-logo,
+[data-theme="dark"] .dock .dock-utilities:not(:empty) {
+    border-color: var(--alm-nav-border);
 }
 
 /* Frappe dark.scss declares these locally, overriding inherited root aliases.
@@ -150,7 +172,7 @@
     color: var(--alm-placeholder);
 }
 
-/* Sidebar text on brand navy (both themes). */
+/* Rail ink stays white on navy (Light) and on the neutral bars (Dark). */
 .body-sidebar,
 .body-sidebar .sidebar-toggle-btn {
     color: var(--alm-on-primary, #fff);

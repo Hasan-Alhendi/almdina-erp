@@ -15,7 +15,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
         document.documentElement.dir = dir;
         document.body.innerHTML = `
             <header class="navbar"></header>
-            <aside class="body-sidebar"></aside>
+            <aside class="body-sidebar"><div class="body-sidebar-top"></div></aside>
+            <div class="dock"></div>
             <div class="page-container">
                 <div class="page-head"></div>
                 <div class="page-body">
@@ -58,6 +59,7 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
         .page-body,.layout-main,.layout-main-section-wrapper {background:transparent;}
         .navbar {background:var(--navbar-bg,transparent);}
         .body-sidebar {background:var(--desk-sidebar-bg,transparent);}
+        .dock {background:var(--dock-bg,var(--desk-sidebar-bg,transparent));}
         .layout-main-section.frappe-card,.std-form-layout>.form-layout>.form-page {background-color:var(--card-bg);}
         .number-widget-box {background-color:var(--surface-base);}
         .modal {background:var(--modal-bg,var(--surface-base));}
@@ -102,6 +104,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".form-page", "background-color") == "rgb(255, 255, 255)"
     assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
     assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
+    assert paint(".dock", "background-color") == "rgb(23, 32, 51)"
+    assert paint(".body-sidebar-top", "background-color") == "rgba(0, 0, 0, 0)"
     theme("dark")
     page_floor = "rgb(23, 23, 23)"
     for selector in ("body", ".page-container", ".page-head", ".layout-main-section", ".form-page"):
@@ -111,7 +115,10 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".frappe-list", "background-color") == "rgb(28, 31, 37)"
     assert paint(".list-row-head", "background-color") == page_floor
     assert paint(".number-widget-box", "background-color") == "rgb(28, 31, 37)"
-    assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
+    assert paint(".body-sidebar", "background-color") == "rgb(32, 32, 32)"
+    assert paint(".body-sidebar-top", "background-color") == "rgba(0, 0, 0, 0)"
+    assert paint(".dock", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".body-sidebar", "border-right-color") == "rgb(48, 48, 48)"
     assert paint(".navbar", "background-color") == "rgba(0, 0, 0, 0)"
     assert paint(".list-subject a", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-toolbar__kicker", "color") == "rgb(96, 165, 250)"
@@ -147,6 +154,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert light_paints() == light
     assert paint(".form-page", "background-color") == "rgb(255, 255, 255)"
     assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
+    assert paint(".dock", "background-color") == "rgb(23, 32, 51)"
     assert paint("body", "background-color") != "rgb(23, 23, 23)"
     page.screenshot(path=str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"masar-theme-light-{direction}.png"))
     page.close()
