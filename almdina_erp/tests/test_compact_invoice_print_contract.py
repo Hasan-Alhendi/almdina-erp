@@ -208,7 +208,7 @@ class TestCompactInvoicePrintContract(unittest.TestCase):
         self.assertNotIn("shared-info-line-span", presenter)
         self.assertNotIn('__("Default type")', shared_info)
         self.assertIn('__("Board specifications")', shared_info)
-        self.assertIn('__("Edge banding")', shared_info)
+        self.assertIn('__("Board size")', shared_info)
         self.assertNotIn('__("Manufacturing information")', shared_info)
         self.assertIn('__("cm")', shared_info)
         self.assertIn("×", shared_info)

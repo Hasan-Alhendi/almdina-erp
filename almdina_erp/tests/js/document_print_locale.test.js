@@ -226,9 +226,9 @@ const frenchHtml = fakeWindow.AlmdinaOrderDocumentPrint.html(
     "0944123456"
 );
 
-assert.match(frenchHtml, /This system was developed by Horizon Tech/);
+assert.match(frenchHtml, /Issued via MASAR — developed by Horizon Tech/);
 assert.match(frenchHtml, /0983876811/);
-assert.match(frenchHtml, /horizon-tech-print\.png/);
+assert.match(frenchHtml, /MASAR-print-horizontal\.svg/);
 assert.equal(frenchHtml.split('class="footer"').length - 1, 1);
 assert.doesNotMatch(frenchHtml.split('class="footer"')[1], /Order number:|Printed on:|Numéro|Imprimé/);
 assert.match(frenchHtml, /lang="fr"/);
@@ -240,10 +240,11 @@ assert.match(frenchHtml, /Spécifications du panneau/);
 assert.match(frenchHtml, /<b>Chant<\/b>/);
 assert.match(frenchHtml, /Facture client/);
 assert.match(frenchHtml, /Couleur de chant/);
-assert.match(frenchHtml, /\.dco-unified-print-reference\{[^}]*color:#2563eb/);
+assert.match(frenchHtml, /\.dco-unified-print-reference\{[^}]*color:#0062fc/);
 assert.match(frenchHtml, /shared-info-customer/);
 assert.match(frenchHtml, /shared-info-board/);
-assert.match(frenchHtml, /\.shared-info-board \.shared-info-detail\{flex:1 0 100%\}/);
+assert.match(frenchHtml, /\.shared-info\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+assert.match(frenchHtml, /Board size/);
 assert.match(frenchHtml, /shared-info-production/);
 assert.match(frenchHtml, /Porte spéciale/);
 assert.match(frenchHtml, /<em>Sur mesure<\/em>/);

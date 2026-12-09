@@ -297,7 +297,7 @@
     }
 
     function productionLine(label, value) {
-        return `<span class="shared-info-line"><span class="shared-info-detail-label">${esc(label)}</span> <span class="shared-info-detail-value">${esc(value)}</span></span>`;
+        return `<span class="shared-info-line"><span class="shared-info-detail-label">${esc(label)}</span>: <span class="shared-info-detail-value">${esc(value)}</span></span>`;
     }
 
     function sharedInfo(frm, customerPhone = "") {
@@ -311,23 +311,20 @@
         const defaultEdgeType = String(frm.doc.default_edge_type || "").trim();
         return `<div class="info shared-info">
             <div class="shared-info-customer">
-                <b>${esc(__("Customer"))}</b>
-                <span class="shared-info-primary">${esc(frm.doc.customer || "—")}</span>
-                <span class="shared-info-phone"><span class="shared-info-phone-label">${esc(__("Phone"))}</span><span class="shared-info-phone-value">${esc(phone || "—")}</span></span>
+                ${productionLine(__("Customer name"), frm.doc.customer || "—")}
+                <span class="shared-info-phone"><span class="shared-info-phone-label">${esc(__("Phone"))}</span>: <span class="shared-info-phone-value" dir="ltr">${esc(phone || "—")}</span></span>
             </div>
             <div class="shared-info-board">
-                <b>${esc(__("Board specifications"))}</b>
-                <span class="shared-info-primary">${esc(frm.doc.board_description || "—")}</span>
-                <span class="shared-info-detail"><span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">×</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span>
+                ${productionLine(__("Board specifications"), frm.doc.board_description || "—")}
+                <span class="shared-info-detail"><span class="shared-info-detail-label">${esc(__("Board size"))}</span>: <span class="shared-info-size-values" dir="ltr"><span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">×</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span></span>
             </div>
             <div class="shared-info-production">
-                <b>${esc(__("Edge banding"))}</b>
-                <div class="shared-info-production-grid">
-                    ${productionLine(__("Edge type"), defaultEdgeType || "—")}
-                    ${productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))}
-                    ${productionLine(__("Cutting machine"), frm.doc.order_cutting_machine || "—")}
-                    ${productionLine(__("Door count"), quantity(doorCount))}
-                </div>
+                ${productionLine(__("Edge type"), defaultEdgeType || "—")}
+                ${productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))}
+            </div>
+            <div class="shared-info-production">
+                ${productionLine(__("Cutting machine"), frm.doc.order_cutting_machine || "—")}
+                ${productionLine(__("Door count"), quantity(doorCount))}
             </div>
         </div>`;
     }
@@ -447,13 +444,13 @@
     }
 
     function developerSignatureHtml() {
-        return `<div class="footer"><span class="footer-contact"><span class="footer-contact-label">${esc(__("Contact"))}</span> <span class="footer-contact-value" dir="ltr">0983876811</span></span><span class="developer-signature__label">${esc(__("This system was developed by Horizon Tech"))}</span><img class="developer-signature__logo" src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH"></div>`;
+        return printThemeApi().footerHtml(__);
     }
 
     function replaceBrokenSignature(img) {
         const fallback = img.ownerDocument.createElement("span");
         fallback.className = "developer-signature__fallback";
-        fallback.textContent = "HORIZON TECH";
+        fallback.textContent = "MASAR | مسار";
         img.replaceWith(fallback);
     }
 
@@ -495,7 +492,7 @@
                 const win = frame.contentWindow;
                 if (!win) throw new Error("Print window unavailable");
                 win.addEventListener("afterprint", cleanup, { once: true });
-                const imagesReady = waitForPrintImages(win);
+                const imagesReady = Promise.all([waitForPrintImages(win), win.document.fonts?.ready || Promise.resolve()]);
                 const imageLimit = new Promise((resolve) => setTimeout(resolve, 1500));
                 Promise.race([imagesReady, imageLimit]).then(() => {
                     if (cleaned || !frame.isConnected) return;
