@@ -492,7 +492,11 @@
                 const win = frame.contentWindow;
                 if (!win) throw new Error("Print window unavailable");
                 win.addEventListener("afterprint", cleanup, { once: true });
-                const imagesReady = Promise.all([waitForPrintImages(win), win.document.fonts?.ready || Promise.resolve()]);
+                const imagesReady = Promise.all([
+                    waitForPrintImages(win),
+                    win.document.fonts?.ready || Promise.resolve(),
+                    printThemeApi()?.preparePageFooter?.(win.document),
+                ]);
                 const imageLimit = new Promise((resolve) => setTimeout(resolve, 1500));
                 Promise.race([imagesReady, imageLimit]).then(() => {
                     if (cleaned || !frame.isConnected) return;
