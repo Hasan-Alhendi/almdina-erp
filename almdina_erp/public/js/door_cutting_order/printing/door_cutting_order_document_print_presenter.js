@@ -413,7 +413,7 @@
     function printCss() {
         const theme = printThemeApi();
         return theme && typeof theme.css === "function"
-            ? theme.css("measurements", shapePrintCss())
+            ? theme.css("measurements", shapePrintCss(), __)
             : shapePrintCss();
     }
 
