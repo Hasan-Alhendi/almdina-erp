@@ -79,7 +79,50 @@ def test_alignment_class_becomes_a_local_text_align_style() -> None:
     assert cleaned == '<p style="text-align: right">نص</p>'
     styled = sanitize_factory_print_terms('<p style="position:fixed;text-align:left">نص</p>')
     assert "position" not in styled
-    assert styled == "<p>نص</p>"
+    assert styled == '<p style="text-align: left">نص</p>'
+
+
+COLORED_TERMS = (
+    "<p>على المعمل أن يقدم ضمن هذا "
+    '<span style="color: rgb(255, 0, 0);">الملف</span> '
+    '<span style="color: rgb(0, 0, 255);">تفاصيل</span> '
+    "الطلب بدون زيادة أو نقصان.</p>"
+)
+
+
+def test_editor_colors_and_combined_formatting_round_trip() -> None:
+    cleaned = sanitize_factory_print_terms(
+        COLORED_TERMS
+        + '<span style="background-color: rgb(255, 243, 191); color: #111111">'
+        + "<strong><em><u>مهم</u></em></strong></span>"
+        + '<p class="ql-align-center ql-indent-1" style="direction: rtl">'
+        + '<span style="font-size: 18px; font-weight: 700">عنوان</span></p>'
+        + "<ol><li>أولاً</li></ol>"
+        + '<h2>بند</h2>'
+        + '<a href="javascript:alert(1)" onclick="alert(1)">رابط</a>'
+        + '<a href="https://example.com/terms">آمن</a>'
+        + "<table><tr><td>خلية</td></tr></table>"
+        + '<span style="color: #ffffff">أبيض</span>'
+        + '<span style="color: #ffffff; background-color: #111111">عكس</span>'
+        + "<script>alert(1)</script>"
+    )
+    assert sanitize_factory_print_terms(cleaned) == cleaned
+    assert 'style="color: #ff0000"' in cleaned
+    assert 'style="color: #0000ff"' in cleaned
+    assert 'style="color: #111111; background-color: #fff3bf"' in cleaned
+    assert "<strong><em><u>مهم</u></em></strong>" in cleaned
+    assert 'style="text-align: center; direction: rtl; padding-inline-start: 1.5em"' in cleaned
+    assert 'style="font-size: 18px; font-weight: bold"' in cleaned
+    assert "<ol><li>أولاً</li></ol>" in cleaned
+    assert "<h2>بند</h2>" in cleaned
+    assert "javascript:" not in cleaned
+    assert "onclick" not in cleaned
+    assert "<script" not in cleaned
+    assert 'href="https://example.com/terms" rel="noopener noreferrer"' in cleaned
+    assert "<table><tr><td>خلية</td></tr></table>" in cleaned
+    assert "<span>أبيض</span>" in cleaned
+    assert 'style="color: #ffffff; background-color: #111111"' in cleaned
+    assert "<p><strong>تأكد من القياسات</strong></p><ol><li>التسليم</li></ol>" == sanitize_factory_print_terms(TERMS)
 
 
 def test_print_identity_permission_gates_the_terms_field() -> None:
@@ -124,6 +167,17 @@ def test_measurements_print_places_terms_once_after_the_table_and_notes() -> Non
     assert "page-break-before:always" not in html.split("factory-print-terms", 1)[0][-200:]
     table_end = html.index("</table>")
     assert html.index('class="factory-print-terms"') > table_end
+    terms_rule = html.split(".factory-print-terms{", 1)[1].split("}", 1)[0]
+    assert "border:.7pt" not in terms_rule
+    assert "border-radius:1.8mm" not in terms_rule
+    assert "padding:2.2mm" not in terms_rule
+    assert "background:#fff" not in terms_rule
+    assert "margin-top:2.2mm" in terms_rule
+    assert "border:0" in terms_rule
+    assert "padding:0" in terms_rule
+    body_rule = html.split(".factory-print-terms-body{", 1)[1].split("}", 1)[0]
+    assert "color:#172033" in body_rule
+    assert "print-color-adjust:exact" in body_rule
 
 
 def test_blank_terms_leave_measurements_print_unchanged_in_structure() -> None:
@@ -154,3 +208,26 @@ def test_customer_invoice_places_terms_after_the_total_and_not_inside_the_price_
     assert 'class="factory-print-terms"' not in price_table
     assert "شروط التسليم" not in price_table
     assert "$ 10.00" in html or "$ 10" in html
+    colored = customer_invoice_print_html(
+        _order(),
+        _quote(),
+        identity={"print_factory_terms_html": COLORED_TERMS},
+        language="en",
+        translator=_translator,
+    )
+    assert 'style="color: #ff0000"' in colored
+    assert 'style="color: #0000ff"' in colored
+    assert colored.index("Final total") < colored.index('class="factory-print-terms"')
+    invoice_rule = colored.split(".factory-print-terms{", 1)[1].split("}", 1)[0]
+    assert "border:0" in invoice_rule
+    assert "border-radius:1.8mm" not in invoice_rule
+    measurements = measurements_print_html(
+        _order(),
+        identity={"print_factory_terms_html": COLORED_TERMS + "<script>alert(1)</script>"},
+        language="ar",
+        translator=_translator,
+    )
+    assert 'style="color: #ff0000"' in measurements
+    assert 'style="color: #0000ff"' in measurements
+    assert "<script" not in measurements
+    assert "data-theme" not in measurements.split("<style>", 1)[1].split("</style>", 1)[0]

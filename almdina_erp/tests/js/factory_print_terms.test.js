@@ -69,6 +69,24 @@ assert.equal(
     identityApi.sanitize('<p class="ql-align-right">عربي</p>'),
     '<p style="text-align: right">عربي</p>'
 );
+const coloredTerms = '<p>على المعمل أن يقدم ضمن هذا <span style="color: rgb(255, 0, 0);">الملف</span> <span style="color: rgb(0, 0, 255);">تفاصيل</span> الطلب.</p>';
+const colored = identityApi.sanitize(
+    `${coloredTerms}<span style="background-color: #fff3bf; color: #111111"><strong><u>مهم</u></strong></span>`
+    + '<p class="ql-align-center ql-indent-1"><span style="font-size: 18px">عنوان</span></p>'
+    + '<a href="javascript:alert(1)">رابط</a><a href="https://example.com/terms">آمن</a>'
+    + '<span style="color:#ffffff">أبيض</span>'
+    + '<span style="color:#ffffff;background-color:#111111">عكس</span>'
+);
+assert.equal(identityApi.sanitize(colored), colored);
+assert.match(colored, /style="color: #ff0000"/);
+assert.match(colored, /style="color: #0000ff"/);
+assert.match(colored, /style="color: #111111; background-color: #fff3bf"/);
+assert.match(colored, /<strong><u>مهم<\/u><\/strong>/);
+assert.match(colored, /style="text-align: center; padding-inline-start: 1\.5em"/);
+assert.match(colored, /style="font-size: 18px"/);
+assert.match(colored, /href="https:\/\/example.com\/terms" rel="noopener noreferrer"/);
+assert.doesNotMatch(colored, /javascript:|style="color: #ffffff"(?!;)/);
+assert.match(colored, /style="color: #ffffff; background-color: #111111"/);
 
 const frm = {
     doc: {
@@ -102,6 +120,31 @@ assert.match(measurements, /<strong>تأكد<\/strong>/);
 assert.doesNotMatch(measurements, /<script|bad\(\)/);
 const termsCss = measurements.split(".factory-print-terms{")[1].split("}")[0];
 assert.doesNotMatch(termsCss, /position:\s*fixed|overflow:\s*hidden|page-break-before:\s*always|height:\s*\d/);
+assert.match(termsCss, /margin-top:2\.2mm/);
+assert.match(termsCss, /border:0/);
+assert.match(termsCss, /padding:0/);
+assert.match(termsCss, /background:transparent/);
+assert.doesNotMatch(termsCss, /border:\.7pt|border-radius:1\.8mm|padding:2\.2mm|background:#fff/);
+const termsBodyCss = measurements.split(".factory-print-terms-body{")[1].split("}")[0];
+assert.match(termsBodyCss, /color:#172033/);
+assert.match(termsBodyCss, /print-color-adjust:exact/);
+const printedColors = fakeWindow.AlmdinaOrderDocumentPrint.html(frm, "measurements", {
+    ...identity,
+    print_factory_terms_html: coloredTerms,
+});
+assert.match(printedColors, /style="color: #ff0000"/);
+assert.match(printedColors, /style="color: #0000ff"/);
+const printedInvoice = fakeWindow.AlmdinaOrderDocumentPrint.html(frm, "invoice", {
+    ...identity,
+    print_factory_terms_html: coloredTerms,
+}, {
+    kind: "customer_invoice",
+    order_name: "DCO-TERMS",
+    lines: [{ description: "Board", quantity: 1, unit: "board", rate_usd: 12, amount_usd: 12 }],
+    totals: [{ value_usd: 12 }],
+});
+assert.match(printedInvoice, /style="color: #ff0000"/);
+assert.equal(printedInvoice.includes("data-theme"), false);
 
 const blank = fakeWindow.AlmdinaOrderDocumentPrint.html(frm, "measurements", {
     ...identity,

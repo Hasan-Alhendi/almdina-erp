@@ -140,13 +140,24 @@ body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-a
 .dco-piece-type-metrics{display:grid;gap:.2mm;margin:.7mm 0 0;padding:0;font-size:6.7pt;line-height:1.35;font-weight:650;color:#344054;break-inside:avoid;text-align:start}
 .dco-piece-type-metrics b{font-weight:800;font-variant-numeric:tabular-nums}
 .dco-piece-sketch em{display:block;margin-top:3px;color:#92400e;font-size:6px;font-style:normal;text-align:center}
-.factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
-.factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
+.factory-print-terms{margin-top:2.2mm;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;break-inside:auto;page-break-inside:auto}
+.factory-print-terms-body{color:#172033;font-size:8pt;line-height:1.45;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .factory-print-terms-body p{margin:0 0 1mm}
 .factory-print-terms-body p:last-child{margin-bottom:0}
+.factory-print-terms-body h1,.factory-print-terms-body h2,.factory-print-terms-body h3,.factory-print-terms-body h4,.factory-print-terms-body h5,.factory-print-terms-body h6{margin:1mm 0 .4mm;color:inherit;font-weight:800;line-height:1.3}
+.factory-print-terms-body h1{font-size:14pt}
+.factory-print-terms-body h2{font-size:12pt}
+.factory-print-terms-body h3{font-size:11pt}
+.factory-print-terms-body h4,.factory-print-terms-body h5,.factory-print-terms-body h6{font-size:10pt}
 .factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}
 .factory-print-terms-body li{margin:0 0 .4mm}
 .factory-print-terms-body strong,.factory-print-terms-body b{font-weight:800}
+.factory-print-terms-body em,.factory-print-terms-body i{font-style:italic}
+.factory-print-terms-body u{text-decoration:underline}
+.factory-print-terms-body s,.factory-print-terms-body strike,.factory-print-terms-body del{text-decoration:line-through}
+.factory-print-terms-body a{color:inherit;text-decoration:underline}
+.factory-print-terms-body table{width:100%;border-collapse:collapse;margin:1mm 0}
+.factory-print-terms-body th,.factory-print-terms-body td{border:.4pt solid #d5dbe1;padding:.6mm 1mm;vertical-align:top}
 @media print{a{color:inherit;text-decoration:none}}
 """
 MEASUREMENTS_PRINT_CSS = MEASUREMENTS_PRINT_CSS.replace(
