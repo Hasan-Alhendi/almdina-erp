@@ -1306,7 +1306,9 @@ class TestDesignSystemContract(unittest.TestCase):
         )
         # Print / in-board identity paints remain paper-dark for Light boards.
         self.assertIn('color:#111;', renderer)
-        self.assertIn("EXTRA_DOUBLE_MARK_COLOR = \"#5a2d82\"", renderer)
+        self.assertIn("window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR", renderer)
+        self.assertIn(") || \"#FF8000\"", renderer)
+        self.assertNotIn("#5a2d82", renderer)
         print_doc = renderer[renderer.index("function buildPrintDocument") :]
         self.assertIn("background: #fff !important;", print_doc)
         self.assertIn("color: #111 !important;", print_doc)

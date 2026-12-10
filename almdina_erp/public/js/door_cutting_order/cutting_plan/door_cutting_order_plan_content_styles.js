@@ -3,7 +3,7 @@
 
     if (window.AlmdinaPlanContentStyles) return;
 
-    const STYLE_ID = "dco-plan-content-layout-css-v21";
+    const STYLE_ID = "dco-plan-content-layout-css-v22";
     const LEGACY_STYLE_IDS = [
         "dco-plan-content-layout-css-v8",
         "dco-plan-content-layout-css-v9",
@@ -18,7 +18,11 @@
         "dco-plan-content-layout-css-v18",
         "dco-plan-content-layout-css-v19",
         "dco-plan-content-layout-css-v20",
+        "dco-plan-content-layout-css-v21",
     ];
+    const DOUBLE_EDGE_MARK_COLOR = (
+        window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
+    ) || "#FF8000";
     const CSS_TEXT = `
         .dco-operator-form .dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"],
         .dco-operator-form .dco-plan-section-card.dco-layout-card > .section-head,
@@ -489,7 +493,7 @@
             color:var(--alm-text-secondary,#344054) !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend .dco-extra-addon-text[data-addon-kind="double"] {
-            color:var(--alm-accent-purple,#7c3aed) !important;
+            color:${DOUBLE_EDGE_MARK_COLOR} !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend .dco-extra-addon-text[data-addon-kind="full_door_double"] {
             color:var(--alm-accent-success,#10b981) !important;

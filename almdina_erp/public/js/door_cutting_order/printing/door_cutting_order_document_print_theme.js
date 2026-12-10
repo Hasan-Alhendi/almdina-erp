@@ -79,6 +79,9 @@
         const rowPadding = measurements ? "1.05mm 1.1mm" : "1.35mm 1.3mm";
         const sketchHeight = measurements ? "27mm" : "31mm";
         const sketchWidth = measurements ? "54mm" : "62mm";
+        const defaultEdgeMarkColor = (
+            window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.EDGE_BAND_DEFAULT_COLOR
+        ) || "#d00000";
 
         return `
             @page{size:A4 portrait;margin:${pageMargin}}
@@ -125,7 +128,7 @@
             .dimension{display:inline-flex;min-width:12mm;flex-direction:column;align-items:center;gap:.35mm;line-height:1}
             .dimension b{font-size:${measurements ? "9pt" : "9.35pt"};font-weight:900}
             .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}
-            .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#172033}
+            .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:${defaultEdgeMarkColor};-webkit-print-color-adjust:exact;print-color-adjust:exact}
             .dimension-edge-line.is-custom-edge{background:#2563eb}
             .dimension-lines-0{visibility:hidden}
             .custom-edge-empty{display:block;min-height:2mm}

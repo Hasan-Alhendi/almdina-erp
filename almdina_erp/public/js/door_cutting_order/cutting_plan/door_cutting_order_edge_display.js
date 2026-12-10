@@ -8,6 +8,7 @@
     if (window.AlmdinaEdgeDisplay) return;
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
+    const DOUBLE_EDGE_MARK_COLOR = "#FF8000";
     // Adopted accent blue (--alm-accent). Default bands stay red.
     const EDGE_BAND_CUSTOM_COLOR = "#2563eb";
     // Non-default bands stay solid like the default band; color alone distinguishes them.
@@ -240,6 +241,7 @@
 
     window.AlmdinaEdgeDisplay = Object.freeze({
         EDGE_BAND_DEFAULT_COLOR,
+        DOUBLE_EDGE_MARK_COLOR,
         EDGE_BAND_CUSTOM_COLOR,
         EDGE_BAND_CUSTOM_DASHARRAY,
         EDGE_BAND_CUSTOM_DASH,

@@ -449,7 +449,7 @@
         const span0 = 0.16667;
         const span1 = 0.83333;
         const insets = [0.035, 0.07];
-        const color = (displayStyle() && displayStyle().DOUBLE) || "#5a2d82";
+        const color = (displayStyle() && displayStyle().DOUBLE) || "#FF8000";
         const lines = [];
         insets.forEach((inset) => {
             if (active.top) lines.push(`<line x1="${minX + w * span0}" y1="${minY + h * inset}" x2="${minX + w * span1}" y2="${minY + h * inset}" stroke="${color}" stroke-width="1.4" vector-effect="non-scaling-stroke" pointer-events="none"/>`);

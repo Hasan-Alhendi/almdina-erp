@@ -20,7 +20,7 @@
     const BACK_GROOVE = "#2a7d4f";
     const HANDLE = "#c45c12";
     const HANDLE_FILL = "rgba(196,92,18,0.16)";
-    const DOUBLE = "#5a2d82";
+    const DOUBLE = (window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR) || "#FF8000";
     const FULL_DOUBLE = "#1a5f4a";
     const EDGE_SPAN = 66.666;
     const EDGE_START = (100 - EDGE_SPAN) / 2;

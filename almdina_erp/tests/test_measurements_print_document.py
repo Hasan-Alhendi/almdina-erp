@@ -156,6 +156,13 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         )
         self.assertEqual(length.count("is-custom-edge"), 2)
         self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", mixed)
+        self.assertIn(
+            ".dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#d00000;",
+            mixed,
+        )
+        self.assertIn(".dimension b{font-size:9pt;font-weight:900}", mixed)
+        default_rule = mixed.split(".dimension-edge-line{", 1)[1].split("}", 1)[0]
+        self.assertNotIn("#172033", default_rule)
         self.assertIn("print-color-adjust:exact", mixed)
         self.assertIn("-webkit-print-color-adjust:exact", mixed)
 
@@ -183,6 +190,34 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         none_width = none.split('class="ltr">', 1)[1].split("</td>", 1)[0]
         self.assertEqual(none_width.count("dimension-edge-line"), 0)
         self.assertIn("dimension-lines-0", none_width)
+
+    def test_default_dimension_mark_reuses_plan_edge_red(self) -> None:
+        edge_display = (
+            ROOT
+            / "public"
+            / "js"
+            / "door_cutting_order"
+            / "cutting_plan"
+            / "door_cutting_order_edge_display.js"
+        ).read_text(encoding="utf-8")
+        theme = (
+            ROOT
+            / "public"
+            / "js"
+            / "door_cutting_order"
+            / "printing"
+            / "door_cutting_order_document_print_theme.js"
+        ).read_text(encoding="utf-8")
+        source = PRINT_DOCUMENT.read_text(encoding="utf-8")
+
+        self.assertIn('const EDGE_BAND_DEFAULT_COLOR = "#d00000"', edge_display)
+        self.assertIn('DEFAULT_EDGE_MARK_COLOR = "#d00000"', source)
+        self.assertIn("background:#d00000", source.split(".dimension-edge-line{", 1)[1].split("}", 1)[0])
+        self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", source)
+        self.assertIn("window.AlmdinaEdgeDisplay.EDGE_BAND_DEFAULT_COLOR", theme)
+        self.assertIn('|| "#d00000"', theme)
+        self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", theme)
+
     def test_html_matches_unified_measurements_print_markers(self) -> None:
         html = measurements_print_html(
             _sample_order(),

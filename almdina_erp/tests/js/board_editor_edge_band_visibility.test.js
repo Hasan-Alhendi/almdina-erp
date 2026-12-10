@@ -139,7 +139,7 @@ function bandCount(html) {
 }
 
 function doubleMarkCount(html) {
-    return (String(html).match(/stroke="#5a2d82"/g) || []).length;
+    return (String(html).match(/stroke="#FF8000"/g) || []).length;
 }
 
 function assertNoOverrides(storeApi) {
