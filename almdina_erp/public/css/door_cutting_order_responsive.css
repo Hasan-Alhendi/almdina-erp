@@ -2491,7 +2491,7 @@
 }
 
 .dco-mobile-smart-line.is-default-edge {
-    background: var(--text-color, #172033);
+    background: #d00000;
 }
 
 .dco-mobile-smart-line.is-custom-edge {
@@ -2593,9 +2593,12 @@
     border: 0;
 }
 
-[data-theme="dark"] .dco-mobile-smart-line,
-[data-theme="dark"] .dco-mobile-smart-line.is-default-edge {
+[data-theme="dark"] .dco-mobile-smart-line {
     background: var(--alm-text-strong, var(--text-color, #f2f4f7));
+}
+
+[data-theme="dark"] .dco-mobile-smart-line.is-default-edge {
+    background: #d00000;
 }
 
 [data-theme="dark"] .dco-mobile-smart-line.is-custom-edge {
