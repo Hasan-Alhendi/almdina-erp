@@ -31,7 +31,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install browser test dependencies
-        run: python -m pip install pytest 'playwright>=1.50,<2'
+        run: python -m pip install pytest 'playwright>=1.50,<2' pymupdf
 
       - name: Install Chromium
         run: python -m playwright install --with-deps chromium
@@ -41,6 +41,9 @@ jobs:
 
       - name: Certify Smart plan gallery RTL and mobile selection in Chromium
         run: python -m pytest -q tests/browser/test_smart_plan_gallery_chromium.py
+
+      - name: Certify MASAR printed PDF pagination and footer geometry
+        run: python -m pytest -q tests/browser/test_masar_print_pagination_chromium.py
 
       - name: Verify MASAR shared theme computed styles in Chromium
         run: python -m pytest -q tests/browser/test_masar_dark_theme_chromium.py

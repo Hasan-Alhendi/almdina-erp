@@ -49,7 +49,7 @@ function harness({ sourceFirst = false, arabic = false } = {}) {
     const window = {
         cur_frm: frm,
         addEventListener() {},
-        AlmdinaOrderDocumentPrintTheme: {headerHtml() { return ""; }, headerCss() { return ""; }},
+        AlmdinaOrderDocumentPrintTheme: {headerHtml(_identity, options) { return `<header>${options.reference || ""}</header>`; }, headerCss() { return ""; }, fontCss() { return ""; }, footerCss() { return ""; }, footerHtml() { return '<div class="footer">MASAR</div>'; }},
         open() { return {document: {open() {}, write(html) { writes.push(String(html)); }, close() {}},
             close() {}}; },
         AlmdinaDocumentContext: {
@@ -239,14 +239,16 @@ test("historical plans keep printable geometry without a printed lifecycle label
         assert.equal(/Plan status/.test(html), false, `${tab} print must omit Plan status`);
         assert.equal(/Historical plan/.test(html), false, `${tab} print must omit lifecycle labels`);
         for (const label of [
-            "Order number", "Customer name", "Board color",
+            "Customer name", "Board color",
             "Board count", "Piece count", "Board size",
         ]) {
             assert.match(html, new RegExp(label));
         }
+        assert.match(html, /class="footer">MASAR/);
+        assert.match(html, new RegExp(`<header>${h.frm.doc.name}</header>`));
         const meta = (html.match(/class="dco-print-order-meta">([\s\S]*?)<\/div>\s*(?:<div class="dco-|<div class="dco-edge)/) || [])[1] || "";
-        assert.equal((meta.match(/<div><b>/g) || []).length, 6,
-            `${tab} print meta must stay at six fields`);
+        assert.equal((meta.match(/<div><b>/g) || []).length, 5,
+            `${tab} print meta must stay at five fields`);
     }
 });
 

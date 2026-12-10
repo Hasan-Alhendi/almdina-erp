@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+from base64 import b64encode
+from functools import lru_cache
+from pathlib import Path
 from collections.abc import Mapping, Sequence
 from html import escape
 from typing import Any
@@ -49,52 +52,83 @@ PRINT_IDENTITY_DEFAULTS = {
     "print_factory_contacts": "",
 }
 
+PRINT_ASSET_ROOT = Path(__file__).resolve().parents[3] / "public"
+PRINT_FONT_SPECS = (
+    ("IBM Plex Sans Arabic", "IBMPlexSansArabic-Regular.ttf", "400"),
+    ("IBM Plex Sans Arabic", "IBMPlexSansArabic-SemiBold.ttf", "600"),
+    ("IBM Plex Sans Arabic", "IBMPlexSansArabic-Bold.ttf", "700"),
+    ("Inter", "Inter-Variable.ttf", "100 900"),
+)
+
+
+@lru_cache(maxsize=1)
+def _print_font_css() -> str:
+    rules = []
+    for family, filename, weight in PRINT_FONT_SPECS:
+        path = PRINT_ASSET_ROOT / "fonts" / "masar-print" / filename
+        if not path.is_file():
+            continue
+        data = b64encode(path.read_bytes()).decode("ascii")
+        rules.append(
+            f'@font-face{{font-family:"{family}";src:url("data:font/ttf;base64,{data}") '
+            f'format("truetype");font-style:normal;font-weight:{weight}}}'
+        )
+    return "\n".join(rules)
+
+
+@lru_cache(maxsize=1)
+def _print_logo_source() -> str:
+    path = PRINT_ASSET_ROOT / "images" / "masar" / "MASAR-print-horizontal.svg"
+    if not path.is_file():
+        return ""
+    return "data:image/svg+xml;base64," + b64encode(path.read_bytes()).decode("ascii")
+
+
 MEASUREMENTS_PRINT_CSS = """
-@page{size:A4 portrait;margin:0}
+/* Reserve a footer band on every page, including intermediate pages. */
+@page{size:A4 portrait;margin:6mm 6mm 15mm}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#fff;color:#172033;direction:rtl;font-family:Tahoma,"Segoe UI",Arial,sans-serif}
+html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:rtl;font-family:Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif}
 .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
-body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
-.dco-unified-print-header{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(42mm,.62fr);align-items:start;gap:5mm;padding-bottom:1.5mm;margin-bottom:1.6mm;border-bottom:1.2pt solid #172033}
+body{padding:0;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+.dco-unified-print-header{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(42mm,.62fr);align-items:start;gap:5mm;padding-bottom:1.5mm;margin-bottom:1.6mm;border-bottom:.9pt solid #0062fc}
 .dco-unified-print-brand{min-width:0;text-align:right;line-height:1.25;overflow-wrap:anywhere}
-.dco-unified-print-factory-name{font-size:12.8pt;font-weight:950;line-height:1.05;color:#172033}
+.dco-unified-print-factory-name{font-size:14pt;font-weight:700;line-height:1.15;color:#0d223b}
 .dco-unified-print-factory-description{margin-top:.55mm;font-size:6.8pt;font-weight:800;line-height:1.35;color:#394550}
 .dco-unified-print-factory-address{margin-top:.42mm;font-size:6.35pt;font-weight:650;line-height:1.35;color:#5d6874}
 .dco-unified-print-factory-contacts{display:flex;flex-wrap:wrap;gap:.4mm 2.3mm;margin-top:.45mm;font-size:6.1pt;font-weight:700;line-height:1.3;color:#4f5a65}
 .dco-unified-print-factory-contacts span{white-space:nowrap}
 .dco-unified-print-document{min-width:0;text-align:left}
-.dco-unified-print-document h1{margin:0;font-size:10.8pt;font-weight:900;line-height:1.08;letter-spacing:-.05pt;color:#394550}
-.dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#2563eb;direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere}
+.dco-unified-print-document h1{margin:0;font-size:11pt;font-weight:700;line-height:1.15;letter-spacing:-.05pt;color:#0d223b}
+.dco-unified-print-reference{margin-top:.7mm;font-size:19pt;font-weight:700;line-height:1.05;letter-spacing:.1pt;color:#0062fc;direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere}
 .dco-unified-print-date{margin-top:.75mm;font-size:6.7pt;font-weight:750;line-height:1.35;color:#5d6874;direction:ltr;unicode-bidi:plaintext}
+.dco-unified-print-meta{margin-top:.8mm;font-size:6.5pt;font-weight:700;line-height:1.4;color:#5d6874;overflow-wrap:anywhere}
+.dco-unified-print-badge{display:inline-block;margin-top:1.2mm;padding:.8mm 1.6mm;border:.75pt solid #8c1d1d;border-radius:1.6mm;background:#fff0f0;color:#8c1d1d;font-size:6.3pt;font-weight:900;line-height:1.2}
 .info{display:grid;gap:1.2mm;margin:0 0 2.2mm}
-.shared-info{grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,1.55fr)}
+.shared-info{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:.55pt solid #d3dce8;border-radius:1.3mm;background:#f2f5f9;overflow:hidden}
+.financial-info{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:1.2mm}
 .info>div{min-width:0;padding:1.05mm 1.5mm;border:.55pt solid #e4e8ee;border-radius:1.5mm;background:#f4f6f8;line-height:1.25;overflow-wrap:anywhere}
-.shared-info>div{display:flex;flex-wrap:wrap;align-items:center;column-gap:1.6mm;row-gap:.15mm}
-.info b{display:block;margin-bottom:.55mm;color:#5d6874;font-size:6.35pt;font-weight:800}
-.shared-info>div>b{display:inline;margin:0;flex:0 0 auto}
-.shared-info-primary{display:block;flex:0 1 auto;min-width:0;color:#172033;font-size:8pt;font-weight:850;line-height:1.2;overflow-wrap:anywhere}
-.shared-info-phone{display:flex;align-items:baseline;gap:1mm;margin-top:0;flex:0 1 auto;color:#5d6874;font-size:6.35pt;font-weight:700;line-height:1.25}
-.shared-info-customer .shared-info-phone{flex:1 0 100%}
-.shared-info-board .shared-info-detail{flex:1 0 100%}
-.shared-info-phone-label{flex:0 0 auto}
-.shared-info-phone-value{min-width:0;direction:ltr;unicode-bidi:plaintext;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.shared-info-detail{display:block;flex:0 1 auto;min-width:0;margin-top:0;color:#303a44;font-size:6.55pt;font-weight:750;line-height:1.35;overflow-wrap:anywhere}
-.shared-info-detail-label,.shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
-.shared-info-metric{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;white-space:nowrap}
-.shared-info-detail-value{overflow-wrap:anywhere}
-.shared-info-production-grid{display:grid;flex:1 1 28mm;min-width:0;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);column-gap:2.2mm;row-gap:.35mm;margin-top:0}
-.shared-info-line{display:block;min-width:0;overflow-wrap:anywhere;color:#303a44;font-size:6.55pt;font-weight:750;line-height:1.3}
-.title{margin:1.4mm 0 1mm;font-size:8pt;font-weight:800;color:#394550}
-.table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:.75pt solid #98a2ac;border-radius:2mm;overflow:hidden}
+.shared-info>div{display:grid;align-content:center;gap:.45mm;min-width:0;padding:1.1mm 1.5mm;border:0;border-radius:0;background:transparent;text-align:start}
+.shared-info>div+div{border-inline-start:.55pt solid #d3dce8}
+.info b{display:block;margin-bottom:.55mm;color:#64748b;font-size:6.5pt;font-weight:600}
+.shared-info-line,.shared-info-phone,.shared-info-detail{display:block;min-width:0;color:#3d434b;font-size:7pt;font-weight:400;line-height:1.3;overflow-wrap:anywhere}
+.shared-info-detail-label,.shared-info-phone-label{color:#64748b;font-size:6.5pt;font-weight:400}
+.shared-info-detail-value,.shared-info-phone-value{font-weight:600;color:#0d223b}
+.shared-info>div>:first-child .shared-info-detail-value{font-size:8pt;font-weight:700}
+.shared-info-phone-value,.shared-info-metric,.shared-info-size-values{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.shared-info-size-values{white-space:nowrap;font-weight:600;color:#0d223b}
+.shared-info-detail-sep,.shared-info-detail-unit{white-space:nowrap}
+.title{margin:1.4mm 0 1mm;padding-inline-start:1.6mm;border-inline-start:1.6pt solid #0062fc;font-size:10pt;font-weight:700;color:#0d223b}
+.table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:0;border-radius:0;overflow:visible}
 .table thead{display:table-header-group}
-.table th,.table td{padding:1.05mm 1.1mm;text-align:center;vertical-align:middle;border-inline-start:.55pt solid #c5cbd1;border-bottom:.55pt solid #c5cbd1;line-height:1.2}
-.table th:first-child,.table td:first-child{border-inline-start:0}
-.table tbody tr:last-child td{border-bottom:0}
-.table th{background:#eef1f4;color:#303a44;font-size:7.15pt;font-weight:900;white-space:nowrap}
+.table th,.table td{padding:1.05mm 1.1mm;text-align:center;vertical-align:middle;border-inline-start:.55pt solid #d3dce8;border-bottom:.55pt solid #d3dce8;line-height:1.2}
+.table th:last-child,.table td:last-child{border-inline-end:.55pt solid #d3dce8}
+.table thead th{border-top:.55pt solid #d3dce8}
+.table th{background:#0d223b;color:#fff;font-size:7.15pt;font-weight:900;white-space:nowrap}
 .table tr{break-inside:avoid;page-break-inside:avoid}
 .right{text-align:right!important;white-space:normal}
 .measurements{font-size:7.65pt}
-.measurements tbody tr:nth-child(even){background:#fbfcfd}
+.table tbody tr:nth-child(even){background:#f2f5f9}
 .measurements th:nth-child(1),.measurements td:nth-child(1){width:4%}
 .measurements th:nth-child(2),.measurements td:nth-child(2){width:8%}
 .measurements th:nth-child(3),.measurements td:nth-child(3),.measurements th:nth-child(4),.measurements td:nth-child(4){width:9%}
@@ -116,11 +150,12 @@ body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-a
 .notes-cell{font-size:7.35pt;line-height:1.35}
 .row-with-drawing td{padding-top:1.6mm;padding-bottom:1.6mm}
 .order-note{margin-top:2.2mm;padding:1.7mm 2mm;border:.7pt solid #b9c0c7;border-radius:1.8mm;font-size:7.5pt;line-height:1.4}
-.footer{position:fixed;right:6mm;bottom:0;left:6mm;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:1.5mm 3mm;margin:0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #e4e8ec;background:#fff;color:#8a939c;font-size:8.5px;font-weight:650;line-height:1;break-inside:avoid;page-break-inside:avoid}
-.footer-contact{display:inline-flex;align-items:baseline;gap:1mm;color:#172033;font-size:9px;font-weight:800}
+.footer{position:static;display:flex;direction:ltr;justify-content:space-between;align-items:center;gap:3mm;margin:3mm 0 0;padding:1.2mm 0 2.4mm;border-top:.45pt solid #d3dce8;background:#fff;color:#64748b;font-size:7pt;font-weight:400;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
+.footer-copy{text-align:right;min-width:0;overflow-wrap:anywhere}
+.footer-contact{display:block;color:inherit;font-size:7pt;font-weight:400}
 .footer-contact-value{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
-.developer-signature__logo{height:18px;width:auto;max-width:90px;object-fit:contain;background:transparent;box-shadow:none}
-.developer-signature__fallback{color:#172033;font-size:8.5px;font-weight:800;letter-spacing:.03em}
+.developer-signature__logo{height:6mm;width:24mm;object-fit:contain;background:transparent;box-shadow:none}
+.developer-signature__fallback{color:#0d223b;font-size:8pt;font-weight:700}
 .invoice{font-size:8.05pt;break-inside:avoid;page-break-inside:avoid}
 .invoice th,.invoice td{padding:1.4mm 1.5mm}
 .invoice th:nth-child(1),.invoice td:nth-child(1){width:5%}
@@ -130,7 +165,8 @@ body{padding:6mm 6mm 12mm;font-size:8.1pt;line-height:1.28;-webkit-print-color-a
 .invoice th:nth-child(5),.invoice td:nth-child(5),.invoice th:nth-child(6),.invoice td:nth-child(6){width:13.5%}
 .invoice-description{line-height:1.32}
 .line-note{display:block;margin-top:.65mm;color:#66717c;font-size:6.8pt;font-weight:500;line-height:1.3}
-.total{display:flex;justify-content:space-between;align-items:center;width:42%;margin:2.4mm 0 0 auto;padding:2mm 2.5mm;border:1.4pt solid #172033;border-radius:1.8mm;font-size:11pt;font-weight:900}
+.total{display:flex;direction:rtl;justify-content:space-between;align-items:center;width:52%;margin:2.4mm auto 0 0;padding:2mm 2.5mm;border:0;border-radius:1.2mm;background:#0d223b;color:#fff;font-size:10pt;font-weight:700}
+.total span:last-child{font-size:18pt;direction:ltr;unicode-bidi:isolate}
 .dco-piece-notes{display:flex;flex-direction:column;gap:1.1mm;align-items:stretch;text-align:right}
 .dco-piece-notes-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:7.6pt;font-weight:650;line-height:1.4}
 .dco-piece-sketch{display:block;margin:0;padding:1mm 1.2mm .7mm;border:.7pt solid #aeb7bf;border-radius:1.8mm;background:#fff;break-inside:avoid}
@@ -325,18 +361,20 @@ def _board_size_detail(order: Mapping[str, Any], translator: Any = None) -> str:
     width = _optional_quantity(order.get("board_width_cm"))
     return (
         '<span class="shared-info-detail">'
+        f'<span class="shared-info-detail-label">{_esc(_label("Board size", translator))}</span>: '
+        '<span class="shared-info-size-values" dir="ltr">'
         f'<span class="shared-info-metric" dir="ltr">{_esc(length)}</span> '
         '<span class="shared-info-detail-sep">×</span> '
         f'<span class="shared-info-metric" dir="ltr">{_esc(width)}</span> '
         f'<span class="shared-info-detail-unit">{_esc(_label("cm", translator))}</span>'
-        "</span>"
+        "</span></span>"
     )
 
 
 def _production_line(label: str, value: str) -> str:
     return (
         '<span class="shared-info-line">'
-        f'<span class="shared-info-detail-label">{label}</span> '
+        f'<span class="shared-info-detail-label">{label}</span>: '
         f'<span class="shared-info-detail-value">{value}</span>'
         "</span>"
     )
@@ -350,23 +388,20 @@ def _shared_info(order: Mapping[str, Any], phone: str, translator: Any = None) -
     edge_color = _esc(order.get("edge_color") or _label("Not specified", translator))
     return f"""<div class="info shared-info">
             <div class="shared-info-customer">
-                <b>{_esc(_label("Customer", translator))}</b>
-                <span class="shared-info-primary">{_esc(order.get("customer") or "—")}</span>
-                <span class="shared-info-phone"><span class="shared-info-phone-label">{_esc(_label("Phone", translator))}</span><span class="shared-info-phone-value">{_esc(phone or "—")}</span></span>
+                {_production_line(_esc(_label("Customer name", translator)), _esc(order.get("customer") or "—"))}
+                <span class="shared-info-phone"><span class="shared-info-phone-label">{_esc(_label("Phone", translator))}</span>: <span class="shared-info-phone-value" dir="ltr">{_esc(phone or "—")}</span></span>
             </div>
             <div class="shared-info-board">
-                <b>{_esc(_label("Board specifications", translator))}</b>
-                <span class="shared-info-primary">{_esc(order.get("board_description") or "—")}</span>
+                {_production_line(_esc(_label("Board specifications", translator)), _esc(order.get("board_description") or "—"))}
                 {_board_size_detail(order, translator)}
             </div>
             <div class="shared-info-production">
-                <b>{_esc(_label("Edge banding", translator))}</b>
-                <div class="shared-info-production-grid">
-                    {_production_line(_esc(_label("Edge type", translator)), _esc(edge_type or "—"))}
-                    {_production_line(_esc(_label("Edge color", translator)), edge_color)}
-                    {_production_line(_esc(_label("Cutting machine", translator)), machine)}
-                    {_production_line(_esc(_label("Door count", translator)), _quantity(door_count))}
-                </div>
+                {_production_line(_esc(_label("Edge type", translator)), _esc(edge_type or "—"))}
+                {_production_line(_esc(_label("Edge color", translator)), edge_color)}
+            </div>
+            <div class="shared-info-production">
+                {_production_line(_esc(_label("Cutting machine", translator)), machine)}
+                {_production_line(_esc(_label("Door count", translator)), _quantity(door_count))}
             </div>
         </div>"""
 
@@ -930,20 +965,67 @@ def order_print_payload(order: Any) -> dict[str, Any]:
 PRINT_FOOTER_CONTACT_PHONE = "0983876811"
 
 
-def _developer_signature_html(translator: Any = None) -> str:
-    label = _esc(_label("This system was developed by Horizon Tech", translator))
-    contact = _esc(_label("Contact", translator))
+def _css_string(value: str) -> str:
+    return '"' + "".join(
+        "\\" + format(ord(char), "x") + " " if char in "\\'\"<>\r\n\f" else char
+        for char in value
+    ) + '"'
+
+
+def _footer_copy(language: str, translator: Any = None) -> tuple[str, str]:
+    label_key = "Issued via MASAR — developed by Horizon Tech"
+    contact_key = "Contact"
+    label = _label(label_key, translator)
+    contact = _label(contact_key, translator)
+    if language.lower().replace("_", "-").split("-")[0] == "ar":
+        if label == label_key:
+            label = "صادر عبر نظام مسار — من تطوير Horizon Tech"
+        if contact == contact_key:
+            contact = "للتواصل"
+    return label, contact
+
+
+def _page_footer_css(direction: str, translator: Any = None, language: str = "") -> str:
+    label, contact = _footer_copy(language, translator)
+
+    def line(value: str) -> str:
+        return "\u202b" + value + "\u202c" if direction == "rtl" else value
+
+    copy = _css_string(
+        line(label.replace("Horizon Tech", "\u2066Horizon Tech\u2069"))
+        + "\n" + line(contact + ": \u2066" + PRINT_FOOTER_CONTACT_PHONE + "\u2069")
+    )
+    source = _print_logo_source()
+    logo = (
+        f'content:url("{source}");text-align:left;vertical-align:middle;'
+        if source else 'content:"MASAR";text-align:left;vertical-align:middle;'
+    )
+    return f"""
+@page{{
+    @bottom-left{{{logo}width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+    @bottom-right{{content:{copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:{direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}}
+}}
+@media print{{.footer{{display:none}}}}
+"""
+
+
+def _developer_signature_html(translator: Any = None, language: str = "") -> str:
+    label, contact = map(_esc, _footer_copy(language, translator))
     phone = _esc(PRINT_FOOTER_CONTACT_PHONE)
+    source = _print_logo_source()
+    logo = (
+        f'<img class="developer-signature__logo" src="{source}" alt="MASAR">'
+        if source
+        else '<span class="developer-signature__fallback">MASAR | مسار</span>'
+    )
     return (
         '<div class="footer">'
-        '<span class="footer-contact">'
-        f'<span class="footer-contact-label">{contact}</span> '
-        f'<span class="footer-contact-value" dir="ltr">{phone}</span>'
-        "</span>"
+        f'{logo}<div class="footer-copy" dir="auto">'
         f'<span class="developer-signature__label">{label}</span>'
-        '<img class="developer-signature__logo" '
-        'src="/assets/almdina_erp/images/horizon-tech-print.png" alt="HORIZON TECH">'
-        "</div>"
+        '<span class="footer-contact">'
+        f'<span class="footer-contact-label">{contact}:</span> '
+        f'<span class="footer-contact-value" dir="ltr">{phone}</span>'
+        "</span></div></div>"
     )
 
 
@@ -973,7 +1055,7 @@ def _print_body_html(
     pieces = order.get("pieces") or []
     title = f"{_esc(_label(title_prefix, translator))} {_esc(reference)}"
     css = MEASUREMENTS_PRINT_CSS.replace("direction:rtl", f"direction:{direction}", 1)
-    return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{css}</style></head><body>
+    return f"""<!doctype html><html dir="{direction}" lang="{_esc(language_code)}"><head><meta charset="utf-8"><title>{title}</title><style>{_print_font_css()}\n{css}</style><style id="masar-page-footer">{_page_footer_css(direction, translator, language_code)}</style></head><body>
             {_header_html(identity or {}, reference=reference, date=date, document_title=heading, translator=translator)}
             {_shared_info(order, customer_phone, translator)}
             <div class="title">{_esc(_label("Measurement details", translator))}</div>
@@ -981,7 +1063,7 @@ def _print_body_html(
             {notes_html}
             {extra_html}
             {_factory_terms_html(identity, translator)}
-            {_developer_signature_html(translator)}
+            {_developer_signature_html(translator, language_code)}
         </body></html>"""
 
 
