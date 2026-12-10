@@ -107,7 +107,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cnc_operational_file_reposito
     approved_plan_snapshot,
     factory_cnc_operation_default_rows,
     factory_default_operational_machine,
-    factory_operation_defaults,
+    legacy_factory_operation_defaults,
     read_order_operational_settings,
     write_order_operational_settings,
     get_cnc_machine,
@@ -437,7 +437,8 @@ def _workspace_for(order: Any, *, can_prepare: bool, can_generate_nc: bool = Tru
             plan_is_current=plan is not None,
             pieces=pieces,
             saved_files=saved_files,
-            factory_defaults=factory_operation_defaults(),
+            factory_defaults={},
+            legacy_factory_defaults=legacy_factory_operation_defaults(),
             known_presets=known_tool_presets(),
             machine_profile=(
                 machine_profile_view()
@@ -635,7 +636,8 @@ def save_cnc_operational_sheet(
             "operation_sources": None if parsed_sources is None else {
                 str(key): value for key, value in parsed_sources.items()
             },
-            "factory_defaults": factory_operation_defaults(),
+            "factory_defaults": {},
+            "legacy_factory_defaults": legacy_factory_operation_defaults(),
             "perimeter_join_mode": perimeter_join_mode,
             "cut_path_sequence": parsed_sequence,
             "perimeter_cut_early_confirmed": (
@@ -811,7 +813,7 @@ def calculate_cnc_association_toolpath(
             join_mode,
             sequence,
             perimeter_early,
-        ) = _settings_from_saved(saved, factory_operation_defaults())
+        ) = _settings_from_saved(saved, legacy_factory_operation_defaults())
     else:
         operations, paths, order_keys = {}, {}, []
         confirmed = False
@@ -911,7 +913,8 @@ def calculate_cnc_association_toolpath(
             known_presets=known_tool_presets(),
             operation_order=order_keys if isinstance(order_keys, list) else None,
             cut_path_early_confirmed=confirmed,
-            factory_defaults=factory_operation_defaults(),
+            factory_defaults={},
+            legacy_factory_defaults=legacy_factory_operation_defaults(),
             perimeter_join_mode=join_mode,
             cut_path_sequence=sequence,
             perimeter_cut_early_confirmed=perimeter_early,
@@ -1008,7 +1011,7 @@ def delete_cnc_association(
             join_mode,
             sequence,
             perimeter_early,
-        ) = _settings_from_saved(saved, factory_operation_defaults())
+        ) = _settings_from_saved(saved, legacy_factory_operation_defaults())
         restamped = prepare_sheet_settings(
             order_name=str(order.name),
             approved_plan=plan,
@@ -1021,7 +1024,8 @@ def delete_cnc_association(
             known_presets=known_tool_presets(),
             operation_order=order_keys,
             cut_path_early_confirmed=confirmed,
-            factory_defaults=factory_operation_defaults(),
+            factory_defaults={},
+            legacy_factory_defaults=legacy_factory_operation_defaults(),
             perimeter_join_mode=join_mode,
             cut_path_sequence=sequence,
             perimeter_cut_early_confirmed=perimeter_early,
@@ -1385,7 +1389,7 @@ def set_cnc_path_direction(
         join_mode,
         sequence,
         perimeter_early,
-    ) = _settings_from_saved(saved, factory_operation_defaults())
+    ) = _settings_from_saved(saved, legacy_factory_operation_defaults())
     probe_operations = operations
     probe_paths = paths
     probe_order = order_keys
@@ -1475,7 +1479,8 @@ def set_cnc_path_direction(
                 for item, source in probe_sources.items()
                 if item in probe_operations
             },
-            factory_defaults=factory_operation_defaults(),
+            factory_defaults={},
+            legacy_factory_defaults=legacy_factory_operation_defaults(),
             perimeter_join_mode=probe_join,
             cut_path_sequence=probe_sequence,
             perimeter_cut_early_confirmed=probe_early,
@@ -1576,9 +1581,11 @@ def _parse_sheet_settings(
 
 def _settings_from_saved(
     saved: Mapping[str, Any] | None,
-    factory_defaults: Mapping[str, Any] | None = None,
+    legacy_factory_defaults: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, str], dict[str, str], list[str], bool, dict[str, str], str, list[str], bool]:
-    defaults = dict(factory_defaults or {})
+    """Decode saved rows, consulting legacy defaults only for old Factory rows."""
+
+    defaults = dict(legacy_factory_defaults or {})
     rows = list((saved or {}).get("operations") or [])
     operations: dict[str, str] = {}
     sources: dict[str, str] = {}
@@ -1676,7 +1683,8 @@ def generate_cnc_sheet_nc(
                 "operation_sources": None if parsed_sources is None else {
                     str(key): value for key, value in parsed_sources.items()
                 },
-                "factory_defaults": factory_operation_defaults(),
+                "factory_defaults": {},
+                "legacy_factory_defaults": legacy_factory_operation_defaults(),
                 "perimeter_join_mode": perimeter_join_mode,
                 "cut_path_sequence": parsed_sequence,
                 "perimeter_cut_early_confirmed": (
@@ -1708,7 +1716,7 @@ def generate_cnc_sheet_nc(
                 saved_join,
                 saved_sequence,
                 saved_perimeter_early,
-            ) = _settings_from_saved(existing, factory_operation_defaults())
+            ) = _settings_from_saved(existing, legacy_factory_operation_defaults())
             # Ignore every client machining override for view-only downloads.
             del (
                 operation_presets,
@@ -1741,7 +1749,8 @@ def generate_cnc_sheet_nc(
                 "operation_order": saved_order,
                 "cut_path_early_confirmed": saved_confirmed,
                 "operation_sources": saved_sources,
-                "factory_defaults": factory_operation_defaults(),
+                "factory_defaults": {},
+                "legacy_factory_defaults": legacy_factory_operation_defaults(),
                 "perimeter_join_mode": saved_join,
                 "cut_path_sequence": saved_sequence,
                 "perimeter_cut_early_confirmed": saved_perimeter_early,
@@ -1784,7 +1793,7 @@ def generate_cnc_sheet_nc(
         perimeter_early,
     ) = _settings_from_saved(
         prepared,
-        factory_operation_defaults(),
+        legacy_factory_operation_defaults(),
     )
     try:
         plan, program, _presets = _compile_authorized_program(
@@ -2118,7 +2127,7 @@ def _settings_for_target_geometry(
 
     operations, paths, order_keys, confirmed, sources, _saved_join, sequence, perimeter_early = _settings_from_saved(
         saved,
-        factory_operation_defaults(),
+        legacy_factory_operation_defaults(),
     )
     catalog = catalog_sheet(
         int(sheet_no),
@@ -2236,7 +2245,8 @@ def _persist_calculated_sheet(
         known_presets=known_tool_presets(),
         operation_order=restored_operation_order,
         cut_path_early_confirmed=confirmed,
-        factory_defaults=factory_operation_defaults(),
+        factory_defaults={},
+        legacy_factory_defaults=legacy_factory_operation_defaults(),
         perimeter_join_mode=join_mode,
         cut_path_sequence=sequence or None,
         perimeter_cut_early_confirmed=perimeter_early,

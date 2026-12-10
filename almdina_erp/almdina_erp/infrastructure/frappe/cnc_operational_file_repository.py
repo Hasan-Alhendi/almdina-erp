@@ -546,10 +546,19 @@ def write_order_operational_settings(order_name: str, payload: dict[str, Any]) -
     return read_order_operational_settings(order_name) or payload
 
 
-def factory_operation_defaults() -> dict[str, str]:
+def legacy_factory_operation_defaults() -> dict[str, str]:
     return {
         operation.key: str(
-            frappe.db.get_single_value("Almdina ERP Settings", operation.default_preset_field) or ""
+            frappe.db.get_single_value(
+                "Almdina ERP Settings",
+                {
+                    "cut_path": "cnc_default_preset_cut_path",
+                    "liner": "cnc_default_preset_liner",
+                    "back_groove": "cnc_default_preset_rear_groove",
+                    "recessed_handle_cutout": "cnc_default_preset_handle_recess",
+                    "sheet_perimeter": "cnc_default_preset_cut_path",
+                }.get(operation.key, "")
+            ) or ""
         ).strip()
         for operation in CNC_OPERATION_TYPES
     }
@@ -906,7 +915,7 @@ __all__ = [
     "approved_plan_snapshot",
     "factory_cnc_operation_default_rows",
     "factory_default_operational_machine",
-    "factory_operation_defaults",
+    "legacy_factory_operation_defaults",
     "order_operational_settings_ready",
     "read_order_operational_settings",
     "write_order_operational_settings",

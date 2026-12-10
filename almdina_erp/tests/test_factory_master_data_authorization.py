@@ -99,8 +99,15 @@ class TestFactoryMasterDataAuthorization(unittest.TestCase):
         self.assertIn(Capability.VIEW_FACTORY_SETTINGS, expanded)
         context = settings_context(expanded)
         self.assertTrue(context["can_view"])
+        self.assertTrue(context["can_manage_cnc"])
         self.assertFalse(context["can_manage_whatsapp_session"])
-        self.assertTrue(all(section["editable"] for section in context["sections"].values()))
+        self.assertTrue(all(
+            section["editable"]
+            for name, section in context["sections"].items()
+            if name not in {"cnc", "cnc_operation_defaults"}
+        ))
+        self.assertFalse(context["sections"]["cnc"]["editable"])
+        self.assertFalse(context["sections"]["cnc_operation_defaults"]["editable"])
         self.assertTrue(context["can_manage_backups"])
         self.assertFalse(context["can_restore_backups"])
 

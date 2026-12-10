@@ -38,7 +38,7 @@ CATEGORY_PRESENTATION: dict[str, dict[str, str]] = {
     "cutting_plan": {"label": "Cutting plan", "description": "View the plan tabs (system / uploaded / approved), calculate plans, edit optimizer settings, approve plans, and print them.", "icon": "organization"},
     "operational_files": {
         "label": "Operational files",
-        "description": "View and prepare CNC operational files, download NC cutting files, edit factory CNC defaults, and edit the default operational-file operations.",
+        "description": "View and prepare CNC operational files, download NC cutting files, manage CNC tools, machines, and profiles, and edit the default operational-file operations.",
         "icon": "file",
     },
     "drawing": {"label": "Drawing and DXF", "description": "Special drawing, plus exporting, uploading, and replacing DXF files.", "icon": "image-view"},
@@ -169,7 +169,7 @@ CAPABILITY_PRESENTATION: dict[str, dict[str, str]] = {
     Capability.EDIT_FACTORY_PRINT_IDENTITY: _presentation("Edit print identity", "Edit the factory name, tagline, address, and contact numbers shown on printed sheets. Does not include WhatsApp messages or session linking.", "sensitive"),
     Capability.EDIT_FACTORY_CNC_DEFAULTS: _presentation(
         "Edit CNC defaults",
-        "Edit factory default tool presets for operational layers. Does not change operational files that were already saved, and does not edit default operational-file operations.",
+        "Manage CNC tool presets, machines, and machining profiles used by operational files. Does not edit default operational-file operations.",
         "sensitive",
     ),
     Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS: _presentation(

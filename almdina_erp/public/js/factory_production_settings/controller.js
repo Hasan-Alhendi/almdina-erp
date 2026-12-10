@@ -69,7 +69,14 @@
         page.add_inner_button(translate("Change log"), openAudit, null, "history");
         page.add_inner_button(translate("Refresh"), load, null, "refresh");
         if (options.mode === "operational_files") state.activeTab = "operational_files";
-        const cncEditable = () => viewModel.sectionEditable(state.current, "cnc");
+        const cncEditable = () => Boolean(
+            state.current
+            && state.current.permissions
+            && (
+                state.current.permissions.can_manage_cnc
+                || viewModel.sectionEditable(state.current, "cnc")
+            )
+        );
         function readOperationDefaultRows(root) {
             const node = root && root.get ? root.get(0) : root;
             if (!node || typeof node.querySelectorAll !== "function") return [];

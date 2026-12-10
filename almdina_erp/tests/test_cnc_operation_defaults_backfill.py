@@ -69,7 +69,7 @@ class TestCncOperationDefaultsBackfillContract(unittest.TestCase):
 
         repository = REPOSITORY_PATH.read_text(encoding="utf-8")
         reader = repository.split("def factory_cnc_operation_default_rows", 1)[1].split(
-            "def factory_operation_defaults", 1
+            "def legacy_factory_operation_defaults", 1
         )[0]
         self.assertNotIn("has_column", reader)
         self.assertIn(

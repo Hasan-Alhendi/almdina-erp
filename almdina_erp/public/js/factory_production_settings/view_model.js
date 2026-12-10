@@ -146,12 +146,6 @@
                         true,
                     ]),
                 ], current),
-                section("cnc", t("Default tool presets"), t("Factory tool presets for operational layers."), [
-                    [t("Cut Between Pieces Preset"), source.cnc_default_preset_cut_path],
-                    [t("Liner Preset"), source.cnc_default_preset_liner],
-                    [t("Rear Groove Preset"), source.cnc_default_preset_rear_groove],
-                    [t("Handle Recess Preset"), source.cnc_default_preset_handle_recess],
-                ], current),
                 ...(canManageBackups(current) ? [section("backup_restore", t("Backup & Restore"), t("Independent local and external backups built on the official Frappe mechanism, with separate retention and a secure SFTP connection."), [
                     [t("Local backup"), source.local_backup_enabled ? t("Enabled") : t("Disabled")],
                     [t("Local schedule"), `${t(source.local_backup_frequency || "Daily")} · ${display(source.local_backup_time, "02:00")}`],
@@ -191,7 +185,14 @@
             const machines = Array.isArray(current.cnc_machines) ? current.cnc_machines : [];
             const profiles = Array.isArray(current.cnc_machining_profiles) ? current.cnc_machining_profiles : [];
             return {
-                editable: sectionEditable(current, "cnc"),
+                editable: Boolean(
+                    current
+                    && current.permissions
+                    && (
+                        current.permissions.can_manage_cnc
+                        || sectionEditable(current, "cnc")
+                    )
+                ),
                 defaultsEditable: sectionEditable(current, "cnc_operation_defaults"),
                 presetCount: presets.length,
                 machineCount: machines.length,

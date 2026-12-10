@@ -198,7 +198,7 @@ def test_set_cnc_path_direction_saves_once_for_first_reverse(monkeypatch):
     monkeypatch.setattr(service, "approved_plan_ref", lambda *_a, **_k: plan)
     monkeypatch.setattr(service, "_existing_sheet", lambda *_a, **_k: None)
     monkeypatch.setattr(service, "_reject_stale_sheet", lambda *_a, **_k: None)
-    monkeypatch.setattr(service, "factory_operation_defaults", lambda: {})
+    monkeypatch.setattr(service, "legacy_factory_operation_defaults", lambda: {})
     monkeypatch.setattr(
         service,
         "_settings_from_saved",
@@ -305,7 +305,7 @@ def test_set_cnc_path_direction_preserves_snapshots_on_existing_sheet(monkeypatc
     monkeypatch.setattr(service, "approved_plan_ref", lambda *_a, **_k: plan)
     monkeypatch.setattr(service, "_existing_sheet", lambda *_a, **_k: existing)
     monkeypatch.setattr(service, "_reject_stale_sheet", lambda *_a, **_k: None)
-    monkeypatch.setattr(service, "factory_operation_defaults", lambda: {})
+    monkeypatch.setattr(service, "legacy_factory_operation_defaults", lambda: {})
     monkeypatch.setattr(
         service,
         "_settings_from_saved",
@@ -403,7 +403,7 @@ def test_set_cnc_path_direction_does_not_save_when_toggle_fails(monkeypatch):
     monkeypatch.setattr(service, "approved_plan_ref", lambda *_a, **_k: plan)
     monkeypatch.setattr(service, "_existing_sheet", lambda *_a, **_k: None)
     monkeypatch.setattr(service, "_reject_stale_sheet", lambda *_a, **_k: None)
-    monkeypatch.setattr(service, "factory_operation_defaults", lambda: {})
+    monkeypatch.setattr(service, "legacy_factory_operation_defaults", lambda: {})
     monkeypatch.setattr(
         service,
         "_settings_from_saved",
@@ -466,7 +466,7 @@ def test_set_cnc_path_direction_uses_unsaved_client_machine_not_stale_saved(monk
     monkeypatch.setattr(service, "approved_plan_ref", lambda *_a, **_k: plan)
     monkeypatch.setattr(service, "_existing_sheet", lambda *_a, **_k: existing)
     monkeypatch.setattr(service, "_reject_stale_sheet", lambda *_a, **_k: None)
-    monkeypatch.setattr(service, "factory_operation_defaults", lambda: {})
+    monkeypatch.setattr(service, "legacy_factory_operation_defaults", lambda: {})
     monkeypatch.setattr(
         service,
         "_settings_from_saved",

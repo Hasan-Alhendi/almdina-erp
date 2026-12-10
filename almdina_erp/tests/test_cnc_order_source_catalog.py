@@ -127,7 +127,7 @@ def _bind(monkeypatch, pieces, *, source_type=SYSTEM_PLAN_SOURCE, stored=None, w
     monkeypatch.setattr(service, "approved_plan_ref", lambda _order: _plan(source_type))
     monkeypatch.setattr(service, "approved_plan_snapshot", lambda _order: _snapshot())
     monkeypatch.setattr(service, "saved_operational_files", lambda _order_name: [])
-    monkeypatch.setattr(service, "factory_operation_defaults", lambda: {})
+    monkeypatch.setattr(service, "legacy_factory_operation_defaults", lambda: {})
     monkeypatch.setattr(service, "factory_cnc_operation_default_rows", lambda: [])
     monkeypatch.setattr(service, "factory_default_operational_machine", lambda: "")
     monkeypatch.setattr(service, "known_tool_presets", lambda: {})

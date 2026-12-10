@@ -321,6 +321,7 @@ def build_operational_workspace(
     pieces: Sequence[Mapping[str, Any]],
     saved_files: Sequence[Mapping[str, Any]],
     factory_defaults: Mapping[str, str],
+    legacy_factory_defaults: Mapping[str, str] | None = None,
     known_presets: Mapping[str, Mapping[str, Any]],
     machine_profile: Mapping[str, Any] | None = None,
     can_prepare: bool,
@@ -391,25 +392,30 @@ def build_operational_workspace(
             str(row.get("operation_key") or ""): row
             for row in (saved or {}).get("operations") or []
         }
+        effective_defaults = (
+            dict(legacy_factory_defaults if legacy_factory_defaults is not None else factory_defaults)
+            if saved is not None
+            else dict(factory_defaults)
+        )
         proposed: dict[str, str] = {}
         sources: dict[str, str] = {}
         for key in catalog.operations:
             if saved is None:
-                proposed[key] = str(factory_defaults.get(key) or "").strip()
+                proposed[key] = str(effective_defaults.get(key) or "").strip()
                 sources[key] = FACTORY_PRESET_SOURCE
                 continue
             row = saved_operations.get(key) or {}
             chosen, source = operation_preset_choice(
                 row.get("tool_preset"),
                 row.get("preset_source"),
-                factory_defaults.get(key, ""),
+                effective_defaults.get(key, ""),
             )
             proposed[key] = chosen
             sources[key] = source
         if (
             SHEET_PERIMETER_OPERATION_KEY in proposed
             and sources.get(SHEET_PERIMETER_OPERATION_KEY) == FACTORY_PRESET_SOURCE
-            and not str(factory_defaults.get(SHEET_PERIMETER_OPERATION_KEY) or "").strip()
+            and not str(effective_defaults.get(SHEET_PERIMETER_OPERATION_KEY) or "").strip()
         ):
             inherited = str(proposed.get("cut_path") or "").strip()
             if inherited:
@@ -546,7 +552,7 @@ def build_operational_workspace(
                     proposed,
                     order,
                     sources,
-                    factory_defaults,
+                    effective_defaults,
                 ),
                 "paths": _path_rows(catalog, overrides if saved is not None else {}, labels),
                 "machining": public_sheet_machining(
@@ -660,6 +666,7 @@ def prepare_sheet_settings(
     cut_path_early_confirmed: bool | None = None,
     operation_sources: Mapping[str, str] | None = None,
     factory_defaults: Mapping[str, str] | None = None,
+    legacy_factory_defaults: Mapping[str, str] | None = None,
     perimeter_join_mode: str | None = None,
     cut_path_sequence: Sequence[str] | None = None,
     perimeter_cut_early_confirmed: bool | None = None,
@@ -738,13 +745,18 @@ def prepare_sheet_settings(
     else:
         sequence = ()
         perimeter_early = False
+    effective_defaults = (
+        dict(legacy_factory_defaults if legacy_factory_defaults is not None else factory_defaults or {})
+        if existing is not None
+        else dict(factory_defaults or {})
+    )
     assigned = assign_sheet_presets(
         catalog=catalog,
         operation_presets=dict(operation_presets),
         path_overrides=dict(path_overrides),
         known_presets=known_presets,
         operation_sources=None if operation_sources is None else dict(operation_sources),
-        factory_defaults=dict(factory_defaults or {}),
+        factory_defaults=effective_defaults,
     )
     if cnc_machine is None:
         machine_name = str((existing or {}).get("cnc_machine") or "").strip()

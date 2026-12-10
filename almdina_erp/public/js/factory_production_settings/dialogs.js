@@ -190,14 +190,6 @@
                     })),
                 ];
             }
-            if (section === "cnc") {
-                return [
-                    { fieldname: "cnc_default_preset_cut_path", fieldtype: "Link", options: "CNC Tool Preset", label: t("Cut Between Pieces Preset"), description: t("DXF layer CUT_PATH. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_cut_path || "" },
-                    { fieldname: "cnc_default_preset_liner", fieldtype: "Link", options: "CNC Tool Preset", label: t("Liner Preset"), description: t("DXF layer Liner. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_liner || "" },
-                    { fieldname: "cnc_default_preset_rear_groove", fieldtype: "Link", options: "CNC Tool Preset", label: t("Rear Groove Preset"), description: t("DXF layer Rear Groove. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_rear_groove || "" },
-                    { fieldname: "cnc_default_preset_handle_recess", fieldtype: "Link", options: "CNC Tool Preset", label: t("Handle Recess Preset"), description: t("DXF layer Handle Recess. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_handle_recess || "" },
-                ];
-            }
             if (section === "backup_restore") {
                 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
                 return [
@@ -239,7 +231,6 @@
             if (section === "extra_addons") return t("Edit door leaf add-on prices");
             if (section === "print_identity") return t("Edit print sheet identity");
             if (section === "whatsapp_messages") return t("Edit WhatsApp messages");
-            if (section === "cnc") return t("Edit default tool presets");
             if (section === "backup_restore") return t("Backup & Restore settings");
             return t("Edit production controls");
         }

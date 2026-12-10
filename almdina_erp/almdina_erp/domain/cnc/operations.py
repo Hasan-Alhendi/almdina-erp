@@ -31,7 +31,6 @@ class CncOperationType:
     key: str
     dxf_layer: str
     sequence: int
-    default_preset_field: str
 
 
 def _addon_layer(kind: str) -> str:
@@ -48,25 +47,22 @@ def _addon_layer(kind: str) -> str:
 # CUT_PATH entity to it.
 SHEET_PERIMETER_OPERATION_KEY = "sheet_perimeter"
 CNC_OPERATION_TYPES: tuple[CncOperationType, ...] = (
-    CncOperationType("cut_path", CUT_PATH_LAYER, 5, "cnc_default_preset_cut_path"),
-    CncOperationType("liner", _addon_layer("liner"), 1, "cnc_default_preset_liner"),
+    CncOperationType("cut_path", CUT_PATH_LAYER, 5),
+    CncOperationType("liner", _addon_layer("liner"), 1),
     CncOperationType(
         "back_groove",
         _addon_layer("back_groove"),
         3,
-        "cnc_default_preset_rear_groove",
     ),
     CncOperationType(
         "recessed_handle_cutout",
         _addon_layer("recessed_handle_cutout"),
         2,
-        "cnc_default_preset_handle_recess",
     ),
     CncOperationType(
         SHEET_PERIMETER_OPERATION_KEY,
         CUT_PATH_LAYER,
         4,
-        "cnc_default_preset_cut_path",
     ),
 )
 CNC_OPERATIONS_BY_KEY = {operation.key: operation for operation in CNC_OPERATION_TYPES}

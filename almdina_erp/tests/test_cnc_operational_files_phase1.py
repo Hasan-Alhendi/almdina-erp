@@ -246,6 +246,59 @@ def test_saved_sheet_settings_ignore_a_later_factory_default_change():
     assert workspace["sheets"][0]["status"] == SETTINGS_SAVED
 
 
+def test_new_sheet_does_not_inherit_legacy_factory_tool_fields():
+    piece = _piece("piece-a")
+    plan = _approved(SYSTEM_PLAN_SOURCE)
+    workspace = build_operational_workspace(
+        order_name="DCO-1",
+        approved_plan=plan,
+        plan_is_current=True,
+        pieces=[piece],
+        saved_files=[],
+        factory_defaults={},
+        legacy_factory_defaults={"cut_path": "Legacy preset"},
+        known_presets={},
+        machine_profile={},
+        can_prepare=True,
+    )
+    operation = next(
+        row for row in workspace["sheets"][0]["operations"] if row["operation_key"] == "cut_path"
+    )
+    assert operation["tool_preset"] == ""
+    assert operation["preset_source"] == "factory"
+
+
+def test_historical_factory_source_uses_only_legacy_saved_value():
+    piece = _piece("piece-a")
+    plan = _approved(SYSTEM_PLAN_SOURCE)
+    saved = {
+        "name": "CNC-FILE-00001",
+        "cutting_plan": plan.name,
+        "plan_revision": plan.revision,
+        "sheet_no": 1,
+        "operations": [{"operation_key": "cut_path", "tool_preset": "", "preset_source": "Factory"}],
+        "paths": [],
+        "generation_fingerprint": "",
+        "generated_file": "",
+    }
+    workspace = build_operational_workspace(
+        order_name="DCO-1",
+        approved_plan=plan,
+        plan_is_current=True,
+        pieces=[piece],
+        saved_files=[saved],
+        factory_defaults={"cut_path": "Modern preset"},
+        legacy_factory_defaults={"cut_path": "Historical preset"},
+        known_presets={},
+        machine_profile={},
+        can_prepare=False,
+    )
+    operation = next(
+        row for row in workspace["sheets"][0]["operations"] if row["operation_key"] == "cut_path"
+    )
+    assert operation["tool_preset"] == "Historical preset"
+
+
 def test_preset_fingerprint_changes_without_a_stored_nc_status():
     known = {"Finish T9": _raw()}
     original = settings_fingerprint(
@@ -336,7 +389,8 @@ def test_capabilities_split_view_prepare_and_factory_defaults():
         {"cnc_default_preset_cut_path": "Finish T9"},
     )
     assert without_factory.allowed is False
-    assert with_factory.allowed is True
+    assert with_factory.allowed is False
+    assert with_factory.code == "unknown_fields"
 
 
 def test_server_boundary_does_not_accept_a_client_plan_or_offer_machine_output():

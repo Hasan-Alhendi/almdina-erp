@@ -147,7 +147,7 @@ def test_operation_defaults_permission_is_separate_from_cnc_tool_defaults():
         {"cnc_default_preset_cut_path": "T1"},
     )
     assert other_section.allowed is False
-    assert other_section.code == "missing_capability"
+    assert other_section.code == "unknown_fields"
     implied = normalize_capability_state({Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS: True})
     assert implied[Capability.VIEW_FACTORY_SETTINGS] is True
     assert implied[Capability.EDIT_FACTORY_CNC_DEFAULTS] is False

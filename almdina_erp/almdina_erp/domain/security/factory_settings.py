@@ -84,14 +84,7 @@ SECTION_FIELDS = MappingProxyType(
         FactorySettingsSection.CNC_OPERATION_DEFAULTS: frozenset(
             {"cnc_operation_defaults_json", "cnc_default_operational_machine"}
         ),
-        FactorySettingsSection.CNC: frozenset(
-            {
-                "cnc_default_preset_cut_path",
-                "cnc_default_preset_liner",
-                "cnc_default_preset_rear_groove",
-                "cnc_default_preset_handle_recess",
-            }
-        ),
+        FactorySettingsSection.CNC: frozenset(),
         FactorySettingsSection.BACKUP_RESTORE: frozenset(
             {
                 "local_backup_enabled",
@@ -159,12 +152,13 @@ def settings_context(capabilities: Iterable[str] | None) -> dict[str, object]:
     granted = expand_factory_settings_capabilities(capabilities)
     return {
         "can_view": Capability.VIEW_FACTORY_SETTINGS in granted,
+        "can_manage_cnc": Capability.EDIT_FACTORY_CNC_DEFAULTS in granted,
         "can_manage_whatsapp_session": Capability.MANAGE_WHATSAPP_SESSION in granted,
         "can_manage_backups": Capability.MANAGE_BACKUPS in granted,
         "can_restore_backups": Capability.RESTORE_BACKUPS in granted,
         "sections": {
             section: {
-                "editable": required in granted,
+                "editable": bool(SECTION_FIELDS[section]) and required in granted,
                 "capability": required,
                 "fields": sorted(SECTION_FIELDS[section]),
             }

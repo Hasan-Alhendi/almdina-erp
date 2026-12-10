@@ -3240,10 +3240,6 @@ Monotonic revision of persisted sheet settings used for optimistic concurrency c
 CNC Operational Operation,عملية تشغيل
 CNC Operational Path,مسار تشغيل
 CNC Operational Defaults,إعدادات التشغيل الافتراضية
-Cut Between Pieces Preset,إعداد القص بين الدرفات
-Liner Preset,إعداد اللاينر
-Rear Groove Preset,إعداد فرزة الظهر
-Handle Recess Preset,إعداد مسكة الغطس
 Sample Tool Number,رقم الريشة في العينة
 Sample Spindle Speed RPM,سرعة دوران العينة
 Sample Cutting Feed MM/Min,سرعة القطع في العينة
@@ -4120,9 +4116,6 @@ Profile,البروفايل
 Toolpath name,اسم مسار التشغيل
 Calculate Now,احسب الآن
 Toolpaths,مسارات التشغيل
-Default tool presets,الريش الافتراضية
-Factory tool presets for operational layers.,الريش الافتراضية لطبقات التشغيل.
-Edit default tool presets,تعديل الريش الافتراضية
 Operational file management,إدارة الملفات التشغيلية
 Ball Nose tools and operational file settings,ريش Ball Nose وإعدادات الملفات التشغيلية
 Loading operational file settings,جارٍ تحميل إعدادات الملفات التشغيلية
@@ -4776,8 +4769,8 @@ Save settings,حفظ الإعدادات
 You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.,يمكنك استخدام هذه الإعدادات عند تجهيز اللوح. تعديلها يحتاج صلاحية الإعدادات الافتراضية للملفات التشغيلية.
 Edit default operational file settings,تعديل الإعدادات الافتراضية للملفات التشغيلية
 "Edit the default operation name, machining profile, execution order, and default machine for operational vector sources. Does not change sheets that were already prepared.",عدّل اسم العملية الافتراضي وبروفايل التشغيل وترتيب مصادر المتجهات والماكينة الافتراضية. لا يغيّر الألواح التي جُهّزت سابقًا.
-"Edit factory default tool presets for operational layers. Does not change operational files that were already saved, and does not edit default operational-file operations.",عدّل الريش الافتراضية لطبقات التشغيل. لا يغيّر الملفات التشغيلية المحفوظة، ولا يعدّل العمليات الافتراضية للملفات التشغيلية.
-"View and prepare CNC operational files, download NC cutting files, edit factory CNC defaults, and edit the default operational-file operations.",اعرض وجهّز الملفات التشغيلية، ونزّل ملفات القص، وعدّل إعدادات CNC الافتراضية والعمليات الافتراضية للملفات التشغيلية.
+"Manage CNC tool presets, machines, and machining profiles used by operational files. Does not edit default operational-file operations.",أدِر إعدادات ريش CNC والماكينات وبروفايلات التشغيل المستخدمة في الملفات التشغيلية. لا يعدّل العمليات الافتراضية للملفات التشغيلية.
+"View and prepare CNC operational files, download NC cutting files, manage CNC tools, machines, and profiles, and edit the default operational-file operations.",اعرض وجهّز الملفات التشغيلية، ونزّل ملفات القص، وأدر ريش CNC والماكينات والبروفايلات، وعدّل العمليات الافتراضية للملفات التشغيلية.
 Preparing default operations...,جارٍ تجهيز العمليات الافتراضية...
 Default operations could not be prepared. You can still add them manually.,تعذر تجهيز العمليات الافتراضية. يمكنك إضافتها يدويًا.
 "These operations were not calculated. Fix the cause, then retry. Successful operations are kept.",لم تُحسب هذه العمليات. عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
