@@ -989,7 +989,13 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
     }
 }
 
-/* Dark selection uses the medium accent. Light tab and edge paints stay above. */
+[data-theme="dark"] .dco-operator-form,
+[data-theme="dark"] .dco-form-presentation-shell,
+[data-theme="dark"] .dco-fast-entry-shell,
+[data-theme="dark"] .dco-mobile-piece-read-table {
+    --dco-dispatch-fill: color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c));
+}
+
 [data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active,
 [data-theme="dark"] .dco-operator-form .dco-sticky-tabs .form-tab.active,
 [data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .nav-link,
@@ -998,24 +1004,33 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 [data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tab.active,
 [data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .nav-link,
 [data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .form-tab {
-    background: var(--alm-accent, #2563eb) !important;
-    border-color: var(--alm-accent, #2563eb) !important;
+    background: var(--dco-dispatch-fill) !important;
+    border-color: var(--dco-dispatch-fill) !important;
     color: var(--alm-on-primary, #fff) !important;
 }
 
 [data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active:hover,
 [data-theme="dark"] .dco-operator-form .dco-sticky-tabs .form-tab.active:hover,
 [data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .nav-link:hover,
-[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .form-tab:hover {
-    background: color-mix(in srgb, var(--alm-accent, #2563eb) 78%, #000) !important;
-    border-color: color-mix(in srgb, var(--alm-accent, #2563eb) 78%, #000) !important;
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .form-tab:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-link.active:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tab.active:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .nav-link:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .form-tab:hover {
+    background: color-mix(in srgb, var(--dco-dispatch-fill) 82%, #000) !important;
+    border-color: color-mix(in srgb, var(--dco-dispatch-fill) 82%, #000) !important;
     color: var(--alm-on-primary, #fff) !important;
 }
 
-[data-theme="dark"] .dco-fast-entry-shell .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle),
 [data-theme="dark"] .dco-fast-entry-shell .dco-rotate-toggle.is-checked {
     background: var(--alm-accent, #2563eb);
     border-color: var(--alm-accent, #2563eb);
+    color: var(--alm-on-primary, #fff);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle) {
+    background: var(--dco-dispatch-fill);
+    border-color: var(--dco-dispatch-fill);
     color: var(--alm-on-primary, #fff);
 }
 
@@ -1026,8 +1041,8 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 }
 
 [data-theme="dark"] .dco-mobile-piece-read-table .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle) {
-    background: var(--alm-accent, #2563eb) !important;
-    border-color: var(--alm-accent, #2563eb) !important;
+    background: var(--dco-dispatch-fill) !important;
+    border-color: var(--dco-dispatch-fill) !important;
     color: var(--alm-on-primary, #fff) !important;
 }
 
