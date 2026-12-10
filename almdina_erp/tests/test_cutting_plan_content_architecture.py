@@ -43,7 +43,7 @@ def test_plan_content_is_an_orchestrator_not_a_style_or_focus_owner():
 
 def test_style_owner_preserves_existing_style_identity_and_critical_selectors():
     source = STYLES.read_text(encoding="utf-8")
-    assert 'const STYLE_ID = "dco-plan-content-layout-css-v22"' in source
+    assert 'const STYLE_ID = "dco-plan-content-layout-css-v24"' in source
     assert ".dco-operator-form .dco-plan-section-card.dco-layout-card > .section-body" in source
     assert "width:100% !important" in source
     assert "max-width:none !important" in source
@@ -128,3 +128,44 @@ def test_orchestrator_public_api_and_document_lifecycle_contract_stay_stable():
         'context.registerObserver(frm, "plan-content-resize-observer", observer)',
     ):
         assert contract in source
+
+
+def test_dark_plan_cards_and_board_hatch_use_shared_tokens():
+    styles = STYLES.read_text(encoding="utf-8")
+    tabs = (CUTTING_PLAN / "door_cutting_order_plan_tabs_ux.js").read_text(encoding="utf-8")
+    bootstrap = (CUTTING_PLAN / "door_cutting_order_plan_surface_bootstrap.js").read_text(encoding="utf-8")
+    renderer = (CUTTING_PLAN / "door_cutting_order_cutting_plan_renderer.js").read_text(encoding="utf-8")
+    display = (ROOT / "public" / "js" / "board_editor" / "plan_display_style.js").read_text(encoding="utf-8")
+    canvas = (ROOT / "public" / "js" / "board_editor" / "canvas_renderer.js").read_text(encoding="utf-8")
+    editor = (ROOT / "public" / "css" / "board_editor.css").read_text(encoding="utf-8")
+    preview = (ROOT / "public" / "css" / "door_cutting_order_operational_files.css").read_text(encoding="utf-8")
+
+    assert 'class="dco-plan-empty-state"' in tabs
+    assert 'class="dco-plan-tab-content dco-plan-empty-state"' in bootstrap
+    assert 'class="dco-plan-historical-banner is-blocked"' in tabs
+    assert "background:#fafafa" in tabs
+    assert "background:#fff" in renderer
+    assert "rgba(71,85,105,.18)" in renderer
+    assert '[data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-cutting-plan' in styles
+    assert '[data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-plan-empty-state' in styles
+    assert '[data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-plan-historical-banner.is-blocked' in styles
+    assert "background:var(--alm-warning-bg,rgba(245,158,11,.14)) !important" in styles
+    assert "background:var(--alm-nav-dock,#1c1c1c) !important" in styles
+    assert "border-color:var(--alm-nav-border,#303030) !important" in styles
+    assert '[data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-board' in styles
+    assert '[data-theme="dark"] .dco-board-focus .dco-sheet-board' in styles
+    assert "color-mix(in srgb,var(--alm-list-header-ink,#e5e5e5) 28%,transparent)" in styles
+    assert "@media print" in styles
+    assert "background-color:#fff !important" in styles
+
+    assert 'const BOARD_FILL = "#ffffff"' in display
+    assert 'const HATCH = "rgba(71,85,105,.18)"' in display
+    assert 'class="abe-waste-hatch-line"' in display
+    assert canvas.count('class="abe-board-surface"') == 2
+    assert 'fill="#ffffff"' in canvas
+    assert '[data-theme="dark"] .abe-board-surface' in editor
+    assert "fill: var(--alm-nav-dock, #1c1c1c);" in editor
+    assert '[data-theme="dark"] .abe-waste-hatch-line' in editor
+    assert "fill: #ffffff;" in preview
+    assert '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill' in preview
+    assert '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line' in preview

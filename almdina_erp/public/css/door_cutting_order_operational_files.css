@@ -567,6 +567,12 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
 .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill {
     fill: #ffffff;
 }
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill {
+    fill: var(--alm-nav-dock, #1c1c1c);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line {
+    stroke: color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 32%, transparent);
+}
 .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line {
     fill: none;
     stroke: rgba(71, 85, 105, 0.18);

@@ -106,7 +106,7 @@
         const step = 8 / safe;
         const width = 1 / safe;
         return `<pattern id="abe-waste-hatch" patternUnits="userSpaceOnUse" width="${step}" height="${step}" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="${step}" stroke="${HATCH}" stroke-width="${width}"/>
+            <line class="abe-waste-hatch-line" x1="0" y1="0" x2="0" y2="${step}" stroke="${HATCH}" stroke-width="${width}"/>
         </pattern>
         <linearGradient id="abe-special-fill" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stop-color="#fff2cf"/>

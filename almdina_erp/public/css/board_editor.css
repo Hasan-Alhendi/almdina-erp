@@ -1998,6 +1998,15 @@ button.abe-drawing-tool:disabled {
     linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
 }
 
+[data-theme="dark"] .abe-board-surface {
+  fill: var(--alm-nav-dock, #1c1c1c);
+  stroke: var(--alm-list-header-ink, #e5e5e5);
+}
+
+[data-theme="dark"] .abe-waste-hatch-line {
+  stroke: color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 32%, transparent);
+}
+
 [data-theme="dark"] .abe-board-title {
   fill: var(--alm-list-header-ink);
 }

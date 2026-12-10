@@ -540,7 +540,7 @@ const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/boar
 assert.match(page, /drawing_snap\.js\?v=1/);
 assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /controller\.js\?v=60/);
-assert.match(page, /board_editor\.css\?v=58/);
+assert.match(page, /board_editor\.css\?v=59/);
 
 console.log("board editor snap tests ok");
 

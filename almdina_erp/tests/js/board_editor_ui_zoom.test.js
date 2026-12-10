@@ -45,7 +45,7 @@ assert.match(css, /transform-origin:\s*top left/);
 assert.match(css, /width:\s*calc\(100% \/ var\(--abe-ui-zoom\)\)/);
 assert.match(css, /\.abe-shell-host/);
 assert.doesNotMatch(css, /\.abe-page\s*\{[^}]*zoom:\s*var\(--abe-ui-zoom\)/);
-assert.match(page, /board_editor\.css\?v=58/);
+assert.match(page, /board_editor\.css\?v=59/);
 assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /controller\.js\?v=60/);
 assert.match(controller, /clientPointToLocal/);
