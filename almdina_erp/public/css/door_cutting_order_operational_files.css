@@ -147,6 +147,54 @@
     width: min(100%, var(--dco-board-screen-max-width, 100%)) !important;
     margin-inline: auto !important;
 }
+/* Phone gallery matches the cutting-plan two-column track. Desktop column rules stay above. */
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery > .dco-sheet-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow: hidden;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-board {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    aspect-ratio: var(--dco-board-aspect, 1 / 2) !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    min-height: 28px !important;
+    margin-bottom: 2px !important;
+    padding-bottom: 3px !important;
+    font-size: 11px !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap !important;
+    font-size: 12px !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title > :nth-child(2) {
+    white-space: nowrap !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 9px !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-board-focus-trigger {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+}
 .dco-operational-files__gallery {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -1551,6 +1599,36 @@ body:not(.full-width) .std-form-layout .form-section:has([data-fieldname="operat
 .form-section:has([data-fieldname="operational_files_html"]) > .section-body {
     margin-inline: 0 !important;
     padding: 0 var(--dco-tab-card-inset-inline, 44px) 8px !important;
+}
+@media (max-width: 600px) {
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) {
+        width: 100%;
+        max-width: none;
+        margin-inline: 0;
+        padding-inline: 16px;
+        box-sizing: border-box;
+    }
+    body:not(.full-width) .dco-operator-form .std-form-layout .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) .form-column,
+    .dco-operator-form [data-fieldname="operational_files_html"],
+    .dco-operator-form [data-fieldname="operational_files_html"] > .frappe-control,
+    .dco-operator-form [data-fieldname="operational_files_html"] > .form-group,
+    .dco-operator-form [data-fieldname="operational_files_html"] .control-input-wrapper,
+    .dco-operator-form [data-fieldname="operational_files_html"] .dco-operational-files {
+        width: 100% !important;
+        max-width: none !important;
+        margin-inline: 0 !important;
+        box-sizing: border-box;
+    }
+    body:not(.full-width) .dco-operator-form .std-form-layout .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) .form-column,
+    .dco-operator-form [data-fieldname="operational_files_html"] > .frappe-control,
+    .dco-operator-form [data-fieldname="operational_files_html"] > .form-group,
+    .dco-operator-form [data-fieldname="operational_files_html"] .control-input-wrapper {
+        padding-inline: 0 !important;
+    }
 }
 .dco-operational-files__nc-ready {
     display: inline-flex;
