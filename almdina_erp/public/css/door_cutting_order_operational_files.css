@@ -147,6 +147,54 @@
     width: min(100%, var(--dco-board-screen-max-width, 100%)) !important;
     margin-inline: auto !important;
 }
+/* Phone gallery matches the cutting-plan two-column track. Desktop column rules stay above. */
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery > .dco-sheet-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow: hidden;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-board {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    aspect-ratio: var(--dco-board-aspect, 1 / 2) !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    min-height: 28px !important;
+    margin-bottom: 2px !important;
+    padding-bottom: 3px !important;
+    font-size: 11px !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap !important;
+    font-size: 12px !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-sheet-title > :nth-child(2) {
+    white-space: nowrap !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 9px !important;
+}
+.dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-board-focus-trigger {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+}
 .dco-operational-files__gallery {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -567,6 +615,12 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
 .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill {
     fill: #ffffff;
 }
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill {
+    fill: var(--alm-nav-dock, #1c1c1c);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line {
+    stroke: color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 32%, transparent);
+}
 .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line {
     fill: none;
     stroke: rgba(71, 85, 105, 0.18);
@@ -607,15 +661,80 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
     vector-effect: non-scaling-stroke;
     pointer-events: none;
 }
-[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill {
-    /* Cut-preview surface. Do not follow the desk page floor token. */
-    fill: #12161e;
+/* Dark sheet-settings chrome follows the shared MASAR tokens. The white
+   board fill and the machining strokes stay on their own rules. */
+[data-theme="dark"] .dco-cnc-sheet-page {
+    color-scheme: dark;
+    --fg-color: var(--alm-nav-dock);
+    --card-bg: var(--alm-nav-dock);
+    --control-bg: var(--alm-control-surface);
+    --border-color: var(--alm-nav-border);
+    --text-color: var(--alm-list-header-ink);
+    --heading-color: var(--alm-list-header-ink);
+    --text-muted: var(--alm-text-subtle);
+    --text-light: var(--alm-text-subtle);
+    --subtle-fg: var(--alm-surface-muted);
+    --fg-hover-color: var(--alm-nav-hover);
+    --btn-default-bg: var(--alm-control-surface);
+    --btn-default-hover-bg: var(--alm-nav-hover);
+    color: var(--alm-list-header-ink);
+    scrollbar-color: var(--alm-list-header-border) var(--alm-canvas);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill,
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__machine-bed {
+    fill: var(--alm-canvas);
 }
 [data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__viewport {
-    background-color: #121821;
+    background-color: var(--alm-canvas);
+    background-image:
+        linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+        linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    border-color: var(--alm-nav-border);
 }
-[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__machine-bed {
-    fill: #121821;
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__viewport > .dco-cnc-cut-preview__zoom {
+    background: var(--alm-control-surface);
+    border-color: var(--alm-nav-border);
+    color: var(--alm-list-header-ink);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__zoom .btn {
+    color: var(--alm-list-header-ink);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-operational-order__item,
+[data-theme="dark"] .dco-cnc-sheet-page .dco-artcam-saved__item,
+[data-theme="dark"] .dco-cnc-sheet-page .dco-operational-path {
+    background: var(--alm-surface-muted);
+    border-color: var(--alm-nav-border);
+    color: var(--alm-list-header-ink);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-operational-path__number {
+    background: var(--alm-nav-dock);
+    color: var(--alm-list-header-ink);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-operational-path.is-selected .dco-operational-path__number {
+    background: #0b6bcb;
+    color: #fff;
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-tool-disclosure:hover,
+[data-theme="dark"] .dco-cnc-sheet-page .dco-tool-picker__face:hover,
+[data-theme="dark"] .dco-cnc-sheet-page .dco-path-menu button:hover {
+    background: var(--alm-nav-hover);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-tool-picker__panel,
+[data-theme="dark"] .dco-cnc-sheet-page .dco-path-menu {
+    background: var(--alm-surface-muted);
+    border-color: var(--alm-nav-border);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__badge:not(.is-cnc-path-selected) {
+    background: var(--alm-control-surface);
+    color: var(--alm-list-header-ink);
+    border-color: var(--alm-nav-border);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__dim {
+    color: var(--alm-text-subtle);
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-program__error {
+    color: var(--alm-status-danger-fg);
 }
 [data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__zero-label {
     color: var(--alm-status-danger-fg, #f87171);
@@ -1480,6 +1599,36 @@ body:not(.full-width) .std-form-layout .form-section:has([data-fieldname="operat
 .form-section:has([data-fieldname="operational_files_html"]) > .section-body {
     margin-inline: 0 !important;
     padding: 0 var(--dco-tab-card-inset-inline, 44px) 8px !important;
+}
+@media (max-width: 600px) {
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) {
+        width: 100%;
+        max-width: none;
+        margin-inline: 0;
+        padding-inline: 16px;
+        box-sizing: border-box;
+    }
+    body:not(.full-width) .dco-operator-form .std-form-layout .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) .form-column,
+    .dco-operator-form [data-fieldname="operational_files_html"],
+    .dco-operator-form [data-fieldname="operational_files_html"] > .frappe-control,
+    .dco-operator-form [data-fieldname="operational_files_html"] > .form-group,
+    .dco-operator-form [data-fieldname="operational_files_html"] .control-input-wrapper,
+    .dco-operator-form [data-fieldname="operational_files_html"] .dco-operational-files {
+        width: 100% !important;
+        max-width: none !important;
+        margin-inline: 0 !important;
+        box-sizing: border-box;
+    }
+    body:not(.full-width) .dco-operator-form .std-form-layout .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) > .section-body,
+    .dco-operator-form .form-section:has([data-fieldname="operational_files_html"]) .form-column,
+    .dco-operator-form [data-fieldname="operational_files_html"] > .frappe-control,
+    .dco-operator-form [data-fieldname="operational_files_html"] > .form-group,
+    .dco-operator-form [data-fieldname="operational_files_html"] .control-input-wrapper {
+        padding-inline: 0 !important;
+    }
 }
 .dco-operational-files__nc-ready {
     display: inline-flex;

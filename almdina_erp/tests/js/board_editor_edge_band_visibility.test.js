@@ -139,7 +139,7 @@ function bandCount(html) {
 }
 
 function doubleMarkCount(html) {
-    return (String(html).match(/stroke="#5a2d82"/g) || []).length;
+    return (String(html).match(/stroke="#FF8000"/g) || []).length;
 }
 
 function assertNoOverrides(storeApi) {
@@ -447,7 +447,7 @@ assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /sidebar_renderer\.js\?v=22/);
 assert.match(page, /right_sidebar_renderer\.js\?v=5/);
 assert.match(page, /controller\.js\?v=60/);
-assert.match(page, /board_editor\.css\?v=55/);
+assert.match(page, /board_editor\.css\?v=59/);
 assert.match(storeSource, /showEdgeBands:\s*false/);
 assert.match(storeSource, /pieceEdgeBandOverrides/);
 assert.match(

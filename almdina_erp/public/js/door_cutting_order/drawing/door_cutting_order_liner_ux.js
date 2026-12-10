@@ -544,6 +544,11 @@
         return [];
     }
 
+    function doubleEdgeMarkColor() {
+        const display = window.AlmdinaEdgeDisplay;
+        return (display && display.DOUBLE_EDGE_MARK_COLOR) || "#FF8000";
+    }
+
     function doubleEdgeMarkup(row, scene, sides) {
         const selected = (sides || []).filter(Boolean);
         if (!selected.length) return "";
@@ -567,7 +572,7 @@
                     offsetX: scene.frame.x,
                     offsetY: scene.frame.y,
                     inheritStroke: false,
-                    color: "#5a2d82",
+                    color: doubleEdgeMarkColor(),
                     strokeWidth: 1.4,
                     insetPx: inset,
                     endTrimPx: 6,
@@ -583,7 +588,7 @@
             const paths = typeof api.visualEdgeMarkerPaths === "function"
                 ? api.visualEdgeMarkerPaths(scene.piece, side, offsetsMm)
                 : [];
-            return paths.map((path, index) => `<polyline data-double-edge-line="1" data-double-edge-line-index="${index}" data-double-edge-side="${side}" points="${pointsAttr(path.map(point => mapPoint(point, scene.frame, scene.piece)))}" fill="none" stroke="#5a2d82" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`).join("");
+            return paths.map((path, index) => `<polyline data-double-edge-line="1" data-double-edge-line-index="${index}" data-double-edge-side="${side}" points="${pointsAttr(path.map(point => mapPoint(point, scene.frame, scene.piece)))}" fill="none" stroke="${doubleEdgeMarkColor()}" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`).join("");
         }).join("");
     }
 

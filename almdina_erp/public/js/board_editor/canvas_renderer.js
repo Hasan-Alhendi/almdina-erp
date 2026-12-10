@@ -449,7 +449,7 @@
         const span0 = 0.16667;
         const span1 = 0.83333;
         const insets = [0.035, 0.07];
-        const color = (displayStyle() && displayStyle().DOUBLE) || "#5a2d82";
+        const color = (displayStyle() && displayStyle().DOUBLE) || "#FF8000";
         const lines = [];
         insets.forEach((inset) => {
             if (active.top) lines.push(`<line x1="${minX + w * span0}" y1="${minY + h * inset}" x2="${minX + w * span1}" y2="${minY + h * inset}" stroke="${color}" stroke-width="1.4" vector-effect="non-scaling-stroke" pointer-events="none"/>`);
@@ -2325,7 +2325,7 @@
                     <text class="abe-board-title" data-screen-px="${titlePx}" data-board-drag="${esc(String(element.sheet_no))}" x="${pos.originX}" y="${titleY}" font-size="${screenFontMm(titlePx, scale)}" font-weight="900" fill="#101828" style="pointer-events:all;cursor:default">${esc(title)}</text>
                     <text class="abe-board-stats" data-screen-px="${statsPx}" x="${pos.originX + fullW}" y="${titleY}" text-anchor="end" font-size="${screenFontMm(statsPx, scale)}" fill="#667085" pointer-events="none">${esc(stats)}</text>
                     ${edgeText ? `<text class="abe-board-original-edges" data-screen-px="${edgePx}" x="${pos.originX}" y="${edgeY}" font-size="${screenFontMm(edgePx, scale)}" font-weight="700" fill="#8a5a00" pointer-events="none">${esc(edgeText)}</text>` : ""}
-                    <rect x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
                     <rect class="abe-board-waste-hatch" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="url(#abe-waste-hatch)" pointer-events="none"/>
                 </g>`;
                 // Frame must stay under pieces. Cross-sheet session moves keep the
@@ -2593,7 +2593,7 @@
                 const titleY = (Number(pos.originY) || 0) - screenFontMm(4, scale);
                 const html = `<g data-sheet="${esc(key)}" data-element-id="session-sheet:${esc(key)}" class="abe-sheet${selected ? " is-selected" : ""}${composition === "mixed" ? " is-mixed" : ""}" style="pointer-events:all;opacity:1">
                     <text class="abe-board-title" data-screen-px="${titlePx}" data-board-drag="${esc(key)}" x="${pos.originX}" y="${titleY}" font-size="${screenFontMm(titlePx, scale)}" font-weight="900" fill="#101828" style="pointer-events:all;cursor:default">${esc(title)}</text>
-                    <rect x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
                     <rect class="abe-board-waste-hatch" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="url(#abe-waste-hatch)" pointer-events="none"/>
                 </g>`;
                 sheetGroups[key].unshift(html);

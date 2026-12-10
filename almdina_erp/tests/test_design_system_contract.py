@@ -480,7 +480,8 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("--desk-sidebar-bg: var(--alm-nav-sidebar)", dark_desk)
         self.assertNotIn("--desk-sidebar-bg: var(--alm-primary)", dark_desk)
         self.assertIn("--surface-base: var(--alm-card)", dark_desk)
-        self.assertIn("--modal-bg: var(--alm-surface-elevated)", dark_desk)
+        self.assertIn("--modal-bg: var(--alm-nav-dock)", dark_desk)
+        self.assertNotIn("--modal-bg: var(--alm-surface-elevated)", dark_desk)
         self.assertIn("--popover-bg: var(--alm-surface-elevated)", dark_desk)
         self.assertNotIn("--alm-card: var(--alm-canvas)", desk)
         self.assertNotIn("--control-bg: var(--alm-canvas)", desk)
@@ -500,8 +501,14 @@ class TestDesignSystemContract(unittest.TestCase):
             '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__canvas-fill'
         )
         preview_block = preview[preview_pin:preview.index("}", preview_pin)]
-        self.assertIn("fill: #12161e;", preview_block)
-        self.assertNotIn("var(--alm-canvas)", preview_block)
+        self.assertIn("fill: var(--alm-canvas);", preview_block)
+        self.assertNotIn("#12161e", preview)
+        self.assertNotIn("#121821", preview)
+        self.assertIn("fill: #ffffff;", preview)
+        self.assertIn("stroke: #F59E0B;", preview)
+        self.assertIn("stroke: #6D597A;", preview)
+        self.assertIn("stroke: #EC4899;", preview)
+        self.assertIn("background: #1d4f91;", preview)
         self.assertIn(
             ".dco-cnc-cut-preview__canvas-fill {\n    fill: var(--alm-canvas, #eef1f6);",
             preview,
@@ -509,9 +516,47 @@ class TestDesignSystemContract(unittest.TestCase):
         editor = (ROOT / "public" / "css" / "board_editor.css").read_text(encoding="utf-8")
         editor_pin = editor.index('[data-theme="dark"] .abe-page,')
         editor_block = editor[editor_pin:editor.index("}", editor_pin)]
-        self.assertIn("background: #1c1f25;", editor_block)
+        self.assertIn("--alm-bg: var(--alm-canvas);", editor_block)
+        self.assertIn("--alm-surface: var(--alm-nav-dock);", editor_block)
+        self.assertNotIn("#1c1f25", editor)
+        self.assertNotIn("#121821", editor)
+        self.assertNotIn("#243041", editor)
         host_pin = editor.index('[data-theme="dark"] .abe-canvas-host')
-        self.assertIn("background-color: #121821;", editor[host_pin:editor.index("}", host_pin)])
+        self.assertIn("background-color: var(--alm-canvas);", editor[host_pin:editor.index("}", host_pin)])
+        self.assertIn("[data-theme=\"dark\"] .abe-sidebar,", editor)
+        self.assertIn("background: var(--alm-nav-dock);", editor)
+        self.assertIn("[data-theme=\"dark\"] .abe-page-actions,", editor)
+        self.assertIn("background: var(--alm-control-surface);", editor)
+        self.assertIn("background: var(--alm-brand-soft);", editor)
+        self.assertIn("background: var(--alm-bg, #f3f5f8);", editor)
+        self.assertIn("background: var(--alm-surface, #fff);", editor)
+        self.assertNotIn("!important", editor[editor_pin:])
+
+    def test_dark_modals_use_neutral_chrome(self) -> None:
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        light = re.search(
+            r":root,\s*\[data-theme=\"light\"\]\s*\{([^}]+)\}",
+            desk,
+            re.S,
+        )
+        self.assertIsNotNone(light)
+        self.assertNotIn("--modal-bg", light.group(1))
+        chrome = re.search(
+            r'\[data-theme="dark"\] \.modal \.modal-header,\s*'
+            r'\[data-theme="dark"\] \.modal \.modal-footer \{\s*'
+            r"background: var\(--alm-surface-muted\);\s*"
+            r"color: var\(--alm-list-header-ink\);\s*"
+            r"border-color: var\(--alm-nav-border\);\s*"
+            r"\}",
+            desk,
+        )
+        self.assertIsNotNone(chrome, msg="Dark modal header and footer share the muted bar")
+        self.assertNotIn("!important", chrome.group(0))
+        self.assertNotIn(".dco-", chrome.group(0))
+        self.assertIn("--text-color: var(--alm-list-header-ink)", desk)
+        self.assertIn("--text-muted: var(--alm-text-subtle)", desk)
+        self.assertIn("--fg-hover-color: var(--alm-nav-hover)", desk)
+        self.assertIn("[data-theme=\"dark\"] .modal .btn-modal-close", desk)
 
     def test_native_list_chrome_reads_design_tokens(self) -> None:
         list_table = (ROOT / "public" / "css" / "almdina_list_table.css").read_text(encoding="utf-8")
@@ -998,8 +1043,9 @@ class TestDesignSystemContract(unittest.TestCase):
             self.assertIn(f'[data-theme="dark"] {selector}', bridge)
         self.assertIn("--control-bg: var(--alm-control-surface)", bridge)
         self.assertIn("--focus-default: var(--alm-shadow-focus)", bridge)
-        for role in ("surface-elevation-1", "surface-elevation-2", "modal-bg", "popover-bg"):
+        for role in ("surface-elevation-1", "surface-elevation-2", "popover-bg"):
             self.assertIn(f"--{role}: var(--alm-surface-elevated)", bridge)
+        self.assertIn("--modal-bg: var(--alm-nav-dock)", bridge)
         self.assertIn("--alm-interactive-text: var(--alm-accent)", self.tokens)
 
         # Components consume action tokens so Alm buttons match Frappe page CTAs.
@@ -1260,7 +1306,9 @@ class TestDesignSystemContract(unittest.TestCase):
         )
         # Print / in-board identity paints remain paper-dark for Light boards.
         self.assertIn('color:#111;', renderer)
-        self.assertIn("EXTRA_DOUBLE_MARK_COLOR = \"#5a2d82\"", renderer)
+        self.assertIn("window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR", renderer)
+        self.assertIn(") || \"#FF8000\"", renderer)
+        self.assertNotIn("#5a2d82", renderer)
         print_doc = renderer[renderer.index("function buildPrintDocument") :]
         self.assertIn("background: #fff !important;", print_doc)
         self.assertIn("color: #111 !important;", print_doc)

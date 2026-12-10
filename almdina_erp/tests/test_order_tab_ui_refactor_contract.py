@@ -116,7 +116,8 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "dco-order-status-shell" in layout
     assert "function ensureStatusShell" in layout
     assert "border-bottom: none !important" in layout
-    assert "dco-order-tab-layout-css-v3" in layout
+    assert "dco-order-tab-layout-css-v5" in layout
+    assert "dco-order-tab-layout-css-v4" in layout
     assert "align-items: stretch" in layout
     assert "row-gap: var(--dco-section-stack-gap, 8px)" in layout
     assert "padding-block: var(--dco-tab-card-inset-block, 12px 14px) !important" in layout
@@ -177,6 +178,12 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "height: auto" in desktop_layout
     assert "align-self: start" in desktop_layout
     assert "white-space: nowrap" in desktop_layout
+    assert "grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)" in desktop_layout
+    assert "grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, .85fr)" in desktop_layout
+    assert "grid-template-columns: subgrid" in desktop_layout
+    assert ".dco-intake-row--pair," in desktop_layout
+    assert ".dco-material-row--primary," in desktop_layout
+    assert "justify-content: flex-start" in desktop_layout
 
 
 def test_order_tracking_strip_exposes_layout_hook_class() -> None:
@@ -201,6 +208,48 @@ def test_order_tracking_strip_exposes_layout_hook_class() -> None:
     assert "--dco-section-stack-gap: 8px" in css
     assert "flex-wrap: wrap" in css
     assert "dco-order-tracking-strip__label::after" in css
+
+
+def test_mobile_order_cards_and_route_stepper_stay_presentational() -> None:
+    layout = LAYOUT.read_text(encoding="utf-8")
+    source = SHOP_FLOOR.read_text(encoding="utf-8")
+    css = FORM_TAB_LAYOUT_CSS.read_text(encoding="utf-8")
+
+    assert "function routeStepState" in source
+    assert "function renderRouteStepper" in source
+    assert "dco-route-stepper__scroller" in source
+    assert "scrollLeft" in source
+    assert "scrollIntoView" not in source
+    assert "previousKey === signature" in source
+    assert 'stageStatus === "Completed"' in source
+    assert 'stageStatus === "Cancelled"' in source
+    assert "dco-route-stepper" in css
+    assert ".dco-order-tab-layout .dco-route-stepper {\n    display: none;" in css
+    assert "@media (max-width: 980px)" in css
+    assert "is-overflowing" in css
+    assert "var(--alm-success, #15803d)" in css
+    assert "var(--alm-accent, #2563eb)" in css
+    mobile_layout = layout[
+        layout.index("@media (max-width: 980px)") : layout.index("@media (max-width: 700px)")
+    ]
+    assert "grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr)" in mobile_layout
+    assert "grid-column: 1 / -1" in mobile_layout
+    assert "grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr)" in mobile_layout
+    assert "padding-inline: 12px !important" in mobile_layout
+    assert "gap: 8px 10px" in mobile_layout
+    assert "@media (min-width: 981px)" in layout
+    assert "grid-template-columns: subgrid" in layout
+    facts = css.split(".dco-route-stepper__facts,", 1)[1].split("}", 1)[0]
+    assert "border-top" not in facts
+    assert "display: flex" in facts
+    assert "flex-direction: row" in css
+    assert "text-overflow: ellipsis" in css
+    assert "scrollbar-width: none" in css
+    header = (ROOT / "public" / "js" / "door_cutting_order" / "responsive" / "door_cutting_order_header_ux.js").read_text(encoding="utf-8")
+    assert "function writePx" in header
+    assert "function isStripScroll" in header
+    assert "dco-route-stepper__scroller" in header
+    assert "Math.abs(delta) < 1" in source
 
 
 def test_notes_and_edge_color_never_disappear_when_empty() -> None:
@@ -328,7 +377,7 @@ def test_form_tab_layout_css_centers_order_and_plan_surfaces() -> None:
     manifest = MANIFEST.read_text(encoding="utf-8")
 
     assert 'door_cutting_order_form_tab_layout.css' in manifest
-    assert 'door_cutting_order_form_tab_layout.css?v=10' in manifest
+    assert 'door_cutting_order_form_tab_layout.css?v=14' in manifest
     assert "--dco-tab-shell-max: 1440px" in css
     assert "--dco-tab-content-gutter:" in css
     assert "--dco-section-stack-gap: 8px" in css

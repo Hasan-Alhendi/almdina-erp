@@ -942,7 +942,9 @@
         back_groove: "#2a7d4f",
         recessed_handle_cutout: "#c45c12",
     });
-    const EXTRA_DOUBLE_MARK_COLOR = "#5a2d82";
+    const EXTRA_DOUBLE_MARK_COLOR = (
+        window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
+    ) || "#FF8000";
     const DOUBLE_EDGE_STROKE_WIDTH = 1.4;
     const DOUBLE_EDGE_END_TRIM = 6;
     const EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR = "#1a5f4a";
@@ -2713,7 +2715,7 @@ ${printHeaderCss()}
 .dco-piece-double-edge-svg .dco-edge-line-svg,
 .dco-piece-double-edge-svg line,
 .dco-piece-double-edge-svg polyline {
-    stroke: #5a2d82 !important;
+    stroke: ${EXTRA_DOUBLE_MARK_COLOR} !important;
     stroke-width: .4pt !important;
     stroke-dasharray: none !important;
     -webkit-print-color-adjust: exact !important;

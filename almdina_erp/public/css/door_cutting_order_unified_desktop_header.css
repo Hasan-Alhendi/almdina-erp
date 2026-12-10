@@ -113,7 +113,7 @@
 .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .standard-actions,
 .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .page-icon-group,
 .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions .menu-btn-group {
-    gap: 2px !important;
+    gap: var(--dco-nav-cluster-gap, 6px) !important;
 }
 
 .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-order-actions .btn,
@@ -125,6 +125,17 @@
 
 .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .dco-unified-navigation-actions {
     margin-inline-start: 22px !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .btn-danger.dco-page-action-with-icon {
+    width: 36px !important;
+    min-width: 36px !important;
+    max-width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    box-sizing: border-box !important;
 }
 
 .dco-form-presentation-shell .page-head.dco-responsive-head.dco-unified-desktop-header .page-actions .btn.btn-danger:not(:disabled):not(.disabled) {
@@ -194,6 +205,36 @@
     clip: rect(0, 0, 0, 0) !important;
     white-space: nowrap !important;
     border: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-tone-primary,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-tone-success {
+    width: auto !important;
+    min-width: 0 !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding-inline: 12px !important;
+    gap: 6px !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-tone-primary .dco-page-action-label,
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-tone-success .dco-page-action-label {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    clip: auto !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+.dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-page-action-menu {
+    width: auto !important;
+    gap: 1px !important;
+    padding-inline: 6px !important;
+    overflow: visible !important;
 }
 
 .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-tab-edit-toolbar-slot,

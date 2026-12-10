@@ -270,6 +270,9 @@
         const rowPadding = measurements ? "1.05mm 1.1mm" : "1.35mm 1.3mm";
         const sketchHeight = measurements ? "27mm" : "31mm";
         const sketchWidth = measurements ? "54mm" : "62mm";
+        const defaultEdgeMarkColor = (
+            window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.EDGE_BAND_DEFAULT_COLOR
+        ) || "#d00000";
 
         return `
             @page{size:A4 portrait;margin:${pageMargin}}
@@ -312,7 +315,7 @@
             .dimension{display:inline-flex;min-width:12mm;flex-direction:column;align-items:center;gap:.35mm;line-height:1}
             .dimension b{font-size:${measurements ? "9pt" : "9.35pt"};font-weight:900}
             .dimension-lines{display:flex;min-height:1.7mm;flex-direction:column;align-items:center;gap:.35mm}
-            .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#172033}
+            .dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:${defaultEdgeMarkColor};-webkit-print-color-adjust:exact;print-color-adjust:exact}
             .dimension-edge-line.is-custom-edge{background:#2563eb}
             .dimension-lines-0{visibility:hidden}
             .custom-edge-empty{display:block;min-height:2mm}
@@ -338,13 +341,24 @@
             ${footerCss()}
             .footer{margin-top:3mm}
             ${typeof window.CSSMarginRule === "function" ? pageFooterCss(translate, direction) : ""}
-            .factory-print-terms{margin-top:2.2mm;padding:2.2mm 2.6mm;border:.7pt solid #d5dbe1;border-radius:1.8mm;background:#fff;break-inside:auto;page-break-inside:auto}
-            .factory-print-terms-body{font-size:8pt;line-height:1.45;overflow-wrap:anywhere}
+            .factory-print-terms{margin-top:2.2mm;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;break-inside:auto;page-break-inside:auto}
+            .factory-print-terms-body{color:#172033;font-size:8pt;line-height:1.45;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}
             .factory-print-terms-body p{margin:0 0 1mm}
             .factory-print-terms-body p:last-child{margin-bottom:0}
+            .factory-print-terms-body h1,.factory-print-terms-body h2,.factory-print-terms-body h3,.factory-print-terms-body h4,.factory-print-terms-body h5,.factory-print-terms-body h6{margin:1mm 0 .4mm;color:inherit;font-weight:800;line-height:1.3}
+            .factory-print-terms-body h1{font-size:14pt}
+            .factory-print-terms-body h2{font-size:12pt}
+            .factory-print-terms-body h3{font-size:11pt}
+            .factory-print-terms-body h4,.factory-print-terms-body h5,.factory-print-terms-body h6{font-size:10pt}
             .factory-print-terms-body ol,.factory-print-terms-body ul{margin:.4mm 0 1mm;padding-inline-start:5mm}
             .factory-print-terms-body li{margin:0 0 .4mm}
             .factory-print-terms-body strong,.factory-print-terms-body b{font-weight:800}
+            .factory-print-terms-body em,.factory-print-terms-body i{font-style:italic}
+            .factory-print-terms-body u{text-decoration:underline}
+            .factory-print-terms-body s,.factory-print-terms-body strike,.factory-print-terms-body del{text-decoration:line-through}
+            .factory-print-terms-body a{color:inherit;text-decoration:underline}
+            .factory-print-terms-body table{width:100%;border-collapse:collapse;margin:1mm 0}
+            .factory-print-terms-body th,.factory-print-terms-body td{border:.4pt solid #d5dbe1;padding:.6mm 1mm;vertical-align:top}
             ${shapeCss}
             .dco-piece-notes{gap:1.1mm}
             .dco-piece-notes-text{font-size:${measurements ? "7.6pt" : "7.9pt"};font-weight:650;line-height:1.4}

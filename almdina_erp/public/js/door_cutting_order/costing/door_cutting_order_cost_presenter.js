@@ -3,12 +3,23 @@
 
     if (window.AlmdinaOrderCostUX) return;
 
-    const STYLE_ID = "dco-capability-cost-presenter-css-v8";
+    const STYLE_ID = "dco-capability-cost-presenter-css-v9";
     const LEGACY_STYLE_IDS = Object.freeze([
+        "dco-capability-cost-presenter-css-v8",
         "dco-capability-cost-presenter-css-v7",
         "dco-capability-cost-presenter-css-v6",
         "dco-capability-cost-presenter-css-v5",
     ]);
+    const EDGE_LINE_AXES = Object.freeze({
+        width: Object.freeze([
+            ["width_top", "edge_width_top", "edge_width_top_type_override"],
+            ["width_bottom", "edge_width_bottom", "edge_width_bottom_type_override"],
+        ]),
+        length: Object.freeze([
+            ["long_right", "edge_long_right", "edge_long_right_type_override"],
+            ["long_left", "edge_long_left", "edge_long_left_type_override"],
+        ]),
+    });
 
     function can(frm, capability) {
         const permissions = window.AlmdinaPermissions;
@@ -341,14 +352,37 @@
             : number(frm.doc.customer_quote_total_usd);
     }
 
-    function dimensionMark(value, count) {
-        // Same count contract as measurements print: one mark per edged side on that axis.
-        // Every mark sits under the number. Count 2 is two parallel lines, never a line above.
-        const safeCount = Math.max(0, Math.min(2, Number(count || 0)));
-        const lines = Array.from(
-            { length: safeCount },
-            () => '<span class="dco-cost-dimension-edge-line" aria-hidden="true"></span>'
-        ).join("");
+    function edgeMarkColors() {
+        const display = window.AlmdinaEdgeDisplay;
+        return {
+            defaultColor: (display && display.EDGE_BAND_DEFAULT_COLOR) || "#d00000",
+            customColor: (display && display.EDGE_BAND_CUSTOM_COLOR) || "#2563eb",
+        };
+    }
+
+    function edgeLineStates(source, axis) {
+        const display = window.AlmdinaEdgeDisplay;
+        return (EDGE_LINE_AXES[axis] || [])
+            .filter(([, selectedField]) => Boolean(source && source[selectedField]))
+            .map(([side, , overrideField]) => {
+                const custom = display && typeof display.sideIsCustom === "function"
+                    ? display.sideIsCustom(source, side)
+                    : String(source && source[overrideField] || "").trim() !== "";
+                return custom ? "custom" : "default";
+            })
+            .slice(0, 2);
+    }
+
+    function dimensionMark(value, states) {
+        // One mark per edged side, in the same side order as the printed table.
+        // A non-empty override is custom even when its type matches the order default.
+        const marks = (Array.isArray(states) ? states : [])
+            .filter(state => state === "default" || state === "custom")
+            .slice(0, 2);
+        const lines = marks.map(state => (
+            `<span class="dco-cost-dimension-edge-line${state === "custom" ? " is-custom-edge" : ""}" aria-hidden="true"></span>`
+        )).join("");
+        const safeCount = marks.length;
         return (
             `<span class="dco-cost-dimension" data-edge-marks="${safeCount}">`
             + `<b>${quantity(value)}</b>`
@@ -363,6 +397,7 @@
             if (legacy) legacy.remove();
         });
         if (document.getElementById(STYLE_ID)) return;
+        const colors = edgeMarkColors();
         const style = document.createElement("style");
         style.id = STYLE_ID;
         style.textContent = `
@@ -388,9 +423,9 @@
             .dco-cost-dimension{display:inline-flex;min-width:2.75rem;flex-direction:column;align-items:center;gap:2px;line-height:1}
             .dco-cost-dimension b{font-size:12px;font-weight:900}
             .dco-cost-dimension-lines{display:flex;box-sizing:content-box;min-height:5px;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px}
-            .dco-cost-dimension-edge-line{display:block;width:1.65rem;height:1.5px;border-radius:999px;background:var(--alm-primary,#172033)}
+            .dco-cost-dimension-edge-line{display:block;width:1.65rem;height:1.5px;border-radius:999px;background:${colors.defaultColor}}
+            .dco-cost-dimension-edge-line.is-custom-edge{background:${colors.customColor}}
             .dco-cost-dimension-lines-0{visibility:hidden}
-            [data-theme="dark"] .dco-cost-dimension-edge-line{background:var(--alm-text-strong,#f2f4f7)}
             .dco-invoice-pending-row td{background:rgba(190,125,25,.055)}
             .dco-invoice-pending-badge{display:inline-flex;margin-inline-start:7px;padding:2px 7px;border-radius:999px;background:#fff3d8;color:#875812;font-size:9px;font-weight:900}
             .dco-invoice-pending-value{font-weight:900;color:#9a6a1d}
@@ -411,6 +446,21 @@
             }
             .dco-inline-price-input:not(:disabled):not([readonly]):focus{
                 outline:2px solid var(--alm-primary,#172033);outline-offset:1px;
+            }
+            [data-theme="dark"] .dco-inline-price-input{
+                background:var(--alm-control-surface,#262626);border-color:var(--alm-control-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);color-scheme:dark;
+            }
+            [data-theme="dark"] .dco-inline-price-input::placeholder{color:var(--alm-placeholder,#a1aec2)}
+            [data-theme="dark"] .dco-inline-price-input:hover:not(:disabled):not([readonly]){
+                background:var(--alm-nav-hover,#2a2a2a);
+            }
+            [data-theme="dark"] .dco-inline-price-input:disabled,[data-theme="dark"] .dco-inline-price-input[readonly]{
+                background:var(--alm-control-surface,#262626);border-color:var(--alm-control-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);opacity:1;
+            }
+            [data-theme="dark"] .dco-inline-price-input:not(:disabled):not([readonly]):focus{
+                outline:2px solid var(--alm-focus-color,#60a5fa);outline-offset:1px;
             }
             .dco-special-price-actions{display:flex;flex-direction:column;gap:6px;min-width:118px}
             .dco-special-price-note{grid-column:1/-1;font-size:10px;color:var(--text-muted,#687481)}
@@ -446,13 +496,9 @@
         return `<div class="dco-cost-table-wrap"><table class="dco-cost-table"><thead><tr>
             <th>#</th><th>${htmlText("Type")}</th><th>${htmlText("Width (cm)")}</th><th>${htmlText("Length (cm)")}</th><th>${htmlText("Quantity")}</th><th class="text-start">${htmlText("Notes")}</th><th>${htmlText("Edge type")}</th>
         </tr></thead><tbody>${data.map(row => {
-            const widthCount = Number(Boolean(row.source.edge_width_top))
-                + Number(Boolean(row.source.edge_width_bottom));
-            const longCount = Number(Boolean(row.source.edge_long_right))
-                + Number(Boolean(row.source.edge_long_left));
             return `<tr>
             <td><b>${row.index}</b></td><td data-piece-type="${esc(row.pieceType)}">${esc(pieceTypeLabel(row.pieceType))}</td>
-            <td>${dimensionMark(row.width, widthCount)}</td><td>${dimensionMark(row.length, longCount)}</td><td>${row.qty}</td>
+            <td>${dimensionMark(row.width, edgeLineStates(row.source, "width"))}</td><td>${dimensionMark(row.length, edgeLineStates(row.source, "length"))}</td><td>${row.qty}</td>
             <td class="text-start">${esc(row.notes || "—")}</td><td>${esc(row.edgeType || "—")}</td>
         </tr>`;
         }).join("")}</tbody></table></div>`;
