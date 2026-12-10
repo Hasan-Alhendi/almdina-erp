@@ -115,6 +115,20 @@ function matches(node, selector) {
 function queryAll(root, selector) {
     const direct = selector.startsWith(":scope > ");
     const rest = direct ? selector.slice(":scope > ".length) : selector;
+    if (direct && rest.includes(">")) {
+        const parts = rest.split(">").map((part) => part.trim()).filter(Boolean);
+        let level = [root];
+        parts.forEach((part) => {
+            const next = [];
+            level.forEach((node) => {
+                node.children.forEach((child) => {
+                    if (childMatches(child, part)) next.push(child);
+                });
+            });
+            level = next;
+        });
+        return level;
+    }
     const nodes = [];
     const visit = (current, fromRoot) => {
         current.children.forEach((child) => {
@@ -150,14 +164,15 @@ function section(fields) {
 
 const root = createNode("div", "dco-operator-form");
 const orderSection = section([
+    "order_details_section",
     "customer",
     "order_date",
     "order_notes",
     "order_cutting_machine",
     "important_note_preview",
 ]);
-orderSection.querySelector(".frappe-control").setAttribute("data-fieldname", "order_details_section");
 const boardSection = section([
+    "board_section",
     "board_description",
     "board_length_cm",
     "board_width_cm",
@@ -165,9 +180,7 @@ const boardSection = section([
     "edge_color",
     "allow_piece_mirroring",
 ]);
-boardSection.children[0].children[0].setAttribute("data-fieldname", "board_section");
-const piecesSection = section(["pieces_fast_entry"]);
-piecesSection.children[0].children[0].setAttribute("data-fieldname", "pieces_section");
+const piecesSection = section(["pieces_section", "pieces_fast_entry"]);
 root.appendChild(orderSection);
 root.appendChild(boardSection);
 root.appendChild(piecesSection);
@@ -185,7 +198,7 @@ const frm = {
     is_new() { return false; },
 };
 
-const windowObj = {};
+const windowObj = { addEventListener() {} };
 const documentObj = {
     getElementById() { return null; },
     createElement: (tag) => createNode(tag),
@@ -243,6 +256,14 @@ assert.equal(source.includes("frm.save"), false);
 const desktop = source.slice(source.indexOf("@media (min-width: 981px)"), source.indexOf("@media (max-width: 980px)"));
 assert.match(desktop, /\.dco-cutting-machine-row \{[^}]*flex-direction: column !important/);
 assert.match(desktop, /\.dco-piece-mirroring-row \{[^}]*flex-direction: column/);
+assert.match(desktop, /dco-order-intake-card > \.section-body \{[^}]*grid-template-columns: minmax\(0, 1\.4fr\) minmax\(0, 1fr\)/);
+assert.match(desktop, /dco-material-edge-card > \.section-body \{[^}]*grid-template-columns: minmax\(0, 1\.7fr\) minmax\(0, 1fr\) minmax\(0, \.85fr\)/);
+assert.equal(desktop.includes(".dco-intake-row--pair,"), true);
+assert.equal(desktop.includes(".dco-material-row--primary,"), true);
+assert.equal(desktop.includes("grid-template-columns: subgrid"), true);
+assert.match(desktop, /justify-content: flex-start/);
+assert.equal(source.includes('pair: Object.freeze(["customer", "order_date"])'), true);
+assert.equal(source.includes('notes: Object.freeze(["order_notes", "order_cutting_machine"])'), true);
 const tablet = source.slice(source.indexOf("@media (max-width: 980px)"), source.indexOf("@media (max-width: 700px)"));
 assert.match(tablet, /\.dco-intake-row--notes \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
 assert.match(tablet, /allow_piece_mirroring"\] \{[^}]*grid-column: 1 \/ -1/);

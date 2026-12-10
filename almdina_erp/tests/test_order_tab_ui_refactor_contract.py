@@ -116,6 +116,7 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "dco-order-status-shell" in layout
     assert "function ensureStatusShell" in layout
     assert "border-bottom: none !important" in layout
+    assert "dco-order-tab-layout-css-v4" in layout
     assert "dco-order-tab-layout-css-v3" in layout
     assert "align-items: stretch" in layout
     assert "row-gap: var(--dco-section-stack-gap, 8px)" in layout
@@ -177,6 +178,12 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "height: auto" in desktop_layout
     assert "align-self: start" in desktop_layout
     assert "white-space: nowrap" in desktop_layout
+    assert "grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)" in desktop_layout
+    assert "grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, .85fr)" in desktop_layout
+    assert "grid-template-columns: subgrid" in desktop_layout
+    assert ".dco-intake-row--pair," in desktop_layout
+    assert ".dco-material-row--primary," in desktop_layout
+    assert "justify-content: flex-start" in desktop_layout
 
 
 def test_order_tracking_strip_exposes_layout_hook_class() -> None:
