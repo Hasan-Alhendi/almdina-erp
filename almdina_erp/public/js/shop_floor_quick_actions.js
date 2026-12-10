@@ -31,7 +31,7 @@
     }
 
     const SHOP_FLOOR_STYLESHEET_ID = "almdina-shop-floor-responsive-css";
-    const SHOP_FLOOR_STYLESHEET_HREF = "/assets/almdina_erp/css/shop_floor_responsive.css";
+    const SHOP_FLOOR_STYLESHEET_HREF = "/assets/almdina_erp/css/shop_floor_responsive.css?v=1";
     const WORKER_DROPDOWN_STYLESHEET_ID = "almdina-shop-floor-worker-dropdown-css";
     const WORKER_DROPDOWN_STYLESHEET_HREF = "/assets/almdina_erp/css/shop_floor_worker_dropdown.css";
 

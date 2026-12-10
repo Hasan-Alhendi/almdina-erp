@@ -107,6 +107,9 @@
     --alm-on-action: #ffffff;
     --alm-brand-soft: #eff6ff;
     --alm-brand-soft-fg: #172033;
+    --alm-interactive-text: var(--alm-accent);
+    --alm-brand-text: var(--alm-primary);
+    --alm-focus-color: var(--alm-primary);
 
     --alm-canvas: #eef1f6;
     --alm-card: #ffffff;
@@ -163,31 +166,58 @@
 [data-theme="dark"] {
     /*
      * Frappe .btn-primary uses color: var(--neutral) which is black in Dark.
-     * Action fill must therefore be a light elevated surface — never navy —
-     * while --alm-primary stays the sidebar/brand navy.
+     * Action fill must therefore be a light elevated surface — never navy.
+     * --alm-primary stays the brand navy. Dark navigation chrome uses the
+     * --alm-nav-* tokens below and does not reuse that navy.
      */
     --alm-action: #dbe4f0;
     --alm-action-hover: #c5d0e0;
     --alm-on-action: #101828;
     --alm-brand-soft: #0f2748;
     --alm-brand-soft-fg: #93c5fd;
+    --alm-interactive-text: #60a5fa;
+    --alm-brand-text: var(--alm-interactive-text);
+    --alm-focus-color: var(--alm-interactive-text);
+    --alm-placeholder: #a1aec2;
 
-    --alm-canvas: #12161e;
-    --alm-card: #1a2030;
-    --alm-card-border: #2a3344;
+    /*
+     * Page floor only. Matches the Frappe apps screen (Espresso dark
+     * --gray-950). Cards, controls, and elevated surfaces stay on their
+     * own tokens below.
+     */
+    --alm-canvas: #171717;
+    /*
+     * Neutral surfaces. Cards follow the dock gray. Inputs sit one step
+     * lighter. Muted bars and readonly fields stay distinct from both.
+     * Dialogs use the dock and muted bar. This elevated graphite stays
+     * for popovers. Not the light theme.
+     */
+    --alm-nav-dock: #1c1c1c;
+    --alm-nav-sidebar: var(--alm-nav-dock);
+    --alm-nav-border: #303030;
+    --alm-nav-hover: #2a2a2a;
+    --alm-card: var(--alm-nav-dock);
+    --alm-card-border: var(--alm-nav-border);
+    --alm-border-subtle: var(--alm-nav-border);
+    --alm-control-surface: #262626;
+    --alm-list-header-border: #363636;
+    --alm-list-header-ink: #e5e5e5;
+    --alm-control-border: var(--alm-nav-border);
+    --alm-interactive-hover: var(--alm-nav-hover);
+    --alm-surface-muted: #202020;
+    --alm-section-bar: var(--alm-surface-muted);
+    --alm-surface-elevated: #22262d;
     --alm-accent-soft: rgba(37, 99, 235, 0.18);
     --alm-warning: #fbbf24;
     --alm-warning-bg: rgba(245, 158, 11, 0.14);
     --alm-danger-soft: rgba(185, 28, 28, 0.18);
     --alm-danger-soft-border: rgba(248, 113, 113, 0.35);
 
-    --alm-text-strong: #f2f4f7;
+    --alm-text-strong: #e6eaf0;
     --alm-text-secondary: #d0d5dd;
     --alm-text-subtle: #98a2b3;
-    --alm-text-faint: #667085;
-    --alm-border-subtle: #2a3344;
-    --alm-border-hover: #3d4a5f;
-    --alm-surface-muted: #151b27;
+    --alm-text-faint: #98a2b3;
+    --alm-border-hover: #444b56;
 
     /* Status pairs: muted dark backgrounds + readable light foregrounds. */
     --alm-status-success-fg: #4ade80;
@@ -207,8 +237,8 @@
     --alm-status-info-border: rgba(147, 197, 253, 0.28);
 
     --alm-status-neutral-fg: #d0d5dd;
-    --alm-status-neutral-bg: #1e2533;
-    --alm-status-neutral-border: #2a3344;
+    --alm-status-neutral-bg: #242830;
+    --alm-status-neutral-border: #303640;
 
     --alm-shadow-none: none;
     --alm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 5px 18px rgba(0, 0, 0, 0.22);
@@ -216,7 +246,7 @@
     --alm-shadow-md: 0 12px 36px rgba(0, 0, 0, 0.4);
     --alm-shadow-overlay: 0 18px 48px rgba(0, 0, 0, 0.5);
     --alm-shadow-button: 0 4px 12px rgba(0, 0, 0, 0.35);
-    --alm-shadow-focus: 0 0 0 2px color-mix(in srgb, var(--alm-accent) 35%, transparent);
+    --alm-shadow-focus: 0 0 0 2px var(--alm-focus-color);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -225,9 +255,9 @@
 
 .almdina-ui {
     --alm-secondary-bg: var(--control-bg, #ffffff);
-    --alm-secondary-border: var(--border-color, #dfe3e8);
+    --alm-secondary-border: var(--alm-control-border, var(--border-color, #dfe3e8));
     --alm-secondary-text: var(--text-color, #1f272e);
-    --alm-secondary-hover-bg: var(--subtle-fg, #f4f5f6);
+    --alm-secondary-hover-bg: var(--alm-interactive-hover, var(--subtle-fg, #f4f5f6));
 
     --alm-height-button: 42px;
     --alm-padding-button-x: 16px;

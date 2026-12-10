@@ -237,4 +237,109 @@ assert.equal(list.parentElement, shell);
 assert.equal(edit.classList.contains("dco-mobile-tab-icon-action"), false);
 assert.equal(edit.getAttribute("aria-label"), null);
 
+function verifyStickyGeometrySettles() {
+    let frames = 0;
+    let notifications = 0;
+    const observers = [];
+    class ResizeObserver {
+        constructor(callback) {
+            this.callback = callback;
+            observers.push(this);
+        }
+        observe() {}
+        disconnect() { this.callback = null; }
+    }
+    const heightState = { value: "" };
+    const stablePlaceholder = {
+        isConnected: true,
+        parentElement: { isConnected: true },
+        style: {
+            get height() { return heightState.value; },
+            set height(value) {
+                if (heightState.value === value) return;
+                heightState.value = value;
+                notifications += 1;
+                if (notifications > 12) throw new Error("sticky geometry write loop");
+                observers.forEach(observer => {
+                    if (observer.callback) observer.callback();
+                });
+            },
+        },
+        getBoundingClientRect() { return { top: -8, left: 8.6, width: 359.4 }; },
+    };
+    const stableShell = el("div", "form-tabs-list dco-sticky-tabs");
+    stableShell.getBoundingClientRect = () => {
+        const written = Number.parseFloat(heightState.value);
+        const fractional = Number.isFinite(written) && Math.abs(written - Math.round(written)) > 0.05;
+        const height = fractional ? 52.8 : 52.2;
+        return { left: 0, right: 360, top: 0, bottom: height, width: 360, height };
+    };
+    stableShell.offsetHeight = 52;
+    const stableHead = {
+        isConnected: true,
+        getBoundingClientRect() { return { top: 0, bottom: 48.4 }; },
+    };
+    const scrollHandlers = [];
+    const stableWindow = {
+        innerWidth: 390,
+        ResizeObserver,
+        requestAnimationFrame(callback) {
+            frames += 1;
+            if (frames > 20) throw new Error("sticky frame loop");
+            callback();
+        },
+        getComputedStyle() { return { position: "sticky" }; },
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    vm.runInNewContext(source, {
+        window: stableWindow,
+        document: {
+            createElement: tag => el(tag),
+            addEventListener(type, handler) {
+                if (type === "scroll") scrollHandlers.push(handler);
+            },
+            removeEventListener() {},
+        },
+        requestAnimationFrame: callback => stableWindow.requestAnimationFrame(callback),
+        frappe: {},
+        __: message => message,
+    }, { filename: "door_cutting_order_header_ux.js" });
+    stableWindow.AlmdinaDcoHeaderUx.recoverPresentation({
+        _dco_presentation_head: stableHead,
+        _dco_fixed_tabs: stableShell,
+        _dco_tabs_placeholder: stablePlaceholder,
+    }, {
+        tabs: stableShell,
+        placeholder: stablePlaceholder,
+        head: stableHead,
+        pageWrapper: { isConnected: true },
+        pageContainer: { isConnected: true },
+    });
+    const settledHeight = stablePlaceholder.style.height;
+    const settledTop = stableShell.style.top;
+    const writes = notifications;
+    for (let index = 0; index < 8; index += 1) {
+        observers.forEach(observer => {
+            if (observer.callback) observer.callback();
+        });
+    }
+    assert.equal(settledHeight, "52px");
+    assert.equal(settledTop, "48px");
+    assert.equal(stablePlaceholder.style.height, settledHeight);
+    assert.equal(stableShell.style.top, settledTop);
+    assert.equal(notifications, writes);
+    const framesBeforeStripScroll = frames;
+    scrollHandlers.forEach(handler => handler({
+        target: { classList: { contains: name => name === "dco-route-stepper__scroller" } },
+    }));
+    assert.equal(frames, framesBeforeStripScroll);
+    scrollHandlers.forEach(handler => handler({
+        target: { classList: { contains: () => false } },
+    }));
+    assert.equal(frames > framesBeforeStripScroll, true);
+}
+
+verifyStickyGeometrySettles();
+
 console.log("DCO mobile tab strip tests passed");

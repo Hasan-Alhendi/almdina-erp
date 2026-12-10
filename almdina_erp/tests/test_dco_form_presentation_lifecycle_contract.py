@@ -108,7 +108,7 @@ def test_frappe_dom_replacement_and_sidebar_preference_are_reconciled_idempotent
     assert 'previous.off(`hide${EVENT_NAMESPACE}`, this.handleFormHide)' in sidebar
     assert 'updateFixedTabs(frm)' in header
     assert 'const tabs = frm && frm._dco_fixed_tabs' in header
-    assert 'document.removeEventListener("scroll", schedule, true)' in header
+    assert 'document.removeEventListener("scroll", onScroll || schedule, true)' in header
     assert 'window.removeEventListener("resize", schedule)' in header
     assert 'suspendPresentation(frm)' in header and 'clearFixedTabListeners' in header
     assert 'frm._dco_presentation_head' in toolbar
@@ -129,8 +129,8 @@ def test_static_styles_load_with_manifest_and_are_not_injected_at_refresh():
     toolbar = text(TOOLBAR)
 
     assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_sidebar.css"') == 1
-    assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"') == 1
-    assert '"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"' in assets
+    assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=9"') == 1
+    assert '"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=9"' in assets
     assert "door_cutting_order_page_action_icons.js" in assets
     assert ".dco-sticky-tabs .nav-link.active" in css
     assert ".page-head.dco-stable-actions-head .page-actions" in css
@@ -158,10 +158,13 @@ def test_every_presentation_css_selector_is_scoped_to_a_live_dco_shell():
         selectors.extend(split_selectors(prelude))
 
     assert selectors
+    measurement_surfaces = (".dco-fast-entry-shell", ".dco-mobile-piece-read-table")
     for selector in selectors:
-        assert ".dco-operator-form" in selector or ".dco-form-presentation-shell" in selector, selector
+        on_form = ".dco-operator-form" in selector or ".dco-form-presentation-shell" in selector
+        on_measurements = any(surface in selector for surface in measurement_surfaces)
+        assert on_form or on_measurements, selector
         if any(token in selector for token in (".page-head", ".form-tabs", ".page-actions", ".layout-side-section", ".btn")):
-            assert ".dco-operator-form" in selector or ".dco-form-presentation-shell" in selector, selector
+            assert on_form, selector
 
 
 def test_native_tab_row_keeps_inner_flex_contract_and_outer_sticky_geometry():
@@ -203,7 +206,8 @@ def test_native_tab_row_keeps_inner_flex_contract_and_outer_sticky_geometry():
                 assert selector in inner_row_selectors, selector
 
     assert 'const tabs = frm && frm._dco_fixed_tabs' in text(HEADER)
-    assert 'tabs.style.width = `${Math.round(anchorRect.width)}px`' in text(HEADER)
+    assert 'writePx(tabs.style, "width", quantizePx(anchorRect.width))' in text(HEADER)
+    assert "return Math.round(number);" in text(HEADER)
 
     # Keep the existing native list host and action spacing contract unchanged.
     assert 'node.closest("li,.nav-item") || node' in page_edit
@@ -240,3 +244,48 @@ def test_sticky_anchor_uses_native_shell_width_without_forcing_frappes_main_colu
     assert "new window.ResizeObserver(schedule)" in header
     assert "observer.observe(nodes.head)" in header
     assert "observer.disconnect()" in header
+
+
+def test_dark_dco_selection_uses_accent_and_l_edge_box_is_not_cream():
+    css = text(PRESENTATION_CSS)
+    owner = text(PUBLIC / "order_entry" / "edge_banding" / "door_cutting_order_edge_render_owner.js")
+    operator = text(OPERATOR)
+
+    dark = css.split('[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active,', 1)[1]
+    dispatch_fill = "color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c))"
+    assert f"--dco-dispatch-fill: {dispatch_fill};" in css
+    assert "background: var(--dco-dispatch-fill) !important;" in dark
+    assert "color: var(--alm-on-primary, #fff) !important;" in dark
+    assert ".dco-fast-entry-shell .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle)" in dark
+    assert "background: var(--dco-dispatch-fill);" in dark
+    assert ".dco-fast-entry-shell .dco-rotate-toggle.is-checked" in dark
+    rotate = dark.split(".dco-fast-entry-shell .dco-rotate-toggle.is-checked {", 1)[1].split("}", 1)[0]
+    assert "background: var(--alm-accent, #2563eb);" in rotate
+    assert ".dco-fast-entry-shell .dco-corner-edges-summary" in dark
+    assert ".dco-fast-entry-shell .dco-special-edges-disabled" in dark
+    assert "background: var(--alm-control-surface, #262626);" in dark
+    assert "color: var(--alm-list-header-ink, #e5e5e5);" in dark
+    assert "color: var(--alm-text-subtle, #98a2b3);" in dark
+    assert "border-color: var(--alm-control-border, #303030);" in dark
+    assert ".dco-fast-entry-shell .dco-clipped-corner-row .dco-col-edges" in dark
+    assert ".dco-fast-entry-shell .dco-special-row .dco-col-edges" in dark
+    assert "background: var(--alm-card, #1c1c1c);" in dark
+    assert ".dco-operator-form .dco-col-edges" not in dark
+    assert ".dco-operator-form .dco-corner-edges-summary" not in dark
+    assert "#fffaf0" not in dark
+    assert "#ffffff" not in dark.split('[data-theme="dark"] .dco-fast-entry-shell .dco-corner-edges-summary {', 1)[0]
+
+    light_tabs = css.split('[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active,', 1)[0]
+    assert "background: var(--alm-primary, #172033) !important;" in light_tabs
+    assert "background:#fffaf0" in operator or "background:#fffaf0;" in operator.replace(" ", "")
+    assert "background:#fffaf0;" in operator.replace(" ", "")
+    assert "[data-theme=\"dark\"]" not in operator
+
+    assert "background:var(--alm-primary,#172033)!important;" in owner
+    assert '[data-theme="dark"] .dco-fast-entry-shell .dco-fast-table' in owner
+    assert ".dco-operator-form .dco-fast-table" not in owner
+    assert "background:var(--dco-dispatch-fill, color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c)))!important;" in owner
+    assert "background:#b5701c!important;" in owner
+    header = text(ROOT / "public" / "css" / "door_cutting_order_unified_desktop_header.css")
+    assert "background: color-mix(in srgb, var(--alm-accent, #60a5fa) 18%, transparent) !important;" in header
+    assert "--alm-accent: #2563eb;" in text(ROOT / "public" / "css" / "almdina_design_tokens.css")

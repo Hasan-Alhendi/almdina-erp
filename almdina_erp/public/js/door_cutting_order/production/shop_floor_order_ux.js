@@ -349,29 +349,183 @@
 			});
 	}
 
-	function renderProgressSteps(frm) {
+	function routeStepRecords(frm) {
 		const configured = frm.__almdinaProductionRouteName === frm.doc.production_path && Array.isArray(frm.__almdinaProductionRouteSteps)
-			? frm.__almdinaProductionRouteSteps.map((stage) => stage.department || stage.stage_type).filter(Boolean)
+			? frm.__almdinaProductionRouteSteps
+				.map((stage) => ({
+					label: stage.department || stage.stage_type || "",
+					status: stage.status || stage.stage_status || "",
+				}))
+				.filter((stage) => stage.label)
 			: [];
-		const steps = configured.length
-			? [...configured, "تسليم"]
-			: PATH_STEPS[frm.doc.production_path] || (frm.doc.current_department ? [frm.doc.current_department, "تسليم"] : null);
-		if (!steps) return "";
-		const current = STATUS_STEP[frm.doc.status] || frm.doc.current_department || "";
+		if (configured.length) return [...configured, { label: "تسليم", status: "" }];
+		const fallback = PATH_STEPS[frm.doc.production_path]
+			|| (frm.doc.current_department ? [frm.doc.current_department, "تسليم"] : null);
+		if (!fallback) return [];
+		return fallback.map((label) => ({ label, status: "" }));
+	}
+
+	function routeStepState(step, index, currentIndex, orderStatus) {
+		const stageStatus = String(step && step.status || "").trim();
+		if (orderStatus === "Delivered") return "done";
+		if (stageStatus === "Completed") return "done";
+		if (stageStatus === "Cancelled") return "upcoming";
+		if (stageStatus === "Pending" || stageStatus === "In Progress" || stageStatus === "Paused") {
+			return index === currentIndex ? "current" : "upcoming";
+		}
+		if (orderStatus === "Cancelled" || orderStatus === "Rejected") {
+			return index === currentIndex ? "current" : "upcoming";
+		}
+		if (currentIndex < 0) return "upcoming";
+		if (index < currentIndex) return "done";
+		if (index === currentIndex) return "current";
+		return "upcoming";
+	}
+
+	function currentStepLabel(steps, status, department) {
+		const mapped = STATUS_STEP[status] || "";
+		if (mapped && steps.some((step) => step.label === mapped)) return mapped;
+		const currentDepartment = String(department || "");
+		if (currentDepartment && steps.some((step) => step.label === currentDepartment)) return currentDepartment;
+		return mapped || currentDepartment;
+	}
+
+	function desktopRouteState(index, currentIndex, orderStatus) {
+		const delivered = orderStatus === "Delivered";
+		if (delivered || index < currentIndex) return "done";
+		if (!delivered && index === currentIndex) return "current";
+		return "upcoming";
+	}
+
+	function renderProgressSteps(frm) {
+		const steps = routeStepRecords(frm);
+		if (!steps.length || frm.doc.status === "Draft") return "";
+		const current = currentStepLabel(steps, frm.doc.status, frm.doc.current_department);
 		const delivered = frm.doc.status === "Delivered";
-		const currentIndex = delivered ? steps.length - 1 : steps.indexOf(current);
+		const currentIndex = delivered ? steps.length - 1 : steps.findIndex((step) => step.label === current);
 		return `<div class="dco-order-tracking-strip__path" role="list" aria-label="${frappe.utils.escape_html(String(translate("Order route")))}">${steps
 			.map((step, index) => {
-				const done = delivered || index < currentIndex;
-				const active = !delivered && index === currentIndex;
-				const state = done ? "done" : active ? "current" : "upcoming";
+				const state = desktopRouteState(index, currentIndex, frm.doc.status);
+				const active = state === "current";
 				return (
 					`<span class="dco-order-tracking-strip__step is-${state}" role="listitem"${active ? ' aria-current="step"' : ""}>`
-					+ `${done ? "✓ " : ""}${frappe.utils.escape_html(String(step))}`
+					+ `${state === "done" ? "✓ " : ""}${frappe.utils.escape_html(String(step.label))}`
 					+ `</span>`
 				);
 			})
 			.join('<span class="dco-order-tracking-strip__path-sep" aria-hidden="true">‹</span>')}</div>`;
+	}
+
+	function renderRouteStepper(frm, factItem) {
+		const steps = routeStepRecords(frm);
+		const status = frm.doc.status || "Draft";
+		if (!steps.length || status === "Draft") return "";
+		const escape = (value) => frappe.utils.escape_html(String(value ?? ""));
+		const current = currentStepLabel(steps, status, frm.doc.current_department);
+		const delivered = status === "Delivered";
+		const currentIndex = delivered ? steps.length - 1 : steps.findIndex((step) => step.label === current);
+		const position = currentIndex >= 0 ? currentIndex + 1 : 0;
+		const count = position > 0 ? translate("{0} of {1}", [position, steps.length]) : "";
+		const signature = [
+			status,
+			currentIndex,
+			steps.map((step) => `${step.label}:${step.status}`).join("|"),
+		].join("~");
+		const track = `<div class="dco-route-stepper__scroller" data-route-key="${escape(signature)}"><ol class="dco-route-stepper__track">${steps
+			.map((step, index) => {
+				const state = routeStepState(step, index, currentIndex, status);
+				const label = String(step.label);
+				return (
+					`<li class="dco-route-stepper__step is-${state}" role="listitem"${state === "current" ? ' aria-current="step"' : ""}>`
+					+ `<span class="dco-route-stepper__rail" aria-hidden="true">`
+					+ `<span class="dco-route-stepper__line dco-route-stepper__line--before"></span>`
+					+ `<span class="dco-route-stepper__node">${state === "done" ? "✓" : ""}</span>`
+					+ `<span class="dco-route-stepper__line dco-route-stepper__line--after"></span>`
+					+ `</span>`
+					+ `<span class="dco-route-stepper__name" title="${escape(label)}">${escape(label)}</span>`
+					+ `</li>`
+				);
+			})
+			.join("")}</ol></div>`;
+		const departmentTone = departmentStatusTone(frm.doc.department_status);
+		return (
+			`<div class="dco-route-stepper">`
+			+ `<div class="dco-route-stepper__head">`
+			+ `<span class="dco-route-stepper__title">${escape(translate("Production route"))}</span>`
+			+ (count ? `<span class="dco-route-stepper__count">${escape(count)}</span>` : "")
+			+ factItem(translate("Order status"), statusLabel(status), "badge")
+			+ `</div>`
+			+ track
+			+ `<div class="dco-route-stepper__facts">`
+			+ factItem(translate("Worker"), currentAssigneeDisplayName(frm.doc.current_assignee))
+			+ factItem(translate("Department status"), frm.doc.department_status || "-", "value", departmentTone)
+			+ `</div></div>`
+		);
+	}
+
+	function departmentStatusTone(value) {
+		const text = String(value || "").trim();
+		if (text === "قيد العمل") return "progress";
+		if (text === "مكتمل") return "done";
+		if (text === "بحاجة للعمل") return "waiting";
+		return "";
+	}
+
+	function centerRouteStep(scroller) {
+		const target = scroller.querySelector(".is-current");
+		if (!target || !scroller.clientWidth || typeof target.getBoundingClientRect !== "function") return;
+		const host = scroller.getBoundingClientRect();
+		const box = target.getBoundingClientRect();
+		const delta = (box.left + box.width / 2) - (host.left + host.width / 2);
+		if (!Number.isFinite(delta) || Math.abs(delta) < 1) return;
+		const vertical = scroller.scrollTop;
+		scroller.scrollLeft += delta;
+		if (scroller.scrollTop !== vertical) scroller.scrollTop = vertical;
+	}
+
+	function markRouteOverflow(scroller) {
+		if (!scroller.clientWidth) return;
+		scroller.classList.toggle("is-overflowing", scroller.scrollWidth > scroller.clientWidth + 1);
+	}
+
+	function settleRouteScroller(scroller, signature, previousKey, previousLeft) {
+		if (!scroller) return;
+		scroller.dataset.routeKey = signature;
+		const settle = () => {
+			if (!scroller.clientWidth) return;
+			if (previousKey === signature && previousLeft != null) scroller.scrollLeft = previousLeft;
+			else centerRouteStep(scroller);
+			scroller.dataset.routeAligned = signature;
+			markRouteOverflow(scroller);
+		};
+		if (typeof requestAnimationFrame === "function") requestAnimationFrame(settle);
+		else settle();
+	}
+
+	function refreshVisibleRouteSteppers() {
+		if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+		document.querySelectorAll(".dco-route-stepper__scroller").forEach((scroller) => {
+			if (!scroller.clientWidth) return;
+			markRouteOverflow(scroller);
+			if (scroller.dataset.routeAligned === scroller.dataset.routeKey) return;
+			centerRouteStep(scroller);
+			scroller.dataset.routeAligned = scroller.dataset.routeKey || "";
+		});
+	}
+
+	function ensureRouteStepperResize(frm) {
+		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+		if (window.__almdinaRouteStepperResize) return;
+		window.__almdinaRouteStepperResize = true;
+		const onResize = () => refreshVisibleRouteSteppers();
+		window.addEventListener("resize", onResize);
+		const context = documentContext();
+		if (context && typeof context.registerCleanup === "function") {
+			context.registerCleanup(frm, "route-stepper-resize", () => {
+				window.removeEventListener("resize", onResize);
+				window.__almdinaRouteStepperResize = false;
+			});
+		}
 	}
 
 	function renderTrackingStrip(frm) {
@@ -381,20 +535,24 @@
 			if (field.$wrapper.children().length) field.$wrapper.empty();
 			return;
 		}
+		ensureRouteStepperResize(frm);
 		const escape = (value) => frappe.utils.escape_html(String(value ?? ""));
 		const status = frm.doc.status || "Draft";
 		const color = STATUS_COLORS[status] || "#374151";
-		const factItem = (label, value, kind = "value") => {
+		const factItem = (label, value, kind = "value", tone = "") => {
 			const text = String(value ?? "").trim() || "-";
 			const empty = text === "-";
+			const toneClass = tone ? ` is-${tone}` : "";
+			const title = empty ? "" : ` title="${escape(text)}"`;
 			return (
 				`<div class="dco-order-tracking-strip__item${empty ? " is-empty" : ""}">`
 				+ `<span class="dco-order-tracking-strip__label">${escape(label)}</span>`
-				+ `<span class="dco-order-tracking-strip__${kind}">${escape(text)}</span>`
+				+ `<span class="dco-order-tracking-strip__${kind}${toneClass}"${title}>${escape(text)}</span>`
 				+ `</div>`
 			);
 		};
 		const pathHtml = status === "Draft" ? "" : renderProgressSteps(frm);
+		const stepperHtml = renderRouteStepper(frm, factItem);
 		const html = `
 			<div class="frappe-card dco-order-tracking-strip" style="--dco-status-color:${escape(color)}" data-order-status="${escape(status)}">
 				<div class="dco-order-tracking-strip__layout">
@@ -407,11 +565,23 @@
 						${factItem(translate("Department status"), frm.doc.department_status || "-")}
 					</div>
 				</div>
+				${stepperHtml}
 			</div>`;
 		const root = field.$wrapper.get(0);
 		if (!(root && root._almdinaTrackingStripHtml === html && field.$wrapper.children().length)) {
+			const previousKey = root && root._almdinaRouteScrollKey;
+			const previousScroller = root && typeof root.querySelector === "function"
+				? root.querySelector(".dco-route-stepper__scroller")
+				: null;
+			const previousLeft = previousScroller ? previousScroller.scrollLeft : null;
 			field.$wrapper.html(html);
 			if (root) root._almdinaTrackingStripHtml = html;
+			const scroller = root && typeof root.querySelector === "function"
+				? root.querySelector(".dco-route-stepper__scroller")
+				: null;
+			const signature = scroller && scroller.dataset ? scroller.dataset.routeKey : "";
+			if (root) root._almdinaRouteScrollKey = signature;
+			settleRouteScroller(scroller, signature, previousKey, previousLeft);
 		}
 		hydrateCurrentAssigneeName(frm);
 	}
@@ -553,6 +723,14 @@
 		}
 	}
 
+	function presentToolbarAction(button, options) {
+		const icons = window.AlmdinaDcoPageActionIcons;
+		if (button && icons && typeof icons.ensure === "function") {
+			icons.ensure(button, options);
+		}
+		return button;
+	}
+
 	function revertTargetsKey(frm) {
 		if (!frm || !frm.doc) return "";
 		return [
@@ -629,6 +807,15 @@
 				// Standalone toolbar button — rendered only after the server confirms
 				// that at least one earlier stage really exists.
 				frm.add_custom_button(translate("Return to a previous stage"), () => openRevertDialog(frm));
+				presentToolbarAction(
+					frm.custom_buttons && frm.custom_buttons[translate("Return to a previous stage")],
+					{
+						icon: "undo",
+						label: translate("Return to a previous stage"),
+						presentation: "icon",
+						tone: "warning",
+					}
+				);
 			}
 			if (current) {
 				const owner = documentContext();
@@ -1051,9 +1238,10 @@
 			const assignedTo = stage.active_stage_assigned_to || "";
 
 			if (stage.can_reassign_worker && ACTIVE_STAGE_STATUSES.has(stageStatus) && can(frm, "reassign_worker")) {
-				frm.add_custom_button(
-					translate("Change worker"),
-					() => openReassignDialog(frm, stageName, assignedTo)
+				const changeLabel = translate("Change worker");
+				presentToolbarAction(
+					frm.add_custom_button(changeLabel, () => openReassignDialog(frm, stageName, assignedTo)),
+					{ icon: "user-round-cog", label: changeLabel, presentation: "icon", tone: "neutral" }
 				);
 			}
 
@@ -1061,20 +1249,38 @@
 			if (canShowStartAction(frm, stage)) {
 				// The worker's current stage action is intentionally top-level: it is
 				// the primary next step, not a category that needs another tap.
-				frm.add_custom_button(translate("Start work"), () =>
-					callAction(
-						"almdina_erp.almdina_erp.services.shop_floor_service.start_my_stage",
-						{ stage_name: stageName },
-						translate("Work has started."),
-						frm
-					));
+				presentToolbarAction(
+					frm.add_custom_button(translate("Start work"), () =>
+						callAction(
+							"almdina_erp.almdina_erp.services.shop_floor_service.start_my_stage",
+							{ stage_name: stageName },
+							translate("Work has started."),
+							frm
+						)),
+					{
+						icon: "play",
+						label: translate("Start work"),
+						presentation: "labeled",
+						tone: "primary",
+						stagePrimary: true,
+					}
+				);
 			}
 			if (!canShowHandoffAction(frm, stage)) return;
 			// Keep the handoff dialog and server authorization unchanged; only the
 			// toolbar placement is direct so the worker reaches it in one tap.
-			frm.add_custom_button(translate("Finish and send"), () => {
-				openHandoffDialog(frm, stageName);
-			});
+			presentToolbarAction(
+				frm.add_custom_button(translate("Finish and send"), () => {
+					openHandoffDialog(frm, stageName);
+				}),
+				{
+					icon: "circle-check",
+					label: translate("Finish and send"),
+					presentation: "labeled",
+					tone: "success",
+					stagePrimary: true,
+				}
+			);
 		}).catch((error) => {
 			if (isCurrent(frm, identity)) {
 				console.error("Failed to load production actions", error);

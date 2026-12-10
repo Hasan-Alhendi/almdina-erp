@@ -13,8 +13,8 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/almdina_design_tokens.css?v=3",
     "/assets/almdina_erp/css/almdina_components.css?v=3",
     "/assets/almdina_erp/css/almdina_patterns.css",
-    "/assets/almdina_erp/css/almdina_page_templates.css?v=1",
-    "/assets/almdina_erp/css/almdina_desk_theme.css?v=4",
+    "/assets/almdina_erp/css/almdina_page_templates.css?v=2",
+    "/assets/almdina_erp/css/almdina_desk_theme.css?v=6",
     "/assets/almdina_erp/css/almdina_desk_sidebar.css?v=4",
     "/assets/almdina_erp/css/almdina_workspace_home.css?v=12",
     "/assets/almdina_erp/css/almdina_list_table.css?v=1",
@@ -23,11 +23,11 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_measurement_structure.css",
     "/assets/almdina_erp/css/door_cutting_order_responsive.css",
     "/assets/almdina_erp/css/door_cutting_order_recovery.css",
-    "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=10",
+    "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=16",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5",
-    "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=5",
+    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=9",
+    "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=8",
     "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
     # Raw /assets paths are not content-fingerprinted by Frappe; bump the bounded
@@ -40,7 +40,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=a0c50db409c4",
     "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
     "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
-    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=23",
+    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=27",
     "/assets/almdina_erp/css/notes.css?v=1",
     "/assets/almdina_erp/css/notes_interactions.css?v=1",
 ]
@@ -199,6 +199,8 @@ door_cutting_order_form_bundle_sources = [
     "public/js/door_cutting_order/production/shop_floor_order_ux.js",
     "public/js/door_cutting_order/core/door_cutting_order_toolbar_stability_ux.js",
     "public/js/door_cutting_order/core/door_cutting_order_revision_ux.js",
+    # Visual timer for the recovery toast. It does not own checkpoint state.
+    "public/js/door_cutting_order/presentation/door_cutting_order_recovery_toast.js",
     # Integration runs only after the existing Edit Session owner is present.
     # It batches local IndexedDB writes through DocumentContext frames and
     # never calls the official Save path.
@@ -243,4 +245,7 @@ doctype_js = {
 
 doctype_list_js = {
     "Door Cutting Order": "public/js/door_cutting_order/list_view/door_cutting_order_list.js",
+    "Customer": "public/js/customer/customer_list_mobile_toolbar.js",
+    "Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js",
+    "Role": "public/js/customer/customer_list_mobile_toolbar.js",
 }

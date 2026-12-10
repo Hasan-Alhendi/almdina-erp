@@ -1237,6 +1237,7 @@ Customer invoice,فاتورة الزبون
 Customer invoice document,فاتورة العميل
 Measurements,قياسات
 Phone,الهاتف
+Contact,للتواصل
 Edge color,لون القشاط
 Cutting machine,آلة القص
 Door count,عدد الدرف
@@ -4814,3 +4815,4 @@ The default operational machine is not available until migrate has run.,حقل �
 Edit order operational settings,تعديل إعدادات تشغيل الطلب
 "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",تعديل ماكينة الطلب وطريقة المحيط وأسماء العمليات والبروفايلات والقيم التشغيلية المحلية وترتيب المصادر. لا يغير إعدادات المعمل ولا الألواح التي تم تجهيزها.
 Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
+Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech

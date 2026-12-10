@@ -3,7 +3,7 @@
 
     if (window.AlmdinaPlanContentStyles) return;
 
-    const STYLE_ID = "dco-plan-content-layout-css-v21";
+    const STYLE_ID = "dco-plan-content-layout-css-v24";
     const LEGACY_STYLE_IDS = [
         "dco-plan-content-layout-css-v8",
         "dco-plan-content-layout-css-v9",
@@ -18,7 +18,13 @@
         "dco-plan-content-layout-css-v18",
         "dco-plan-content-layout-css-v19",
         "dco-plan-content-layout-css-v20",
+        "dco-plan-content-layout-css-v21",
+        "dco-plan-content-layout-css-v22",
+        "dco-plan-content-layout-css-v23",
     ];
+    const DOUBLE_EDGE_MARK_COLOR = (
+        window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
+    ) || "#FF8000";
     const CSS_TEXT = `
         .dco-operator-form .dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"],
         .dco-operator-form .dco-plan-section-card.dco-layout-card > .section-head,
@@ -216,13 +222,39 @@
             width:auto !important;
             margin:0 !important;
         }
+        /* The workspace polish sheet sets width:100% on the tab strip and the
+           actions host with equal specificity. Whichever tag is injected last
+           wins, and a non-shrinking 100% host collapses the tab strip to 0. */
+        @media (min-width:901px) {
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-tabs {
+                flex:1 1 auto !important;
+                width:auto !important;
+                max-width:100% !important;
+                min-width:0 !important;
+            }
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host {
+                flex:0 1 auto !important;
+                width:auto !important;
+                max-width:100% !important;
+                min-width:0 !important;
+            }
+            .dco-a53-workspace-polish [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host > .dco-plan-context-bar {
+                width:auto !important;
+                max-width:100% !important;
+            }
+        }
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs,
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs.dco-plan-tabs--underline {
             width:auto !important;
             max-width:100%;
+            min-width:0;
             display:flex !important;
+            flex-wrap:nowrap !important;
             align-items:stretch !important;
             gap:2px !important;
+            overflow-x:auto;
+            overflow-y:hidden;
+            overscroll-behavior-x:contain;
             padding:0 !important;
             margin:0 !important;
             border:0 !important;
@@ -463,7 +495,7 @@
             color:var(--alm-text-secondary,#344054) !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend .dco-extra-addon-text[data-addon-kind="double"] {
-            color:var(--alm-accent-purple,#7c3aed) !important;
+            color:${DOUBLE_EDGE_MARK_COLOR} !important;
         }
         [data-fieldname="cutting_plan_html"] .dco-extra-addon-legend .dco-extra-addon-text[data-addon-kind="full_door_double"] {
             color:var(--alm-accent-success,#10b981) !important;
@@ -481,9 +513,13 @@
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn[aria-selected="true"],
         [data-fieldname="cutting_plan_html"] .dco-plan-tabs--underline .btn[aria-selected="true"] {
             position:relative;
+            flex:0 0 auto !important;
+            width:auto !important;
+            max-width:none !important;
             min-height:36px !important;
             margin:0 !important;
             padding:8px 12px 10px !important;
+            white-space:nowrap !important;
             border:0 !important;
             border-top:0 !important;
             border-right:0 !important;
@@ -1070,11 +1106,8 @@
             [data-fieldname="plan_control_actions"] .dco-plan-document-actions .btn { flex:1 1 180px; }
             [data-fieldname="cutting_plan_html"] .dco-plan-tabs {
                 width:100%;
+                max-width:100%;
                 margin-inline:0 !important;
-            }
-            [data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn {
-                flex:1 1 0;
-                min-width:0;
             }
             [data-fieldname="cutting_plan_html"] .dco-margin-policy-alert {
                 gap:7px !important;
@@ -1233,6 +1266,80 @@
             min-width:32px;
             height:32px;
             min-height:32px;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-cutting-plan,
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-plan-empty-state,
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-summary-card,
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-piece-groups,
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-card {
+            background:var(--alm-nav-dock,#1c1c1c) !important;
+            border-color:var(--alm-nav-border,#303030) !important;
+            color:var(--alm-list-header-ink,#e5e5e5) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-special-raw-coverage.is-incomplete {
+            background:var(--alm-danger-soft,rgba(185,28,28,.18)) !important;
+            border-color:var(--alm-danger-soft-border,rgba(248,113,113,.35)) !important;
+            color:var(--alm-status-danger-fg,#f87171) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-margin-policy-alert,
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-uploaded-plan-mismatch-banner {
+            background:var(--alm-warning-bg,rgba(245,158,11,.14)) !important;
+            border-color:var(--alm-status-warning-border,rgba(251,191,36,.28)) !important;
+            color:var(--alm-status-warning-fg,#fbbf24) !important;
+            box-shadow:none !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-plan-historical-banner {
+            background:var(--alm-nav-dock,#1c1c1c) !important;
+            border-color:var(--alm-nav-border,#303030) !important;
+            color:var(--alm-list-header-ink,#e5e5e5) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-plan-historical-banner.is-blocked {
+            background:var(--alm-warning-bg,rgba(245,158,11,.14)) !important;
+            border-color:var(--alm-status-warning-border,rgba(251,191,36,.28)) !important;
+            color:var(--alm-status-warning-fg,#fbbf24) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-unplaced-pieces-warning {
+            background:var(--alm-danger-soft,rgba(185,28,28,.18)) !important;
+            border-color:var(--alm-danger-soft-border,rgba(248,113,113,.35)) !important;
+            color:var(--alm-status-danger-fg,#f87171) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-board,
+        [data-theme="dark"] .dco-board-focus .dco-sheet-board {
+            background-color:var(--alm-nav-dock,#1c1c1c) !important;
+            border-color:var(--alm-list-header-ink,#e5e5e5) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-board-waste-hatch,
+        [data-theme="dark"] .dco-board-focus .dco-board-waste-hatch {
+            background-image:repeating-linear-gradient(45deg,color-mix(in srgb,var(--alm-list-header-ink,#e5e5e5) 28%,transparent) 0 1px,transparent 1px 8px) !important;
+        }
+        [data-theme="dark"] .dco-board-focus,
+        [data-theme="dark"] .dco-board-focus__dialog,
+        [data-theme="dark"] .dco-board-focus__header,
+        [data-theme="dark"] .dco-board-focus__body {
+            background:var(--alm-nav-dock,#1c1c1c);
+            color:var(--alm-list-header-ink,#e5e5e5);
+            border-color:var(--alm-nav-border,#303030);
+        }
+        [data-theme="dark"] .dco-board-focus {
+            background:rgba(0,0,0,.72);
+        }
+        [data-theme="dark"] .dco-board-focus__zoom,
+        [data-theme="dark"] .dco-board-focus__fit,
+        [data-theme="dark"] .dco-board-focus__close {
+            background:var(--alm-control-surface,#262626);
+            color:var(--alm-list-header-ink,#e5e5e5);
+            border-color:var(--alm-nav-border,#303030);
+        }
+        @media print {
+            [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-board,
+            [data-theme="dark"] .dco-board-focus .dco-sheet-board {
+                background-color:#fff !important;
+                border-color:#111 !important;
+            }
+            [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-board-waste-hatch,
+            [data-theme="dark"] .dco-board-focus .dco-board-waste-hatch {
+                background-image:repeating-linear-gradient(45deg,rgba(71,85,105,.18) 0 1px,transparent 1px 8px) !important;
+            }
         }
     `;
 

@@ -180,13 +180,13 @@ class CostTabPresentationContractTest(unittest.TestCase):
 
     def test_measurement_edge_marks_stay_under_the_number(self) -> None:
         source = COST_PRESENTER_PATH.read_text(encoding="utf-8")
-        mark = source.split("function dimensionMark(value, count)", 1)[1].split(
+        mark = source.split("function dimensionMark(value, states)", 1)[1].split(
             "function installStyles", 1
         )[0]
 
-        self.assertIn("Math.max(0, Math.min(2, Number(count || 0)))", mark)
-        self.assertIn("{ length: safeCount }", mark)
+        self.assertIn('.slice(0, 2)', mark)
         self.assertIn('data-edge-marks="${safeCount}"', mark)
+        self.assertIn("is-custom-edge", mark)
         self.assertLess(
             mark.index("<b>${quantity(value)}</b>"),
             mark.index("dco-cost-dimension-lines"),
@@ -195,9 +195,14 @@ class CostTabPresentationContractTest(unittest.TestCase):
         self.assertNotIn("is-spacer", source)
         self.assertNotIn("safeCount === 2", source)
         self.assertIn(".dco-cost-dimension-lines{display:flex;", source)
+        self.assertIn("width:1.65rem;height:1.5px", source)
         self.assertIn("gap:2px", source)
         self.assertIn(".dco-cost-dimension-lines-0{visibility:hidden}", source)
-        self.assertIn('[data-theme="dark"] .dco-cost-dimension-edge-line', source)
+        self.assertIn('|| "#d00000"', source)
+        self.assertIn('|| "#2563eb"', source)
+        self.assertIn("background:${colors.defaultColor}", source)
+        self.assertIn("background:${colors.customColor}", source)
+        self.assertNotIn('[data-theme="dark"] .dco-cost-dimension-edge-line', source)
 
     def test_custom_door_pricing_is_compact_and_attention_first(self) -> None:
         source = COMPACT_PRICING_UX_PATH.read_text(encoding="utf-8")
@@ -210,6 +215,23 @@ class CostTabPresentationContractTest(unittest.TestCase):
         self.assertIn("Priced", source)
         self.assertNotIn("replaceWith", source)
         self.assertNotIn(".html(", source)
+
+    def test_special_price_inputs_follow_dark_control_tokens(self) -> None:
+        source = COST_PRESENTER_PATH.read_text(encoding="utf-8")
+        dark = source.split('[data-theme="dark"] .dco-inline-price-input{', 1)[1].split(
+            ".dco-special-price-actions", 1
+        )[0]
+
+        self.assertIn("background:#fff", source.split('[data-theme="dark"] .dco-inline-price-input{', 1)[0])
+        self.assertIn("background:var(--alm-control-surface,#262626)", dark)
+        self.assertIn("border-color:var(--alm-control-border,#303030)", dark)
+        self.assertIn("color:var(--alm-list-header-ink,#e5e5e5)", dark)
+        self.assertIn("color:var(--alm-placeholder,#a1aec2)", dark)
+        self.assertIn("background:var(--alm-nav-hover,#2a2a2a)", dark)
+        self.assertIn("outline:2px solid var(--alm-focus-color,#60a5fa)", dark)
+        self.assertIn(":disabled", dark)
+        self.assertIn("[readonly]", dark)
+        self.assertNotIn("background:#fff", dark)
 
 
 if __name__ == "__main__":

@@ -255,6 +255,24 @@ assert.equal(cancel.clicked, 1);
 menuList.querySelector("a").activate();
 assert.equal(edit.clicked, 1);
 
+const start = button("Start work", "dco-stage-primary-action dco-page-action-tone-primary");
+const worker = button("Change worker");
+mobile.appendChild(start);
+mobile.appendChild(worker);
+send.classList.add("hide");
+api.recoverPresentation(frm, head);
+assert.equal(start.getAttribute("data-dco-mobile-slot"), "primary");
+assert.equal(start.classList.contains("dco-mobile-icon-action"), false);
+assert.equal(start.parentElement.classList.contains("dco-mobile-identity-tools"), true);
+assert.equal(worker.getAttribute("data-dco-mobile-slot"), "overflow");
+assert.equal(
+    [...menuList.querySelectorAll("a")].some(link => link.textContent === "Change worker"),
+    true
+);
+send.classList.remove("hide");
+start.classList.add("hide");
+worker.classList.add("hide");
+
 save.classList.remove("hide");
 edit.classList.add("hide");
 windowObj.frappe.almdina.orderCanEdit = () => true;

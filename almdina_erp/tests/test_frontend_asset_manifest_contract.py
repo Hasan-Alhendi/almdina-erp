@@ -29,7 +29,7 @@ def test_global_asset_order_is_frozen_during_manifest_extraction():
     assert manifest["app_include_css"] == ["almdina_global.bundle.css"]
     assert manifest["app_include_js"] == ["almdina_global.bundle.js"]
     responsive = "/assets/almdina_erp/css/door_cutting_order_responsive.css"
-    presentation = "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=5"
+    presentation = "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=9"
     version_timeline = "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7"
     sidebar = "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css"
     assert css.count(presentation) == 1
@@ -75,4 +75,7 @@ def test_door_cutting_order_asset_order_is_frozen_during_manifest_extraction():
     assert "Replacement Piece" not in manifest["doctype_js"]
     assert manifest["doctype_list_js"] == {
         "Door Cutting Order": "public/js/door_cutting_order/list_view/door_cutting_order_list.js",
+        "Customer": "public/js/customer/customer_list_mobile_toolbar.js",
+        "Edge Banding Type": "public/js/customer/customer_list_mobile_toolbar.js",
+        "Role": "public/js/customer/customer_list_mobile_toolbar.js",
     }

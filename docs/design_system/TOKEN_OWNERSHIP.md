@@ -52,17 +52,21 @@ Shared components/patterns (`.alm-page-intro`, `.alm-toolbar`, `.alm-summary-car
 
 | Role | Alm token | Frappe mapping (in `almdina_desk_theme.css`) | Notes |
 |---|---|---|---|
-| Brand / sidebar | `--alm-primary` | `--desk-sidebar-bg`, `--surface-menu-bar`, `--brand-color` | Frappe 16.60 paints the rail with `--desk-sidebar-bg`; its `--dock-bg` already follows that token. Hover and active rows use navy and blue fills with white text. Never lighten globally to fix CTA text |
+| Brand | `--alm-primary` | `--surface-menu-bar`, `--brand-color`; Light `--desk-sidebar-bg` | Light rail stays brand navy, and Frappe's `--dock-bg` follows it. Dark sidebar, dock, top bar, record surfaces, and form cards share `--alm-nav-dock` (`#1c1c1c`) through `--alm-card`. Form inputs and dark list column headers use `--alm-control-surface` (`#262626`). List header text is `--alm-list-header-ink` and its bottom rule is `--alm-list-header-border`. Existing title bars and muted strips use `--alm-surface-muted` / `--alm-section-bar` (`#202020`). Readonly fields use `--alm-canvas`. Borders use `--alm-nav-border`, hover `--alm-nav-hover`. Selected rows stay `--alm-accent`. Never lighten `--alm-primary` globally to fix CTA text |
 | Primary CTA fill | `--alm-action` / `--alm-on-action` | `--btn-primary` ← `--alm-action` | Frappe `.btn-primary` text uses `--neutral` (white Light / black Dark) |
 | Soft info chrome | `--alm-brand-soft` / `--alm-brand-soft-fg` | `--bg-blue`, `--bg-light-blue`, blue indicator pills | Theme-split; no `#ffffff` color-mix wash in Dark |
-| Interactive accent | `--alm-accent` | Dark `--primary` / indicator dots | Readable links/focus-adjacent roles without changing sidebar navy |
+| Accent fill | `--alm-accent` | Sidebar active fill / indicator dots | Shared brand blue; preserve white-on-blue pairs |
+| Interactive ink | `--alm-interactive-text` | Dark `--primary`, `--ink-blue-link` | Light aliases accent; Dark uses readable blue |
+| Brand ink / focus | `--alm-brand-text`, `--alm-focus-color` | Dark focus border and ring | Light aliases brand navy; Dark aliases interactive ink |
+| Controls | `--alm-control-surface`, `--alm-control-border`, `--alm-placeholder`, `--alm-interactive-hover` | Dark Espresso surface/outline/ink roles and local modal/grid aliases | Dark-only; Light inherits its original Frappe controls |
+| Elevated surface | `--alm-surface-elevated` | Dark Espresso elevation 1/2 and popover backgrounds | Graphite surface distinct from cards; Light keeps native elevation roles. Dark dialogs use `--modal-bg: var(--alm-nav-dock)`, with header and footer on `--alm-surface-muted` |
 
 Desk bridge rules:
 
 - Map Frappe → read Alm. Never set `--alm-*` from `--primary` / `--btn-primary`.
 - Light and Dark boards must be separate selectors; do not pin `--btn-primary: var(--alm-primary)` on both themes.
 - Do not add broad `body .btn` / global icon recolors; prefer token remaps.
-- Sidebar polish stays in `almdina_desk_sidebar.css` (layout/icons on brand navy).
+- Sidebar polish stays in `almdina_desk_sidebar.css` (layout and icons). Dark rail fills come from the desk theme bridge.
 
 ## Shared CSS leakage rule
 

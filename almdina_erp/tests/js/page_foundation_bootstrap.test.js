@@ -15,14 +15,14 @@ const SPECS = Object.freeze([
         route: "factory-permissions",
         source: "factory_permissions/factory_permissions.js",
         controller: "AlmdinaFactoryPermissionsController",
-        stylesheet: "/assets/almdina_erp/css/factory_permissions.css?v=5",
+        stylesheet: "/assets/almdina_erp/css/factory_permissions.css?v=6",
         loadingMarker: "Loading permission matrix...",
     },
     {
         route: "factory-workforce",
         source: "factory_workforce/factory_workforce.js",
         controller: "AlmdinaFactoryWorkforceController",
-        stylesheet: "/assets/almdina_erp/css/factory_workforce.css",
+        stylesheet: "/assets/almdina_erp/css/factory_workforce.css?v=1",
         loadingMarker: "Loading factory users...",
     },
     {
@@ -36,7 +36,7 @@ const SPECS = Object.freeze([
         route: "shop-floor-inbox",
         source: "shop_floor_inbox/shop_floor_inbox.js",
         controller: "AlmdinaShopFloorInboxController",
-        stylesheet: "/assets/almdina_erp/css/shop_floor_responsive.css",
+        stylesheet: "/assets/almdina_erp/css/shop_floor_responsive.css?v=1",
         loadingMarker: "Preparing the shop floor...",
     },
 ]);

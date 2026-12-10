@@ -305,7 +305,7 @@ assert.doesNotMatch(extraAddonHtml, /dco-extra-addon-icon/);
 assert.match(extraAddonHtml, /dco-extra-overlay/);
 assert.match(extraAddonHtml, /data-overlay-layer="Liner"/);
 assert.match(extraAddonHtml, /dco-extra-addon-legend/);
-assert.match(extraAddonHtml, /#5a2d82/);
+assert.match(extraAddonHtml, /#FF8000/);
 assert.match(extraAddonHtml, /data-double-edge-lines="1"/);
 assert.doesNotMatch(extraAddonHtml, /dco-extra-addon-mark[^>]*data-addon-kind="double"/);
 
@@ -355,7 +355,7 @@ const selectedDoubleHtml = renderer.build(regularOnlyFrm, selectedDoublePlan);
 assert.match(selectedDoubleHtml, /data-double-edge-side="edge_width_top"/);
 assert.doesNotMatch(selectedDoubleHtml, /data-double-edge-side="edge_long_left"/);
 assert.equal((selectedDoubleHtml.match(/data-double-edge-line-index="1"/g) || []).length, 1);
-assert.match(selectedDoubleHtml, /border-top:1\.4px solid #5a2d82/);
+assert.match(selectedDoubleHtml, /border-top:1\.4px solid #FF8000/);
 
 const selectedDoubleWithBandPlan = {
     ...selectedDoublePlan,
@@ -369,8 +369,8 @@ const selectedDoubleWithBandPlan = {
 };
 const selectedDoubleWithBandHtml = renderer.build(regularOnlyFrm, selectedDoubleWithBandPlan);
 assert.match(selectedDoubleWithBandHtml, /top:3px;left:16\.667%;width:66\.666%;border-top:3px solid #d00000/);
-assert.match(selectedDoubleWithBandHtml, /top:8px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #5a2d82/);
-assert.match(selectedDoubleWithBandHtml, /top:11px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #5a2d82/);
+assert.match(selectedDoubleWithBandHtml, /top:8px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #FF8000/);
+assert.match(selectedDoubleWithBandHtml, /top:11px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #FF8000/);
 
 const pastFiftyPlan = {
     ...plan,

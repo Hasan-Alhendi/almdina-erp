@@ -338,53 +338,168 @@
         );
     }
 
+    const TOAST_ICONS = {
+        success: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z"/></svg>',
+        info: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM7.2 7.2h1.6V12H7.2zm0-3.1h1.6v1.6H7.2z"/></svg>',
+        danger: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 1.6 15 14.2H1L8 1.6zm-.8 4.8h1.6v3.6H7.2zm0 4.6h1.6V13H7.2z"/></svg>',
+    };
+    const TOAST_CLOSE_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3.2 2.3 8 7.1l4.8-4.8 1 1L9 8.1l4.8 4.8-1 1L8 9.1l-4.8 4.8-1-1L7 8.1 2.2 3.3z"/></svg>';
+
+    function toastTone(stateName) {
+        if (stateName === "ERROR") return "danger";
+        if (stateName === "LOCAL_SAVED") return "success";
+        return "info";
+    }
+
+    const unownedStatusNotices = new WeakMap();
+
+    function statusNotice(frm, sessionState) {
+        if (sessionState) {
+            if (!sessionState.statusNotice) sessionState.statusNotice = {};
+            return sessionState.statusNotice;
+        }
+        let notice = frm ? unownedStatusNotices.get(frm) : null;
+        if (!notice) {
+            notice = {};
+            if (frm) unownedStatusNotices.set(frm, notice);
+        }
+        return notice;
+    }
+
+    function recoveryToastHost(frm) {
+        const pageRoot = domNode(frm && frm.page && frm.page.wrapper);
+        const formRoot = domNode(frm && (frm.$wrapper || frm.wrapper));
+        const pageHead = pageRoot && typeof pageRoot.querySelector === "function"
+            ? pageRoot.querySelector(".page-head")
+            : null;
+        const anchor = pageHead
+            || (formRoot && formRoot.classList && formRoot.classList.contains("page-head") ? formRoot : null);
+        const parent = anchor && anchor.parentNode ? anchor.parentNode : (formRoot || pageRoot);
+        return { parent, anchor };
+    }
+
+    function buildRecoveryToast(element) {
+        if (!element || element.dataset.recoveryBuilt === "1") return element;
+        const icon = document.createElement("span");
+        icon.className = "dco-recovery-toast__icon";
+        icon.setAttribute("aria-hidden", "true");
+        const message = document.createElement("span");
+        message.className = "dco-recovery-toast__message";
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "dco-recovery-toast__close";
+        close.innerHTML = TOAST_CLOSE_ICON;
+        element.appendChild(icon);
+        element.appendChild(message);
+        element.appendChild(close);
+        element.dataset.recoveryBuilt = "1";
+        return element;
+    }
+
+    function paintRecoveryToast(element, spec) {
+        const tone = toastTone(spec.stateName);
+        element.hidden = false;
+        element.dataset.recoveryConcealed = "0";
+        element.dataset.recoveryFinished = "0";
+        element.dataset.recoveryState = spec.stateName;
+        element.dataset.recoveryMessage = spec.message;
+        element.className = "dco-recovery-status dco-recovery-toast dco-recovery-toast--" + tone + " dco-recovery-toast--in";
+        element.setAttribute("role", spec.stateName === "ERROR" ? "alert" : "status");
+        element.setAttribute("aria-live", spec.stateName === "ERROR" ? "assertive" : "polite");
+        element.dir = uiDirection();
+        if (element.style) {
+            element.style.position = "fixed";
+            element.style.left = "50%";
+            element.style.right = "auto";
+            element.style.transform = "translateX(-50%)";
+            element.style.margin = "0";
+            element.style.zIndex = "40";
+            element.style.maxWidth = "min(420px, calc(100vw - 32px))";
+        }
+        const icon = element.querySelector(".dco-recovery-toast__icon");
+        const message = element.querySelector(".dco-recovery-toast__message");
+        const close = element.querySelector(".dco-recovery-toast__close");
+        if (icon) icon.innerHTML = TOAST_ICONS[tone];
+        if (message) message.textContent = spec.message;
+        if (close) close.setAttribute("aria-label", translate("Close"));
+        const toast = window.AlmdinaDcoRecoveryToast;
+        if (toast && typeof toast.attach === "function") {
+            toast.attach(element, {
+                persistent: spec.stateName === "ERROR",
+                restart: true,
+                anchor: spec.anchor,
+                onDismiss: spec.onDismiss,
+            });
+        }
+        return element;
+    }
+
     function renderCheckpointStatus(frm, state, snapshot) {
         const message = checkpointStatusText(snapshot);
-        let element = state && state.statusElement;
+        const next = String(snapshot && snapshot.state || "");
+        const sessionState = state || currentState(frm);
+        const notice = statusNotice(frm, sessionState);
+        let element = sessionState && sessionState.statusElement;
         if (!element || !element.isConnected) {
-            const pageRoot = domNode(frm && frm.page && frm.page.wrapper);
-            const formRoot = domNode(frm && (frm.$wrapper || frm.wrapper));
-            const host = pageRoot && pageRoot.querySelector(".page-head") || formRoot || pageRoot;
-            if (!host || typeof document.createElement !== "function") {
-                if (snapshot && snapshot.state === "ERROR" && typeof frappe.show_alert === "function") {
-                    frappe.show_alert({
-                        message,
-                        indicator: "red",
-                    });
-                }
-                return false;
-            }
-            element = host.querySelector(".dco-recovery-status");
-            if (!element) {
-                element = document.createElement("div");
-                element.className = "dco-recovery-status alert";
-                element.setAttribute("role", "status");
-                host.appendChild(element);
-            }
+            const located = recoveryToastHost(frm);
+            element = located.parent && typeof located.parent.querySelector === "function"
+                ? located.parent.querySelector(".dco-recovery-status")
+                : null;
+            if (element && !element.isConnected) element = null;
         }
-        if (state) state.statusElement = element;
-        else if (snapshot && snapshot.state === "ERROR") ownErrorStatusForGeneration(frm, element);
+        const connected = Boolean(element && element.isConnected);
+        if (!message) {
+            if (connected) element.hidden = true;
+            if (notice) notice.visible = false;
+            return connected ? element : false;
+        }
+        const repeated = connected
+            && notice
+            && notice.state === next
+            && notice.message === message
+            && (notice.visible || notice.dismissed);
+        if (repeated && next !== "ERROR") return element;
+        if (repeated && next === "ERROR" && notice.visible) return element;
         if (
-            element.dataset.recoveryState === String(snapshot && snapshot.state || "")
-            && element.textContent === message
-        ) return element;
-        element.hidden = !message;
-        element.dataset.recoveryState = String(snapshot && snapshot.state || "");
-        element.className = "dco-recovery-status alert";
-        if (snapshot && snapshot.state === "ERROR") {
-            element.classList.add("alert-danger");
-            element.setAttribute("role", "alert");
-            element.setAttribute("aria-live", "assertive");
-        } else if (snapshot && snapshot.state === "LOCAL_SAVED") {
-            element.classList.add("alert-success");
-            element.setAttribute("role", "status");
-            element.setAttribute("aria-live", "polite");
-        } else {
-            element.classList.add("alert-info");
-            element.setAttribute("role", "status");
-            element.setAttribute("aria-live", "polite");
+            notice
+            && notice.successSettled
+            && !notice.failedSince
+            && (next === "DIRTY" || next === "LOCAL_SAVING" || next === "LOCAL_SAVED")
+        ) return connected ? element : false;
+        const located = recoveryToastHost(frm);
+        if (!located.parent || typeof document.createElement !== "function") {
+            if (next === "ERROR" && typeof frappe.show_alert === "function") {
+                frappe.show_alert({ message, indicator: "red" });
+            }
+            return false;
         }
-        element.textContent = message;
+        if (!connected) {
+            element = document.createElement("div");
+            buildRecoveryToast(element);
+            located.parent.appendChild(element);
+        } else {
+            buildRecoveryToast(element);
+        }
+        paintRecoveryToast(element, {
+            stateName: next,
+            message,
+            anchor: located.anchor,
+            onDismiss: () => {
+                notice.visible = false;
+                notice.dismissed = true;
+            },
+        });
+        if (sessionState) sessionState.statusElement = element;
+        else if (next === "ERROR") ownErrorStatusForGeneration(frm, element);
+        notice.state = next;
+        notice.message = message;
+        notice.visible = true;
+        notice.dismissed = false;
+        if (next === "ERROR") notice.failedSince = true;
+        if (next === "LOCAL_SAVED") {
+            notice.successSettled = true;
+            notice.failedSince = false;
+        }
         return element;
     }
 

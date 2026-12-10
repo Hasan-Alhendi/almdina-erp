@@ -139,7 +139,7 @@ assert.match(css, /\.abe-page\[dir="rtl"\] \.abe-draw-props/);
 assert.match(page, /drawing_properties_panel\.js\?v=4/);
 assert.match(page, /canvas_renderer\.js\?v=60/);
 assert.match(page, /controller\.js\?v=60/);
-assert.match(page, /board_editor\.css\?v=55/);
+assert.match(page, /board_editor\.css\?v=59/);
 assert.match(controller, /DrawingProperties\.render/);
 assert.match(controller, /lastCanvasStageWidth - stageWidth/);
 assert.doesNotMatch(controller.slice(controller.indexOf("const stageAfter"), controller.indexOf("restoreDrawingMeasureFocus(canvas)")), /scale:/);

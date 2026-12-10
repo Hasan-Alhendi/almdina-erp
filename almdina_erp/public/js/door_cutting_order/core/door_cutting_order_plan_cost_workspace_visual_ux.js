@@ -421,18 +421,30 @@
                 padding: 0 var(--dco-plan-card-inset-inline) var(--dco-plan-card-inset-block-end) !important;
             }
             .${ROOT_CLASS} [data-fieldname="cutting_plan_html"],
-            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-context-actions-host,
             .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-tab-content,
-            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-cutting-plan,
-            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-context-bar {
+            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-cutting-plan {
                 width: 100% !important;
                 max-width: none !important;
                 box-sizing: border-box !important;
             }
-            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-tabs {
-                width: 100% !important;
-                max-width: none !important;
+            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-tabs {
+                flex: 1 1 auto !important;
+                width: auto !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
                 margin: 0 0 var(--dco-section-stack-gap, 8px) 0 !important;
+                box-sizing: border-box !important;
+            }
+            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host {
+                flex: 0 1 auto !important;
+                width: auto !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+            }
+            .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row .dco-plan-context-bar {
+                width: auto !important;
+                max-width: 100% !important;
                 box-sizing: border-box !important;
             }
             .${ROOT_CLASS} .dco-plan-actions-section.form-section {

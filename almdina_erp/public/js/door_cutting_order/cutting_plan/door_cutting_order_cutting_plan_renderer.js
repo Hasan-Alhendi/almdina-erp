@@ -942,7 +942,9 @@
         back_groove: "#2a7d4f",
         recessed_handle_cutout: "#c45c12",
     });
-    const EXTRA_DOUBLE_MARK_COLOR = "#5a2d82";
+    const EXTRA_DOUBLE_MARK_COLOR = (
+        window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
+    ) || "#FF8000";
     const DOUBLE_EDGE_STROKE_WIDTH = 1.4;
     const DOUBLE_EDGE_END_TRIM = 6;
     const EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR = "#1a5f4a";
@@ -2234,12 +2236,12 @@
         return window.AlmdinaOrderDocumentPrintTheme || null;
     }
 
-    function printHeaderHtml(identity, title, meta) {
+    function printHeaderHtml(identity, title, meta, reference) {
         const theme = printThemeApi();
         if (!theme || typeof theme.headerHtml !== "function") {
             throw new Error("Unified factory print header is unavailable");
         }
-        return theme.headerHtml(identity, { title, meta });
+        return theme.headerHtml(identity, { title, meta, reference });
     }
 
     function printHeaderCss() {
@@ -2247,24 +2249,21 @@
         if (!theme || typeof theme.headerCss !== "function") {
             throw new Error("Unified factory print header styles are unavailable");
         }
-        return theme.headerCss();
+        return theme.fontCss() + theme.headerCss() + theme.footerCss();
     }
 
     function printOrderMetaHtml(frm, plan, totalSheets, source) {
-        // Plan name / revision / lifecycle status stay in the verified print
-        // source for freshness checks, but are intentionally omitted from the
-        // printed header so the six-column meta grid never grows a second row.
+        // Lifecycle metadata stays in the verified source; order reference belongs in the header.
         void source;
         const items = [
-            [translate("Order number"), frm.doc.name || "—"],
             [translate("Customer name"), frm.doc.customer || "—"],
             [translate("Board color"), frm.doc.board_description || "—"],
+            [translate("Board size"), printBoardSize(frm, plan)],
             [translate("Board count"), totalSheets],
             [translate("Piece count"), requestedPieceCount(frm)],
-            [translate("Board size"), printBoardSize(frm, plan)],
         ];
         return `<div class="dco-print-order-meta">${items.map(([label, value]) => `
-            <div><b>${escape_html(label)}</b><span>${escape_html(value)}</span></div>
+            <div><b>${escape_html(label)}:</b> <span>${escape_html(value)}</span></div>
         `).join("")}</div>`;
     }
 
@@ -2312,7 +2311,7 @@
         const rows = rowSizes.length;
         const aspect = Math.max(0.15, boardAspectFromCards(cards, frm, plan));
         const pageGridWidthMm = 281;
-        const pageGridHeightMm = 157;
+        const pageGridHeightMm = 148;
         const columnGapMm = 2.2;
         const rowGapMm = 2.2;
         const titleHeightMm = 4.2;
@@ -2387,12 +2386,13 @@
                 return `<div class="dco-print-sheets-row">${rowHtml}</div>`;
             }).join("");
             return `<section class="dco-print-page" data-page="${pageIndex + 1}">
-                ${printHeaderHtml(identity, translate("Cutting plan"), translate("Page {0} of {1}", [pageIndex + 1, chunks.length]))}
+                ${printHeaderHtml(identity, translate("Cutting plan"), translate("Page {0} of {1}", [pageIndex + 1, chunks.length]), frm.doc.name || "—")}
                 ${printOrderMetaHtml(frm, plan, totalSheets, source)}
                 ${render_edge_band_legend()}
                 ${render_extra_addon_legend()}
                 ${pageIndex === 0 ? renderAddonCutterBanner(collectAddonCutterFindings(frm, plan)) : ""}
                 <div class="dco-print-sheets-grid">${gridRows}</div>
+                ${printThemeApi().footerHtml(translate)}
             </section>`;
         }).join("");
     }
@@ -2414,7 +2414,7 @@ html, body {
     padding: 0;
     background: #fff !important;
     color: #111 !important;
-    font-family: Tahoma, Arial, sans-serif;
+    font-family: Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;
     direction: ${direction};
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -2432,22 +2432,32 @@ ${printHeaderCss()}
     break-after: auto;
     page-break-after: auto;
 }
+.dco-print-page .footer {
+    position: static;
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding-bottom: 0;
+}
 .dco-print-order-meta {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 1mm;
+    grid-template-columns: minmax(0,1.3fr) repeat(4,minmax(0,1fr));
+    gap: 0;
     margin: 1.25mm 0 1.4mm;
+    border: .55pt solid #d3dce8;
+    border-radius: 1.3mm;
+    background: #f2f5f9;
+    overflow: hidden;
 }
 .dco-print-order-meta > div {
     min-width: 0;
-    padding: .8mm 1mm;
-    border: .45pt solid #aab0b6;
-    border-radius: 1mm;
-    background: #fff;
-    line-height: 1.1;
+    padding: 1mm 1.5mm;
+    line-height: 1.3;
+    text-align: start;
+    overflow-wrap: anywhere;
 }
-.dco-print-order-meta b { display: block; margin-bottom: .35mm; font-size: 5.4pt; color: #4d555c; }
-.dco-print-order-meta span { display: block; font-size: 6.9pt; font-weight: 850; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dco-print-order-meta > div+div { border-inline-start: .55pt solid #d3dce8; }
+.dco-print-order-meta b { font-size: 6.5pt; font-weight: 400; color: #64748b; }
+.dco-print-order-meta span { font-size: 8pt; font-weight: 700; color: #0d223b; }
 .dco-extra-addon-legend {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -2705,7 +2715,7 @@ ${printHeaderCss()}
 .dco-piece-double-edge-svg .dco-edge-line-svg,
 .dco-piece-double-edge-svg line,
 .dco-piece-double-edge-svg polyline {
-    stroke: #5a2d82 !important;
+    stroke: ${EXTRA_DOUBLE_MARK_COLOR} !important;
     stroke-width: .4pt !important;
     stroke-dasharray: none !important;
     -webkit-print-color-adjust: exact !important;
@@ -2716,7 +2726,7 @@ ${printHeaderCss()}
 }
 </style>
 </head>
-<body>${pages}<script>window.onload=function(){setTimeout(function(){window.focus();window.print();},350);};<\/script></body>
+<body>${pages}<script>window.onload=function(){Promise.race([document.fonts?document.fonts.ready:Promise.resolve(),new Promise(function(resolve){setTimeout(resolve,1500);})]).then(function(){setTimeout(function(){window.focus();window.print();},350);});};<\/script></body>
 </html>`;
     }
 

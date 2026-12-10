@@ -290,7 +290,7 @@ body.almdina-notes-open {
     height: 34px;
     border-radius: 999px;
     background: var(--alm-accent-soft, #eff6ff);
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     font-size: 12px;
     font-weight: 850;
 }

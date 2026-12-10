@@ -68,7 +68,12 @@
 .almdina-ui :where(.btn, button).alm-btn-secondary:hover:not(:disabled),
 .almdina-ui .btn.alm-btn-secondary:hover:not(:disabled) {
     background: var(--alm-secondary-hover-bg);
-    border-color: var(--alm-border);
+    border-color: var(--alm-control-border, var(--alm-border));
+}
+
+[data-theme="dark"] .almdina-ui :is(.alm-btn-primary, .alm-btn-secondary, .alm-btn-danger, .alm-btn-success):focus-visible {
+    outline: 2px solid var(--alm-focus-color);
+    outline-offset: 2px;
 }
 
 .almdina-ui :where(.btn, button).alm-btn-secondary:disabled,
@@ -309,7 +314,7 @@
     height: 18px;
     border-radius: 50%;
     border: 2px solid color-mix(in srgb, var(--alm-primary) 18%, transparent);
-    border-top-color: var(--alm-primary);
+    border-top-color: var(--alm-brand-text);
     animation: alm-state-spin 0.8s linear infinite;
 }
 
@@ -343,7 +348,7 @@
 @media (prefers-reduced-motion: reduce) {
     .almdina-ui .alm-state__spinner {
         animation: none;
-        border-top-color: color-mix(in srgb, var(--alm-primary) 45%, transparent);
+        border-top-color: color-mix(in srgb, var(--alm-brand-text) 45%, transparent);
     }
 }
 
@@ -368,8 +373,8 @@
 
 .almdina-ui .alm-control .form-control:focus,
 .almdina-ui .alm-control select.form-control:focus {
-    border-color: var(--alm-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--alm-primary) 18%, transparent);
+    border-color: var(--alm-focus-color);
+    box-shadow: var(--alm-shadow-focus);
 }
 
 /* Frappe FieldGroup wrapper (FE-ARCH-017 / DS-16) */
@@ -389,7 +394,7 @@
 
 .almdina-ui .alm-filter-group .form-control:focus,
 .almdina-ui .alm-filter-group select.form-control:focus {
-    border-color: var(--alm-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--alm-primary) 18%, transparent);
+    border-color: var(--alm-focus-color);
+    box-shadow: var(--alm-shadow-focus);
 }
 /* rtl:end:ignore */

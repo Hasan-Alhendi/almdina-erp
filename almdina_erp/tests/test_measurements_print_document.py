@@ -52,12 +52,16 @@ _ARABIC_LABELS = {
     "Measurements table": "جدول القياسات",
     "Measurement details": "تفاصيل القياسات",
     "Board specifications": "مواصفات اللوح",
-    "Manufacturing information": "معلومات التصنيع",
+    "Board size": "قياس اللوح",
+    "Customer name": "اسم الزبون",
+    "Issued via MASAR — developed by Horizon Tech": "صادر عبر نظام مسار — من تطوير Horizon Tech",
+    "Edge banding": "القشاط",
+    "Contact": "للتواصل",
     "Exceptional customization": "تخصيص استثنائي",
     "Length": "الطول",
     "Width": "العرض",
     "cm": "سم",
-    "Default type": "النوع الافتراضي",
+    "Edge type": "نوع القشاط",
     "Corner": "الزاوية",
     "Remaining on width side": "المتبقي على ضلع العرض",
     "Remaining on length side": "المتبقي على ضلع الطول",
@@ -155,6 +159,13 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         )
         self.assertEqual(length.count("is-custom-edge"), 2)
         self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", mixed)
+        self.assertIn(
+            ".dimension-edge-line{display:block;width:9mm;height:.55pt;border-radius:999px;background:#d00000;",
+            mixed,
+        )
+        self.assertIn(".dimension b{font-size:9pt;font-weight:900}", mixed)
+        default_rule = mixed.split(".dimension-edge-line{", 1)[1].split("}", 1)[0]
+        self.assertNotIn("#172033", default_rule)
         self.assertIn("print-color-adjust:exact", mixed)
         self.assertIn("-webkit-print-color-adjust:exact", mixed)
 
@@ -182,6 +193,34 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         none_width = none.split('class="ltr">', 1)[1].split("</td>", 1)[0]
         self.assertEqual(none_width.count("dimension-edge-line"), 0)
         self.assertIn("dimension-lines-0", none_width)
+
+    def test_default_dimension_mark_reuses_plan_edge_red(self) -> None:
+        edge_display = (
+            ROOT
+            / "public"
+            / "js"
+            / "door_cutting_order"
+            / "cutting_plan"
+            / "door_cutting_order_edge_display.js"
+        ).read_text(encoding="utf-8")
+        theme = (
+            ROOT
+            / "public"
+            / "js"
+            / "door_cutting_order"
+            / "printing"
+            / "door_cutting_order_document_print_theme.js"
+        ).read_text(encoding="utf-8")
+        source = PRINT_DOCUMENT.read_text(encoding="utf-8")
+
+        self.assertIn('const EDGE_BAND_DEFAULT_COLOR = "#d00000"', edge_display)
+        self.assertIn('DEFAULT_EDGE_MARK_COLOR = "#d00000"', source)
+        self.assertIn("background:#d00000", source.split(".dimension-edge-line{", 1)[1].split("}", 1)[0])
+        self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", source)
+        self.assertIn("window.AlmdinaEdgeDisplay.EDGE_BAND_DEFAULT_COLOR", theme)
+        self.assertIn('|| "#d00000"', theme)
+        self.assertIn(".dimension-edge-line.is-custom-edge{background:#2563eb}", theme)
+
     def test_html_matches_unified_measurements_print_markers(self) -> None:
         html = measurements_print_html(
             _sample_order(),
@@ -197,9 +236,9 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("shared-info-customer", html)
         self.assertIn("shared-info-board", html)
         self.assertIn("shared-info-production", html)
-        self.assertIn(".dco-unified-print-reference{margin-top:.7mm;font-size:15.6pt;font-weight:950;line-height:1.05;letter-spacing:.1pt;color:#2563eb;", html)
-        self.assertIn(".dco-unified-print-factory-name{font-size:12.8pt;font-weight:950;line-height:1.05;color:#172033}", html)
-        self.assertIn(".dco-unified-print-document h1{margin:0;font-size:10.8pt;font-weight:900;line-height:1.08;letter-spacing:-.05pt;color:#394550}", html)
+        self.assertIn(".dco-unified-print-reference{margin-top:.7mm;font-size:19pt;font-weight:700;line-height:1.05;letter-spacing:.1pt;color:#0062fc;", html)
+        self.assertIn(".dco-unified-print-factory-name{font-size:14pt;font-weight:700;line-height:1.15;color:#0d223b}", html)
+        self.assertIn(".dco-unified-print-document h1{margin:0;font-size:11pt;font-weight:700;line-height:1.15;letter-spacing:-.05pt;color:#0d223b}", html)
         self.assertIn(".dco-unified-print-brand{min-width:0;text-align:right;", html)
         self.assertIn(".dco-unified-print-document{min-width:0;text-align:left}", html)
         self.assertIn('lang="en"', html)
@@ -210,6 +249,16 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn("0944123456", html)
         self.assertIn("Cutting machine", html)
         self.assertIn("CNC", html)
+        production = html.split('<div class="shared-info-production">', 1)[1].split('<div class="title">', 1)[0]
+        self.assertLess(production.index("Edge type"), production.index("Edge color"))
+        self.assertLess(production.index("Edge color"), production.index("Cutting machine"))
+        self.assertLess(production.index("Cutting machine"), production.index("Door count"))
+        self.assertIn("Board size", html)
+        self.assertIn(".shared-info{grid-template-columns:repeat(4,minmax(0,1fr))", html)
+        self.assertEqual(html.count('<div class="shared-info-production">'), 2)
+        self.assertIn(".table th{background:#0d223b;color:#fff;", html)
+        self.assertNotIn("shared-info-line-span", production)
+        self.assertNotIn("Default type", production)
         self.assertIn("Custom edge banding", html)
         header = html.split("<thead>", 1)[1].split("</thead>", 1)[0]
         self.assertLess(header.index("Notes"), header.index("Custom edge banding"))
@@ -259,9 +308,22 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertNotIn("page-break-before:always", html)
         self.assertIn("display:table-header-group", html)
         self.assertEqual(html.count('class="footer"'), 1)
+        self.assertIn("0983876811", html)
+        self.assertIn("Contact", html)
         self.assertNotIn("Order number:", html)
         self.assertNotIn("Printed on:", html)
-        self.assertIn("@page{size:A4 portrait;margin:6mm}", html)
+        self.assertIn("@page{size:A4 portrait;margin:6mm 6mm 15mm}", html)
+        footer_css = html.split(".footer{", 1)[1].split("}", 1)[0]
+        self.assertIn("position:static", footer_css)
+        self.assertNotIn("position:fixed", footer_css)
+        self.assertIn("body{padding:0;", html)
+        self.assertIn("@bottom-left", html)
+        self.assertIn("@bottom-right", html)
+        self.assertIn("@media print{.footer{display:none}}", html)
+        self.assertIn("justify-content:space-between", footer_css)
+        self.assertIn("Issued via MASAR — developed by Horizon Tech", html)
+        self.assertIn('alt="MASAR"', html)
+        self.assertIn("data:image/svg+xml;base64,", html)
 
     def test_selected_edge_without_override_is_not_custom(self) -> None:
         html = measurements_print_html(
@@ -664,10 +726,16 @@ class MeasurementsPrintDocumentTests(unittest.TestCase):
         self.assertIn('class="ltr"', arabic)
         self.assertIn("تفاصيل القياسات", arabic)
         self.assertIn("مواصفات اللوح", arabic)
-        self.assertIn("معلومات التصنيع", arabic)
+        self.assertIn('class="shared-info-detail-label">نوع القشاط</span>', arabic)
+        self.assertIn("قياس اللوح", arabic)
+        self.assertIn("اسم الزبون", arabic)
+        self.assertNotIn("معلومات التصنيع", arabic)
         self.assertIn(">سم</span>", arabic)
         self.assertIn(">×</span>", arabic)
-        self.assertIn("النوع الافتراضي:", arabic)
+        self.assertIn("نوع القشاط", arabic)
+        self.assertNotIn("النوع الافتراضي", arabic)
+        self.assertIn("للتواصل", arabic)
+        self.assertIn("0983876811", arabic)
         self.assertIn('dir="ltr">244</span>', arabic)
         self.assertIn('dir="ltr">122.5</span>', arabic)
         self.assertIn("PVC 0.8", arabic)

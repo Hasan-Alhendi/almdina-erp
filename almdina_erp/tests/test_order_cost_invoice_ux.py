@@ -52,8 +52,8 @@ def test_primary_tab_bar_is_fixed_on_scroll_and_labels_are_arabic():
     assert "z-index: 1020 !important" in css
     assert "body.modal-open .dco-operator-form .dco-sticky-tabs.dco-tabs-is-fixed" in css
     assert "const anchorRect = placeholder.getBoundingClientRect()" in src
-    assert "tabs.style.left = `${Math.round(anchorRect.left)}px`" in src
-    assert "tabs.style.width = `${Math.round(anchorRect.width)}px`" in src
+    assert 'writePx(tabs.style, "left", quantizePx(anchorRect.left))' in src
+    assert 'writePx(tabs.style, "width", quantizePx(anchorRect.width))' in src
     assert "--alm-primary" in css
     assert "--alm-on-primary" in css
     assert "border-bottom: none !important" in css
@@ -103,23 +103,24 @@ def test_cost_measurements_are_compact_and_custom_edge_details_have_one_owner():
 def test_cost_measurements_table_shows_print_style_edge_dimension_marks():
     cost = _source(COST_PRESENTER)
 
-    assert "function dimensionMark(value, count)" in cost
-    assert "row.source.edge_width_top" in cost
-    assert "row.source.edge_width_bottom" in cost
-    assert "row.source.edge_long_right" in cost
-    assert "row.source.edge_long_left" in cost
-    assert "dimensionMark(row.width, widthCount)" in cost
-    assert "dimensionMark(row.length, longCount)" in cost
+    assert "function dimensionMark(value, states)" in cost
+    assert '["width_top", "edge_width_top", "edge_width_top_type_override"]' in cost
+    assert '["width_bottom", "edge_width_bottom", "edge_width_bottom_type_override"]' in cost
+    assert '["long_right", "edge_long_right", "edge_long_right_type_override"]' in cost
+    assert '["long_left", "edge_long_left", "edge_long_left_type_override"]' in cost
+    assert 'dimensionMark(row.width, edgeLineStates(row.source, "width"))' in cost
+    assert 'dimensionMark(row.length, edgeLineStates(row.source, "length"))' in cost
+    assert "display.sideIsCustom(source, side)" in cost
     assert "dco-cost-dimension-edge-line" in cost
-    assert "Math.max(0, Math.min(2, Number(count || 0)))" in cost
-    assert "{ length: safeCount }" in cost
+    assert ".slice(0, 2)" in cost
     assert 'class="dco-cost-dimension-lines dco-cost-dimension-lines-${safeCount}"' in cost
     assert ".dco-cost-dimension-lines-0{visibility:hidden}" in cost
     assert "dco-cost-dimension-rail" not in cost
     assert "is-spacer" not in cost
     assert "safeCount === 2" not in cost
-    mark = cost.split("function dimensionMark(value, count)", 1)[1].split("function installStyles", 1)[0]
+    mark = cost.split("function dimensionMark(value, states)", 1)[1].split("function installStyles", 1)[0]
     assert mark.index("<b>${quantity(value)}</b>") < mark.index("dco-cost-dimension-lines")
+    assert "dco-capability-cost-presenter-css-v9" in cost
     assert "dco-capability-cost-presenter-css-v8" in cost
 
 

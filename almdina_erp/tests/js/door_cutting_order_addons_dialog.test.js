@@ -135,7 +135,7 @@ assert.match(preview, /data-machining-kind="liner"/);
 assert.match(preview, /data-machining-kind="back_groove"/);
 assert.match(preview, /data-machining-kind="recessed_handle_cutout"/);
 assert.match(preview, /data-liner-edge="1"/);
-assert.match(preview, /#5a2d82/);
+assert.match(preview, /#FF8000/);
 
 const selectedDouble = dialog.createSession({ doc: {} }, {
     piece_type: "Regular",

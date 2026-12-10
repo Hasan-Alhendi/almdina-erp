@@ -1236,13 +1236,25 @@
 
     // Same breakpoints and board caps as AlmdinaPlanBoardPresenter.layoutBoardGallery.
     const OPERATIONAL_BOARD_GAP_PX = 8;
+    const OPERATIONAL_PHONE_GAP_PX = 6;
     const OPERATIONAL_BOARD_CARD_CHROME_PX = 12;
     const OPERATIONAL_BOARD_VIEWPORT_HEIGHT_RATIO = 0.68;
+    const OPERATIONAL_PHONE_MAX_PX = 600;
+
+    function operationalPhoneGallery() {
+        const device = typeof window !== "undefined" ? window.AlmdinaResponsiveDevice : null;
+        if (device && typeof device.isPhoneDevice === "function") {
+            return Boolean(device.isPhoneDevice());
+        }
+        const viewport = Number((typeof window !== "undefined" && window.innerWidth) || 0);
+        return viewport <= OPERATIONAL_PHONE_MAX_PX;
+    }
 
     function operationalBoardColumns(width) {
         const available = Number(width || 0);
         const viewport = Number((typeof window !== "undefined" && window.innerWidth) || available || 0);
-        if (viewport <= 600 || available < 520) return 1;
+        if (operationalPhoneGallery()) return 2;
+        if (available < 520) return 1;
         if (viewport <= 1024 || available < 760) return 2;
         if (available >= 1180) return 4;
         return 3;
@@ -1254,9 +1266,16 @@
         if (!gallery) return;
         const rootWidth = surface.clientWidth || gallery.clientWidth || 0;
         const columns = operationalBoardColumns(rootWidth);
+        const phone = operationalPhoneGallery();
         surface.dataset.boardColumns = String(columns);
+        if (phone) surface.dataset.phoneGallery = "1";
+        else delete surface.dataset.phoneGallery;
+        const gap = phone ? OPERATIONAL_PHONE_GAP_PX : OPERATIONAL_BOARD_GAP_PX;
+        const rawColumnWidth = rootWidth > 0
+            ? (rootWidth - gap * Math.max(0, columns - 1)) / columns - OPERATIONAL_BOARD_CARD_CHROME_PX
+            : 300;
         const availableColumnWidth = rootWidth > 0
-            ? Math.max(150, (rootWidth - OPERATIONAL_BOARD_GAP_PX * Math.max(0, columns - 1)) / columns - OPERATIONAL_BOARD_CARD_CHROME_PX)
+            ? Math.max(phone ? 0 : 150, rawColumnWidth)
             : 300;
         const viewportHeight = Math.max(480, (typeof window !== "undefined" && window.innerHeight) || 720);
         gallery.querySelectorAll(":scope > .dco-sheet-card").forEach(card => {
@@ -1271,7 +1290,8 @@
                 return;
             }
             const viewportWidthCap = viewportHeight * OPERATIONAL_BOARD_VIEWPORT_HEIGHT_RATIO * aspect;
-            const widthCap = Math.max(145, Math.min(availableColumnWidth, viewportWidthCap));
+            const fitted = Math.min(availableColumnWidth, viewportWidthCap);
+            const widthCap = phone ? Math.max(0, fitted) : Math.max(145, fitted);
             board.style.setProperty("--dco-board-screen-max-width", `${Math.round(widthCap)}px`);
         });
     }
