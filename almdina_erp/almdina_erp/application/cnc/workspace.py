@@ -322,7 +322,7 @@ def build_operational_workspace(
     saved_files: Sequence[Mapping[str, Any]],
     factory_defaults: Mapping[str, str],
     known_presets: Mapping[str, Mapping[str, Any]],
-    machine_profile: Mapping[str, Any],
+    machine_profile: Mapping[str, Any] | None = None,
     can_prepare: bool,
     can_generate_nc: bool = False,
     cnc_machines: Sequence[Mapping[str, Any]] | None = None,
@@ -340,11 +340,7 @@ def build_operational_workspace(
             "sheets": [],
         }
 
-    profile_payload = {
-        "production_approved": bool(machine_profile.get("production_approved")),
-        "source_note": str(machine_profile.get("source_note") or ""),
-        "fingerprint_payload": dict(machine_profile.get("fingerprint_payload") or {}),
-    }
+    legacy_profile_payload = dict((machine_profile or {}).get("fingerprint_payload") or {})
     labels = _piece_labels(pieces)
     sheets: list[dict[str, Any]] = []
     from almdina_erp.almdina_erp.domain.cnc.operational_file import (
@@ -464,11 +460,10 @@ def build_operational_workspace(
                     "cnc_machine": machine_name,
                     "machine_missing_or_invalid": True,
                 }
-            current_fingerprint = settings_fingerprint(
+            fingerprint_inputs = dict(
                 operation_presets=proposed,
                 path_overrides=overrides,
                 presets=known_presets,
-                machine_profile=profile_payload["fingerprint_payload"],
                 operation_order=order,
                 cut_path_early_confirmed=confirmed,
                 perimeter_join_mode=join_mode,
@@ -480,6 +475,7 @@ def build_operational_workspace(
                 reversed_path_keys=list((saved or {}).get("reversed_path_keys") or ()),
                 post_processor=_fingerprint_post_processor(machine_row),
             )
+            current_fingerprint = settings_fingerprint(**fingerprint_inputs)
             status = SETTINGS_SAVED
             operational_file = str(saved.get("name") or "")
             fingerprint = current_fingerprint
@@ -490,6 +486,23 @@ def build_operational_workspace(
             and fingerprint
             and generated_fingerprint == fingerprint
         )
+        if not nc_file_current and saved is not None and generated_fingerprint:
+            # A legacy NC remains current only if its generation marker was
+            # current before this format change and the complete old payload
+            # still matches. Never rewrite the saved fingerprint or NC hash.
+            saved_fingerprint = str(saved.get("settings_fingerprint") or "")
+            saved_sha = str(saved.get("nc_generation_sha256") or "")
+            if (
+                saved_fingerprint == generated_fingerprint
+                and len(saved_sha) == 64
+                and all(char in "0123456789abcdef" for char in saved_sha.lower())
+                and settings_fingerprint(
+                    **fingerprint_inputs,
+                    machine_profile=legacy_profile_payload,
+                    _legacy_machine_profile=True,
+                ) == generated_fingerprint
+            ):
+                nc_file_current = True
         sheet_width_cm = None
         sheet_length_cm = None
         try:
@@ -553,8 +566,6 @@ def build_operational_workspace(
         "plan_source_type": plan.source_type,
         "can_prepare": can_prepare,
         "can_generate_nc": bool(can_generate_nc),
-        "machine_profile_production_approved": profile_payload["production_approved"],
-        "machine_profile_source": profile_payload["source_note"],
         "cnc_machines": [public_cnc_machine(row) for row in (cnc_machines or ())],
         "presets": [
             {
@@ -644,7 +655,7 @@ def prepare_sheet_settings(
     operation_presets: Mapping[str, str],
     path_overrides: Mapping[str, str],
     known_presets: Mapping[str, Mapping[str, Any]],
-    machine_profile: Mapping[str, Any],
+    machine_profile: Mapping[str, Any] | None = None,
     operation_order: Sequence[str] | None = None,
     cut_path_early_confirmed: bool | None = None,
     operation_sources: Mapping[str, str] | None = None,
@@ -781,13 +792,11 @@ def prepare_sheet_settings(
             require_machine=True,
             sheet_stops=chosen_stops,
         )
-    profile_payload = dict(machine_profile.get("fingerprint_payload") or {})
     placement_fp = placement_fingerprint_payload(placement)
     fingerprint = settings_fingerprint(
         operation_presets=assigned.effective_operations,
         path_overrides=assigned.path_overrides,
         presets=known_presets,
-        machine_profile=profile_payload,
         operation_order=resolved_order,
         cut_path_early_confirmed=confirmed,
         perimeter_join_mode=join_mode,

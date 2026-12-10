@@ -90,17 +90,6 @@ SECTION_FIELDS = MappingProxyType(
                 "cnc_default_preset_liner",
                 "cnc_default_preset_rear_groove",
                 "cnc_default_preset_handle_recess",
-                "cnc_machine_tool_number",
-                "cnc_machine_spindle_speed_rpm",
-                "cnc_machine_cutting_feed_mm_min",
-                "cnc_machine_plunge_feed_mm_min",
-                "cnc_machine_retract_z_mm",
-                "cnc_machine_distance_mode",
-                "cnc_machine_work_offset",
-                "cnc_machine_example_depth_a_mm",
-                "cnc_machine_example_depth_b_mm",
-                "cnc_machine_profile_production_approved",
-                "cnc_machine_profile_source",
             }
         ),
         FactorySettingsSection.BACKUP_RESTORE: frozenset(

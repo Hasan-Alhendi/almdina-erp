@@ -14,10 +14,6 @@ from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
     display_operation_defaults,
     normalize_operation_defaults,
 )
-from almdina_erp.almdina_erp.domain.cnc.machine_profile import (
-    MachineProfileError,
-    normalize_machine_profile,
-)
 from almdina_erp.almdina_erp.domain.cnc.artcam_machining import (
     MachiningSetupError,
     artcam_tool_storage,
@@ -152,34 +148,7 @@ _CNC_PRESET_FIELDS = (
     "cnc_default_preset_rear_groove",
     "cnc_default_preset_handle_recess",
 )
-_CNC_MACHINE_FIELDS = (
-    "cnc_machine_tool_number",
-    "cnc_machine_spindle_speed_rpm",
-    "cnc_machine_cutting_feed_mm_min",
-    "cnc_machine_plunge_feed_mm_min",
-    "cnc_machine_retract_z_mm",
-    "cnc_machine_distance_mode",
-    "cnc_machine_work_offset",
-    "cnc_machine_example_depth_a_mm",
-    "cnc_machine_example_depth_b_mm",
-    "cnc_machine_profile_production_approved",
-    "cnc_machine_profile_source",
-)
-_CNC_TEXT_FIELDS = frozenset(
-    {
-        *_CNC_PRESET_FIELDS,
-        "cnc_machine_tool_number",
-        "cnc_machine_distance_mode",
-        "cnc_machine_work_offset",
-        "cnc_machine_profile_source",
-    }
-)
-_CNC_INTEGER_FIELDS = frozenset(
-    {
-        "cnc_machine_spindle_speed_rpm",
-        "cnc_machine_profile_production_approved",
-    }
-)
+_CNC_TEXT_FIELDS = frozenset(_CNC_PRESET_FIELDS)
 _OPERATION_DEFAULT_MESSAGES = {
     "operation_default_source_duplicate": "Each vector source can appear only once in the operational file defaults.",
     "operation_default_source_invalid": "The operational file defaults must include each supported vector source once.",
@@ -223,7 +192,6 @@ _SETTINGS_FIELDS = (
     *_CNC_PRESET_FIELDS,
     "cnc_operation_defaults_json",
     "cnc_default_operational_machine",
-    *_CNC_MACHINE_FIELDS,
     *_PRINT_IDENTITY_FIELDS,
     *_WHATSAPP_MESSAGE_FIELDS,
     _WHATSAPP_STAGE_MESSAGES_FIELD,
@@ -677,31 +645,6 @@ def _apply_cnc_values(settings: Any, payload: dict[str, Any]) -> None:
             if fieldname in payload:
                 settings.set(fieldname, selected[fieldname])
 
-    if set(payload).intersection(_CNC_MACHINE_FIELDS):
-        merged = {
-            fieldname: payload[fieldname] if fieldname in payload else settings.get(fieldname)
-            for fieldname in _CNC_MACHINE_FIELDS
-        }
-        try:
-            profile = normalize_machine_profile(merged)
-        except MachineProfileError:
-            frappe.throw(_("The CNC machine profile sample is not valid."), frappe.ValidationError)
-        stored = {
-            "cnc_machine_tool_number": profile.tool_number,
-            "cnc_machine_spindle_speed_rpm": profile.spindle_speed_rpm,
-            "cnc_machine_cutting_feed_mm_min": profile.cutting_feed_mm_min,
-            "cnc_machine_plunge_feed_mm_min": profile.plunge_feed_mm_min,
-            "cnc_machine_retract_z_mm": profile.retract_z_mm,
-            "cnc_machine_distance_mode": profile.distance_mode,
-            "cnc_machine_work_offset": profile.work_offset,
-            "cnc_machine_example_depth_a_mm": profile.example_depth_a_mm,
-            "cnc_machine_example_depth_b_mm": profile.example_depth_b_mm,
-            "cnc_machine_profile_production_approved": 1 if profile.production_approved else 0,
-            "cnc_machine_profile_source": profile.source_note,
-        }
-        for fieldname in _CNC_MACHINE_FIELDS:
-            if fieldname in payload:
-                settings.set(fieldname, stored[fieldname])
 
 
 def _known_cnc_presets(names: list[str]) -> dict[str, dict[str, Any]]:
@@ -1022,8 +965,6 @@ def _settings_values(settings: Any, *, include_backups: bool = True) -> dict[str
             value = public_mode_value(value)
         elif fieldname in _CNC_TEXT_FIELDS:
             value = str(value or "")
-        elif fieldname in _CNC_INTEGER_FIELDS:
-            value = cint(value)
         elif fieldname not in {"default_cutting_machine_type", "default_production_routing"}:
             value = flt(value)
             if fieldname == "optimal_search_piece_limit":

@@ -63,6 +63,7 @@ from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
     provision_rows,
     selected_vector_conflicts,
     should_provision,
+    source_of,
 )
 from almdina_erp.almdina_erp.domain.cnc.order_operational_settings import (
     OrderSettingsError,
@@ -78,7 +79,10 @@ from almdina_erp.almdina_erp.domain.cnc.operational_file import (
     align_saved_settings_to_catalog,
     assert_viewed_plan_token,
     catalog_sheet,
+    cut_path_precedes_internal,
+    merge_operation_order,
     operation_preset_choice,
+    sheet_perimeter_precedes_milling,
 )
 from almdina_erp.almdina_erp.domain.cnc.perimeter import (
     PERIMETER_JOIN_CONNECTED,
@@ -95,6 +99,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import 
     doctype_has_capability,
     require_document_capability,
 )
+from almdina_erp.almdina_erp.infrastructure.frappe.error_response import attach_error_response
 from almdina_erp.almdina_erp.infrastructure.cutting.cnc_dxf_source import read_operational_dxf
 from almdina_erp.almdina_erp.infrastructure.cutting.dxf_reader import DxfReadError
 from almdina_erp.almdina_erp.infrastructure.frappe.cnc_operational_file_repository import (
@@ -425,15 +430,20 @@ def _workspace_for(order: Any, *, can_prepare: bool, can_generate_nc: bool = Tru
     try:
         pieces = placed_piece_views(order) if plan is not None else []
         snapshot = approved_plan_snapshot(order) if plan is not None else None
+        saved_files = saved_operational_files(str(order.name))
         workspace = build_operational_workspace(
             order_name=str(order.name),
             approved_plan=plan,
             plan_is_current=plan is not None,
             pieces=pieces,
-            saved_files=saved_operational_files(str(order.name)),
+            saved_files=saved_files,
             factory_defaults=factory_operation_defaults(),
             known_presets=known_tool_presets(),
-            machine_profile=machine_profile_view(),
+            machine_profile=(
+                machine_profile_view()
+                if any(row.get("nc_generation_fingerprint") for row in saved_files)
+                else {}
+            ),
             can_prepare=can_prepare,
             can_generate_nc=can_generate_nc,
             cnc_machines=list_cnc_machines(),
@@ -618,7 +628,6 @@ def save_cnc_operational_sheet(
             "operation_presets": {str(key): value for key, value in parsed_operations.items()},
             "path_overrides": {str(key): value for key, value in parsed_paths.items()},
             "known_presets": known_tool_presets(),
-            "machine_profile": machine_profile_view(),
             "operation_order": None if parsed_order is None else [str(item) for item in parsed_order],
             "cut_path_early_confirmed": (
                 None if parsed_order is None else bool(cint(cut_path_early_confirmed))
@@ -900,7 +909,6 @@ def calculate_cnc_association_toolpath(
             operation_presets=operations if isinstance(operations, dict) else {},
             path_overrides=paths if isinstance(paths, dict) else {},
             known_presets=known_tool_presets(),
-            machine_profile=machine_profile_view(),
             operation_order=order_keys if isinstance(order_keys, list) else None,
             cut_path_early_confirmed=confirmed,
             factory_defaults=factory_operation_defaults(),
@@ -1011,7 +1019,6 @@ def delete_cnc_association(
             operation_presets=operations,
             path_overrides=paths,
             known_presets=known_tool_presets(),
-            machine_profile=machine_profile_view(),
             operation_order=order_keys,
             cut_path_early_confirmed=confirmed,
             factory_defaults=factory_operation_defaults(),
@@ -1461,7 +1468,6 @@ def set_cnc_path_direction(
             operation_presets=probe_operations,
             path_overrides=probe_paths,
             known_presets=known_tool_presets(),
-            machine_profile=machine_profile_view(),
             operation_order=probe_order,
             cut_path_early_confirmed=probe_confirmed,
             operation_sources={
@@ -1665,7 +1671,6 @@ def generate_cnc_sheet_nc(
                 "operation_presets": {str(key): value for key, value in parsed_operations.items()},
                 "path_overrides": {str(key): value for key, value in parsed_paths.items()},
                 "known_presets": known_tool_presets(),
-                "machine_profile": machine_profile_view(),
                 "operation_order": [str(item) for item in parsed_order],
                 "cut_path_early_confirmed": bool(cint(cut_path_early_confirmed)),
                 "operation_sources": None if parsed_sources is None else {
@@ -1733,7 +1738,6 @@ def generate_cnc_sheet_nc(
                 "operation_presets": saved_operations,
                 "path_overrides": saved_paths,
                 "known_presets": known_tool_presets(),
-                "machine_profile": machine_profile_view(),
                 "operation_order": saved_order,
                 "cut_path_early_confirmed": saved_confirmed,
                 "operation_sources": saved_sources,
@@ -2203,9 +2207,11 @@ def _persist_calculated_sheet(
     snapshots: Sequence[Mapping[str, Any]],
     viewed_plan_token: str | None,
     base_revision: int | str | None,
+    cut_path_early_confirmed: bool | None = None,
     perimeter_cut_early_confirmed: bool | None = None,
     mark_initialized: bool | None = None,
     cnc_machine: str | None = None,
+    restored_operation_order: Sequence[str] | None = None,
 ) -> None:
     operations, paths, _order_keys, confirmed, _sources, sequence, perimeter_early = _settings_for_target_geometry(
         order,
@@ -2213,9 +2219,10 @@ def _persist_calculated_sheet(
         sheet_no=sheet_no,
         join_mode=join_mode,
     )
+    if cut_path_early_confirmed is not None:
+        confirmed = cut_path_early_confirmed
     if perimeter_cut_early_confirmed is not None:
         perimeter_early = bool(perimeter_cut_early_confirmed)
-    del _order_keys
     plan = approved_plan_ref(order)
     prepared = prepare_sheet_settings(
         order_name=str(order.name),
@@ -2227,18 +2234,13 @@ def _persist_calculated_sheet(
         operation_presets=operations,
         path_overrides=paths,
         known_presets=known_tool_presets(),
-        machine_profile=machine_profile_view(),
-        operation_order=None,
+        operation_order=restored_operation_order,
         cut_path_early_confirmed=confirmed,
         factory_defaults=factory_operation_defaults(),
         perimeter_join_mode=join_mode,
         cut_path_sequence=sequence or None,
         perimeter_cut_early_confirmed=perimeter_early,
-        cnc_machine=(
-            (None if not cnc_machine else cnc_machine)
-            if cnc_machine is not None
-            else (None if saved is None else saved.get("cnc_machine"))
-        ),
+        cnc_machine=cnc_machine,
         machine_catalog=list_cnc_machines(),
         plan_snapshot=approved_plan_snapshot(order),
         toolpath_snapshots=list(snapshots),
@@ -2462,7 +2464,7 @@ def provision_cnc_sheet_operations(
                 )
             else:
                 drafted = transition.associations
-                join_mode = transition.mode
+                join_mode = transition.join_mode
         incoming = provision_rows((saved or {}).get("vector_associations"), drafted)
         profiles, associations = _accept_rows(
             saved,
@@ -2494,7 +2496,7 @@ def provision_cnc_sheet_operations(
             viewed_plan_token=viewed_plan_token,
             base_revision=base_revision,
             mark_initialized=True,
-            cnc_machine=chosen_machine,
+            cnc_machine=chosen_machine or None,
         )
     except OperationalFileError as exc:
         latest = _existing_sheet(str(order.name), plan, cint(sheet_no))
@@ -2711,6 +2713,7 @@ def restore_cnc_sheet_from_order(
     viewed_plan_token: str | None = None,
     base_revision: int | str | None = None,
     perimeter_cut_early_confirmed: int | str | bool | None = None,
+    cut_path_early_confirmed: int | str | bool | None = None,
 ) -> dict[str, Any]:
     """Replace one sheet from the current order settings, or leave it unchanged when calculation fails."""
 
@@ -2743,7 +2746,7 @@ def restore_cnc_sheet_from_order(
         if join_mode == PERIMETER_JOIN_CONNECTED:
             transition = plan_connect(drafted, settings["sources"], _enabled_profile_ids())
             drafted = transition.associations
-            join_mode = transition.mode
+            join_mode = transition.join_mode
             catalog = _catalog_for_join(
                 order,
                 saved,
@@ -2751,8 +2754,37 @@ def restore_cnc_sheet_from_order(
                 join_mode=join_mode,
                 viewed_plan_token=viewed_plan_token,
             )
-        if association_perimeter_precedes_milling(drafted) and not cint(perimeter_cut_early_confirmed):
-            frappe.throw(_message("perimeter_cut_early_unconfirmed"), frappe.ValidationError)
+        sheet_catalog = catalog_sheet(
+            cint(sheet_no),
+            placed_piece_views(order),
+            include_sheet_perimeter=join_mode == PERIMETER_JOIN_CONNECTED,
+        )
+        restored_order = merge_operation_order(
+            sheet_catalog.operations,
+            [row["source_key"] for row in settings["sources"]],
+        )
+        association_order = [source_of(row) for row in drafted]
+        cut_early_confirmed = bool(cint(cut_path_early_confirmed))
+        perimeter_early_confirmed = bool(cint(perimeter_cut_early_confirmed))
+        warnings = []
+        if not cut_early_confirmed and (
+            cut_path_precedes_internal(restored_order) or cut_path_precedes_internal(association_order)
+        ):
+            warnings.append("cut_path_early_unconfirmed")
+        if not perimeter_early_confirmed and (
+            sheet_perimeter_precedes_milling(restored_order)
+            or sheet_perimeter_precedes_milling(association_order)
+        ):
+            warnings.append("perimeter_cut_early_unconfirmed")
+        if warnings:
+            issues = [{"code": key.upper(), "problem": _message(key)} for key in warnings]
+            attach_error_response(
+                operation="restore_cnc_sheet_from_order",
+                title=_("The sheet could not be restored from the order settings."),
+                issues=issues,
+                outcome="rejected",
+            )
+            frappe.throw(issues[0]["problem"], frappe.ValidationError)
         archived = []
         for snapshot in list((saved or {}).get("toolpath_snapshots") or []):
             if not isinstance(snapshot, Mapping):
@@ -2792,6 +2824,9 @@ def restore_cnc_sheet_from_order(
             base_revision=base_revision,
             mark_initialized=True,
             cnc_machine=chosen_machine,
+            restored_operation_order=restored_order,
+            cut_path_early_confirmed=cut_early_confirmed,
+            perimeter_cut_early_confirmed=perimeter_early_confirmed,
         )
     except (OperationalFileError, OperationDefaultsError) as exc:
         frappe.throw(_failure_message(exc), frappe.ValidationError)

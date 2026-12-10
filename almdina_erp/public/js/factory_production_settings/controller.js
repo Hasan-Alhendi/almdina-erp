@@ -126,6 +126,7 @@
                     state.current.cnc_operation_defaults = next.map((row, sequence) => Object.assign({}, row, {
                         sequence: sequence + 1,
                     }));
+                    state.current.cnc_default_operational_machine = readDefaultMachine($body);
                     render();
                 },
                 onSaveOperationDefaults: () => {

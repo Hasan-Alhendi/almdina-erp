@@ -19,6 +19,7 @@ from almdina_erp.almdina_erp.domain.cnc.operational_file import (
     catalog_sheet,
     cut_path_precedes_internal,
     default_operation_order,
+    settings_fingerprint,
 )
 from almdina_erp.almdina_erp.domain.security.authorization import Capability
 
@@ -308,6 +309,62 @@ def test_workspace_recomputes_manufacturing_fingerprint_without_changing_saved_r
     sheet = workspace["sheets"][0]
     assert sheet["settings_fingerprint"] != persisted_fingerprint
     assert sheet["settings_revision"] == 7
+
+
+def test_factory_sample_does_not_change_new_fingerprint_or_sheet_settings():
+    piece = _piece("piece-a")
+    first = _prepare([piece], presets={"cut_path": "Finish"}, order=["cut_path"])
+    second = prepare_sheet_settings(
+        order_name="DCO-1",
+        approved_plan=_plan(),
+        plan_is_current=True,
+        pieces=[piece],
+        sheet_no=1,
+        existing=None,
+        operation_presets={"cut_path": "Finish"},
+        path_overrides={},
+        known_presets={"Finish": _raw(preset_name="Finish")},
+        machine_profile={"fingerprint_payload": {"spindle_speed_rpm": 9999, "example_depth_a_mm": 2, "source_note": "changed"}},
+        operation_order=["cut_path"],
+        cut_path_early_confirmed=False,
+    )
+    assert first["settings_fingerprint"] == second["settings_fingerprint"]
+    assert first["operation_defaults_initialized"] == second["operation_defaults_initialized"]
+
+
+def test_legacy_nc_current_requires_matching_old_generation_and_saved_hash():
+    piece = _piece("piece-a")
+    preset = _raw(preset_name="Finish")
+    sample = {"spindle_speed_rpm": 15000, "example_depth_a_mm": 7, "source_note": "old"}
+    legacy = settings_fingerprint(
+        operation_presets={"cut_path": "Finish"},
+        path_overrides={},
+        presets={"Finish": preset},
+        machine_profile=sample,
+        _legacy_machine_profile=True,
+        operation_order=["cut_path"],
+        toolpath_snapshots=[],
+        vector_associations=[],
+    )
+    saved = _prepare([piece], presets={"cut_path": "Finish"}, order=["cut_path"])
+    saved.update(name="CNC-1", settings_fingerprint=legacy, nc_generation_fingerprint=legacy, nc_generation_sha256="a" * 64)
+
+    def view(record, profile=sample, actual_preset=preset):
+        return build_operational_workspace(
+            order_name="DCO-1", approved_plan=_plan(), plan_is_current=True,
+            pieces=[piece], saved_files=[record], factory_defaults={},
+            known_presets={"Finish": actual_preset},
+            machine_profile={"fingerprint_payload": profile}, can_prepare=True,
+        )["sheets"][0]
+
+    current = view(saved)
+    assert current["nc_file_current"] is True
+    assert current["settings_fingerprint"] != legacy
+    assert saved["settings_fingerprint"] == legacy
+    assert view({**saved, "nc_generation_fingerprint": "b" * 64})["nc_file_current"] is False
+    assert view({**saved, "nc_generation_sha256": ""})["nc_file_current"] is False
+    assert view(saved, {**sample, "source_note": "changed"})["nc_file_current"] is False
+    assert view(saved, actual_preset=_raw(preset_name="Finish", feed_rate_mm_min=9900))["nc_file_current"] is False
 
 
 def test_new_nc_uses_the_machine_post_processor_and_rejects_an_override():

@@ -1,9 +1,4 @@
-"""Factory machine profile used later when an NC file is generated.
-
-The stored sample comes from previous ArtCAM files. It is not a confirmed
-controller, origin, or travel-limit specification, and it is not approved
-for production until a factory manager marks it so.
-"""
+"""Decode historical factory samples for pre-removal NC fingerprints only."""
 
 from __future__ import annotations
 
@@ -18,21 +13,6 @@ _TOKEN = re.compile(r"^G[0-9]{1,3}$")
 _NOTE_LIMIT = 140
 _MAX_LINEAR_MM = 500.0
 _MAX_SPEED = 120_000.0
-
-SAMPLE_MACHINE_PROFILE: dict[str, Any] = {
-    "cnc_machine_tool_number": "T9",
-    "cnc_machine_spindle_speed_rpm": 15000,
-    "cnc_machine_cutting_feed_mm_min": 10200.0,
-    "cnc_machine_plunge_feed_mm_min": 1800.0,
-    "cnc_machine_retract_z_mm": 20.0,
-    "cnc_machine_distance_mode": "G90",
-    "cnc_machine_work_offset": "G54",
-    "cnc_machine_example_depth_a_mm": 7.0,
-    "cnc_machine_example_depth_b_mm": 18.5,
-    "cnc_machine_profile_production_approved": 0,
-    "cnc_machine_profile_source": "ArtCAM sample — not approved for production",
-}
-
 
 class MachineProfileError(ValueError):
     def __init__(self, code: str) -> None:
@@ -223,23 +203,9 @@ def machine_profile_for_workspace(raw: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def machine_profile_seed_updates(current: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Fill only missing sample values. A later edit is left untouched."""
-
-    stored = dict(current or {})
-    updates: dict[str, Any] = {}
-    for field, default in SAMPLE_MACHINE_PROFILE.items():
-        value = stored.get(field)
-        if value is None or (isinstance(value, str) and not value.strip()):
-            updates[field] = default
-    return updates
-
-
 __all__ = [
-    "SAMPLE_MACHINE_PROFILE",
     "MachineProfileError",
     "MachineProfileValues",
     "machine_profile_for_workspace",
-    "machine_profile_seed_updates",
     "normalize_machine_profile",
 ]

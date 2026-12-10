@@ -216,6 +216,13 @@
     }
 
     function icon(name, fallback) {
+        // Frappe has icon-up-line and no icon-down-line. utils.icon still
+        // returns an empty <use> for the missing symbol, so the later arrow
+        // never reaches the text fallback.
+        if (name === "up-line" || name === "down-line") {
+            const arrow = fallback || (name === "up-line" ? "↑" : "↓");
+            return `<span class="dco-operational-order__arrow" aria-hidden="true">${arrow}</span>`;
+        }
         const desk = browserWindow() && browserWindow().frappe;
         if (desk && desk.utils && typeof desk.utils.icon === "function") {
             const markup = desk.utils.icon(name, "sm");
@@ -474,33 +481,98 @@
         row.toolOpen = false;
     }
 
+    function serverErrorMessage(error, fallback) {
+        const frontend = browserWindow() && browserWindow().AlmdinaFrontend;
+        if (frontend && typeof frontend.errorMessage === "function") {
+            return frontend.errorMessage(error, fallback);
+        }
+        return fallback;
+    }
+
+    function serverCall(method, args) {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const finish = (callback, value) => {
+                if (settled) return;
+                settled = true;
+                callback(value);
+            };
+            try {
+                frappe.call({
+                    method,
+                    args,
+                    silent: true,
+                    callback(response) {
+                        finish(resolve, (response && response.message) || {});
+                    },
+                    error(error) {
+                        finish(reject, error);
+                    },
+                });
+            } catch (error) {
+                finish(reject, error);
+            }
+        });
+    }
+
     function mount(root, orderName) {
+        const existing = root && root.__almdinaOrderOperationalSettings;
+        if (existing && existing.orderName === orderName) {
+            if (typeof existing.activate === "function") existing.activate();
+            return existing;
+        }
+        if (existing && typeof existing.dispose === "function") existing.dispose();
+
         let state = createState({ order_name: orderName, sources: [] });
         let busy = false;
-        const paint = () => render(root, state);
+        let active = true;
+        let disposed = false;
+        let pendingView = null;
+        const commit = view => {
+            if (disposed || typeof view !== "function") return;
+            if (!active) {
+                pendingView = view;
+                return;
+            }
+            pendingView = null;
+            view();
+        };
+        const paint = () => commit(() => render(root, state));
+        const showLoadError = error => {
+            console.error("CNC order operational settings request failed", error);
+            const text = serverErrorMessage(
+                error,
+                translate("Order operational settings could not be loaded.")
+            );
+            commit(() => {
+                root.innerHTML = `<p role="alert">${escapeHtml(text)}</p>`;
+            });
+        };
         const load = factorySeed => {
-            if (busy || !window.frappe) return;
+            if (busy || disposed || !window.frappe) return Promise.resolve(null);
             busy = true;
-            root.innerHTML = `<p role="status">${escapeHtml(translate("Loading order operational settings..."))}</p>`;
-            frappe.call({
-                method: `${METHOD}.get_cnc_order_operational_settings`,
-                args: { order_name: orderName, factory_seed: factorySeed ? 1 : 0 },
-                silent: true,
-                callback(response) {
+            commit(() => {
+                root.innerHTML = `<p role="status">${escapeHtml(translate("Loading order operational settings..."))}</p>`;
+            });
+            return serverCall(
+                `${METHOD}.get_cnc_order_operational_settings`,
+                { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
+            )
+                .then(payload => {
                     busy = false;
-                    const payload = (response && response.message) || {};
+                    if (disposed) return null;
                     if (factorySeed) replaceDrafts(state, payload);
                     else state = createState(payload);
                     paint();
-                },
-                error(error) {
+                    return payload;
+                })
+                .catch(error => {
                     busy = false;
-                    const text = (error && (error.message || error._server_messages)) || translate("Order operational settings could not be loaded.");
-                    root.innerHTML = `<p role="alert">${escapeHtml(String(text))}</p>`;
-                },
-            });
+                    if (!disposed) showLoadError(error);
+                    return null;
+                });
         };
-        root.addEventListener("click", event => {
+        const onClick = event => {
             const target = event.target && event.target.closest ? event.target.closest("button") : null;
             if (!target || busy) return;
             if (target.hasAttribute("data-tool-picker-toggle")) return;
@@ -528,28 +600,40 @@
             }
             if (target.hasAttribute("data-save-order-settings")) {
                 busy = true;
-                frappe.call({
-                    method: `${METHOD}.save_cnc_order_operational_settings`,
-                    args: {
+                serverCall(
+                    `${METHOD}.save_cnc_order_operational_settings`,
+                    {
                         order_name: orderName,
                         values: savePayload(state),
                         base_revision: state.revision,
-                    },
-                    silent: true,
-                    callback(response) {
+                    }
+                )
+                    .then(payload => {
                         busy = false;
-                        state = createState((response && response.message) || {});
+                        if (disposed) return;
+                        state = createState(payload);
                         paint();
-                        if (frappe.show_alert) frappe.show_alert({ message: translate("Settings saved."), indicator: "green" });
-                    },
-                    error() {
+                        if (active && frappe.show_alert) {
+                            frappe.show_alert({ message: translate("Settings saved."), indicator: "green" });
+                        }
+                    })
+                    .catch(error => {
                         busy = false;
-                        if (frappe.msgprint) frappe.msgprint({ message: translate("Order operational settings could not be saved."), indicator: "red" });
-                    },
-                });
+                        if (disposed) return;
+                        console.error("CNC order operational settings save failed", error);
+                        if (active && frappe.msgprint) {
+                            frappe.msgprint({
+                                message: serverErrorMessage(
+                                    error,
+                                    translate("Order operational settings could not be saved.")
+                                ),
+                                indicator: "red",
+                            });
+                        }
+                    });
             }
-        });
-        root.addEventListener("input", event => {
+        };
+        const onInput = event => {
             const field = event.target;
             if (!field || !field.getAttribute || field.getAttribute("data-order-field") !== "default_name") return;
             readEditor(root, state);
@@ -558,8 +642,8 @@
                 ? root.querySelector(`[data-select-source="${row.source_key}"] strong`)
                 : null;
             if (label) label.textContent = row.default_name || SOURCE_LABELS[row.source_key] || row.source_label;
-        });
-        root.addEventListener("change", event => {
+        };
+        const onChange = event => {
             const field = event.target;
             if (!field || !field.getAttribute) return;
             readEditor(root, state);
@@ -591,9 +675,47 @@
                         : "";
                 }
             }
-        });
-        load(false);
-        return { getState: () => state };
+        };
+        root.addEventListener("click", onClick);
+        root.addEventListener("input", onInput);
+        root.addEventListener("change", onChange);
+
+        const instance = {
+            orderName,
+            ready: null,
+            getState: () => state,
+            activate() {
+                if (disposed) return false;
+                active = true;
+                if (pendingView) {
+                    const view = pendingView;
+                    pendingView = null;
+                    view();
+                }
+                return true;
+            },
+            deactivate() {
+                if (disposed) return false;
+                active = false;
+                return true;
+            },
+            dispose() {
+                if (disposed) return false;
+                disposed = true;
+                active = false;
+                pendingView = null;
+                root.removeEventListener("click", onClick);
+                root.removeEventListener("input", onInput);
+                root.removeEventListener("change", onChange);
+                if (root.__almdinaOrderOperationalSettings === instance) {
+                    delete root.__almdinaOrderOperationalSettings;
+                }
+                return true;
+            },
+        };
+        root.__almdinaOrderOperationalSettings = instance;
+        instance.ready = load(false);
+        return instance;
     }
 
     const api = {

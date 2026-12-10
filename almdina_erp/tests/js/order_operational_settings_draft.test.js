@@ -80,6 +80,24 @@ assert.ok(!root.innerHTML.includes('data-field="diameter_mm"'));
 assert.ok(root.innerHTML.includes("Diameter (mm)"));
 assert.ok(root.innerHTML.includes(">in<"));
 assert.ok(root.innerHTML.includes("cut path · T9-CUT"));
+
+const previousWindow = global.window;
+global.window = {
+    frappe: {
+        utils: {
+            icon(name) {
+                return `<svg class="icon icon-sm"><use href="#icon-${name}"></use></svg>`;
+            },
+        },
+    },
+};
+settings.render(root, detailed);
+assert.ok(root.innerHTML.includes('class="dco-operational-order__arrow" aria-hidden="true">↑</span>'));
+assert.ok(root.innerHTML.includes('class="dco-operational-order__arrow" aria-hidden="true">↓</span>'));
+assert.ok(!root.innerHTML.includes("#icon-down-line"));
+assert.ok(!root.innerHTML.includes("#icon-up-line"));
+if (previousWindow === undefined) delete global.window;
+else global.window = previousWindow;
 const kept = settings.savePayload(detailed).sources[0].local_values.tool_values;
 assert.strictEqual(kept.feed_rate_mm_min, 3000);
 assert.strictEqual(kept.plunge_rate_mm_min, 1200);

@@ -21,6 +21,7 @@ from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
     SOURCE_OUT,
     SOURCE_SELECTED,
     build_initial_associations,
+    source_of,
 )
 from almdina_erp.almdina_erp.domain.cnc.operational_file import (
     SYSTEM_PLAN_SOURCE,
@@ -34,6 +35,7 @@ from almdina_erp.almdina_erp.domain.cnc.order_operational_settings import (
     visible_order_sources,
     visible_source_keys,
 )
+from almdina_erp.almdina_erp.domain.cnc.perimeter import PERIMETER_JOIN_CONNECTED, PERIMETER_JOIN_SEPARATE
 from almdina_erp.almdina_erp.services import cnc_operational_file_service as service
 
 
@@ -252,9 +254,49 @@ def test_order_settings_round_trip_uses_catalog_operations(monkeypatch):
     pieces = [_uploaded_groove("A", 1)]
     writes = []
     box = _bind(monkeypatch, pieces, source_type=UPLOADED_PLAN_SOURCE, writes=writes)
+    monkeypatch.setattr(
+        service,
+        "known_tool_presets",
+        lambda: {
+            "T9": {
+                "tool_name": "6 mm cutter",
+                "tool_number": "9",
+                "tool_diameter_mm": 6,
+                "rate_units": "mm/min",
+                "feed_rate_mm_min": 3000,
+            }
+        },
+    )
     opened = service.get_cnc_order_operational_settings("DCO-ORDER-1")
     visible = [row["source_key"] for row in opened["sources"]]
     assert visible == [SOURCE_GROOVE, SOURCE_CUT, SOURCE_OUT, SOURCE_SELECTED]
+    assert opened["presets"] == [
+        {
+            "name": "T9",
+            "preset_name": "T9",
+            "tool_name": "6 mm cutter",
+            "tool_number": "9",
+            "tool_diameter_mm": 6,
+            "final_depth_mm": None,
+            "spindle_speed_rpm": None,
+            "feed_rate_mm_min": 3000,
+            "plunge_rate_mm_min": None,
+            "pass_depth_mm": None,
+            "enabled": True,
+            "tool_type": "",
+            "tool_units": "",
+            "rate_units": "mm/min",
+            "notes": "",
+            "description": "6 mm cutter",
+            "diameter_mm": 6,
+            "stepdown_mm": None,
+            "final_tool_offset_mm": None,
+            "stepover_size_mm": None,
+            "stepover_percent": None,
+            "feed_rate_mm_sec": None,
+            "plunge_rate_mm_sec": None,
+        }
+    ]
     assert writes
     submitted = {
         "cnc_machine": "",
@@ -350,3 +392,199 @@ def test_provision_and_restore_pass_the_catalog_boundary(monkeypatch):
     assert saved_sheets
     assert saved_sheets[-1]["perimeter_join_mode"] == "separate"
     assert saved_sheets[-1]["vector_associations_json"] == []
+
+
+@pytest.mark.parametrize(("action", "order_machine", "source_order"), [
+    ("restore", "CNC-DEFAULT", (SOURCE_CUT, SOURCE_OUT)),
+    ("restore", "", (SOURCE_CUT, SOURCE_OUT)),
+    ("provision", "CNC-DEFAULT", (SOURCE_CUT, SOURCE_OUT)),
+    pytest.param("restore", "", (SOURCE_GROOVE, SOURCE_CUT, SOURCE_OUT), id="groove-before-cuts"),
+    pytest.param("restore", "", (SOURCE_OUT, SOURCE_GROOVE, SOURCE_CUT), id="out-before-groove"),
+    pytest.param("restore", "", (SOURCE_CUT, SOURCE_GROOVE, SOURCE_OUT), id="in-before-groove"),
+    pytest.param("restore", "", (SOURCE_CUT, SOURCE_OUT, SOURCE_GROOVE), id="both-before-groove"),
+    pytest.param("restore", "", (SOURCE_CUT, SOURCE_GROOVE), id="in-before-groove-without-out"),
+])
+def test_sheet_operations_use_order_perimeter_and_cut_order(monkeypatch, action, order_machine, source_order):
+    has_groove = SOURCE_GROOVE in source_order
+    connected = SOURCE_OUT in source_order
+    join_mode = PERIMETER_JOIN_CONNECTED if connected else PERIMETER_JOIN_SEPARATE
+    cut_early = has_groove and source_order.index(SOURCE_CUT) < source_order.index(SOURCE_GROOVE)
+    perimeter_early = connected and has_groove and source_order.index(SOURCE_OUT) < source_order.index(SOURCE_GROOVE)
+    adjacent = _cut("B")
+    # A full kerf gap leaves a shared interior cut and a connected outer contour.
+    adjacent["geometry"]["outer"] = _rect(345, 40, 250, 200)
+    profile = {
+        "profile_id": "profile:cut",
+        "name": "Cut profile",
+        "tool_preset": "T9",
+        "final_depth_mm": 8,
+        "safe_z_mm": 20,
+        "home_x_mm": 0,
+        "home_y_mm": 0,
+        "home_z_mm": 20,
+    }
+    settings = seed_order_settings(
+        [{"source_key": key, "profile_id": profile["profile_id"]} for key in source_order],
+        {profile["profile_id"]: profile},
+        machine=order_machine,
+    )
+    settings.update(
+        initialized=True,
+        settings_revision=1,
+        perimeter_join_mode=join_mode,
+    )
+    tool = {
+        "tool_name": "Test cutter",
+        "tool_number": "9",
+        "tool_diameter_mm": 5,
+        "final_depth_mm": 8,
+        "spindle_speed_rpm": 15000,
+        "feed_rate_mm_min": 8000,
+        "plunge_rate_mm_min": 1500,
+        "pass_depth_mm": 4,
+        "enabled": True,
+    }
+    first_piece = _system_groove("A", 1) if has_groove else _cut("A")
+    if has_groove:
+        first_piece.update(
+            original_width_cm=30,
+            original_length_cm=40,
+            x_mm=40,
+            y_mm=40,
+            back_groove_reference_side="edge_width_bottom",
+            back_groove_offset_cm=2,
+            back_groove_width_cm=1.8,
+        )
+    _bind(monkeypatch, [first_piece, adjacent], stored=settings)
+    monkeypatch.setattr(service, "machining_profile_catalog", lambda: [profile])
+    monkeypatch.setattr(service, "known_tool_presets", lambda: {"T9": tool})
+    machines = {
+        name: {
+            "name": name,
+            "enabled": True,
+            "width_cm": 130,
+            "length_cm": 280,
+            "work_zero_position": "Bottom Left",
+            "width_stop_side": "Right Side",
+            "length_stop_side": "Top Side",
+            "post_processor": "ima_wh_ncstudio",
+        }
+        for name in ("CNC-DEFAULT", "CNC-OLD")
+    }
+    monkeypatch.setattr(service, "get_cnc_machine", machines.get)
+    monkeypatch.setattr(service, "list_cnc_machines", lambda: list(machines.values()))
+    saved = {
+        "name": "FILE-1",
+        "cutting_plan": "PLAN-1",
+        "plan_revision": 3,
+        "sheet_no": 1,
+        "settings_revision": 19,
+        "operation_defaults_initialized": int(action == "restore"),
+        "perimeter_join_mode": "separate",
+        "cnc_machine": "CNC-OLD" if action == "restore" else "",
+    }
+    if has_groove:
+        # The old sheet's OUT order must not be used to validate the replacement.
+        saved["perimeter_join_mode"] = PERIMETER_JOIN_CONNECTED
+        saved["perimeter_cut_early_confirmed"] = int(perimeter_early)
+        saved["operations"] = [
+            {"operation_key": key, "sequence": index}
+            for index, key in enumerate((SOURCE_OUT, SOURCE_GROOVE, SOURCE_CUT), start=1)
+        ]
+    monkeypatch.setattr(service, "_existing_sheet", lambda *_args: saved)
+    writes = []
+
+    def save_sheet(name, prepared, *, expected_revision):
+        writes.append((name, prepared, expected_revision))
+        return name
+
+    monkeypatch.setattr(service, "save_sheet", save_sheet)
+    endpoint = (
+        service.restore_cnc_sheet_from_order
+        if action == "restore"
+        else service.provision_cnc_sheet_operations
+    )
+    if has_groove:
+        def throw(message, exception):
+            raise exception(message)
+
+        monkeypatch.setattr(service.frappe, "throw", throw)
+        monkeypatch.setattr(service, "_", lambda message: message)
+    if cut_early or perimeter_early:
+        response = {}
+        monkeypatch.setattr(service.frappe, "local", SimpleNamespace(response=response))
+        monkeypatch.setattr(service.frappe, "logger", lambda *args, **kwargs: SimpleNamespace(
+            setLevel=lambda _level: None, info=lambda _event: None,
+        ))
+        with pytest.raises(service.frappe.ValidationError, match="Confirm the warning"):
+            endpoint("DCO-ORDER-1", 1, viewed_plan_token="PLAN-1::3", base_revision=19)
+        assert not writes
+        warning = response["almdina_error"]
+        assert warning["operation"] == "restore_cnc_sheet_from_order"
+        assert warning["outcome"] == "rejected"
+        expected_codes = set()
+        if cut_early:
+            expected_codes.add("CUT_PATH_EARLY_UNCONFIRMED")
+        if perimeter_early:
+            expected_codes.add("PERIMETER_CUT_EARLY_UNCONFIRMED")
+        assert {issue["code"] for issue in warning["issues"]} == expected_codes
+        if cut_early and perimeter_early:
+            # Reproduce the previous UI request after the user pressed Continue.
+            with pytest.raises(service.frappe.ValidationError, match="saving a cut"):
+                endpoint(
+                    "DCO-ORDER-1", 1, viewed_plan_token="PLAN-1::3", base_revision=19,
+                    perimeter_cut_early_confirmed=1,
+                )
+            assert not writes
+        workspace = endpoint(
+            "DCO-ORDER-1", 1, viewed_plan_token="PLAN-1::3", base_revision=19,
+            perimeter_cut_early_confirmed=int(perimeter_early),
+            **({"cut_path_early_confirmed": 1} if cut_early else {}),
+        )
+    else:
+        workspace = endpoint("DCO-ORDER-1", 1, viewed_plan_token="PLAN-1::3", base_revision=19)
+
+    assert workspace["eligible"] is True
+    [(name, prepared, revision)] = writes
+    assert (name, prepared["sheet_no"], revision) == ("FILE-1", 1, 19)
+    assert prepared["perimeter_join_mode"] == join_mode
+    assert prepared["cnc_machine"] == order_machine
+    if order_machine:
+        assert prepared["post_processor"] == "ima_wh_ncstudio"
+        assert prepared["sheet_placement"]["horizontal_stop_side"] == "right"
+        assert prepared["sheet_placement"]["vertical_stop_side"] == "top"
+    else:
+        assert prepared["sheet_placement"] == {}
+    assert prepared["sheet_stops"] is None  # Uses the new machine's defaults.
+    assert prepared["operation_defaults_initialized"] == 1
+    associations = prepared["vector_associations_json"]
+    assert [source_of(row) for row in associations] == list(source_order)
+    if has_groove:
+        assert [row["operation_key"] for row in prepared["operations"]] == list(source_order)
+        assert prepared["perimeter_cut_early_confirmed"] is perimeter_early
+        assert prepared["cut_path_early_confirmed"] is cut_early
+    snapshots = prepared["toolpath_snapshots_json"]
+    assert {row["association_id"] for row in snapshots} == {row["association_id"] for row in associations}
+
+
+def test_order_uses_factory_machine_on_first_open_and_explicit_restore(monkeypatch):
+    box = _bind(monkeypatch, [_cut("A")])
+    defaults = {"machine": "CNC-FACTORY"}
+    monkeypatch.setattr(service, "factory_default_operational_machine", lambda: defaults["machine"])
+    monkeypatch.setattr(service, "get_cnc_machine", lambda name: {
+        "name": name, "width_cm": 130, "length_cm": 280, "enabled": True,
+    })
+    opened = service.get_cnc_order_operational_settings("DCO-ORDER-1")
+    assert opened["cnc_machine"] == box["row"]["cnc_machine"] == "CNC-FACTORY"
+    assert opened["machine_size"] == "130 × 280 cm"
+
+    defaults["machine"] = "CNC-NEW-DEFAULT"
+    restored = service.get_cnc_order_operational_settings("DCO-ORDER-1", factory_seed=1)
+    assert restored["cnc_machine"] == "CNC-NEW-DEFAULT"
+    assert box["row"]["cnc_machine"] == "CNC-FACTORY"
+    saved = service.save_cnc_order_operational_settings(
+        "DCO-ORDER-1",
+        {"cnc_machine": restored["cnc_machine"], "sources": restored["sources"]},
+        base_revision=restored["settings_revision"],
+    )
+    assert saved["cnc_machine"] == box["row"]["cnc_machine"] == "CNC-NEW-DEFAULT"

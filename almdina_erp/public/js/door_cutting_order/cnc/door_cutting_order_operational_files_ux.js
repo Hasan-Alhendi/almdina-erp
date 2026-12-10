@@ -575,6 +575,16 @@
         if (!state || !saved) return "ignored";
         const incomingRevision = Number(saved.settings_revision || 0);
         if (incomingRevision < Number(state.settingsRevision || 0)) return "stale";
+        if (options && options.restoreOrderSettings) {
+            Object.assign(state, sheetState(saved), {
+                artcamForm: null,
+                vectorSelection: [],
+                hiddenAssociations: {},
+                directionReport: "",
+                perimeterGeometryReady: null,
+            });
+            return "adopted";
+        }
         const joinChanged = Object.prototype.hasOwnProperty.call(saved, "perimeter_join_mode")
             && normalizePerimeterJoinMode(saved.perimeter_join_mode) !== normalizePerimeterJoinMode(state.perimeterJoinMode);
         if ((options && options.adoptOperations) || joinChanged) {
@@ -591,27 +601,67 @@
     }
 
     function confirmRestoreOrderSettings(frm, ui, workspace, sheet, state) {
-        if (!beginSheetMutation(state)) return;
+        const mutationRequest = beginSheetMutation(state);
+        if (!mutationRequest) return;
+        const args = {
+            order_name: frm.doc.name,
+            sheet_no: sheet.sheet_no,
+            viewed_plan_token: `${workspace.cutting_plan}::${workspace.plan_revision}`,
+            base_revision: Number(state.settingsRevision || sheet.settings_revision || 0),
+            cut_path_early_confirmed: 0,
+            perimeter_cut_early_confirmed: 0,
+        };
+        const warningByCode = new Map([
+            ["CUT_PATH_EARLY_UNCONFIRMED", {
+                flag: "cut_path_early_confirmed",
+                message: translate("Cutting IN before the internal operations may let pieces move after they separate from the board."),
+            }],
+            ["PERIMETER_CUT_EARLY_UNCONFIRMED", {
+                flag: "perimeter_cut_early_confirmed",
+                message: translate("Cutting the sheet perimeter before milling may let pieces move after they separate from the board."),
+            }],
+        ]);
+        const cancel = () => finishSheetMutation(state, mutationRequest);
+        const canContinue = () => {
+            if (!state.sheetMutationInFlight || !sheetMutationIsCurrent(state, mutationRequest)) return false;
+            if (ui.isCurrent()) return true;
+            cancel();
+            return false;
+        };
         const message = translate("This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.");
-        const proceed = () => {
+        const proceed = confirmations => {
+            if (!canContinue()) return;
             frappe.call({
                 method: `${METHOD}.restore_cnc_sheet_from_order`,
-                args: {
-                    order_name: frm.doc.name,
-                    sheet_no: sheet.sheet_no,
-                    viewed_plan_token: `${workspace.cutting_plan}::${workspace.plan_revision}`,
-                    base_revision: Number(state.settingsRevision || sheet.settings_revision || 0),
-                },
+                args: { ...args, ...confirmations },
                 silent: true,
                 callback(response) {
-                    finishSheetMutation(state);
+                    if (!canContinue()) return;
+                    cancel();
                     const payload = (response && response.message) || {};
                     if (typeof ui._almdinaOnWorkspace === "function") {
-                        ui._almdinaOnWorkspace(payload, { adoptOperations: true });
+                        ui._almdinaOnWorkspace(payload, { restoreOrderSettings: true });
                     }
                 },
                 error(error) {
-                    finishSheetMutation(state);
+                    if (!canContinue()) return;
+                    const diagnostic = (error?.responseJSON || error)?.almdina_error;
+                    const warnings = !confirmations && diagnostic?.schema_version === 1
+                        && diagnostic.operation === "restore_cnc_sheet_from_order"
+                        && diagnostic.outcome === "rejected" && Array.isArray(diagnostic.issues)
+                        ? diagnostic.issues.map(issue => warningByCode.get(issue?.code))
+                        : [];
+                    if (warnings.length && warnings.every(Boolean)) {
+                        frappe.confirm(
+                            warnings.map(warning => escapeHtml(warning.message)).join("<br><br>"),
+                            () => proceed(Object.fromEntries(warnings.map(warning => [warning.flag, 1]))),
+                            cancel,
+                            translate("Continue"),
+                            translate("Cancel")
+                        );
+                        return;
+                    }
+                    cancel();
                     frappe.msgprint({
                         message: serverErrorText(error) || translate("The sheet could not be restored from the order settings."),
                         indicator: "red",
@@ -620,10 +670,10 @@
             });
         };
         if (frappe && typeof frappe.confirm === "function") {
-            frappe.confirm(message, proceed, () => finishSheetMutation(state));
+            frappe.confirm(message, () => proceed(null), cancel);
             return;
         }
-        finishSheetMutation(state);
+        cancel();
     }
 
     const provisionFlights = new Map();
@@ -1316,9 +1366,6 @@
             return;
         }
         const sheets = Array.isArray(workspace.sheets) ? workspace.sheets : [];
-        const approval = workspace.machine_profile_production_approved
-            ? translate("The stored machine profile is marked approved for production.")
-            : translate("The stored machine profile is a sample and is not approved for production.");
         const boardCount = approvedBoardCount(workspace.layout);
         const direction = uiDirection();
         root.innerHTML = `<div class="dco-operational-files" dir="${direction}">
@@ -1330,7 +1377,6 @@
                 </div>
                 <span class="dco-plan-context-chip is-boards" role="status" aria-label="${escapeHtml(translate("{0} sheets", [boardCount]))}"><span class="dco-plan-context-boards-value" style="direction:ltr;">${escapeHtml(boardCount)}</span><span class="dco-plan-context-boards-label">${escapeHtml(translate("Sheets"))}</span></span>
             </header>
-            <div class="alert alert-warning dco-operational-files__banner" role="status">${escapeHtml(approval)}</div>
             <div class="dco-board-gallery"></div>
         </div>`;
         const gallery = root.querySelector(".dco-board-gallery");
@@ -2912,6 +2958,12 @@
                     mode: "page",
                     root: pageRoot,
                     frm,
+                    isCurrent() {
+                        if (main.__cncSheetPageRequest !== request || pageRoot.isConnected === false) return false;
+                        if (typeof frappe.get_route !== "function") return true;
+                        const [route, order, sheet] = frappe.get_route() || [];
+                        return route === SHEET_PAGE_ROUTE && order === orderName && Number(sheet) === sheetNo;
+                    },
                     fields_dict: { body: { $wrapper: [body] } },
                     $wrapper: null,
                     _cncPresetLinks: [],

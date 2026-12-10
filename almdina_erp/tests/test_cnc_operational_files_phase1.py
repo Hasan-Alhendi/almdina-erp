@@ -13,10 +13,9 @@ from almdina_erp.almdina_erp.application.security.supporting_doctype_permissions
     supporting_standard_permission_projection,
 )
 from almdina_erp.almdina_erp.domain.cnc.machine_profile import (
-    SAMPLE_MACHINE_PROFILE,
-    machine_profile_seed_updates,
     normalize_machine_profile,
 )
+from almdina_erp.tests.cnc_legacy_profile_fixture import SAMPLE_MACHINE_PROFILE
 from almdina_erp.almdina_erp.domain.cnc.operations import (
     CNC_OPERATION_TYPES,
     is_operational_layer,
@@ -289,21 +288,12 @@ def test_sheet_assignment_rejects_conflicting_tools_and_unknown_paths():
     assert unknown.value.code == "unknown_path"
 
 
-def test_machine_profile_sample_is_not_production_approved_and_seed_is_idempotent():
+def test_historical_machine_profile_payload_can_still_be_decoded():
     profile = normalize_machine_profile(SAMPLE_MACHINE_PROFILE)
     assert profile.production_approved is False
     assert profile.tool_number == "T9"
     assert profile.example_depth_a_mm == 7
     assert profile.example_depth_b_mm == 18.5
-
-    updates = machine_profile_seed_updates(
-        {"cnc_machine_tool_number": "T4", "cnc_machine_profile_production_approved": 0}
-    )
-    assert "cnc_machine_tool_number" not in updates
-    assert "cnc_machine_profile_production_approved" not in updates
-    assert updates["cnc_machine_distance_mode"] == "G90"
-    assert machine_profile_seed_updates(SAMPLE_MACHINE_PROFILE) == {}
-
 
 def test_capabilities_split_view_prepare_and_factory_defaults():
     prepare = normalize_capability_state({Capability.PREPARE_CNC_OPERATIONAL_FILES: True})

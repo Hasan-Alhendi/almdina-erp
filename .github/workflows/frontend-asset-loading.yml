@@ -31,9 +31,13 @@ jobs:
           node --check almdina_erp/public/js/frontend_foundation.js
           node --check almdina_erp/public/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js
           node --check almdina_erp/public/js/door_cutting_order_form.bundle.js
+          node --check almdina_erp/almdina_erp/page/cnc_order_settings/cnc_order_settings.js
+          node --check almdina_erp/public/js/cnc/order_operational_settings_ux.js
           node --check almdina_erp/tests/js/frontend_asset_loader.test.js
           node --check almdina_erp/tests/js/dco_form_asset_bootstrap.test.js
           node --check almdina_erp/tests/js/modular_page_asset_compatibility.test.js
+          node --check almdina_erp/tests/js/cnc_order_settings_page_loading.test.js
+          node --check almdina_erp/tests/js/cnc_sheet_restore_lifecycle.test.js
 
       - name: Enforce batched page asset loading
         run: |
@@ -45,6 +49,8 @@ jobs:
         run: |
           node almdina_erp/tests/js/frontend_asset_loader.test.js
           node almdina_erp/tests/js/dco_form_asset_bootstrap.test.js
+          node almdina_erp/tests/js/cnc_order_settings_page_loading.test.js
+          node almdina_erp/tests/js/cnc_sheet_restore_lifecycle.test.js
 
       - name: Simulate cached-foundation deploy skew
         run: node almdina_erp/tests/js/modular_page_asset_compatibility.test.js

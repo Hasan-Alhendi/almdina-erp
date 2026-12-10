@@ -319,6 +319,7 @@ def settings_fingerprint(
     path_overrides: Mapping[str, str],
     presets: Mapping[str, Mapping[str, Any]],
     machine_profile: Mapping[str, Any] | None = None,
+    _legacy_machine_profile: bool = False,
     operation_order: Sequence[str] | None = None,
     cut_path_early_confirmed: bool = False,
     perimeter_join_mode: str = "separate",
@@ -342,9 +343,13 @@ def settings_fingerprint(
         "perimeter_join_mode": str(perimeter_join_mode or "separate"),
         "cut_path_sequence": [str(key) for key in (cut_path_sequence or ())],
         "perimeter_cut_early_confirmed": bool(perimeter_cut_early_confirmed),
-        "machine_profile": dict(machine_profile or {}),
         "sheet_placement": dict(sheet_placement or {}),
     }
+    # Historical fingerprints included a factory sample that was never used by
+    # the selected machine's post processor. Reconstruct that format only when
+    # checking an already generated NC record; new fingerprints omit it.
+    if _legacy_machine_profile:
+        payload["machine_profile"] = dict(machine_profile or {})
     chosen_processor = str(post_processor or "").strip()
     if chosen_processor:
         payload["post_processor"] = chosen_processor
