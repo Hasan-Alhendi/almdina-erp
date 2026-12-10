@@ -3,11 +3,12 @@
 
     if (window.AlmdinaOrderTabLayoutUX) return;
 
-    const STYLE_ID = "dco-order-tab-layout-css-v4";
+    const STYLE_ID = "dco-order-tab-layout-css-v5";
     const LEGACY_STYLE_IDS = Object.freeze([
         "dco-order-tab-layout-css",
         "dco-order-tab-layout-css-v2",
         "dco-order-tab-layout-css-v3",
+        "dco-order-tab-layout-css-v4",
     ]);
     const ROOT_CLASS = "dco-order-tab-layout";
 
@@ -583,17 +584,59 @@
                     .${ROOT_CLASS} .dco-material-edge-card > .section-body {
                         justify-content: flex-start;
                     }
+                    .${ROOT_CLASS} .dco-order-intake-card,
+                    .${ROOT_CLASS} .dco-material-edge-card,
+                    .${ROOT_CLASS} [data-fieldname="operator_status_strip"] .dco-order-tracking-strip,
+                    .${ROOT_CLASS} [data-fieldname="operator_status_strip"] .frappe-card {
+                        padding-block: 10px !important;
+                        padding-inline: 12px !important;
+                    }
+                    .${ROOT_CLASS} .dco-order-intake-card > .section-body,
+                    .${ROOT_CLASS} .dco-material-edge-card > .section-body {
+                        gap: 8px;
+                    }
+                    .${ROOT_CLASS} .dco-intake-row,
+                    .${ROOT_CLASS} .dco-material-row {
+                        gap: 8px 10px;
+                    }
+                    .${ROOT_CLASS} .dco-order-section-heading {
+                        padding-bottom: 6px;
+                    }
+                    .${ROOT_CLASS} .dco-order-intake-card .control-label,
+                    .${ROOT_CLASS} .dco-material-edge-card .control-label,
+                    .${ROOT_CLASS} .dco-piece-mirroring-caption {
+                        text-align: start;
+                    }
                     .${ROOT_CLASS} .dco-intake-row--pair {
-                        grid-template-columns: 1fr;
+                        grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr);
+                        align-items: stretch;
                     }
                     .${ROOT_CLASS} .dco-intake-row--notes {
                         grid-template-columns: minmax(0, 1fr);
                     }
+                    .${ROOT_CLASS} .dco-intake-row--pair .form-control:not(textarea),
+                    .${ROOT_CLASS} .dco-intake-row--pair .like-disabled-input,
+                    .${ROOT_CLASS} .dco-intake-row--pair .control-value,
+                    .${ROOT_CLASS} .dco-material-row .form-control,
+                    .${ROOT_CLASS} .dco-material-row .like-disabled-input,
+                    .${ROOT_CLASS} .dco-material-row .control-value {
+                        min-width: 0;
+                        max-width: 100%;
+                        min-height: 36px;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                    }
                     .${ROOT_CLASS} .dco-material-row--primary {
-                        grid-template-columns: minmax(0,1.5fr) minmax(120px,1fr) minmax(120px,1fr);
+                        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                        align-items: stretch;
+                    }
+                    .${ROOT_CLASS} .dco-material-row--primary [data-fieldname="board_description"] {
+                        grid-column: 1 / -1;
                     }
                     .${ROOT_CLASS} .dco-material-row--edge {
-                        grid-template-columns: repeat(2,minmax(0,1fr));
+                        grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+                        align-items: stretch;
                     }
                     .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="allow_piece_mirroring"] {
                         grid-column: 1 / -1;
@@ -606,22 +649,19 @@
                     }
                     .${ROOT_CLASS} .dco-order-intake-card,
                     .${ROOT_CLASS} .dco-material-edge-card {
-                        padding-block: var(--dco-tab-card-inset-block, 10px 12px) !important;
-                        padding-inline: var(--dco-tab-card-inset-inline, 32px) !important;
+                        padding-block: 10px !important;
+                        padding-inline: 12px !important;
                         border-radius: 12px !important;
                         height: auto;
                     }
                     .${ROOT_CLASS} [data-fieldname="operator_status_strip"] .dco-order-tracking-strip,
                     .${ROOT_CLASS} [data-fieldname="operator_status_strip"] .frappe-card {
-                        padding-block: 7px 8px !important;
-                        padding-inline: var(--dco-tab-card-inset-inline, 32px) !important;
+                        padding-block: 10px !important;
+                        padding-inline: 12px !important;
                         border-radius: 12px !important;
                     }
                     .${ROOT_CLASS} .dco-order-intake-card > .section-body {
                         gap: 8px;
-                    }
-                    .${ROOT_CLASS} .dco-intake-row--pair {
-                        grid-template-columns: 1fr;
                     }
                     .${ROOT_CLASS} .dco-order-intake-card [data-fieldname="customer"],
                     .${ROOT_CLASS} .dco-order-intake-card [data-fieldname="order_date"],
@@ -629,19 +669,13 @@
                     .${ROOT_CLASS} .dco-order-intake-card [data-fieldname="order_cutting_machine"] {
                         max-width: none;
                     }
-                    .${ROOT_CLASS} .dco-material-row--primary {
-                        grid-template-columns: repeat(2,minmax(0,1fr));
-                    }
-                    .${ROOT_CLASS} .dco-material-row--primary [data-fieldname="board_description"] {
-                        grid-column: 1 / -1;
-                    }
-                    .${ROOT_CLASS} .dco-material-row--edge,
-                    .${ROOT_CLASS} .dco-material-row--mirroring {
-                        grid-template-columns: 1fr;
-                    }
                     .${ROOT_CLASS} .dco-order-section-heading {
                         align-items: center;
                         padding-bottom: 9px;
+                    }
+                    .${ROOT_CLASS} .dco-order-intake-card > .dco-order-section-heading,
+                    .${ROOT_CLASS} .dco-material-edge-card > .dco-order-section-heading {
+                        padding-bottom: 6px;
                     }
                     .${ROOT_CLASS} .dco-order-section-heading__subtitle { max-width: 240px; }
                     .${ROOT_CLASS} .layout-main-section .form-page:has(.dco-measurements-mobile-scroll),

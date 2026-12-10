@@ -108,7 +108,7 @@ def test_frappe_dom_replacement_and_sidebar_preference_are_reconciled_idempotent
     assert 'previous.off(`hide${EVENT_NAMESPACE}`, this.handleFormHide)' in sidebar
     assert 'updateFixedTabs(frm)' in header
     assert 'const tabs = frm && frm._dco_fixed_tabs' in header
-    assert 'document.removeEventListener("scroll", schedule, true)' in header
+    assert 'document.removeEventListener("scroll", onScroll || schedule, true)' in header
     assert 'window.removeEventListener("resize", schedule)' in header
     assert 'suspendPresentation(frm)' in header and 'clearFixedTabListeners' in header
     assert 'frm._dco_presentation_head' in toolbar
@@ -206,7 +206,8 @@ def test_native_tab_row_keeps_inner_flex_contract_and_outer_sticky_geometry():
                 assert selector in inner_row_selectors, selector
 
     assert 'const tabs = frm && frm._dco_fixed_tabs' in text(HEADER)
-    assert 'tabs.style.width = `${Math.round(anchorRect.width)}px`' in text(HEADER)
+    assert 'writePx(tabs.style, "width", quantizePx(anchorRect.width))' in text(HEADER)
+    assert "return Math.round(number);" in text(HEADER)
 
     # Keep the existing native list host and action spacing contract unchanged.
     assert 'node.closest("li,.nav-item") || node' in page_edit

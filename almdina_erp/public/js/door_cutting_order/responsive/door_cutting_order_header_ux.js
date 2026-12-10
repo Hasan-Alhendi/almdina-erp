@@ -249,23 +249,53 @@
 
         if (shouldFix) {
             const measured = tabs.getBoundingClientRect().height || tabs.offsetHeight || 0;
-            const height = measured > 0 ? measured : 44;
-            placeholder.style.height = `${height}px`;
-            tabs.classList.add("dco-tabs-is-fixed");
-            tabs.style.top = `${top}px`;
-            tabs.style.left = `${Math.round(anchorRect.left)}px`;
-            tabs.style.width = `${Math.round(anchorRect.width)}px`;
+            const height = quantizePx(measured) || 44;
+            writePx(placeholder.style, "height", height);
+            if (!tabs.classList.contains("dco-tabs-is-fixed")) tabs.classList.add("dco-tabs-is-fixed");
+            writePx(tabs.style, "top", quantizePx(top));
+            writePx(tabs.style, "left", quantizePx(anchorRect.left));
+            writePx(tabs.style, "width", quantizePx(anchorRect.width));
         } else {
-            placeholder.style.height = "0px";
+            writePx(placeholder.style, "height", 0);
             tabs.classList.remove("dco-tabs-is-fixed");
-            tabs.style.removeProperty("top");
-            tabs.style.removeProperty("left");
-            tabs.style.removeProperty("width");
+            clearInline(tabs.style, "top");
+            clearInline(tabs.style, "left");
+            clearInline(tabs.style, "width");
         }
     }
 
-    function clearFixedTabListeners(frm, schedule, root, observer, cleanup) {
-        document.removeEventListener("scroll", schedule, true);
+    function quantizePx(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return 0;
+        return Math.round(number);
+    }
+
+    function writePx(style, property, value) {
+        if (!style) return;
+        const next = `${value}px`;
+        if (style[property] === next) return;
+        style[property] = next;
+    }
+
+    function clearInline(style, property) {
+        if (!style || !style[property]) return;
+        if (typeof style.removeProperty === "function") style.removeProperty(property);
+        else delete style[property];
+    }
+
+    function isStripScroll(event) {
+        const classList = event && event.target && event.target.classList;
+        return Boolean(
+            classList
+            && (
+                classList.contains("dco-route-stepper__scroller")
+                || classList.contains("dco-mobile-tab-scroller")
+            )
+        );
+    }
+
+    function clearFixedTabListeners(frm, schedule, root, observer, cleanup, onScroll) {
+        document.removeEventListener("scroll", onScroll || schedule, true);
         window.removeEventListener("resize", schedule);
         if (observer) observer.disconnect();
         const $root = root && window.jQuery && window.jQuery(root);
@@ -296,18 +326,22 @@
         const schedule = () => {
             scheduleFrame(frm, "header-fixed-tabs-scroll", () => updateFixedTabs(frm));
         };
+        const onScroll = (event) => {
+            if (isStripScroll(event)) return;
+            schedule();
+        };
         const observer = window.ResizeObserver ? new window.ResizeObserver(schedule) : null;
         if (observer) {
             observer.observe(nodes.head);
             if (resizeParent && resizeParent !== nodes.head) observer.observe(resizeParent);
             if (nodes.tabs && nodes.tabs !== nodes.head && nodes.tabs !== resizeParent) observer.observe(nodes.tabs);
         }
-        const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, cleanup);
+        const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, cleanup, onScroll);
         const $root = pageRoot && window.jQuery && window.jQuery(pageRoot);
         if ($root) $root.on(HIDE_EVENT, cleanup);
         // Frappe may scroll a nested Desk container instead of window. Capture scrolls
         // from every ancestor so the tabs stay fixed regardless of which container scrolls.
-        document.addEventListener("scroll", schedule, true);
+        document.addEventListener("scroll", onScroll, true);
         window.addEventListener("resize", schedule, { passive: true });
         frm._dco_fixed_tabs_schedule = schedule;
         frm._dco_fixed_tabs_listener_root = pageRoot;
