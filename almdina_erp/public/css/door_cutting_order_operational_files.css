@@ -666,11 +666,19 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
    preview markup. Edge bands, cut strokes, labels, the board surface, and
    the waste hatch are not part of this palette. Print restores the light fills. */
 [data-theme="dark"] {
-    --dco-door-fill-regular: #5d87a3;
+    --dco-door-fill-regular: #34495e;
     --dco-door-fill-shaped: #c9a35a;
     --dco-door-fill-exact: #c07238;
     --dco-door-fill-special: #d4b06a;
     --dco-door-fill-special-end: #b8893f;
+}
+/* Regular leaf ink. #34495e is too dark for the default #111 labels. */
+[data-theme="dark"] .dco-piece:is([data-piece-type="Regular"], [data-piece-type="Glass"]),
+[data-theme="dark"] .dco-piece:is([data-piece-type="Regular"], [data-piece-type="Glass"]) :is(.dco-piece-label, .dco-piece-size, .dco-piece-number) {
+    color: var(--alm-list-header-ink, #e5e5e5) !important;
+}
+[data-theme="dark"] .abe-piece:is([data-fill-role="regular"], [data-fill-role="glass"], [data-fill-role="offcut"]) .abe-piece-size {
+    fill: var(--alm-list-header-ink, #e5e5e5);
 }
 @media print {
     [data-theme="dark"] {
@@ -679,6 +687,13 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
         --dco-door-fill-exact: #ffe5ad;
         --dco-door-fill-special: #fff2cf;
         --dco-door-fill-special-end: #ffe2a3;
+    }
+    [data-theme="dark"] .dco-piece:is([data-piece-type="Regular"], [data-piece-type="Glass"]),
+    [data-theme="dark"] .dco-piece:is([data-piece-type="Regular"], [data-piece-type="Glass"]) :is(.dco-piece-label, .dco-piece-size, .dco-piece-number) {
+        color: #111 !important;
+    }
+    [data-theme="dark"] .abe-piece:is([data-fill-role="regular"], [data-fill-role="glass"], [data-fill-role="offcut"]) .abe-piece-size {
+        fill: #111;
     }
 }
 /* Dark sheet-settings chrome follows the shared MASAR tokens. The white
