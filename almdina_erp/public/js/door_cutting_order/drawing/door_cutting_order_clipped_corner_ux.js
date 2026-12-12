@@ -1198,6 +1198,141 @@
             .dco-special-sketch-button.is-clipped-corner{border-style:solid!important;border-color:rgba(198,133,25,.5)!important;background:#fff7e6!important;color:#8a5700!important}
             .dco-special-sketch-button.is-clipped-corner>span:first-child{font-size:19px!important}
             @media(max-width:720px){.dco-clipped-corner-modal .modal-dialog{width:100vw!important;margin:0!important}.dco-corner-editor{display:flex;flex-direction:column}.dco-corner-editor .dco-corner-preview-panel{padding:14px}.dco-corner-editor .dco-corner-preview{min-height:220px}.dco-corner-editor .dco-corner-preview svg{min-height:190px}.dco-corner-editor .dco-corner-controls{border:0;border-top:1px solid #e2e8f0;padding:15px}}
+            /* Dark corner editor. L and K share this shell. The liner dialog is excluded. */
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-content,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-header,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-footer {
+                background:var(--alm-nav-dock,#1c1c1c);
+                color:var(--alm-list-header-ink,#e5e5e5);
+                border-color:var(--alm-nav-border,#303030);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-header .modal-title,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-header .btn {
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-body {
+                background:var(--alm-canvas,#171717);
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-preview-panel {
+                background:var(--alm-canvas,#171717);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-preview-head strong,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-section-label,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-input-wrap label {
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-preview-head span {
+                color:var(--alm-text-subtle,#98a2b3);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-badge {
+                background:color-mix(in srgb,var(--dco-door-fill-shaped,#c9a35a) 22%,var(--alm-nav-dock,#1c1c1c));
+                color:var(--alm-list-header-ink,#e5e5e5)!important;
+                border-color:color-mix(in srgb,var(--dco-door-fill-shaped,#c9a35a) 45%,var(--alm-nav-border,#303030));
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-preview {
+                background:var(--alm-nav-dock,#1c1c1c);
+                border-color:var(--alm-nav-border,#303030);
+                box-shadow:none;
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-grid-line {
+                stroke:color-mix(in srgb,var(--alm-list-header-ink,#e5e5e5) 22%,transparent);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-grid-plate {
+                stroke:var(--alm-nav-border,#303030);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-reservation {
+                stroke:var(--alm-text-subtle,#98a2b3);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-piece-shape,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-position-shape {
+                fill:var(--dco-door-fill-shaped,#c9a35a);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-piece-title,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-piece-size {
+                fill:#172033;
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-piece-caption {
+                fill:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-controls {
+                background:var(--alm-nav-dock,#1c1c1c);
+                border-color:var(--alm-nav-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-position {
+                background:var(--alm-control-surface,#262626);
+                border-color:var(--alm-nav-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-position:hover:not(:disabled) {
+                background:var(--alm-nav-hover,#2a2a2a);
+                border-color:color-mix(in srgb,var(--dco-door-fill-shaped,#c9a35a) 55%,var(--alm-nav-border,#303030));
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-position.is-active {
+                background:color-mix(in srgb,var(--dco-door-fill-shaped,#c9a35a) 28%,var(--alm-nav-dock,#1c1c1c));
+                border-color:var(--dco-door-fill-shaped,#c9a35a);
+                color:var(--alm-list-header-ink,#e5e5e5);
+                box-shadow:0 0 0 2px color-mix(in srgb,var(--dco-door-fill-shaped,#c9a35a) 35%,transparent);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-position:disabled,
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-edge-toggle:disabled:not(.is-break-locked) {
+                opacity:1;
+                cursor:default;
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-input-shell {
+                background:var(--alm-control-surface,#262626);
+                border-color:var(--alm-nav-border,#303030);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-input-shell:has(input:disabled) {
+                background:var(--alm-nav-dock,#1c1c1c);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-input-shell input {
+                background:transparent;
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-input-shell input:disabled {
+                color:var(--alm-text-subtle,#98a2b3);
+                -webkit-text-fill-color:var(--alm-text-subtle,#98a2b3);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-input-shell span {
+                color:var(--alm-text-subtle,#98a2b3);
+                border-color:var(--alm-nav-border,#303030);
+                background:var(--alm-surface-muted,#202020);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-equal {
+                color:var(--alm-interactive-text,#60a5fa);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-edge-toggle {
+                background:var(--alm-control-surface,#262626);
+                border-color:var(--alm-nav-border,#303030);
+                color:var(--alm-list-header-ink,#e5e5e5);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-edge-toggle.is-checked:not(.dco-edge-break-toggle) {
+                background:var(--dco-dispatch-fill,color-mix(in srgb,var(--alm-accent,#2563eb) 18%,var(--alm-nav-dock,#1c1c1c)));
+                border-color:var(--dco-dispatch-fill,color-mix(in srgb,var(--alm-accent,#2563eb) 18%,var(--alm-nav-dock,#1c1c1c)));
+                color:var(--alm-on-primary,#fff);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-edge-toggle.dco-edge-break-toggle.is-checked {
+                background:#b42318;
+                border-color:#912018;
+                color:#fff;
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-help {
+                background:var(--alm-surface-muted,#202020);
+                border-color:var(--alm-nav-border,#303030);
+                color:var(--alm-text-secondary,#d0d5dd);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .dco-corner-help.is-error {
+                background:var(--alm-danger-soft,rgba(185,28,28,.18));
+                border-color:var(--alm-danger-soft-border,rgba(248,113,113,.35));
+                color:var(--alm-status-danger-fg,#f87171);
+            }
+            [data-theme="dark"] .dco-clipped-corner-modal:not(:has([data-liner-editor])) .modal-footer .btn-default {
+                background:var(--alm-control-surface,#262626);
+                color:var(--alm-list-header-ink,#e5e5e5);
+                border-color:var(--alm-nav-border,#303030);
+            }
         `;
         document.head.appendChild(style);
     }
@@ -1214,7 +1349,7 @@
         return `<svg viewBox="0 0 44 44" aria-hidden="true"><polygon points="${pointsAttribute(piece, 38, 38).split(" ").map(pair => {
             const [x, y] = pair.split(",").map(Number);
             return `${x + 3},${y + 3}`;
-        }).join(" ")}" fill="#fff1d1" stroke="#9a6207" stroke-width="2"/></svg>`;
+        }).join(" ")}" class="dco-corner-position-shape" fill="#fff1d1" stroke="#9a6207" stroke-width="2"/></svg>`;
     }
 
     function editorHtml(row) {
@@ -1339,14 +1474,14 @@
         const labelY = rounded(frame.y + frame.height / 2);
         preview.innerHTML = `
             <svg viewBox="0 0 420 280" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${__("{0} preview", [typeLabel(row)])}">
-                <defs><pattern id="dco-corner-grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#dfe8ef" stroke-width="1"/></pattern></defs>
-                <rect x="10" y="10" width="400" height="260" rx="12" fill="url(#dco-corner-grid)" stroke="#e2e8f0"/>
-                <rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
-                <polygon points="${polygon}" fill="#dff1fb" stroke="#172033" stroke-width="3" stroke-linejoin="round"/>
+                <defs><pattern id="dco-corner-grid" width="20" height="20" patternUnits="userSpaceOnUse"><path class="dco-corner-grid-line" d="M20 0H0V20" fill="none" stroke="#dfe8ef" stroke-width="1"/></pattern></defs>
+                <rect class="dco-corner-grid-plate" x="10" y="10" width="400" height="260" rx="12" fill="url(#dco-corner-grid)" stroke="#e2e8f0"/>
+                <rect class="dco-corner-reservation" x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
+                <polygon class="dco-corner-piece-shape" points="${polygon}" fill="#dff1fb" stroke="#172033" stroke-width="3" stroke-linejoin="round"/>
                 ${edgeMarkup}
-                <text x="${labelX}" y="${labelY - 6}" text-anchor="middle" font-size="18" font-weight="800" fill="#172033">${__("PIECE")}</text>
-                <text x="${labelX}" y="${labelY + 14}" text-anchor="middle" font-size="12" fill="#536577">${rounded(config.width)} × ${rounded(config.length)} ${__("cm")}</text>
-                <text x="210" y="258" text-anchor="middle" font-size="11" font-weight="700" fill="#9a6207">${positionLabel(config.position)} · ${__("remaining")} ${rounded(config.remainingWidth)} × ${rounded(config.remainingLength)} ${__("cm")}</text>
+                <text class="dco-corner-piece-title" x="${labelX}" y="${labelY - 6}" text-anchor="middle" font-size="18" font-weight="800" fill="#172033">${__("PIECE")}</text>
+                <text class="dco-corner-piece-size" x="${labelX}" y="${labelY + 14}" text-anchor="middle" font-size="12" fill="#536577">${rounded(config.width)} × ${rounded(config.length)} ${__("cm")}</text>
+                <text class="dco-corner-piece-caption" x="210" y="258" text-anchor="middle" font-size="11" font-weight="700" fill="#9a6207">${positionLabel(config.position)} · ${__("remaining")} ${rounded(config.remainingWidth)} × ${rounded(config.remainingLength)} ${__("cm")}</text>
             </svg>`;
     }
 
