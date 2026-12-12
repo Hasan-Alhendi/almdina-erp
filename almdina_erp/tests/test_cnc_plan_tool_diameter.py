@@ -292,33 +292,30 @@ def test_profile_overrides_keep_protected_tool_properties():
 def test_direct_profile_and_association_payloads_cannot_change_protected_fields(field, value, label):
     known = {"T9_CUT": _stored_tool()}
     created = normalize_profile(_profile(), known_tools=known)
-    with pytest.raises(MachiningSetupError) as profile_error:
-        normalize_profile(
-            {**created, "tool_values": {**created["tool_values"], field: value}},
-            known_tools=known,
-            stored_profile=created,
-        )
-    assert profile_error.value.code == "tool_property_locked"
-    assert profile_error.value.detail == label
+    edited_profile = normalize_profile(
+        {**created, "tool_values": {**created["tool_values"], field: value}},
+        known_tools=known,
+        stored_profile=created,
+    )
+    assert edited_profile["tool_values"][field] == created["tool_values"][field]
     catalog = vectors_from_paths([{
         "vector_id": "cut_path:piece-a:outer",
         "path_key": "cut_path:piece-a:outer",
         "operation_key": "cut_path",
         "dxf_layer": "CUT_PATH",
     }])
-    with pytest.raises(MachiningSetupError) as association_error:
-        normalize_associations(
-            [{
-                "association_id": "association:cut",
-                "profile_id": created["profile_id"],
-                "selection": {"kind": "vectors", "vector_ids": ["cut_path:piece-a:outer"]},
-                "local_values": {"tool_values": {field: value, "feed_rate_mm_sec": 12}},
-            }],
-            profiles=[created],
-            catalog=catalog,
-        )
-    assert association_error.value.code == "tool_property_locked"
-    assert association_error.value.detail == label
+    associations = normalize_associations(
+        [{
+            "association_id": "association:cut",
+            "profile_id": created["profile_id"],
+            "selection": {"kind": "vectors", "vector_ids": ["cut_path:piece-a:outer"]},
+            "local_values": {"tool_values": {field: value, "feed_rate_mm_sec": 12}},
+        }],
+        profiles=[created],
+        catalog=catalog,
+    )
+    assert associations[0]["local_values"]["tool_values"][field] == created["tool_values"][field]
+    assert associations[0]["local_values"]["tool_values"]["feed_rate_mm_sec"] == 12
     assert created["tool_values"]["diameter_mm"] == 5
 
 

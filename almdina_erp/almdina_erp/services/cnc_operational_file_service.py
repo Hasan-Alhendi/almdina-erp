@@ -713,6 +713,7 @@ def save_cnc_operational_sheet(
                 associations=incoming_associations,
                 known_tools=base_known,
                 snapshots=snapshots,
+                stored_associations=list((existing or {}).get("vector_associations") or []),
             )
             direction_snapshots = snapshots
             direction_associations = associations
@@ -859,6 +860,7 @@ def calculate_cnc_association_toolpath(
             associations=incoming,
             known_tools=base_known,
             snapshots=list((saved or {}).get("toolpath_snapshots") or []),
+            stored_associations=list((saved or {}).get("vector_associations") or []),
         )
         association = next(
             (row for row in associations if str(row.get("association_id") or "") == target_id),
@@ -1303,6 +1305,7 @@ def get_cnc_sheet_program(
                 associations=incoming_associations,
                 known_tools=base_known,
                 snapshots=list((saved or {}).get("toolpath_snapshots") or []),
+                stored_associations=list((saved or {}).get("vector_associations") or []),
             )
             known = dict(base_known)
             overrides: dict[str, str] = {}
@@ -2333,6 +2336,7 @@ def _accept_rows(
         associations=associations,
         known_tools=base_known,
         snapshots=snapshots,
+        stored_associations=list((saved or {}).get("vector_associations") or []),
     )
 
 
