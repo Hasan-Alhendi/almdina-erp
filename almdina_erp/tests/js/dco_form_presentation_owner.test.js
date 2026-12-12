@@ -136,6 +136,10 @@ function createRuntime() {
             frm._dcoToolbarObservedHead = null;
         },
     };
+    const unified = {
+        restoreCount: 0,
+        restore() { this.restoreCount += 1; },
+    };
     const frappe = { ui: { form: { on(_doctype, handler) { hooks.push(handler); } } } };
     const window = {
         cur_frm: null,
@@ -144,6 +148,7 @@ function createRuntime() {
         },
         AlmdinaDcoFormSidebarController: sidebar,
         AlmdinaDcoHeaderUx: header,
+        AlmdinaDcoUnifiedDesktopHeader: unified,
         AlmdinaDcoToolbarStabilityUx: toolbar,
         addEventListener(name, handler) {
             events.set(name, [...(events.get(name) || []), handler]);
@@ -175,7 +180,7 @@ function createRuntime() {
     };
     const context = vm.createContext({ window, frappe, document, CustomEvent, Set, String, Boolean });
     vm.runInContext(source, context, { filename: "door_cutting_order_form_presentation_owner.js" });
-    return { window, hooks, registered, events, sidebar, header, toolbar };
+    return { window, hooks, registered, events, sidebar, header, toolbar, unified };
 }
 
 function makeForm(name, state = surface()) {
@@ -299,6 +304,7 @@ const beforeHideRoot = currentSurface.root;
 const beforeHideHead = currentSurface.head;
 const beforeHidePlaceholder = frm._dco_tabs_placeholder;
 runtime.window.jQuery(frm.page.wrapper).trigger("hide.almdinaDcoFormPresentation");
+assert.equal(runtime.unified.restoreCount, 1, "cleanup restores unified header before clearing shell classes");
 assert.equal(beforeHideRoot.classList.contains("dco-operator-form"), false);
 assert.equal(beforeHideHead.classList.contains("dco-responsive-head"), false);
 assert.equal(beforeHideHead.classList.contains("dco-stable-actions-head"), false);

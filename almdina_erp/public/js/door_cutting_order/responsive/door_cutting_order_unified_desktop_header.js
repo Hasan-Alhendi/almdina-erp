@@ -52,6 +52,15 @@
         )) || null;
     }
 
+    function containsNode(parent, child) {
+        let current = child;
+        while (current) {
+            if (current === parent) return true;
+            current = current.parentElement;
+        }
+        return false;
+    }
+
     function pageActions(content) {
         const cluster = directChild(content, "standard-items-section") || content;
         return (cluster.querySelector && cluster.querySelector(".page-actions"))
@@ -163,7 +172,7 @@
             ])) order.appendChild(child);
         });
         if (actions.firstChild !== order) actions.insertBefore(order, actions.firstChild || null);
-        actions.appendChild(nav);
+        if (actions.lastChild !== nav) actions.appendChild(nav);
     }
 
     function ungroupActions(actions) {
@@ -226,7 +235,7 @@
         });
         if (list.parentElement !== host) host.appendChild(list);
         const slot = findSlot(frm, list);
-        if (slot && actions && slot.parentElement !== actions) actions.insertBefore(slot, actions.firstChild || null);
+        if (slot && actions && !containsNode(actions, slot)) actions.insertBefore(slot, actions.firstChild || null);
         head.classList.add("dco-unified-desktop-header");
         if (shell && shell.classList) shell.classList.add("dco-unified-desktop-header");
         tabs.classList.add("dco-unified-tabs-parked");
@@ -255,8 +264,14 @@
         );
     }
 
+    function isUnifiedActive(frm) {
+        const tabs = frm && frm._dco_fixed_tabs;
+        return Boolean(tabs && tabs.classList && tabs.classList.contains("dco-unified-tabs-parked"));
+    }
+
     function isReady(frm) {
-        if (!frm || !isDesktop()) return !isActive(frm);
+        if (!frm) return false;
+        if (!isDesktop()) return !isUnifiedActive(frm);
         const tabs = frm._dco_fixed_tabs;
         const head = frm._dco_presentation_head;
         const shell = frm._dco_presentation_page_container;
@@ -338,9 +353,6 @@
         sync,
         restore,
         isReady,
-        isActive(frm) {
-            const tabs = frm && frm._dco_fixed_tabs;
-            return Boolean(tabs && tabs.classList && tabs.classList.contains("dco-unified-tabs-parked"));
-        },
+        isActive: isUnifiedActive,
     });
 })();

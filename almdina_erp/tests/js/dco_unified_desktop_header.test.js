@@ -104,6 +104,7 @@ function element(className) {
         },
     };
     Object.defineProperty(node, "firstChild", { get() { return node.children[0] || null; } });
+    Object.defineProperty(node, "lastChild", { get() { return node.children[node.children.length - 1] || null; } });
     Object.defineProperty(node, "className", {
         get() { return [...classes].join(" "); },
         set(value) {
@@ -175,7 +176,7 @@ function harness(width, pointer) {
         _dco_tabs_placeholder: element("dco-tabs-fixed-placeholder"),
     };
     frm._dco_tabs_placeholder.style.height = "44px";
-    return { frm, api: context.window.AlmdinaDcoUnifiedDesktopHeader, head, content, actions, tabs, list, slot, links, listeners, editButton, saveButton, cancelButton };
+    return { frm, api: context.window.AlmdinaDcoUnifiedDesktopHeader, head, content, actions, tabs, list, slot, links, listeners, editButton, saveButton, cancelButton, window, viewport: document.documentElement };
 }
 
 const desktop = harness(1440, "fine");
@@ -183,6 +184,7 @@ assert.equal(desktop.api.REMOVED_TAB_STRIP_PX, 70);
 assert.equal(desktop.api.sync(desktop.frm), true);
 assert.equal(desktop.api.sync(desktop.frm), true);
 assert.equal(desktop.api.isReady(desktop.frm), true);
+assert.equal(desktop.api.isReady(null), false);
 assert.equal(desktop.head.classList.contains("dco-unified-desktop-header"), true);
 assert.equal(desktop.tabs.classList.contains("dco-unified-tabs-parked"), true);
 assert.equal(desktop.actions.parentElement.classList.contains("standard-items-section"), true);
@@ -247,6 +249,7 @@ assert.equal(desktop.tabs.querySelectorAll(".nav-item").length, 0);
 
 const phone = harness(390, "coarse");
 phone.api.sync(phone.frm);
+assert.equal(phone.api.isReady(phone.frm), true);
 assert.equal(phone.api.isActive(phone.frm), false);
 assert.equal(phone.head.classList.contains("dco-unified-desktop-header"), false);
 assert.equal(phone.list.children.length, 5);
@@ -255,9 +258,26 @@ assert.equal(phone.list.children[4], phone.slot);
 
 const tablet = harness(1200, "coarse");
 tablet.api.sync(tablet.frm);
+assert.equal(tablet.api.isReady(tablet.frm), true);
 assert.equal(tablet.api.isActive(tablet.frm), false);
 assert.equal(tablet.tabs.classList.contains("dco-unified-tabs-parked"), false);
 assert.equal(tablet.list.children.length, 5);
+
+const unavailable = harness(1440, "fine");
+unavailable.api.sync(unavailable.frm);
+delete unavailable.window.AlmdinaResponsiveDevice;
+assert.equal(unavailable.api.isReady(unavailable.frm), false);
+unavailable.api.sync(unavailable.frm);
+assert.equal(unavailable.api.isActive(unavailable.frm), false);
+assert.equal(unavailable.api.isReady(unavailable.frm), true);
+
+const resized = harness(1440, "fine");
+resized.api.sync(resized.frm);
+resized.window.innerWidth = 390;
+resized.viewport.clientWidth = 390;
+resized.api.sync(resized.frm);
+assert.equal(resized.api.isActive(resized.frm), false);
+assert.equal(resized.api.isReady(resized.frm), true);
 
 const late = harness(1600, "fine");
 late.list.children.pop();

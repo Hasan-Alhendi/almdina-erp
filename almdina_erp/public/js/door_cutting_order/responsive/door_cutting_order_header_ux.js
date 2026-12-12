@@ -50,7 +50,7 @@
             const source = direct || hosted;
             if (source) {
                 const labelNode = source.querySelector(".nav-link, .form-tab, .tab-label, span") || source;
-                labelNode.textContent = label;
+                if (labelNode.textContent !== label) labelNode.textContent = label;
             }
         });
     }
@@ -350,11 +350,28 @@
             })
             : null;
         if (structureObserver) {
-            // Observe only the two structural surfaces Frappe rebuilds. The
-            // callback is frame-coalesced and becomes a no-op once Ready is true.
-            structureObserver.observe(nodes.head, { childList: true, subtree: true });
+            // Observe only the live structural surfaces. Class changes are
+            // limited to the owner classes; childList observes rebuilds inside
+            // the current head/list without watching the entire document.
+            structureObserver.observe(nodes.head, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["class"],
+            });
             if (nodes.tabs && nodes.tabs !== nodes.head) {
-                structureObserver.observe(nodes.tabs, { childList: true, subtree: true });
+                structureObserver.observe(nodes.tabs, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["class"],
+                });
+            }
+            if (nodes.pageContainer && nodes.pageContainer !== nodes.head && nodes.pageContainer !== nodes.tabs) {
+                structureObserver.observe(nodes.pageContainer, {
+                    attributes: true,
+                    attributeFilter: ["class"],
+                });
             }
         }
         const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, structureObserver, cleanup, onScroll);

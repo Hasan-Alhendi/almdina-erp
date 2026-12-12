@@ -79,21 +79,33 @@
     }
 
     function clearShell(frm) {
+        const isCurrentForm = !window.cur_frm || window.cur_frm === frm;
         const root = frm._dco_presentation_root;
         const head = frm._dco_presentation_head;
         const pageContainer = frm._dco_presentation_page_container;
         const tabs = frm._dco_fixed_tabs;
         const placeholder = frm._dco_tabs_placeholder;
-        if (root) root.classList.remove(ROOT_CLASS);
-        if (pageContainer) pageContainer.classList.remove("dco-form-presentation-shell");
-        if (head) head.classList.remove("dco-responsive-head", "dco-stable-actions-head");
-        if (tabs) tabs.classList.remove("dco-sticky-tabs", "dco-tabs-is-fixed");
-        if (placeholder && placeholder.isConnected) placeholder.remove();
-
         const header = window.AlmdinaDcoHeaderUx;
-        if (header && typeof header.suspendPresentation === "function") header.suspendPresentation(frm);
+        const unified = window.AlmdinaDcoUnifiedDesktopHeader;
+        if (isCurrentForm && unified && typeof unified.restore === "function") {
+            // Unified owns moved tabs/actions. Restore its structure before the
+            // shell classes and references are cleared, otherwise a hide from
+            // the previous form can leave the unified marker active while the
+            // base header classes have already been removed.
+            unified.restore(frm);
+        }
+        if (isCurrentForm) {
+            if (root) root.classList.remove(ROOT_CLASS);
+            if (pageContainer) pageContainer.classList.remove("dco-form-presentation-shell");
+            if (head) head.classList.remove("dco-responsive-head", "dco-stable-actions-head");
+            if (tabs) tabs.classList.remove("dco-sticky-tabs", "dco-tabs-is-fixed");
+            if (placeholder && placeholder.isConnected) placeholder.remove();
+            if (header && typeof header.suspendPresentation === "function") header.suspendPresentation(frm);
+        }
         const toolbar = window.AlmdinaDcoToolbarStabilityUx;
-        if (toolbar && typeof toolbar.suspendPresentation === "function") toolbar.suspendPresentation(frm);
+        if (isCurrentForm && toolbar && typeof toolbar.suspendPresentation === "function") {
+            toolbar.suspendPresentation(frm);
+        }
 
         frm._dco_presentation_root = null;
         frm._dco_presentation_head = null;
