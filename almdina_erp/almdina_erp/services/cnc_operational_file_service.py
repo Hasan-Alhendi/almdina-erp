@@ -2315,13 +2315,18 @@ def _accept_rows(
     catalog: Sequence[Mapping[str, Any]],
     associations: Sequence[Mapping[str, Any]],
     snapshots: Sequence[Mapping[str, Any]],
+    profile_rows: Sequence[Mapping[str, Any]] | None = None,
+    trusted_profiles: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     base_known = known_tool_presets()
+    sheet_profiles = list((saved or {}).get("machining_profiles") or [])
+    source_profiles = sheet_profiles if profile_rows is None else list(profile_rows)
+    trusted = _trusted_machining_profiles(saved) if trusted_profiles is None else list(trusted_profiles)
     return accept_sheet_machining(
         paths=catalog,
-        stored_profiles=_trusted_machining_profiles(saved),
+        stored_profiles=trusted,
         profiles=sheet_profiles_with_catalog(
-            list((saved or {}).get("machining_profiles") or []),
+            source_profiles,
             associations,
             machining_profile_catalog(),
         ),
@@ -2329,6 +2334,48 @@ def _accept_rows(
         known_tools=base_known,
         snapshots=snapshots,
     )
+
+
+def _restore_profile_rows(
+    settings: Mapping[str, Any],
+    associations: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build restore copies from the persisted order settings.
+
+    Restore is an explicit inheritance boundary: the order snapshot is the
+    protected-tool baseline, not a stale sheet copy or the live factory row.
+    """
+
+    catalog = {
+        str(row.get("profile_id") or ""): dict(row)
+        for row in machining_profile_catalog()
+        if isinstance(row, Mapping) and row.get("profile_id")
+    }
+    needed = {
+        str(row.get("profile_id") or "")
+        for row in associations
+        if isinstance(row, Mapping) and row.get("profile_id")
+    }
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for source in settings.get("sources") or ():
+        if not isinstance(source, Mapping):
+            continue
+        profile_id = str(source.get("profile_id") or "").strip()
+        if not profile_id or profile_id not in needed or profile_id in seen:
+            continue
+        local = source.get("local_values") if isinstance(source.get("local_values"), Mapping) else {}
+        profile = dict(catalog.get(profile_id) or {})
+        profile["profile_id"] = profile_id
+        profile["name"] = str(profile.get("name") or source.get("default_name") or profile_id)
+        for key in ("tool_preset", "final_depth_mm", "safe_z_mm", "home_x_mm", "home_y_mm", "home_z_mm"):
+            if key in local and local.get(key) not in (None, ""):
+                profile[key] = local[key]
+        if isinstance(local.get("tool_values"), Mapping):
+            profile["tool_values"] = dict(local["tool_values"])
+        rows.append(profile)
+        seen.add(profile_id)
+    return rows
 
 
 def _catalog_for_join(
@@ -2803,11 +2850,14 @@ def restore_cnc_sheet_from_order(
             row["archived"] = True
             row["superseded_by"] = row.get("superseded_by") or "order-settings-restored"
             archived.append(row)
+        restore_profiles = _restore_profile_rows(settings, drafted)
         profiles, associations = _accept_rows(
             saved,
             catalog=catalog,
             associations=drafted,
             snapshots=archived,
+            profile_rows=restore_profiles,
+            trusted_profiles=restore_profiles,
         )
         associations, snapshots, _failures = _calculate_rows(
             order,

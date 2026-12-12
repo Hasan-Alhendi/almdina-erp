@@ -13,6 +13,7 @@ import pytest
 
 from almdina_erp.almdina_erp.application.cnc.program import compile_sheet_program
 from almdina_erp.almdina_erp.domain.cnc.artcam_machining import catalog_rows_from_program
+from almdina_erp.almdina_erp.domain.cnc.artcam_machining import normalize_profile
 from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
     SOURCE_CUT,
     SOURCE_GROOVE,
@@ -392,6 +393,76 @@ def test_provision_and_restore_pass_the_catalog_boundary(monkeypatch):
     assert saved_sheets
     assert saved_sheets[-1]["perimeter_join_mode"] == "separate"
     assert saved_sheets[-1]["vector_associations_json"] == []
+
+
+def test_restore_uses_order_tool_snapshot_instead_of_stale_sheet_profile(monkeypatch):
+    pieces = [_cut("A")]
+    catalog = catalog_sheet(1, pieces, include_sheet_perimeter=False)
+    old_tool = {
+        "tool_name": "Old sheet description",
+        "tool_number": "9",
+        "tool_diameter_mm": 5,
+        "spindle_speed_rpm": 15000,
+        "feed_rate_mm_min": 8000,
+        "plunge_rate_mm_min": 1500,
+        "pass_depth_mm": 4,
+        "enabled": True,
+    }
+    order_tool = {**old_tool, "tool_name": "Approved order description"}
+    old_profile = normalize_profile(
+        {"profile_id": "profile:cut", "name": "Cut", "tool_preset": "T9", "final_depth_mm": 8, "safe_z_mm": 20, "home_x_mm": 0, "home_y_mm": 0, "home_z_mm": 20},
+        known_tools={"T9": old_tool},
+    )
+    order_profile = normalize_profile(
+        {"profile_id": "profile:cut", "name": "Cut", "tool_preset": "T9", "final_depth_mm": 11, "safe_z_mm": 21, "home_x_mm": 0, "home_y_mm": 0, "home_z_mm": 21},
+        known_tools={"T9": order_tool},
+    )
+    settings = {
+        "sources": [{
+            "source_key": SOURCE_CUT,
+            "default_name": "Approved cut",
+            "profile_id": "profile:cut",
+            "local_values": {
+                "profile_id": "profile:cut",
+                "tool_preset": "T9",
+                "final_depth_mm": 11,
+                "safe_z_mm": 21,
+                "home_x_mm": 0,
+                "home_y_mm": 0,
+                "home_z_mm": 21,
+                "tool_values": order_profile["tool_values"],
+            },
+        }],
+    }
+    association = {
+        "association_id": "association:cut",
+        "name": "Approved cut",
+        "profile_id": "profile:cut",
+        "selection": {"kind": "layer", "operation_key": SOURCE_CUT},
+        "local_values": settings["sources"][0]["local_values"],
+    }
+    monkeypatch.setattr(service, "machining_profile_catalog", lambda: [order_profile])
+    monkeypatch.setattr(service, "known_tool_presets", lambda: {"T9": order_tool})
+    profiles = service._restore_profile_rows(settings, [association])
+    accepted_profiles, accepted = service._accept_rows(
+        {"machining_profiles": [old_profile]},
+        catalog=catalog_rows_from_program(compile_sheet_program(
+            sheet_no=1,
+            pieces=pieces,
+            snapshot=_snapshot(),
+            operation_presets={},
+            path_overrides={},
+            operation_order=list(catalog.operations),
+            known_presets={},
+            perimeter_join_mode="separate",
+        )),
+        associations=[association],
+        snapshots=[],
+        profile_rows=profiles,
+        trusted_profiles=profiles,
+    )
+    assert accepted_profiles[0]["tool_values"]["description"] == "Approved order description"
+    assert accepted[0]["local_values"]["final_depth_mm"] == 11
 
 
 @pytest.mark.parametrize(("action", "order_machine", "source_order"), [

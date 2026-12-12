@@ -305,15 +305,19 @@ def tool_copy_from_stored(raw: Mapping[str, Any], *, tool_preset: str) -> dict[s
         payload["enabled"] = True if stored.get("enabled", True) else False
     else:
         payload = {
-            "description": str(stored.get("tool_name") or stored.get("preset_name") or tool_preset),
+            # ``description`` is the canonical ArtCAM field. Older rows used
+            # ``tool_name``/``preset_name``; those are fallbacks only.
+            "description": str(
+                _present(stored, "description", "tool_name", "preset_name") or tool_preset
+            ),
             "tool_type": tool_type,
             "tool_number": str(stored.get("tool_number") or ""),
-            "tool_units": TOOL_UNITS_MM,
+            "tool_units": str(stored.get("tool_units") or TOOL_UNITS_MM),
             "rate_units": str(stored.get("rate_units") or LEGACY_RATE_UNITS_MM_MIN),
             "notes": str(stored.get("notes") or ""),
-            "diameter_mm": stored.get("tool_diameter_mm", stored.get("diameter_mm")),
+            "diameter_mm": _present(stored, "diameter_mm", "tool_diameter_mm"),
             "stepdown_mm": stored.get("stepdown_mm", stored.get("pass_depth_mm")),
-            "final_tool_offset_mm": stored.get("final_tool_offset_mm"),
+            "final_tool_offset_mm": _present(stored, "final_tool_offset_mm", "final_tool_offset"),
             "stepover_size_mm": stored.get("stepover_size_mm"),
             "stepover_percent": stored.get("stepover_percent"),
             "spindle_speed_rpm": stored.get("spindle_speed_rpm"),
@@ -395,7 +399,7 @@ def _same_tool_value(left: Any, right: Any) -> bool:
 
 
 def _stored_diameter(tool: Mapping[str, Any]) -> float | None:
-    raw = tool.get("diameter_mm", tool.get("tool_diameter_mm"))
+    raw = _present(tool, "diameter_mm", "tool_diameter_mm")
     try:
         number = float(raw)
     except (TypeError, ValueError):
@@ -420,7 +424,16 @@ def _reject_locked_tool_fields(base: Mapping[str, Any], explicit: Mapping[str, A
     for key, label in _LOCKED_TOOL_FIELDS:
         if key not in explicit:
             continue
-        if not _same_tool_value(base.get(key), explicit.get(key)):
+        if key in {"description", "tool_name"}:
+            base_value = _present(base, "description", "tool_name", "preset_name")
+            explicit_value = _present(explicit, "description", "tool_name", "preset_name")
+        elif key in {"final_tool_offset_mm", "final_tool_offset"}:
+            base_value = _present(base, "final_tool_offset_mm", "final_tool_offset")
+            explicit_value = _present(explicit, "final_tool_offset_mm", "final_tool_offset")
+        else:
+            base_value = base.get(key)
+            explicit_value = explicit.get(key)
+        if not _same_tool_value(base_value, explicit_value):
             raise MachiningSetupError("tool_property_locked", label)
     sent_tool = str(explicit.get("tool_preset") or "").strip()
     base_tool = str(base.get("tool_preset") or "").strip()

@@ -1444,6 +1444,44 @@ def test_legacy_tool_copy_does_not_invent_artcam_fields():
     assert copied["diameter_mm"] == 6
 
 
+def test_legacy_tool_copy_prefers_canonical_description_and_aliases():
+    stored = {
+        "description": "Stored description",
+        "tool_name": "Stale tool name",
+        "preset_name": "Stale preset",
+        "tool_number": "T9",
+        "diameter_mm": 6,
+        "tool_diameter_mm": 9,
+        "tool_units": "mm",
+        "rate_units": "mm/min",
+        "final_tool_offset": 1.25,
+        "notes": "kept",
+        "enabled": True,
+    }
+    copied = tool_copy_from_stored(stored, tool_preset="Finish")
+    assert copied["description"] == "Stored description"
+    assert copied["diameter_mm"] == 6
+    assert copied["final_tool_offset_mm"] == 1.25
+    assert tool_copy_from_stored(copied, tool_preset="Finish") == copied
+
+
+def test_locked_tool_aliases_compare_against_the_same_canonical_property():
+    stored = _stored_tool()
+    profile = normalize_profile(_profile(), known_tools={"T9_CUT": stored})
+    aliases = copy.deepcopy(profile["tool_values"])
+    aliases.pop("description")
+    aliases["tool_name"] = profile["tool_values"]["description"]
+    aliases.pop("final_tool_offset_mm")
+    aliases["final_tool_offset"] = profile["tool_values"]["final_tool_offset_mm"]
+    reopened = normalize_profile(
+        {**profile, "tool_values": aliases},
+        known_tools={},
+        stored_profile=profile,
+    )
+    assert reopened["tool_values"]["description"] == profile["tool_values"]["description"]
+    assert reopened["tool_values"]["final_tool_offset_mm"] == profile["tool_values"]["final_tool_offset_mm"]
+
+
 def _linked(profile, association_id, vector_ids, **local_overrides):
     local = {**copy.deepcopy(profile), **local_overrides}
     return {
