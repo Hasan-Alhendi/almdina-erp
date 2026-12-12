@@ -3,12 +3,13 @@
 
     if (window.AlmdinaOrderTabLayoutUX) return;
 
-    const STYLE_ID = "dco-order-tab-layout-css-v5";
+    const STYLE_ID = "dco-order-tab-layout-css-v6";
     const LEGACY_STYLE_IDS = Object.freeze([
         "dco-order-tab-layout-css",
         "dco-order-tab-layout-css-v2",
         "dco-order-tab-layout-css-v3",
         "dco-order-tab-layout-css-v4",
+        "dco-order-tab-layout-css-v5",
     ]);
     const ROOT_CLASS = "dco-order-tab-layout";
 
@@ -701,6 +702,40 @@
                     }
                     .${ROOT_CLASS} .dco-measurements-card.dco-measurements-mobile-scroll > .dco-order-section-heading {
                         padding-inline: 0 !important;
+                    }
+                }
+                /* Phone only. Tablet keeps the 980 ratios; desktop keeps subgrid. */
+                @media (max-width: 720px) {
+                    .${ROOT_CLASS} .dco-intake-row--pair,
+                    .${ROOT_CLASS} .dco-material-row--primary,
+                    .${ROOT_CLASS} .dco-material-row--edge {
+                        display: grid;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        min-width: 0;
+                        width: 100%;
+                    }
+                    .${ROOT_CLASS} .dco-material-row--primary [data-fieldname="board_description"],
+                    .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="allow_piece_mirroring"],
+                    .${ROOT_CLASS} .dco-intake-row--notes {
+                        grid-column: 1 / -1;
+                    }
+                    .${ROOT_CLASS} .dco-intake-row--pair > .frappe-control,
+                    .${ROOT_CLASS} .dco-material-row--primary > .frappe-control,
+                    .${ROOT_CLASS} .dco-material-row--edge > .frappe-control:not([data-fieldname="allow_piece_mirroring"]) {
+                        width: 100% !important;
+                        min-width: 0 !important;
+                        max-width: none !important;
+                        box-sizing: border-box;
+                    }
+                    .${ROOT_CLASS} .dco-intake-row--pair :is(.control-input-wrapper, .form-control, .like-disabled-input, .control-value),
+                    .${ROOT_CLASS} .dco-material-row--primary [data-fieldname="board_length_cm"] :is(.control-input-wrapper, .form-control, .like-disabled-input, .control-value),
+                    .${ROOT_CLASS} .dco-material-row--primary [data-fieldname="board_width_cm"] :is(.control-input-wrapper, .form-control, .like-disabled-input, .control-value),
+                    .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="default_edge_type"] :is(.control-input-wrapper, .form-control, .like-disabled-input, .control-value),
+                    .${ROOT_CLASS} .dco-material-row--edge [data-fieldname="edge_color"] :is(.control-input-wrapper, .form-control, .like-disabled-input, .control-value) {
+                        width: 100% !important;
+                        max-width: 100% !important;
+                        min-width: 0 !important;
+                        box-sizing: border-box !important;
                     }
                 }
                 .${ROOT_CLASS} .dco-measurements-card.form-section.dco-measurements-mobile-smart {
