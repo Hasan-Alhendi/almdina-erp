@@ -2132,8 +2132,8 @@
                 const width = (num(placement.widthCm) / frame.usableW) * 100;
                 const height = (num(placement.heightCm) / frame.usableH) * 100;
                 const special_piece_style = piece.piece_type === "Special"
-                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,#fff2cf,#ffe2a3);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
-                    : "border:1px solid #111;background:#e4f5ff;";
+                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
+                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
                 const clippedGeometry = window.AlmdinaClippedCornerGeometry;
                 const clipped = Boolean(clippedGeometry && clippedGeometry.isCornerCut(piece));
                 const exactSpecial = piece.piece_type === "Special"
@@ -2141,7 +2141,7 @@
                 const shaped = geometryModel.vector;
                 const nestDepth = glassNestPaintDepth(piece, piecesById);
                 const shapeOutline = shaped
-                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "#ffe5ad" : "#fff0c7"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
+                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
                     : "";
                 const pieceStyle = shaped
                     ? `border:0;background:transparent;box-shadow:none;${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
