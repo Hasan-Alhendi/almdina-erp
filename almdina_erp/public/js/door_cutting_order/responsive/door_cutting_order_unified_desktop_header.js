@@ -11,14 +11,19 @@
     const REMOVED_TAB_STRIP_PX = 70;
 
     function tabList(tabs) {
-        const remembered = tabs && tabs._dcoUnifiedList;
-        if (remembered && remembered.isConnected) return remembered;
         if (!tabs || typeof tabs.querySelectorAll !== "function") return null;
         if (tabs.matches && (tabs.matches(".form-tabs") || tabs.matches(".nav-tabs"))) return tabs;
         const lists = [...tabs.querySelectorAll(".form-tabs, .nav-tabs")];
-        return lists.find(list => list.querySelector && list.querySelector(".nav-item, .nav-link, [data-fieldname]"))
+        const current = lists.find(list => list.querySelector && list.querySelector(".nav-item, .nav-link, [data-fieldname]"))
             || lists[0]
             || null;
+        if (current) return current;
+
+        // Once the native list is parked it is no longer a descendant of the
+        // Frappe tabs wrapper. Keep it only as a fallback, and only while it is
+        // still connected; a newly-rendered list must win over this reference.
+        const remembered = tabs._dcoUnifiedList;
+        return remembered && remembered.isConnected ? remembered : null;
     }
 
     function viewportNode() {
@@ -207,6 +212,18 @@
         const host = ensureHost(head);
         const actions = pageActions(headContent(head));
         if (!host) return false;
+        // Frappe can replace the native list while retaining the same wrapper.
+        // Do not leave the old parked list beside the replacement.
+        [...(host.children || [])].forEach(child => {
+            if (child !== list && child.classList && (child.classList.contains("form-tabs") || child.classList.contains("nav-tabs"))) {
+                if (typeof child.remove === "function") child.remove();
+                else {
+                    host.children.splice(host.children.indexOf(child), 1);
+                    child.parentElement = null;
+                    child.isConnected = false;
+                }
+            }
+        });
         if (list.parentElement !== host) host.appendChild(list);
         const slot = findSlot(frm, list);
         if (slot && actions && slot.parentElement !== actions) actions.insertBefore(slot, actions.firstChild || null);
@@ -218,7 +235,52 @@
         if (placeholder && placeholder.style) placeholder.style.height = "0px";
         groupActions(actions);
         keepActionNames(head);
+        frm._dcoUnifiedTabsHost = host;
+        frm._dcoUnifiedActions = actions;
+        frm._dcoUnifiedList = list;
         return true;
+    }
+
+    function actionGroupsReady(actions) {
+        if (!actions) return false;
+        const order = directChild(actions, "dco-unified-order-actions");
+        const navigation = directChild(actions, "dco-unified-navigation-actions");
+        return Boolean(
+            order
+            && navigation
+            && order !== navigation
+            && actions.children
+            && [...actions.children].filter(child => child.classList && child.classList.contains("dco-unified-order-actions")).length === 1
+            && [...actions.children].filter(child => child.classList && child.classList.contains("dco-unified-navigation-actions")).length === 1
+        );
+    }
+
+    function isReady(frm) {
+        if (!frm || !isDesktop()) return !isActive(frm);
+        const tabs = frm._dco_fixed_tabs;
+        const head = frm._dco_presentation_head;
+        const shell = frm._dco_presentation_page_container;
+        if (!tabs || !head || !shell || !tabs.isConnected || !head.isConnected || !shell.isConnected) return false;
+        const list = tabList(tabs);
+        const content = headContent(head);
+        const host = content && directChild(content, "dco-unified-desktop-tabs");
+        const actions = pageActions(content);
+        return Boolean(
+            head.classList.contains("dco-unified-desktop-header")
+            && shell.classList.contains("dco-unified-desktop-header")
+            && tabs.classList.contains("dco-unified-tabs-parked")
+            && list
+            && list.isConnected
+            && host
+            && host.isConnected
+            && list.parentElement === host
+            && tabs._dcoUnifiedList === list
+            && frm._dcoUnifiedTabsHost === host
+            && actions
+            && actions.isConnected
+            && actionGroupsReady(actions)
+            && frm._dcoUnifiedActions === actions
+        );
     }
 
     function visibleName(button) {
@@ -275,6 +337,7 @@
         REMOVED_TAB_STRIP_PX,
         sync,
         restore,
+        isReady,
         isActive(frm) {
             const tabs = frm && frm._dco_fixed_tabs;
             return Boolean(tabs && tabs.classList && tabs.classList.contains("dco-unified-tabs-parked"));

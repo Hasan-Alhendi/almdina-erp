@@ -182,6 +182,7 @@ const desktop = harness(1440, "fine");
 assert.equal(desktop.api.REMOVED_TAB_STRIP_PX, 70);
 assert.equal(desktop.api.sync(desktop.frm), true);
 assert.equal(desktop.api.sync(desktop.frm), true);
+assert.equal(desktop.api.isReady(desktop.frm), true);
 assert.equal(desktop.head.classList.contains("dco-unified-desktop-header"), true);
 assert.equal(desktop.tabs.classList.contains("dco-unified-tabs-parked"), true);
 assert.equal(desktop.actions.parentElement.classList.contains("standard-items-section"), true);
@@ -218,6 +219,18 @@ const rebuilt = element("nav-item");
 rebuilt.dataset.fieldname = "order_tab";
 desktop.list.appendChild(rebuilt);
 assert.equal(desktop.head.querySelectorAll(".nav-item").length, 5);
+// Frappe may keep the tabs wrapper but replace the parked native list. The
+// stale list must make readiness fail until sync adopts the replacement.
+const rebuiltSurface = harness(1440, "fine");
+rebuiltSurface.api.sync(rebuiltSurface.frm);
+const replacedList = element("form-tabs");
+replacedList.appendChild(element("nav-item"));
+rebuiltSurface.list.isConnected = false;
+rebuiltSurface.tabs.appendChild(replacedList);
+assert.equal(rebuiltSurface.api.isReady(rebuiltSurface.frm), false);
+assert.equal(rebuiltSurface.api.sync(rebuiltSurface.frm), true);
+assert.equal(rebuiltSurface.api.isReady(rebuiltSurface.frm), true);
+assert.equal(rebuiltSurface.content.querySelectorAll(".dco-unified-desktop-tabs")[0].children.length, 1);
 const cancelAction = element("btn dco-page-action-with-icon");
 const cancelLabel = element("dco-page-action-label");
 cancelLabel.textContent = "Cancel order";
