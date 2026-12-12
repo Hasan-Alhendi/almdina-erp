@@ -114,6 +114,8 @@
     padding: 0;
     border: 0;
     box-sizing: border-box;
+    /* Height changes must not drag the scroll position or the sections below. */
+    overflow-anchor: none;
 }
 
 .dco-operator-form .form-tabs-list:has(> .dco-sticky-tabs):not(.dco-sticky-tabs) {
@@ -139,6 +141,7 @@
     box-sizing: border-box;
     /* Keep rounded card edges without clipping wrapped tab/action rows. */
     overflow: visible;
+    overflow-anchor: none;
 }
 
 .dco-operator-form .dco-sticky-tabs .form-tabs,

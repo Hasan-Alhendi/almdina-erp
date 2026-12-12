@@ -34,7 +34,13 @@ const document = {
     addEventListener(type, callback) { listeners[type].add(callback); },
     removeEventListener(type, callback) { listeners[type].delete(callback); },
 };
-vm.runInNewContext(source, { window, document, frappe: { boot: { lang: "en" } }, requestAnimationFrame() {} });
+vm.runInNewContext(source, {
+    window,
+    document,
+    frappe: { boot: { lang: "en" } },
+    requestAnimationFrame() {},
+    __: message => message,
+});
 
 function makeNodes(left, width) {
     const parent = { isConnected: true };
@@ -107,3 +113,70 @@ header.suspendPresentation(frm);
 assert.equal(observers[1].disconnected, true);
 assert.equal(listeners.scroll.size, 0);
 assert.equal(listeners.resize.size, 0);
+
+// Phone logs: unpinned anchor 58.8 pins, and pinning then reports 68.8.
+// That 10px drop used to unpin on the next frame and chatter the bar.
+function testPinHoldAcrossMeasuredGap() {
+    const classes = new Set();
+    const placeholder = {
+        isConnected: true,
+        parentElement: { isConnected: true },
+        style: {},
+        getBoundingClientRect() {
+            const pinned = classes.has("dco-tabs-is-fixed");
+            return { top: pinned ? 68.8 : 58.8, left: 8, width: 320 };
+        },
+    };
+    const tabs = {
+        isConnected: true,
+        offsetHeight: 62,
+        style: { removeProperty(name) { delete this[name]; } },
+        classList: {
+            add(name) { classes.add(name); },
+            remove(name) { classes.delete(name); },
+            contains(name) { return classes.has(name); },
+        },
+        getBoundingClientRect() { return { height: 61.6, top: 59 }; },
+    };
+    const head = {
+        isConnected: true,
+        getBoundingClientRect() { return { top: 0, bottom: 58.8 }; },
+    };
+    const chatterFrm = {
+        _dco_presentation_head: head,
+        _dco_fixed_tabs: tabs,
+        _dco_tabs_placeholder: placeholder,
+    };
+    const nodes = {
+        root: { isConnected: true },
+        pageWrapper: { isConnected: true },
+        pageContainer: { isConnected: true },
+        head,
+        tabs,
+        placeholder,
+    };
+    window.cur_frm = chatterFrm;
+    const previousStyle = window.getComputedStyle;
+    window.getComputedStyle = () => ({ position: "sticky" });
+    try {
+        header.recoverPresentation(chatterFrm, nodes);
+        assert.equal(classes.has("dco-tabs-is-fixed"), true);
+        for (let index = 0; index < 8; index += 1) header.recoverPresentation(chatterFrm, nodes);
+        assert.equal(classes.has("dco-tabs-is-fixed"), true, "pinned anchor 68.8 stays inside the hold");
+        placeholder.getBoundingClientRect = () => ({ top: 80, left: 8, width: 320 });
+        header.recoverPresentation(chatterFrm, nodes);
+        assert.equal(classes.has("dco-tabs-is-fixed"), false, "releases once the anchor clears the hold");
+        placeholder.getBoundingClientRect = () => ({
+            top: classes.has("dco-tabs-is-fixed") ? 70 : 60,
+            left: 8,
+            width: 320,
+        });
+        for (let index = 0; index < 4; index += 1) header.recoverPresentation(chatterFrm, nodes);
+        assert.equal(classes.has("dco-tabs-is-fixed"), false, "unpinned anchor below the header stays put");
+    } finally {
+        window.getComputedStyle = previousStyle;
+        header.suspendPresentation(chatterFrm);
+    }
+}
+
+testPinHoldAcrossMeasuredGap();

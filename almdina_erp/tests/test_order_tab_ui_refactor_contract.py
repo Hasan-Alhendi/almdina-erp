@@ -116,7 +116,7 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "dco-order-status-shell" in layout
     assert "function ensureStatusShell" in layout
     assert "border-bottom: none !important" in layout
-    assert "dco-order-tab-layout-css-v5" in layout
+    assert "dco-order-tab-layout-css-v6" in layout
     assert "dco-order-tab-layout-css-v4" in layout
     assert "align-items: stretch" in layout
     assert "row-gap: var(--dco-section-stack-gap, 8px)" in layout
@@ -239,6 +239,26 @@ def test_mobile_order_cards_and_route_stepper_stay_presentational() -> None:
     assert "gap: 8px 10px" in mobile_layout
     assert "@media (min-width: 981px)" in layout
     assert "grid-template-columns: subgrid" in layout
+    phone_layout = layout[layout.index("@media (max-width: 720px)") : layout.index("</style>")]
+    phone_pairs = phone_layout.split("grid-template-columns: repeat(2, minmax(0, 1fr));", 1)[0]
+    assert ".dco-intake-row--pair," in phone_pairs
+    assert ".dco-material-row--primary," in phone_pairs
+    assert ".dco-material-row--edge" in phone_pairs
+    assert "1.45fr" not in phone_layout
+    assert "0.85fr" not in phone_layout
+    assert "subgrid" not in phone_layout
+    assert '[data-fieldname="board_description"]' in phone_layout
+    assert '[data-fieldname="allow_piece_mirroring"]' in phone_layout
+    assert ".dco-intake-row--notes" in phone_layout
+    assert "grid-column: 1 / -1" in phone_layout
+    assert '[data-fieldname="board_length_cm"]' in phone_layout
+    assert '[data-fieldname="board_width_cm"]' in phone_layout
+    assert '[data-fieldname="default_edge_type"]' in phone_layout
+    assert '[data-fieldname="edge_color"]' in phone_layout
+    assert "minmax(0, 1fr)" in phone_layout
+    desktop_layout = layout[layout.index("@media (min-width: 981px)") : layout.index("@media (max-width: 980px)")]
+    assert "grid-template-columns: subgrid" in desktop_layout
+    assert "repeat(2, minmax(0, 1fr))" not in desktop_layout
     facts = css.split(".dco-route-stepper__facts,", 1)[1].split("}", 1)[0]
     assert "border-top" not in facts
     assert "display: flex" in facts
