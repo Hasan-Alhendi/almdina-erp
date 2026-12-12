@@ -967,11 +967,20 @@
         };
     }
 
+    function planBoardNumber(sheetNo, displayBoardNo) {
+        // Plan titles use full_board_no. sheet_no remains the piece link.
+        const number = Number(displayBoardNo);
+        if (Number.isInteger(number) && number > 0) return number;
+        const physical = Number(sheetNo);
+        return Number.isFinite(physical) ? physical : sheetNo;
+    }
+
     function sheetLayout(sheets) {
         // Editor display positions only. Piece coordinates stay in usable-sheet
         // millimetres and are translated by origin + applied trim.
-        // Default arrangement mirrors cutting-plan print row packing (not A4
-        // page sizing). Viewport width must not reshuffle row membership.
+        // Rows follow cutting-plan print packing. Within a row the first board
+        // sits on the right and the next boards continue left. A shorter row
+        // shares that right edge. Viewport width must not reshuffle membership.
         const list = sheets || [];
         const sizes = list.map((sheet) => sheetSize(sheet));
         const rowSizes = editorBoardRowSizes(list.length);
@@ -981,10 +990,8 @@
             maxWidth = Math.max(maxWidth, size.widthMm);
         });
 
-        const positions = {};
+        const rows = [];
         let cursor = 0;
-        let top = 0;
-        let gridWidth = 1;
         rowSizes.forEach((rowCount) => {
             const rowItems = [];
             for (let offset = 0; offset < rowCount; offset += 1) {
@@ -993,11 +1000,26 @@
                 rowItems.push({ sheet: list[index], size: sizes[index] });
             }
             let rowHeight = 1;
-            rowItems.forEach((item) => {
-                rowHeight = Math.max(rowHeight, item.size.heightMm);
-            });
-            let x = 0;
+            let rowWidth = 0;
             rowItems.forEach((item, itemIndex) => {
+                rowHeight = Math.max(rowHeight, item.size.heightMm);
+                rowWidth += item.size.widthMm;
+                if (itemIndex < rowItems.length - 1) rowWidth += BOARD_GAP_MM;
+            });
+            rows.push({ rowItems, rowHeight, rowWidth });
+            cursor += rowCount;
+        });
+
+        const positions = {};
+        let top = 0;
+        let gridWidth = 1;
+        rows.forEach((row) => {
+            gridWidth = Math.max(gridWidth, row.rowWidth || 1);
+        });
+        rows.forEach((row) => {
+            let x = gridWidth;
+            row.rowItems.forEach((item, itemIndex) => {
+                x -= item.size.widthMm;
                 positions[String(item.sheet.sheet_no)] = {
                     originX: x,
                     originY: top + BOARD_TITLE_MM,
@@ -1008,14 +1030,9 @@
                     trimY: item.size.trimY,
                     sheetNo: item.sheet.sheet_no,
                 };
-                x += item.size.widthMm;
-                if (itemIndex < rowItems.length - 1) x += BOARD_GAP_MM;
+                if (itemIndex < row.rowItems.length - 1) x -= BOARD_GAP_MM;
             });
-            if (rowItems.length) {
-                gridWidth = Math.max(gridWidth, x);
-            }
-            top += BOARD_TITLE_MM + rowHeight + BOARD_GAP_MM;
-            cursor += rowCount;
+            top += BOARD_TITLE_MM + row.rowHeight + BOARD_GAP_MM;
         });
         const gridHeight = list.length ? Math.max(1, top - BOARD_GAP_MM) : 1;
         const fitBounds = { x: 0, y: 0, width: Math.max(gridWidth, 1), height: Math.max(gridHeight, 1) };
@@ -2271,17 +2288,21 @@
                 const composition = session && SessionDocument && typeof SessionDocument.boardCompositionKind === "function"
                     ? SessionDocument.boardCompositionKind(session, element.sheet_no)
                     : null;
+                const boardNo = planBoardNumber(
+                    element.sheet_no,
+                    element.payload && element.payload.display_board_no
+                );
                 let title = isOffcut
                     ? __("Offcut")
-                    : __("Board {0}", [String(element.sheet_no)]);
+                    : __("Board {0}", [String(boardNo)]);
                 if (composition === "mixed") {
-                    title = `${__("Board {0}", [String(element.sheet_no)])} — ${__("Mixed")}`;
+                    title = `${__("Board {0}", [String(boardNo)])} — ${__("Mixed")}`;
                 } else if (composition === "OFFCUT") {
                     title = isOffcut
                         ? __("Offcut")
-                        : `${__("Board {0}", [String(element.sheet_no)])} — ${__("OFFCUT")}`;
+                        : `${__("Board {0}", [String(boardNo)])} — ${__("OFFCUT")}`;
                 } else if (composition === "GEOMETRY" && !isOffcut) {
-                    title = `${__("Board {0}", [String(element.sheet_no)])} — ${__("GEOMETRY")}`;
+                    title = `${__("Board {0}", [String(boardNo)])} — ${__("GEOMETRY")}`;
                 }
                 const stats = waste
                     ? __("Pieces: {0} | waste: {1} m² ({2}%)", [String(waste.pieces), String(waste.waste), String(waste.percent)])
@@ -3920,6 +3941,7 @@
     window.AlmdinaBoardEditor.CanvasRenderer = Object.freeze({
         render,
         renderPageActions,
+        planBoardNumber,
         sheetLayout,
         mergeSessionLayout,
         fitBoards,

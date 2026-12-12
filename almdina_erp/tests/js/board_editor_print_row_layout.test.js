@@ -88,7 +88,7 @@ Object.keys(expected).forEach((key) => {
     assert.equal(layout.columns, Math.max(...expected[count]));
 });
 
-// Unequal board widths pack left-to-right without overlap.
+// Unequal board widths pack right-to-left without overlap.
 {
     const sheets = [
         { sheet_no: 1, full_width_cm: 100, full_length_cm: 200 },
@@ -99,16 +99,16 @@ Object.keys(expected).forEach((key) => {
     assert.deepEqual([...layout.rowSizes], [3]);
     assert.equal(layout.positions["1"].originY, layout.positions["2"].originY);
     assert.equal(layout.positions["2"].originY, layout.positions["3"].originY);
-    assert.equal(layout.positions["1"].originX, 0);
+    assert.equal(layout.positions["3"].originX, 0);
     assert.equal(
         layout.positions["2"].originX,
-        layout.positions["1"].widthMm + 48
+        layout.positions["3"].widthMm + 48
     );
     assert.equal(
-        layout.positions["3"].originX,
+        layout.positions["1"].originX,
         layout.positions["2"].originX + layout.positions["2"].widthMm + 48
     );
-    assert.ok(layout.fitBounds.width >= layout.positions["3"].originX + layout.positions["3"].widthMm);
+    assert.ok(layout.fitBounds.width >= layout.positions["1"].originX + layout.positions["1"].widthMm);
 }
 
 // Viewport-independent: sheetLayout ignores any legacy columns argument.
@@ -181,9 +181,9 @@ Object.keys(expected).forEach((key) => {
 }
 
 const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/board_editor.js"), "utf8");
-assert.match(page, /canvas_renderer\.js\?v=64/);
+assert.match(page, /canvas_renderer\.js\?v=67/);
 assert.match(page, /controller\.js\?v=63/);
-assert.match(page, /session_document\.js\?v=28/);
+assert.match(page, /session_document\.js\?v=29/);
 assert.match(
     fs.readFileSync(path.join(root, "public/js/board_editor/controller.js"), "utf8"),
     /relayoutUnmovedBoards\(session, layout\)/

@@ -51,9 +51,9 @@ const layout = renderer.sheetLayout(sheets);
 
 assert.deepEqual([...layout.rowSizes], [3]);
 assert.equal(layout.columns, 3);
-assert.equal(layout.positions["1"].originX, 0);
-assert.ok(layout.positions["2"].originX > layout.positions["1"].originX);
-assert.ok(layout.positions["3"].originX > layout.positions["2"].originX);
+assert.equal(layout.positions["3"].originX, 0);
+assert.ok(layout.positions["1"].originX > layout.positions["2"].originX);
+assert.ok(layout.positions["2"].originX > layout.positions["3"].originX);
 assert.equal(layout.positions["1"].originY, layout.positions["2"].originY);
 assert.equal(layout.positions["2"].originY, layout.positions["3"].originY);
 assert.equal(layout.maxBoardMm, 1220);
@@ -73,7 +73,9 @@ assert.ok(single.fitBounds.width < layout.fitBounds.width);
 const ten = renderer.sheetLayout(manySheets(10));
 assert.deepEqual([...ten.rowSizes], [5, 5]);
 assert.equal(ten.positions["1"].originY, ten.positions["5"].originY);
-assert.equal(ten.positions["6"].originX, 0);
+assert.equal(ten.positions["5"].originX, 0);
+assert.equal(ten.positions["6"].originX, ten.positions["1"].originX);
+assert.equal(ten.positions["10"].originX, 0);
 assert.ok(ten.positions["6"].originY > ten.positions["1"].originY);
 assert.ok(ten.fitBounds.height > layout.fitBounds.height);
 
