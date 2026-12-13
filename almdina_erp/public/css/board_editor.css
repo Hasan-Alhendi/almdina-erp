@@ -1890,7 +1890,8 @@ button.abe-drawing-tool:disabled {
 
 /*
  * Dark editor chrome reads the shared MASAR tokens. Light keeps the fallbacks
- * in the rules above. Geometry, DXF layer chips, and piece fills stay put.
+ * in the rules above. Geometry and DXF layer chips stay put. Door-leaf fills
+ * read --dco-door-fill-* from door_cutting_order_operational_files.css.
  */
 [data-theme="dark"] .abe-page,
 [data-theme="dark"] .page-head:has([data-abe-page-actions]) {

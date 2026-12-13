@@ -392,7 +392,7 @@
         if (style && typeof style.piecePaint === "function") {
             return style.piecePaint(role, { shaped, exactSpecial });
         }
-        return { fill: "#e4f5ff", stroke: "#111111", strokeWidth: 1 };
+        return { fill: "var(--dco-door-fill-regular, #e4f5ff)", stroke: "#111111", strokeWidth: 1 };
     }
 
     function edgeBandsVisible(storeView, sessionPiece) {

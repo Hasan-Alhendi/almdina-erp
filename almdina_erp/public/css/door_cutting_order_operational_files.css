@@ -672,6 +672,26 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
     vector-effect: non-scaling-stroke;
     pointer-events: none;
 }
+/* Dark door-leaf fills shared by the cutting plan, the operational sheet
+   preview, and the board editor. Light mode keeps the fallback hex in the
+   preview markup. Edge bands, cut strokes, labels, the board surface, and
+   the waste hatch are not part of this palette. Print restores the light fills. */
+[data-theme="dark"] {
+    --dco-door-fill-regular: #5d87a3;
+    --dco-door-fill-shaped: #c9a35a;
+    --dco-door-fill-exact: #c07238;
+    --dco-door-fill-special: #d4b06a;
+    --dco-door-fill-special-end: #b8893f;
+}
+@media print {
+    [data-theme="dark"] {
+        --dco-door-fill-regular: #e4f5ff;
+        --dco-door-fill-shaped: #fff0c7;
+        --dco-door-fill-exact: #ffe5ad;
+        --dco-door-fill-special: #fff2cf;
+        --dco-door-fill-special-end: #ffe2a3;
+    }
+}
 /* Dark sheet-settings chrome follows the shared MASAR tokens. The white
    board fill and the machining strokes stay on their own rules. */
 [data-theme="dark"] .dco-cnc-sheet-page {

@@ -245,7 +245,11 @@
 
         const top = currentFixedTop(frm);
         const anchorRect = placeholder.getBoundingClientRect();
-        const shouldFix = anchorRect.top <= top;
+        const pinned = tabs.classList.contains("dco-tabs-is-fixed");
+        // Phone logs: pinning drops this anchor by 10px (58.8 -> 68.8) across
+        // the header line, so the next frame unpins and the bar chatters.
+        const hold = pinned ? 12 : 0;
+        const shouldFix = anchorRect.top <= top + hold;
 
         if (shouldFix) {
             const measured = tabs.getBoundingClientRect().height || tabs.offsetHeight || 0;

@@ -7,10 +7,12 @@
     const BOARD_STROKE = "#111111";
     const BOARD_FILL = "#ffffff";
     const HATCH = "rgba(71,85,105,.18)";
-    const RECT_FILL = "#e4f5ff";
-    const SHAPED_FILL = "#fff0c7";
+    // Light hex is the fallback. Dark overrides live in
+    // door_cutting_order_operational_files.css as --dco-door-fill-*.
+    const RECT_FILL = "var(--dco-door-fill-regular, #e4f5ff)";
+    const SHAPED_FILL = "var(--dco-door-fill-shaped, #fff0c7)";
     const SHAPED_STROKE = "#8a5700";
-    const EXACT_SPECIAL_FILL = "#ffe5ad";
+    const EXACT_SPECIAL_FILL = "var(--dco-door-fill-exact, #ffe5ad)";
     const SPECIAL_STROKE = "#7a4c13";
     const EDGE_DEFAULT = "#d00000";
     const EDGE_CUSTOM = "#2563eb";
@@ -109,8 +111,8 @@
             <line class="abe-waste-hatch-line" x1="0" y1="0" x2="0" y2="${step}" stroke="${HATCH}" stroke-width="${width}"/>
         </pattern>
         <linearGradient id="abe-special-fill" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#fff2cf"/>
-            <stop offset="100%" stop-color="#ffe2a3"/>
+            <stop offset="0%" stop-color="var(--dco-door-fill-special, #fff2cf)"/>
+            <stop offset="100%" stop-color="var(--dco-door-fill-special-end, #ffe2a3)"/>
         </linearGradient>`;
     }
 
