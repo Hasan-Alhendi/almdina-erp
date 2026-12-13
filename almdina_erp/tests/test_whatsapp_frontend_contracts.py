@@ -134,7 +134,7 @@ class WhatsAppFrontendContractTests(unittest.TestCase):
 
     def test_cost_tab_invoice_send_confirms_then_uses_server_invoice_rpc(self) -> None:
         source = INVOICE_TOOLBAR.read_text(encoding="utf-8")
-        self.assert_localized(source, "Send the invoice on WhatsApp", "إرسال الفاتورة عبر واتساب")
+        self.assert_localized(source, "Share the invoice", "مشاركة الفاتورة")
         self.assert_localized(source, "Send the invoice to the customer?", "هل تريد إرسال الفاتورة للزبون؟")
         self.assertIn("dco-whatsapp-send-invoice", source)
         self.assertIn("frappe.confirm(translate(INVOICE_CONFIRM_MESSAGE", source)

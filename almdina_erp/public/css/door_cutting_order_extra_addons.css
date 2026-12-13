@@ -764,10 +764,51 @@ body[dir="ltr"] .dco-corner-editor .dco-handle-center {
     margin: 0;
 }
 
-.dco-addons-modal .dco-addons-footer .btn {
+/* Door-dialog Close shares the add-on footer button metrics.
+   Primary actions stay on their own Frappe variant. */
+.dco-addons-modal .dco-addons-footer .btn,
+.dco-dialog-close {
     min-height: var(--alm-height-button, 42px);
     margin: 0;
     border-radius: var(--alm-radius-button, 10px);
+}
+
+/* Frappe paints dialog Close as .es-button[data-variant=solid]. That solid
+   fill stays light in dark mode and outranks .btn-default. These selectors
+   use the same tokens as .btn.btn-default and only match the Close class. */
+.modal-footer .es-button.dco-dialog-close {
+    height: var(--alm-height-button, 42px);
+    min-height: var(--alm-height-button, 42px);
+    margin: 0;
+    padding: var(--padding-xs, 5px) var(--padding-sm, 7px);
+    border-radius: var(--alm-radius-button, 10px);
+    border-color: transparent;
+    background: var(--control-bg);
+    color: var(--text-color);
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-regular);
+    box-shadow: none;
+}
+
+@media (hover: hover) {
+    .modal-footer .es-button.dco-dialog-close:hover {
+        background: var(--btn-default-hover-bg);
+        color: var(--text-color);
+    }
+}
+
+.modal-footer .es-button.dco-dialog-close:active,
+.modal-footer .es-button.dco-dialog-close:focus-visible {
+    background: var(--control-bg);
+    color: var(--text-color);
+    outline: var(--focus-default);
+    outline-offset: 0;
+}
+
+.modal-footer .es-button.dco-dialog-close:disabled {
+    background: var(--control-bg);
+    color: var(--text-color);
+    opacity: 0.65;
 }
 
 .dco-addons-remove:not(:disabled) {

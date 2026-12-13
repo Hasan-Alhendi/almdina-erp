@@ -186,7 +186,7 @@ def test_invoice_has_secure_customer_action_and_shared_a4_print_layout():
     theme = _source(PRINT_THEME)
 
     assert "Print customer invoice" in toolbar
-    assert "Send the invoice on WhatsApp" in toolbar
+    assert "Share the invoice" in toolbar
     assert "Send the invoice to the customer?" in toolbar
     assert "dco-whatsapp-send-invoice" in toolbar
     assert 'can(frm, "print_customer_invoice")' in toolbar

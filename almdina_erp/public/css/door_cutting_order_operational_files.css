@@ -200,6 +200,50 @@
     text-overflow: ellipsis;
     font-size: 9px !important;
 }
+.dco-operational-files .dco-board-gallery .dco-board-focus-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    gap: 0;
+    border: 1px solid var(--alm-card-border, #e4e8ee);
+    border-radius: 7px;
+    background: var(--alm-surface-muted, #f4f6f8);
+    color: var(--alm-text-strong, #101828);
+    font-size: 9.5px;
+    font-weight: 850;
+    line-height: 1;
+    cursor: pointer;
+    flex-wrap: nowrap;
+}
+.dco-operational-files .dco-board-gallery .dco-board-focus-trigger__icon {
+    display: inline-flex;
+    width: 14px;
+    height: 14px;
+    line-height: 0;
+}
+.dco-operational-files .dco-board-gallery .dco-board-focus-trigger__icon svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.dco-operational-files .dco-board-gallery .dco-board-focus-trigger:hover,
+.dco-operational-files .dco-board-gallery .dco-board-focus-trigger:focus-visible {
+    border-color: #9caab6;
+    background: var(--alm-card, #ffffff);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(80, 105, 130, .12);
+}
 .dco-operational-files[data-phone-gallery="1"] .dco-board-gallery .dco-board-focus-trigger {
     width: 32px;
     min-width: 32px;
@@ -705,6 +749,30 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
     }
     [data-theme="dark"] .abe-piece:is([data-fill-role="regular"], [data-fill-role="glass"], [data-fill-role="offcut"]) .abe-piece-size {
         fill: #111;
+    }
+}
+/* Gallery boards are the cutting-plan sheet markup, whose light fill and
+   hatch are inline. The plan dark rules are scoped to the plan field, so
+   this tab repeats those exact declarations. Light mode and the CNC page stay
+   on their own rules. Print restores the light board. */
+[data-theme="dark"] .dco-operational-files .dco-sheet-board,
+[data-theme="dark"] .dco-operational-sheet__preview .dco-sheet-board {
+    background-color: var(--alm-nav-dock, #1c1c1c) !important;
+    border-color: var(--alm-list-header-ink, #e5e5e5) !important;
+}
+[data-theme="dark"] .dco-operational-files .dco-board-waste-hatch,
+[data-theme="dark"] .dco-operational-sheet__preview .dco-board-waste-hatch {
+    background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 28%, transparent) 0 1px, transparent 1px 8px) !important;
+}
+@media print {
+    [data-theme="dark"] .dco-operational-files .dco-sheet-board,
+    [data-theme="dark"] .dco-operational-sheet__preview .dco-sheet-board {
+        background-color: #fff !important;
+        border-color: #111 !important;
+    }
+    [data-theme="dark"] .dco-operational-files .dco-board-waste-hatch,
+    [data-theme="dark"] .dco-operational-sheet__preview .dco-board-waste-hatch {
+        background-image: repeating-linear-gradient(45deg, rgba(71, 85, 105, .18) 0 1px, transparent 1px 8px) !important;
     }
 }
 /* Dark sheet-settings chrome follows the shared MASAR tokens. The white

@@ -18,16 +18,20 @@
         return text;
     }
 
-    const MODULE_VERSION = 6;
+    const MODULE_VERSION = 10;
     const existingApi = window.AlmdinaCostPageLayoutUX;
     if (existingApi && Number(existingApi.version || 0) >= MODULE_VERSION) return;
 
-    const STYLE_ID = "dco-cost-page-layout-ux-v5";
+    const STYLE_ID = "dco-cost-page-layout-ux-v9";
     const LEGACY_STYLE_IDS = [
         "dco-cost-page-layout-ux-v1",
         "dco-cost-page-layout-ux-v2",
         "dco-cost-page-layout-ux-v3",
         "dco-cost-page-layout-ux-v4",
+        "dco-cost-page-layout-ux-v5",
+        "dco-cost-page-layout-ux-v6",
+        "dco-cost-page-layout-ux-v7",
+        "dco-cost-page-layout-ux-v8",
     ];
     const COST_API_FLAG = "__almdinaCostPageLayoutUX";
     const INTERNAL_REPORT_CLASS = "dco-secure-print-internal-cost-report";
@@ -61,6 +65,105 @@
             .dco-cost-invoice-heading>span{display:block;max-width:100%;text-align:start}
             .dco-cost-invoice-actions{display:flex;align-items:center;justify-content:flex-start;gap:7px;flex:0 0 auto;margin-inline-start:auto}
             .dco-cost-invoice-actions .btn{width:auto!important;min-height:32px;padding:6px 12px;border-radius:9px;font-size:11px;font-weight:850;white-space:nowrap;box-shadow:none}
+            .dco-cost-invoice-actions .btn.dco-page-action-with-icon{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+            .dco-cost-invoice-actions .dco-page-action-icon{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:14px;height:14px;color:inherit;line-height:0}
+            .dco-cost-invoice-actions .dco-page-action-icon svg,
+            .dco-cost-invoice-actions .dco-page-action-icon .icon{display:block;width:14px;height:14px;color:inherit;stroke:currentColor;fill:none}
+            .dco-cost-invoice-actions .dco-page-action-icon[data-dco-action-icon="whatsapp"] svg{stroke:none;fill:currentColor}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice{color:#ffffff;background:#000000;border-color:#000000;-webkit-text-fill-color:#ffffff;box-shadow:none}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice .dco-page-action-icon svg{color:#ffffff;-webkit-text-fill-color:#ffffff}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:hover:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:focus-visible:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled){color:#ffffff;background:#1a1a1a;border-color:#1a1a1a;-webkit-text-fill-color:#ffffff;box-shadow:none}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled) .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled) .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled) .dco-page-action-icon svg{color:#ffffff !important;-webkit-text-fill-color:#ffffff !important}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled){background:#1a1a1a !important;background-color:#1a1a1a !important;border-color:#1a1a1a !important}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:focus-visible:not(:disabled){outline:none;box-shadow:0 0 0 2px #ffffff,0 0 0 4px #000000}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:disabled,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice.disabled,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:disabled .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice.disabled .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:disabled .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice.disabled .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:disabled .dco-page-action-icon svg,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice.disabled .dco-page-action-icon svg{color:#ffffff;-webkit-text-fill-color:#ffffff}
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:disabled,
+            .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice.disabled{background:#262626;border-color:#3a3a3a;opacity:1;box-shadow:none}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice{color:#167a42;background:#e8f6ed;border-color:color-mix(in srgb,#167a42 24%,#e8f6ed);-webkit-text-fill-color:#167a42}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice .dco-page-action-icon svg{color:#167a42;-webkit-text-fill-color:#167a42}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled) .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled) .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled) .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled) .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled) .dco-page-action-icon svg,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled) .dco-page-action-icon svg,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon svg{color:#167a42;-webkit-text-fill-color:#167a42}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled){background:color-mix(in srgb,#167a42 14%,#e8f6ed);border-color:color-mix(in srgb,#167a42 36%,#e8f6ed);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,#167a42 18%,transparent)}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled),
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon svg{color:#167a42 !important;-webkit-text-fill-color:#167a42 !important}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled){background:color-mix(in srgb,#167a42 14%,#e8f6ed) !important;background-color:color-mix(in srgb,#167a42 14%,#e8f6ed) !important;border-color:color-mix(in srgb,#167a42 36%,#e8f6ed) !important}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:disabled,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice.disabled,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:disabled .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice.disabled .dco-page-action-label,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:disabled .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice.disabled .dco-page-action-icon,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:disabled .dco-page-action-icon svg,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice.disabled .dco-page-action-icon svg{color:color-mix(in srgb,#167a42 55%,#98a2b3);-webkit-text-fill-color:color-mix(in srgb,#167a42 55%,#98a2b3)}
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:disabled,
+            .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice.disabled{background:color-mix(in srgb,#e8f6ed 70%,var(--alm-card,#fff));border-color:color-mix(in srgb,#167a42 14%,var(--alm-card-border,#e4e8ee));opacity:0.72;box-shadow:none}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice .dco-page-action-label,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice .dco-page-action-icon,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice .dco-page-action-icon svg{color:#4ade80;-webkit-text-fill-color:#4ade80}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice{background:rgba(22,122,66,0.18);border-color:rgba(74,222,128,0.28)}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled) .dco-page-action-label,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled) .dco-page-action-label,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-label,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled) .dco-page-action-icon,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled) .dco-page-action-icon,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled) .dco-page-action-icon svg,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled) .dco-page-action-icon svg,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon svg{color:#4ade80;-webkit-text-fill-color:#4ade80}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:hover:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:focus-visible:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled){background:rgba(22,122,66,0.28);border-color:rgba(74,222,128,0.4);box-shadow:0 0 0 3px rgba(74,222,128,0.18)}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-label,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled) .dco-page-action-icon svg{color:#4ade80 !important;-webkit-text-fill-color:#4ade80 !important}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.dco-whatsapp-send-invoice:active:not(:disabled){background:rgba(22,122,66,0.28) !important;background-color:rgba(22,122,66,0.28) !important;border-color:rgba(74,222,128,0.4) !important}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice{color:#ffffff;background:var(--alm-control-surface,#262626);border-color:var(--alm-control-border,#303030);-webkit-text-fill-color:#ffffff}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:hover:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:focus-visible:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled){color:#ffffff;background:var(--alm-nav-hover,#2a2a2a);border-color:var(--alm-nav-border,#303030);-webkit-text-fill-color:#ffffff}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled),
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled) .dco-page-action-label,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled) .dco-page-action-icon,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled) .dco-page-action-icon svg{color:#ffffff !important;-webkit-text-fill-color:#ffffff !important}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:active:not(:disabled){background:var(--alm-nav-hover,#2a2a2a) !important;background-color:var(--alm-nav-hover,#2a2a2a) !important;border-color:var(--alm-nav-border,#303030) !important}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:focus-visible:not(:disabled){box-shadow:0 0 0 2px #ffffff,0 0 0 4px var(--alm-control-border,#303030)}
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice:disabled,
+            [data-theme="dark"] .dco-cost-invoice-actions.almdina-ui .btn.alm-btn-primary.dco-secure-print-customer-invoice.disabled{color:#ffffff;background:var(--alm-canvas,#171717);border-color:var(--alm-control-border,#303030);-webkit-text-fill-color:#ffffff;opacity:1}
             .dco-cost-measurements-section>.dco-cost-section-title{cursor:default}
             .dco-cost-measurements-section.is-collapsed>:not(.dco-cost-section-title){display:none!important}
             .dco-cost-measurements-title{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow:hidden}

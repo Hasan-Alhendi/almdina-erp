@@ -26,7 +26,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=16",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=10",
+    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=11",
     "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=8",
     "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
@@ -37,10 +37,10 @@ app_include_css_sources = [
     # inherit page direction so the checkbox stays at the logical start, and
     # isolate only ID text as LTR.
     "/assets/almdina_erp/css/door_cutting_order_list_rtl_subject.css?v=2",
-    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=a0c50db409c4",
+    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=e7d1caa06943",
     "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
     "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
-    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=29",
+    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
     "/assets/almdina_erp/css/notes.css?v=1",
     "/assets/almdina_erp/css/notes_interactions.css?v=1",
 ]
