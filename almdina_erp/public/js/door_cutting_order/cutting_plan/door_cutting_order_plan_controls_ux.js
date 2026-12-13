@@ -582,7 +582,16 @@
                 `${warning}<br><br><b>${sourceLabel}</b>`,
                 async () => {
                     try {
-                        await transport.approve(frm.doc.name, source, planName || null);
+                        const approved = await transport.approve(frm.doc.name, source, planName || null);
+                        if (approved && approved.validation_error) {
+                            frappe.msgprint({
+                                title: approved.title || translate("Could not approve the cutting plan"),
+                                indicator: "red",
+                                message: String(approved.message || ""),
+                            });
+                            resolve(false);
+                            return;
+                        }
                         // Invalidate first so a keep-paint of the pre-approval
                         // workspace cannot short-circuit the forced reload, and
                         // only then select Approved — otherwise the loading paint
