@@ -25,6 +25,8 @@
     const COST_API_FLAG = "__almdinaInvoiceButtonCoordinator";
     const STATUS_METHOD = "almdina_erp.almdina_erp.services.whatsapp_service.get_whatsapp_delivery_status";
     const SEND_METHOD = "almdina_erp.almdina_erp.services.whatsapp_service.send_order_invoice";
+    const PRINT_LABEL = "Print customer invoice";
+    const SHARE_LABEL = "Share the invoice";
     const INVOICE_CONFIRM_MESSAGE = "Send the invoice to the customer?";
     const DISCONNECTED_MESSAGE = "WhatsApp will not be sent because the session is disconnected.";
 
@@ -175,6 +177,30 @@
         }
     }
 
+    function presentAction(button, icon, messageId) {
+        if (!button || !button.length) return;
+        const node = button.get(0);
+        if (!node) return;
+        const label = translate(messageId);
+        const iconHost = node.querySelector("[data-dco-action-icon]");
+        const labelHost = node.querySelector("[data-dco-action-label]");
+        const ready = iconHost
+            && labelHost
+            && iconHost.getAttribute("data-dco-action-icon") === icon
+            && iconHost.childElementCount > 0
+            && labelHost.textContent === label;
+        if (!ready) {
+            const icons = window.AlmdinaDcoPageActionIcons;
+            if (icons && typeof icons.ensure === "function" && node.isConnected) {
+                icons.ensure(node, { icon, label });
+            } else if (node.textContent !== label) {
+                node.textContent = label;
+            }
+        }
+        if (node.getAttribute("aria-label") !== label) node.setAttribute("aria-label", label);
+        if (node.title !== label) node.title = label;
+    }
+
     function ensureCostButton(frm) {
         const wrapper = costWrapper(frm);
         if (!wrapper.length) return false;
@@ -196,7 +222,7 @@
         let created = false;
         if (!button.length) {
             button = $(uiButton({
-                label: translate("Print customer invoice"),
+                label: translate(PRINT_LABEL),
                 variant: "primary",
                 size: "btn-sm",
                 className: CUSTOMER_CLASS,
@@ -208,6 +234,7 @@
             .prop("disabled", false)
             .removeClass("is-plan-stale")
             .attr("aria-disabled", "false");
+        presentAction(button, "printer", PRINT_LABEL);
         bindSecurePresenter(frm, created);
         ensureWhatsAppButton(frm, actions);
         return true;
@@ -223,7 +250,7 @@
         }
         if (!button.length) {
             button = $(uiButton({
-                label: translate("Send the invoice on WhatsApp"),
+                label: translate(SHARE_LABEL),
                 variant: "secondary",
                 size: "btn-sm",
                 className: WHATSAPP_CLASS,
@@ -241,6 +268,7 @@
                 event.preventDefault();
                 offerInvoiceSend(frm);
             });
+        presentAction(button, "whatsapp", SHARE_LABEL);
         return true;
     }
 
