@@ -40,7 +40,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=e7d1caa06943",
     "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
     "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
-    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=29",
+    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
     "/assets/almdina_erp/css/notes.css?v=1",
     "/assets/almdina_erp/css/notes_interactions.css?v=1",
 ]
