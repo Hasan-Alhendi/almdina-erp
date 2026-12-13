@@ -548,6 +548,10 @@
         showMode(root, initialMode);
         paintForm(root, latest);
         if (readOnly) {
+            const corners = window.AlmdinaClippedCornerEditor;
+            if (corners && typeof corners.markDialogCloseButton === "function") {
+                corners.markDialogCloseButton(dialog);
+            }
             root.querySelectorAll("input").forEach((input) => {
                 input.disabled = true;
             });

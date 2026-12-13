@@ -1618,6 +1618,7 @@
             if (latestRow) renderPreview(root, latestRow);
         };
         if (readOnly) {
+            markDialogCloseButton(dialog);
             root.querySelectorAll("input,button").forEach(control => {
                 control.disabled = true;
             });
@@ -1717,9 +1718,19 @@
         positionLabel,
         summary,
     });
+    function markDialogCloseButton(dialog) {
+        const button = dialog && typeof dialog.get_primary_btn === "function"
+            ? dialog.get_primary_btn()
+            : null;
+        if (!button || typeof button.removeClass !== "function") return;
+        button.removeClass("btn-primary").addClass("btn-default btn-sm dco-dialog-close");
+        if (typeof button.removeAttr === "function") button.removeAttr("data-variant");
+    }
+
     window.AlmdinaClippedCornerEditor = Object.freeze({
         open,
         view,
+        markDialogCloseButton,
         prepare: prepareRow,
         cornerValueUpdates,
         ensureStyles: installStyles,
