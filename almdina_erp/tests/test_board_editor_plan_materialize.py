@@ -244,6 +244,7 @@ class BoardEditorMaterializeTests(unittest.TestCase):
             for sheet in snapshot["sheets"]
             for piece in sheet["pieces"]
         }
+        self.assertEqual([sheet["sheet_no"] for sheet in snapshot["sheets"]], [1, 2])
         self.assertEqual(by_id["A"][0], 1)
         self.assertAlmostEqual(by_id["A"][1]["x"], 5.0)
         self.assertAlmostEqual(by_id["A"][1]["y"], 8.0)
@@ -255,6 +256,118 @@ class BoardEditorMaterializeTests(unittest.TestCase):
         self.assertFalse(snapshot["layout_origin"]["cut_path_carried"])
         self.assertNotIn("cut_path", by_id["A"][1])
         self.assertNotIn("cut_path", snapshot)
+
+    def test_copy_keeps_plan_board_numbers_when_sheet_list_is_not_fill_order(self):
+        pieces = [
+            projection_piece("tail", 1, 30, 40, 200, 200, sheet=2),
+            projection_piece("head-a", 2, 10, 20, 300, 200, sheet=1),
+            projection_piece("head-b", 3, 400, 20, 200, 200, sheet=1),
+        ]
+        sheets = {
+            2: {"sheet_no": 2, "resource_kind": "FULL_BOARD", "usable_width_mm": 1200, "usable_length_mm": 2400},
+            1: {"sheet_no": 1, "resource_kind": "FULL_BOARD", "usable_width_mm": 1200, "usable_length_mm": 2400},
+        }
+        proj = projection(pieces, sheets=sheets)
+        source = source_snapshot(pieces, sheets={
+            2: {"sheet_no": 2, "resource_kind": "FULL_BOARD", "w": 120, "h": 240, "usable_width_cm": 120, "usable_length_cm": 240, "full_width_cm": 122, "full_length_cm": 244, "source_area_m2": 2.88},
+            1: {"sheet_no": 1, "resource_kind": "FULL_BOARD", "w": 120, "h": 240, "usable_width_cm": 120, "usable_length_cm": 240, "full_width_cm": 122, "full_length_cm": 244, "source_area_m2": 2.88},
+        })
+        # source_snapshot emits fill order. The stored plan list is the reverse.
+        source["sheets"].reverse()
+        assert [sheet["sheet_no"] for sheet in source["sheets"]] == [2, 1]
+        layout = layout_rows(pieces, boards=(2, 1))
+        snapshot = materialize_plan_snapshot(
+            draft=draft_payload(layout),
+            projection=proj,
+            source_snapshot=source,
+            machine_type="CNC Router",
+            source_plan_name="PLAN-SRC",
+            expected_draft_version=1,
+            source_content_revision="rev-1",
+            source_input_fingerprint="fp-1",
+        )
+        assert [sheet["sheet_no"] for sheet in snapshot["sheets"]] == [2, 1]
+        assert [sheet["full_board_no"] for sheet in snapshot["sheets"]] == [1, 2]
+        by_id = {
+            piece["piece_instance_id"]: (sheet["sheet_no"], piece)
+            for sheet in snapshot["sheets"]
+            for piece in sheet["pieces"]
+        }
+        self.assertEqual(by_id["tail"][0], 2)
+        self.assertAlmostEqual(by_id["tail"][1]["x"], 3.0)
+        self.assertAlmostEqual(by_id["tail"][1]["y"], 4.0)
+        self.assertEqual(by_id["head-a"][0], 1)
+        self.assertEqual(by_id["head-b"][0], 1)
+        self.assertAlmostEqual(by_id["head-a"][1]["x"], 1.0)
+
+    def test_move_add_and_delete_keep_remaining_plan_order(self):
+        pieces = [
+            projection_piece("tail", 1, 30, 40, 200, 200, sheet=2),
+            projection_piece("head", 2, 10, 20, 300, 200, sheet=1),
+        ]
+        sheets = {
+            2: {"sheet_no": 2, "resource_kind": "FULL_BOARD", "usable_width_mm": 1200, "usable_length_mm": 2400},
+            1: {"sheet_no": 1, "resource_kind": "FULL_BOARD", "usable_width_mm": 1200, "usable_length_mm": 2400},
+        }
+        proj = projection(pieces, sheets=sheets)
+        proj["board"].update({
+            "full_width_cm": 122,
+            "full_length_cm": 244,
+            "usable_width_cm": 120,
+            "usable_length_cm": 240,
+        })
+        source = source_snapshot(pieces, sheets={
+            2: {"sheet_no": 2, "resource_kind": "FULL_BOARD", "w": 120, "h": 240, "usable_width_cm": 120, "usable_length_cm": 240, "full_width_cm": 122, "full_length_cm": 244, "source_area_m2": 2.88},
+            1: {"sheet_no": 1, "resource_kind": "FULL_BOARD", "w": 120, "h": 240, "usable_width_cm": 120, "usable_length_cm": 240, "full_width_cm": 122, "full_length_cm": 244, "source_area_m2": 2.88},
+        })
+        source["sheets"].reverse()
+        moved = layout_rows(pieces, boards=(2, 1), head={"sheet": 2, "x": 500, "y": 40})
+        moved_snapshot = materialize_plan_snapshot(
+            draft=draft_payload(moved),
+            projection=proj,
+            source_snapshot=source,
+            machine_type="CNC Router",
+            source_plan_name="PLAN-SRC",
+            expected_draft_version=1,
+            source_content_revision="rev-1",
+            source_input_fingerprint="fp-1",
+        )
+        # Sheet 1 is empty after the move, so it leaves the operational plan.
+        # The surviving board keeps its physical number and its place in the plan.
+        self.assertEqual([sheet["sheet_no"] for sheet in moved_snapshot["sheets"]], [2])
+        self.assertEqual(moved_snapshot["sheets"][0]["full_board_no"], 1)
+        moved_ids = {
+            piece["piece_instance_id"]: piece
+            for piece in moved_snapshot["sheets"][0]["pieces"]
+        }
+        self.assertEqual(set(moved_ids), {"tail", "head"})
+        self.assertAlmostEqual(moved_ids["tail"]["x"], 3.0)
+        self.assertAlmostEqual(moved_ids["head"]["x"], 50.0)
+
+        added = layout_rows(pieces, boards=(2, 1, 3))
+        for board in added["boards"]:
+            if board["sheet_no"] == 3:
+                board["editor_origin"] = "full_board"
+        added_snapshot = materialize_plan_snapshot(
+            draft=draft_payload(added),
+            projection=proj,
+            source_snapshot=source,
+            machine_type="CNC Router",
+            source_plan_name="PLAN-SRC",
+            expected_draft_version=1,
+            source_content_revision="rev-1",
+            source_input_fingerprint="fp-1",
+        )
+        # An empty added board is not an operational sheet and does not renumber the plan.
+        self.assertEqual([sheet["sheet_no"] for sheet in added_snapshot["sheets"]], [2, 1])
+        self.assertEqual([sheet["full_board_no"] for sheet in added_snapshot["sheets"]], [1, 2])
+        added_ids = {
+            piece["piece_instance_id"]: (sheet["sheet_no"], piece["x"])
+            for sheet in added_snapshot["sheets"]
+            for piece in sheet["pieces"]
+        }
+        self.assertEqual(added_ids["tail"], (2, 3.0))
+        self.assertEqual(added_ids["head"][0], 1)
 
     def test_free_rotation_preserves_physical_dims_and_transforms_hole(self):
         hole = rect(40, 40, 80, 60)

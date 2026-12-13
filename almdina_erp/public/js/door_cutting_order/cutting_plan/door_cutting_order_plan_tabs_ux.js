@@ -379,7 +379,7 @@
 	}
 
 	function emptyState(message) {
-		return `<div style="padding:16px;color:#666;text-align:center;border:1px dashed #ccd3da;border-radius:12px;background:#fafafa;">${frappe.utils.escape_html(translate(message))}</div>`;
+		return `<div class="dco-plan-empty-state" style="padding:16px;color:#666;text-align:center;border:1px dashed #ccd3da;border-radius:12px;background:#fafafa;">${frappe.utils.escape_html(translate(message))}</div>`;
 	}
 
 	function planRowMismatched(frm, tab) {
@@ -568,7 +568,7 @@
 					? translate("This edited plan is not ready for approval or DXF export yet. Fix validation issues, then re-apply the layout.")
 					: translate("This edited plan cannot be approved or exported for a specific manufacturing reason.");
 				block = `${block}
-					<div class="dco-plan-historical-banner" role="status" aria-live="polite">
+					<div class="dco-plan-historical-banner is-blocked" role="status" aria-live="polite">
 						<strong class="dco-plan-historical-banner__title">${frappe.utils.escape_html(translate("Edited plan blocked"))}</strong>
 						<span class="dco-plan-historical-banner__summary">${frappe.utils.escape_html(summary)}</span>
 					</div>

@@ -1098,6 +1098,13 @@ assert.equal(layoutCss.includes(".dco-mobile-smart-actions > .dco-mobile-smart-e
 assert.equal(layoutCss.includes("flex: 1 0 100%"), true);
 assert.equal(layoutCss.includes("overflow-x: hidden"), true);
 assert.equal(layoutCss.includes(".dco-mobile-smart-edge-row.is-custom"), true);
+const defaultEdgeRule = layoutCss.split(".dco-mobile-smart-line.is-default-edge {")[1].split("}")[0];
+assert.match(defaultEdgeRule, /background:\s*#d00000/);
+const darkDefaultEdgeRule = layoutCss.split('[data-theme="dark"] .dco-mobile-smart-line.is-default-edge {')[1].split("}")[0];
+assert.match(darkDefaultEdgeRule, /background:\s*#d00000/);
+assert.doesNotMatch(darkDefaultEdgeRule, /--alm-text-strong|--text-color/);
+const customEdgeRule = layoutCss.split(".dco-mobile-smart-line.is-custom-edge {")[1].split("}")[0];
+assert.match(customEdgeRule, /background:\s*var\(--alm-accent,\s*#2563eb\)/);
 assert.equal(layoutCss.includes(".dco-mobile-smart-edge-row.is-none"), true);
 assert.equal(layoutCss.includes(".dco-mobile-smart-rotation"), true);
 assert.equal(layoutCss.includes("[dir=\"rtl\"] .dco-mobile-smart-addons-arrow"), true);

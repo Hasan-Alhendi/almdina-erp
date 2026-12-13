@@ -70,6 +70,8 @@
         ["Return to draft", 35],
         ["إرجاع لمرحلة سابقة", 36],
         ["نسخ الطلب", 70],
+        ["بدء العمل", 89],
+        ["Start work", 89],
         ["إلغاء الطلب", 90],
         ["Cancel Order", 90],
         ["استئناف الطلب", 91],
@@ -82,6 +84,7 @@
         ["Return to draft", 35],
         ["Return to a previous stage", 36],
         ["Copy the order", 70],
+        ["Start work", 89],
         ["Cancel the order", 90],
         ["Resume the order", 91],
         ["View", 50],
@@ -550,6 +553,7 @@
     function choosePhoneActions(frm, actions) {
         const buttons = customActionNodes(actions);
         const notes = buttons.find(isNotesAction) || null;
+        const stagePrimary = buttons.find(node => node.classList && node.classList.contains("dco-stage-primary-action")) || null;
         const share = buttons.find(isShareAction) || null;
         const send = buttons.find(isSendAction) || null;
         const cancel = buttons.find(isCancelAction) || null;
@@ -566,6 +570,9 @@
         } else if (send) {
             primary = send;
             companion = share;
+        } else if (stagePrimary) {
+            primary = stagePrimary;
+            companion = notes || share;
         } else if (resume && !primaryNative) {
             primary = resume;
             companion = share;
@@ -612,7 +619,10 @@
             const target = item.slot === "overflow" ? item.node : slotTarget(item.node);
             assignSlot(item.node, item.slot);
             placeInCluster(head, target);
-            markIconOnly(target);
+            const control = iconControl(item.node);
+            if (!(control && control.classList && control.classList.contains("dco-stage-primary-action"))) {
+                markIconOnly(target);
+            }
         });
 
         choice.overflow.forEach(node => assignSlot(node, "overflow"));
@@ -701,6 +711,24 @@
         actions.style.removeProperty("--dco-viewport-left-compensation");
     }
 
+    function presentCopyMenus(head) {
+        const icons = window.AlmdinaDcoPageActionIcons;
+        if (!head || !head.querySelectorAll || !icons || typeof icons.presentMenu !== "function") return;
+        const labels = new Set(["Order copies", translate("Order copies"), "نسخ الطلب"]);
+        head.querySelectorAll(".inner-group-button").forEach(group => {
+            let stored = "";
+            try {
+                stored = decodeURIComponent(group.getAttribute("data-label") || "");
+            } catch (error) {
+                stored = "";
+            }
+            if (!labels.has(stored)) return;
+            const button = group.querySelector("button,a");
+            if (!button) return;
+            icons.presentMenu(button, { icon: "copy", label: stored, tone: "neutral" });
+        });
+    }
+
     function reconcile(frm, currentHead = null) {
         reconcileMeasurementToolbar(frm);
         const head = currentHead || (frm && frm._dco_presentation_head);
@@ -708,6 +736,7 @@
         removeLegacyButtons(frm, head);
         removeDrawingDxfGroup(head);
         dedupeButtons(head);
+        presentCopyMenus(head);
         reconcileSearchPlacement(head);
         applyMobileActionSlots(head, frm);
         anchorActionsToViewportLeft(head);

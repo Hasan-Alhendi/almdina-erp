@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 1;
+    const ASSET_REVISION = 2;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
     const METHOD = "almdina_erp.almdina_erp.services.cnc_operational_file_service";
@@ -267,7 +267,7 @@
         state.perimeterEarlyConfirmed = false;
     }
 
-    function applyPerimeterJoinMode(frm, dialog, workspace, sheet, state, mode) {
+    function applyPerimeterJoinLocal(frm, dialog, workspace, sheet, state, mode) {
         state.reportPerimeterIssues = true;
         state.perimeterJoinMode = normalizePerimeterJoinMode(mode);
         if (state.perimeterJoinMode === "connected") {
@@ -299,6 +299,103 @@
         }
         syncArtcamPerimeterSource(dialog, workspace, sheet, state);
         requestSheetProgramPreview(frm, dialog, workspace, sheet, state);
+    }
+
+    function restorePerimeterRadios(dialog, mode) {
+        const body = dialogRoot(dialog);
+        if (!body) return;
+        const joinMode = normalizePerimeterJoinMode(mode);
+        body.querySelectorAll("[data-perimeter-join-mode]").forEach(input => {
+            const value = String(input.value || input.getAttribute("data-perimeter-join-mode") || "");
+            input.checked = value === joinMode;
+        });
+    }
+
+    function associationHasSource(sheet, source) {
+        return ((((sheet || {}).machining || {}).associations) || []).some(row => {
+            const selection = (row && row.selection) || {};
+            if (source === "sheet_perimeter") return selection.kind === "sheet_perimeter";
+            if (source === "cut_path") return selection.kind === "layer" && selection.operation_key === "cut_path";
+            return false;
+        });
+    }
+
+    function showSavedAssociation(state, row) {
+        const artcam = window.AlmdinaArtcamMachining;
+        if (!state || !row || !artcam || typeof artcam.loadAssociation !== "function") return false;
+        state.artcamViewToken = Number(state.artcamViewToken || 0) + 1;
+        artcam.loadAssociation(state, row);
+        state.sections = Object.assign({}, state.sections, { associations: true });
+        return true;
+    }
+
+    function applyPerimeterJoinMode(frm, dialog, workspace, sheet, state, mode, options) {
+        const next = normalizePerimeterJoinMode(mode);
+        const previous = normalizePerimeterJoinMode(state.perimeterJoinMode);
+        const settings = options || {};
+        if (next === previous) return;
+        if (
+            next === "separate"
+            && associationHasSource(sheet, "sheet_perimeter")
+            && !associationHasSource(sheet, "cut_path")
+            && !settings.disconnectConfirmed
+        ) {
+            const accepted = typeof window.confirm === "function" && window.confirm(translate(
+                "Disconnecting the perimeter removes the OUT operation because there is no CUT operation to receive the perimeter vectors."
+            ));
+            if (!accepted) {
+                restorePerimeterRadios(dialog, previous);
+                return;
+            }
+        }
+        if (!window.frappe || typeof frappe.call !== "function") {
+            applyPerimeterJoinLocal(frm, dialog, workspace, sheet, state, next);
+            return;
+        }
+        const mutationRequest = beginSheetMutation(state);
+        if (!mutationRequest) return;
+        frappe.call({
+            method: `${METHOD}.apply_cnc_perimeter_join`,
+            args: {
+                order_name: frm.doc.name,
+                sheet_no: sheet.sheet_no,
+                target_mode: next,
+                viewed_plan_token: `${workspace.cutting_plan}::${workspace.plan_revision}`,
+                base_revision: Number(state.settingsRevision || sheet.settings_revision || 0),
+                perimeter_cut_early_confirmed: settings.earlyConfirmed ? 1 : 0,
+            },
+            silent: true,
+            callback(response) {
+                if (!finishSheetMutation(state, mutationRequest)) return;
+                const message = (response && response.message) || {};
+                if (dialog && typeof dialog._almdinaOnWorkspace === "function") {
+                    dialog._almdinaOnWorkspace(message, { adoptOperations: true });
+                    return;
+                }
+                applyPerimeterJoinLocal(frm, dialog, workspace, sheet, state, next);
+            },
+            error(error) {
+                if (!finishSheetMutation(state, mutationRequest)) return;
+                const text = serverErrorText(error);
+                const earlyMessage = translate("Confirm the warning before cutting the sheet perimeter before liner, recessed handle, or rear groove.");
+                if (!settings.earlyConfirmed && text && String(text).indexOf(earlyMessage) !== -1) {
+                    const accepted = typeof window.confirm === "function" && window.confirm(translate(
+                        "Cutting the sheet perimeter before milling may let pieces move after they separate from the board."
+                    ));
+                    if (accepted) {
+                        applyPerimeterJoinMode(frm, dialog, workspace, sheet, state, next, {
+                            earlyConfirmed: true,
+                            disconnectConfirmed: true,
+                        });
+                        return;
+                    }
+                }
+                restorePerimeterRadios(dialog, previous);
+                if (window.frappe && frappe.msgprint) {
+                    frappe.msgprint(text || translate("The sheet perimeter was not changed."));
+                }
+            },
+        });
     }
 
     function syncArtcamPerimeterSource(dialog, workspace, sheet, state) {
@@ -412,6 +509,196 @@
             removeSheetPerimeterOperation(state);
         }
         return state;
+    }
+
+    function adoptOperationState(state, saved) {
+        if (!state || !saved) return;
+        const next = sheetState(saved);
+        [
+            "operations",
+            "sources",
+            "factoryPresets",
+            "overrides",
+            "order",
+            "confirmed",
+            "perimeterJoinMode",
+            "cutPathSequence",
+            "perimeterEarlyConfirmed",
+            "cncMachine",
+            "sheetStops",
+            "settingsRevision",
+            "sheetWidthCm",
+            "sheetLengthCm",
+        ].forEach(key => {
+            state[key] = next[key];
+        });
+    }
+
+    function adoptPerimeterGeometry(state, saved) {
+        if (!state || !saved) return;
+        const next = sheetState(saved);
+        const localOperations = Object.assign({}, state.operations);
+        const localSources = Object.assign({}, state.sources);
+        const localOverrides = Object.assign({}, state.overrides);
+        const localMachine = state.cncMachine;
+        const localStops = state.sheetStops;
+        const localStopDraft = state.stopDraft;
+        const localConfirmed = state.confirmed;
+        adoptOperationState(state, saved);
+        state.cncMachine = localMachine;
+        state.sheetStops = localStops;
+        state.stopDraft = localStopDraft;
+        state.confirmed = localConfirmed;
+        state.order = next.order.slice();
+        state.operations = {};
+        state.sources = {};
+        state.factoryPresets = Object.assign({}, state.factoryPresets, next.factoryPresets);
+        state.order.forEach(key => {
+            const keepLocal = key !== SHEET_PERIMETER_OPERATION_KEY
+                && Object.prototype.hasOwnProperty.call(localOperations, key);
+            state.operations[key] = keepLocal ? localOperations[key] : (next.operations[key] || "");
+            state.sources[key] = keepLocal
+                ? (localSources[key] || next.sources[key] || "factory")
+                : (next.sources[key] || "factory");
+        });
+        state.overrides = {};
+        Object.keys(localOverrides).forEach(key => {
+            if (key !== SHEET_PERIMETER_PATH_KEY) state.overrides[key] = localOverrides[key];
+        });
+        state.perimeterJoinMode = next.perimeterJoinMode;
+        state.cutPathSequence = next.cutPathSequence.slice();
+        state.perimeterEarlyConfirmed = next.perimeterEarlyConfirmed;
+        state.settingsRevision = next.settingsRevision;
+    }
+
+    function applyWorkspaceSheet(state, saved, options) {
+        if (!state || !saved) return "ignored";
+        const incomingRevision = Number(saved.settings_revision || 0);
+        if (incomingRevision < Number(state.settingsRevision || 0)) return "stale";
+        if (options && options.restoreOrderSettings) {
+            Object.assign(state, sheetState(saved), {
+                artcamForm: null,
+                vectorSelection: [],
+                hiddenAssociations: {},
+                directionReport: "",
+                perimeterGeometryReady: null,
+            });
+            return "adopted";
+        }
+        const joinChanged = Object.prototype.hasOwnProperty.call(saved, "perimeter_join_mode")
+            && normalizePerimeterJoinMode(saved.perimeter_join_mode) !== normalizePerimeterJoinMode(state.perimeterJoinMode);
+        if ((options && options.adoptOperations) || joinChanged) {
+            adoptPerimeterGeometry(state, saved);
+            return "adopted";
+        }
+        state.settingsRevision = incomingRevision;
+        return "revision";
+    }
+
+    function previewResponseIsCurrent(dialog, state, request, modeAtRequest) {
+        if (!dialog || Number(dialog._cncProgramPreviewRequest) !== Number(request)) return false;
+        return normalizePerimeterJoinMode(state && state.perimeterJoinMode) === normalizePerimeterJoinMode(modeAtRequest);
+    }
+
+    function confirmRestoreOrderSettings(frm, ui, workspace, sheet, state) {
+        const mutationRequest = beginSheetMutation(state);
+        if (!mutationRequest) return;
+        const args = {
+            order_name: frm.doc.name,
+            sheet_no: sheet.sheet_no,
+            viewed_plan_token: `${workspace.cutting_plan}::${workspace.plan_revision}`,
+            base_revision: Number(state.settingsRevision || sheet.settings_revision || 0),
+            cut_path_early_confirmed: 0,
+            perimeter_cut_early_confirmed: 0,
+        };
+        const warningByCode = new Map([
+            ["CUT_PATH_EARLY_UNCONFIRMED", {
+                flag: "cut_path_early_confirmed",
+                message: translate("Cutting IN before the internal operations may let pieces move after they separate from the board."),
+            }],
+            ["PERIMETER_CUT_EARLY_UNCONFIRMED", {
+                flag: "perimeter_cut_early_confirmed",
+                message: translate("Cutting the sheet perimeter before milling may let pieces move after they separate from the board."),
+            }],
+        ]);
+        const cancel = () => finishSheetMutation(state, mutationRequest);
+        const canContinue = () => {
+            if (!state.sheetMutationInFlight || !sheetMutationIsCurrent(state, mutationRequest)) return false;
+            if (ui.isCurrent()) return true;
+            cancel();
+            return false;
+        };
+        const message = translate("This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.");
+        const proceed = confirmations => {
+            if (!canContinue()) return;
+            frappe.call({
+                method: `${METHOD}.restore_cnc_sheet_from_order`,
+                args: { ...args, ...confirmations },
+                silent: true,
+                callback(response) {
+                    if (!canContinue()) return;
+                    cancel();
+                    const payload = (response && response.message) || {};
+                    if (typeof ui._almdinaOnWorkspace === "function") {
+                        ui._almdinaOnWorkspace(payload, { restoreOrderSettings: true });
+                    }
+                },
+                error(error) {
+                    if (!canContinue()) return;
+                    const diagnostic = (error?.responseJSON || error)?.almdina_error;
+                    const warnings = !confirmations && diagnostic?.schema_version === 1
+                        && diagnostic.operation === "restore_cnc_sheet_from_order"
+                        && diagnostic.outcome === "rejected" && Array.isArray(diagnostic.issues)
+                        ? diagnostic.issues.map(issue => warningByCode.get(issue?.code))
+                        : [];
+                    if (warnings.length && warnings.every(Boolean)) {
+                        frappe.confirm(
+                            warnings.map(warning => escapeHtml(warning.message)).join("<br><br>"),
+                            () => proceed(Object.fromEntries(warnings.map(warning => [warning.flag, 1]))),
+                            cancel,
+                            translate("Continue"),
+                            translate("Cancel")
+                        );
+                        return;
+                    }
+                    cancel();
+                    frappe.msgprint({
+                        message: serverErrorText(error) || translate("The sheet could not be restored from the order settings."),
+                        indicator: "red",
+                    });
+                },
+            });
+        };
+        if (frappe && typeof frappe.confirm === "function") {
+            frappe.confirm(message, () => proceed(null), cancel);
+            return;
+        }
+        cancel();
+    }
+
+    const provisionFlights = new Map();
+
+    function provisionSheetOperations(orderName, sheet, workspace) {
+        const key = `${orderName}:${Number(sheet.sheet_no)}`;
+        const current = provisionFlights.get(key);
+        if (current) return current;
+        const pending = new Promise((resolve, reject) => {
+            frappe.call({
+                method: `${METHOD}.provision_cnc_sheet_operations`,
+                args: {
+                    order_name: orderName,
+                    sheet_no: sheet.sheet_no,
+                    viewed_plan_token: `${workspace.cutting_plan}::${workspace.plan_revision}`,
+                    base_revision: Number(sheet.settings_revision || 0),
+                },
+                callback(response) { resolve((response && response.message) || {}); },
+                error: reject,
+            });
+        }).finally(() => {
+            if (provisionFlights.get(key) === pending) provisionFlights.delete(key);
+        });
+        provisionFlights.set(key, pending);
+        return pending;
     }
 
     function stateSnapshot(state) {
@@ -949,13 +1236,25 @@
 
     // Same breakpoints and board caps as AlmdinaPlanBoardPresenter.layoutBoardGallery.
     const OPERATIONAL_BOARD_GAP_PX = 8;
+    const OPERATIONAL_PHONE_GAP_PX = 6;
     const OPERATIONAL_BOARD_CARD_CHROME_PX = 12;
     const OPERATIONAL_BOARD_VIEWPORT_HEIGHT_RATIO = 0.68;
+    const OPERATIONAL_PHONE_MAX_PX = 600;
+
+    function operationalPhoneGallery() {
+        const device = typeof window !== "undefined" ? window.AlmdinaResponsiveDevice : null;
+        if (device && typeof device.isPhoneDevice === "function") {
+            return Boolean(device.isPhoneDevice());
+        }
+        const viewport = Number((typeof window !== "undefined" && window.innerWidth) || 0);
+        return viewport <= OPERATIONAL_PHONE_MAX_PX;
+    }
 
     function operationalBoardColumns(width) {
         const available = Number(width || 0);
         const viewport = Number((typeof window !== "undefined" && window.innerWidth) || available || 0);
-        if (viewport <= 600 || available < 520) return 1;
+        if (operationalPhoneGallery()) return 2;
+        if (available < 520) return 1;
         if (viewport <= 1024 || available < 760) return 2;
         if (available >= 1180) return 4;
         return 3;
@@ -967,9 +1266,16 @@
         if (!gallery) return;
         const rootWidth = surface.clientWidth || gallery.clientWidth || 0;
         const columns = operationalBoardColumns(rootWidth);
+        const phone = operationalPhoneGallery();
         surface.dataset.boardColumns = String(columns);
+        if (phone) surface.dataset.phoneGallery = "1";
+        else delete surface.dataset.phoneGallery;
+        const gap = phone ? OPERATIONAL_PHONE_GAP_PX : OPERATIONAL_BOARD_GAP_PX;
+        const rawColumnWidth = rootWidth > 0
+            ? (rootWidth - gap * Math.max(0, columns - 1)) / columns - OPERATIONAL_BOARD_CARD_CHROME_PX
+            : 300;
         const availableColumnWidth = rootWidth > 0
-            ? Math.max(150, (rootWidth - OPERATIONAL_BOARD_GAP_PX * Math.max(0, columns - 1)) / columns - OPERATIONAL_BOARD_CARD_CHROME_PX)
+            ? Math.max(phone ? 0 : 150, rawColumnWidth)
             : 300;
         const viewportHeight = Math.max(480, (typeof window !== "undefined" && window.innerHeight) || 720);
         gallery.querySelectorAll(":scope > .dco-sheet-card").forEach(card => {
@@ -984,7 +1290,8 @@
                 return;
             }
             const viewportWidthCap = viewportHeight * OPERATIONAL_BOARD_VIEWPORT_HEIGHT_RATIO * aspect;
-            const widthCap = Math.max(145, Math.min(availableColumnWidth, viewportWidthCap));
+            const fitted = Math.min(availableColumnWidth, viewportWidthCap);
+            const widthCap = phone ? Math.max(0, fitted) : Math.max(145, fitted);
             board.style.setProperty("--dco-board-screen-max-width", `${Math.round(widthCap)}px`);
         });
     }
@@ -1070,7 +1377,7 @@
         const readyMark = ready
             ? `<span class="dco-operational-files__nc-ready" role="img" title="${escapeHtml(translate("The operational file has been generated."))}" aria-label="${escapeHtml(translate("The operational file has been generated."))}">✓</span>`
             : "";
-        return `${readyMark}<button type="button" class="dco-board-focus-trigger dco-operational-files__open" data-sheet-no="${escapeHtml(sheet.sheet_no)}" aria-label="${escapeHtml(translate("Open sheet settings"))}" title="${escapeHtml(translate("Open sheet settings"))}"><span aria-hidden="true">⤢</span></button>`;
+        return `${readyMark}<button type="button" class="dco-board-focus-trigger dco-operational-files__open" data-sheet-no="${escapeHtml(sheet.sheet_no)}" aria-label="${escapeHtml(translate("Open sheet settings"))}" title="${escapeHtml(translate("Open sheet settings"))}"><span class="dco-board-focus-trigger__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M9 4H4v5"></path><path d="M15 4h5v5"></path><path d="M9 20H4v-5"></path><path d="M15 20h5v-5"></path></svg></span></button>`;
     }
 
     function paint(frm, root, workspace) {
@@ -1079,17 +1386,17 @@
             return;
         }
         const sheets = Array.isArray(workspace.sheets) ? workspace.sheets : [];
-        const approval = workspace.machine_profile_production_approved
-            ? translate("The stored machine profile is marked approved for production.")
-            : translate("The stored machine profile is a sample and is not approved for production.");
         const boardCount = approvedBoardCount(workspace.layout);
         const direction = uiDirection();
         root.innerHTML = `<div class="dco-operational-files" dir="${direction}">
             <header class="dco-operational-files__header">
                 <p class="dco-operational-files__meta">${escapeHtml(translate("Approved plan"))}: ${escapeHtml(workspace.cutting_plan || "")} · ${escapeHtml(translate("Plan revision"))} ${escapeHtml(workspace.plan_revision || "")} · ${sourceLabel(workspace.plan_source_type)}</p>
+                <div class="dco-operational-files__order-settings">
+                    <button type="button" class="btn btn-default btn-sm" data-order-cnc-settings>${orderMoveIcon("settings")} ${escapeHtml(translate("Order operational settings"))}</button>
+                    ${workspace.order_cnc_machine ? `<span class="dco-operational-files__order-machine">${escapeHtml(translate("Default machine"))}: ${escapeHtml(workspace.order_cnc_machine)}</span>` : ""}
+                </div>
                 <span class="dco-plan-context-chip is-boards" role="status" aria-label="${escapeHtml(translate("{0} sheets", [boardCount]))}"><span class="dco-plan-context-boards-value" style="direction:ltr;">${escapeHtml(boardCount)}</span><span class="dco-plan-context-boards-label">${escapeHtml(translate("Sheets"))}</span></span>
             </header>
-            <div class="alert alert-warning dco-operational-files__banner" role="status">${escapeHtml(approval)}</div>
             <div class="dco-board-gallery"></div>
         </div>`;
         const gallery = root.querySelector(".dco-board-gallery");
@@ -1113,6 +1420,14 @@
             });
         }
         bindOperationalGallery(root);
+        const orderSettings = root.querySelector("[data-order-cnc-settings]");
+        if (orderSettings) {
+            orderSettings.addEventListener("click", () => {
+                if (window.frappe && typeof frappe.set_route === "function") {
+                    frappe.set_route("cnc-order-settings", frm.doc.name);
+                }
+            });
+        }
         root.querySelectorAll(".dco-operational-files__open").forEach(button => {
             button.addEventListener("click", () => {
                 const sheetNo = Number(button.getAttribute("data-sheet-no"));
@@ -1248,6 +1563,8 @@
             const icon = frappe.utils.icon(name, "sm");
             if (icon && !String(icon).includes("es-icon-missing")) return icon;
         }
+        if (name === "settings") return "⚙";
+        if (name === "refresh-cw") return "↺";
         if (name === "eye") return "◉";
         if (name === "eye-off") return "◌";
         if (name === "trash-2") return "✕";
@@ -1263,10 +1580,12 @@
         });
         const downloadLabel = translate("Download cutting file");
         const downloadTitle = control.disabled ? (control.reason || "") : downloadLabel;
+        const restoreLabel = translate("Restore order settings");
         return `<div class="dco-operational-sheet__export" data-cnc-export-bar>
             <div class="dco-operational-sheet__export-actions almdina-ui">
-                <button type="button" class="btn alm-btn-primary btn-sm" data-cnc-save-sheet${canPrepare ? "" : " disabled"}>${escapeHtml(translate("Save sheet settings"))}</button>
+                <button type="button" class="btn btn-default btn-sm" data-restore-order-settings${canPrepare ? "" : " disabled"} title="${escapeHtml(restoreLabel)}">${orderMoveIcon("refresh-cw")} ${escapeHtml(restoreLabel)}</button>
                 <button type="button" class="btn btn-default btn-sm" data-cnc-generate-nc data-cnc-page-action="generate"${control.disabled ? " disabled" : ""} title="${escapeHtml(downloadTitle)}">${escapeHtml(downloadLabel)}</button>
+                <button type="button" class="btn alm-btn-primary btn-sm" data-cnc-save-sheet${canPrepare ? "" : " disabled"}>${escapeHtml(translate("Save sheet settings"))}</button>
             </div>
         </div>`;
     }
@@ -1288,10 +1607,15 @@
             const profile = (((sheet.machining || {}).profiles) || []).find(item => item.profile_id === row.profile_id);
             const profileName = (profile && profile.name) || row.profile_id || "";
             const hidden = Boolean(state.hiddenAssociations && state.hiddenAssociations[row.association_id]);
+            const notReady = Boolean(row.calculation_error) || row.geometry_ready === false || !row.toolpath_id;
+            const readyNote = notReady
+                ? `<small class="dco-operational-sheet__warning">${escapeHtml(translate("Not calculated"))}${row.calculation_error ? `: ${escapeHtml(String(row.calculation_error))}` : ""}</small>`
+                : "";
             return `<li class="dco-operational-order__item" data-association-id="${escapeHtml(row.association_id)}">
             <button type="button" class="dco-operational-order__label" data-edit-association="${escapeHtml(row.association_id)}">
                 <strong>${escapeHtml(row.name || row.association_id)}</strong>
                 <small>${escapeHtml(source)}${profileName ? ` · ${escapeHtml(profileName)}` : ""}</small>
+                ${readyNote}
             </button>
             <span class="dco-operational-order__moves">
                 <button type="button" class="btn btn-default btn-xs dco-operational-order__move" data-move="earlier" title="${escapeHtml(translate("Move earlier"))}" aria-label="${escapeHtml(translate("Move earlier"))}"${earlierDisabled}>${orderMoveIcon("up-line")}</button>
@@ -1304,6 +1628,15 @@
         const warning = early
             ? `<p class="dco-operational-sheet__warning" role="alert">${escapeHtml(translate("Cutting first may let the pieces move after they separate from the board."))}</p>
                 <label class="dco-operational-sheet__confirm"><input type="checkbox" data-cut-confirm${state.confirmed ? " checked" : ""}${disabled}> ${escapeHtml(translate("I understand and want to keep this operation order."))}</label>`
+            : "";
+        const provisionFailures = (workspace.provision_failures || []).filter(row => row && (row.message || row.name));
+        const needsCalculation = associations.some(row => row && (row.calculation_error || row.geometry_ready === false || !row.toolpath_id));
+        const failureBanner = (provisionFailures.length || needsCalculation) && associations.length
+            ? `<div class="dco-operational-sheet__warning" role="alert" data-provision-failures>
+                <p>${escapeHtml(translate("These operations were not calculated. Fix the cause, then retry. Successful operations are kept."))}</p>
+                ${provisionFailures.map(row => `<p>${escapeHtml(row.name || row.source_key || "")}${row.message ? `: ${escapeHtml(row.message)}` : ""}</p>`).join("")}
+                ${canPrepare ? `<button type="button" class="btn btn-default btn-sm" data-retry-calculations>${escapeHtml(translate("Retry calculation"))}</button>` : ""}
+            </div>`
             : "";
         if (!state.sections || state._artcamSheetNo !== Number(sheet && sheet.sheet_no)) {
             if (state._artcamSheetNo !== Number(sheet && sheet.sheet_no)) {
@@ -1351,7 +1684,7 @@
                     ${section("placement", "Machine placement", placementControlsMarkup(workspace, state, canPrepare))}
                     ${section("perimeter", "Sheet Perimeter", perimeterJoinControlsMarkup(state, canPrepare))}
                     ${section("associations", "Vector Associations", associationBody)}
-                    ${section("order", "Operation order", `<ol class="dco-operational-order">${orderItems || `<li class="dco-artcam-note">${escapeHtml(translate("Associations appear here after they are saved."))}</li>`}</ol>${warning}`)}
+                    ${section("order", "Operation order", `${failureBanner}<ol class="dco-operational-order">${orderItems || `<li class="dco-artcam-note">${escapeHtml(translate("Associations appear here after they are saved."))}</li>`}</ol>${warning}`)}
                     ${exportBar}
                 </div>
             </div>
@@ -1749,19 +2082,48 @@
                 if (editAssociation && window.AlmdinaArtcamMachining) {
                     const id = editAssociation.getAttribute("data-edit-association");
                     const row = ((live.sheet.machining || {}).associations || []).find(item => item.association_id === id);
-                    if (!row) return;
-                    const current = live.state.artcamForm;
-                    const dirty = current && current.association_id !== id && (current.name || current.source);
-                    if (dirty && !window.confirm(translate("Leave the current association without calculating it?"))) return;
-                    window.AlmdinaArtcamMachining.loadAssociation(live.state, row);
-                    live.state.sections = Object.assign({}, live.state.sections, { associations: true });
+                    if (!row || !showSavedAssociation(live.state, row)) return;
                     refreshDialog(live.frm, dialog, live.workspace, live.sheet, live.state, live.board);
+                    return;
+                }
+                const retryCalculations = target.closest("[data-retry-calculations]");
+                if (retryCalculations && live.workspace.can_prepare) {
+                    const mutationRequest = beginSheetMutation(live.state);
+                    if (!mutationRequest) return;
+                    frappe.call({
+                        method: `${METHOD}.retry_cnc_sheet_calculations`,
+                        args: sheetGenerateArgs(live.frm, live.workspace, live.sheet, live.state),
+                        callback(response) {
+                            if (!finishSheetMutation(live.state, mutationRequest)) return;
+                            const onWorkspace = dialog._almdinaOnWorkspace;
+                            if (typeof onWorkspace === "function") onWorkspace((response && response.message) || {});
+                        },
+                        error(error) {
+                            if (!finishSheetMutation(live.state, mutationRequest)) return;
+                            showSheetIssueDialog(translate("The association was not calculated."), [{
+                                problem: serverErrorText(error) || translate("The association was not calculated."),
+                                action: translate("Fix the cause, then retry. Successful operations are kept."),
+                            }]);
+                        },
+                    });
                     return;
                 }
                 const deleteAssociation = target.closest("[data-delete-association]");
                 if (deleteAssociation && live.workspace.can_prepare) {
                     const id = deleteAssociation.getAttribute("data-delete-association");
-                    if (!window.confirm(translate("Remove this association from the operation order?"))) return;
+                    const rows = ((live.sheet.machining || {}).associations) || [];
+                    const row = rows.find(item => item && item.association_id === id);
+                    const removesConnectedOut = Boolean(
+                        row
+                        && row.selection
+                        && row.selection.kind === "sheet_perimeter"
+                        && normalizePerimeterJoinMode(live.state.perimeterJoinMode) === "connected"
+                        && rows.some(item => item && item.selection && item.selection.kind === "layer" && item.selection.operation_key === "cut_path")
+                    );
+                    const deleteMessage = removesConnectedOut
+                        ? translate("Deleting OUT disconnects the perimeter and returns its vectors to the CUT operation.")
+                        : translate("Remove this association from the operation order?");
+                    if (!window.confirm(deleteMessage)) return;
                     const mutationRequest = beginSheetMutation(live.state);
                     if (!mutationRequest) return;
                     frappe.call({
@@ -1769,6 +2131,7 @@
                         args: Object.assign({}, sheetGenerateArgs(live.frm, live.workspace, live.sheet, live.state), {
                             association_id: id,
                         }),
+                        silent: true,
                         callback(response) {
                             if (!finishSheetMutation(live.state, mutationRequest)) return;
                             if (live.state.artcamForm && live.state.artcamForm.association_id === id) {
@@ -1776,7 +2139,9 @@
                                 live.state.vectorSelection = [];
                             }
                             const onWorkspace = dialog._almdinaOnWorkspace;
-                            if (typeof onWorkspace === "function") onWorkspace((response && response.message) || {});
+                            if (typeof onWorkspace === "function") {
+                                onWorkspace((response && response.message) || {}, removesConnectedOut ? { adoptOperations: true } : undefined);
+                            }
                         },
                         error(error) {
                             if (!finishSheetMutation(live.state, mutationRequest)) return;
@@ -2442,12 +2807,11 @@
         preserveDialogScroll(ui, () => {
             disposePresetLinks(ui);
             ui._almdinaSheet = { frm, workspace, sheet, state, board: null };
-            ui._almdinaOnWorkspace = message => {
+            ui._almdinaOnWorkspace = (message, options) => {
                 const saved = (message.sheets || []).find(item => Number(item.sheet_no) === Number(sheet.sheet_no));
                 if (!saved) return;
-                const incomingRevision = Number(saved.settings_revision || 0);
-                if (incomingRevision < Number(state.settingsRevision || 0)) return;
-                state.settingsRevision = incomingRevision;
+                const outcome = applyWorkspaceSheet(state, saved, options);
+                if (outcome === "stale" || outcome === "ignored") return;
                 refreshSheetUi(frm, ui, message, saved, state);
             };
             wrapper.innerHTML = dialogMarkup(workspace, sheet, state, { exportBar: ui.mode === "page" });
@@ -2602,6 +2966,7 @@
                     main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(translate("This sheet is not available on the approved plan."))}</p></div>`;
                     return;
                 }
+                const openLoadedSheet = (workspace, sheet) => {
                 const frm = orderFormStub(orderName);
                 const state = sheetState(sheet);
                 const baselineHolder = { value: stateSnapshot(state), state };
@@ -2613,6 +2978,12 @@
                     mode: "page",
                     root: pageRoot,
                     frm,
+                    isCurrent() {
+                        if (main.__cncSheetPageRequest !== request || pageRoot.isConnected === false) return false;
+                        if (typeof frappe.get_route !== "function") return true;
+                        const [route, order, sheet] = frappe.get_route() || [];
+                        return route === SHEET_PAGE_ROUTE && order === orderName && Number(sheet) === sheetNo;
+                    },
                     fields_dict: { body: { $wrapper: [body] } },
                     $wrapper: null,
                     _cncPresetLinks: [],
@@ -2621,6 +2992,14 @@
                     _cncPresetRequest: 0,
                 };
                 pageRoot.addEventListener("click", event => {
+                    const restore = event.target && event.target.closest
+                        ? event.target.closest("[data-restore-order-settings]")
+                        : null;
+                    if (restore && !restore.disabled) {
+                        const live = ui._almdinaSheet || { workspace, sheet, state };
+                        confirmRestoreOrderSettings(frm, ui, live.workspace || workspace, live.sheet || sheet, live.state || state);
+                        return;
+                    }
                     const save = event.target && event.target.closest
                         ? event.target.closest("[data-cnc-save-sheet]")
                         : null;
@@ -2645,6 +3024,30 @@
                 });
                 refreshSheetUi(frm, ui, workspace, sheet, state);
                 main.__cncSheetPageUi = ui;
+                };
+                if (workspace.can_prepare && !sheet.operation_defaults_initialized) {
+                    main.innerHTML = `<div class="dco-cnc-sheet-page" role="status"><p>${escapeHtml(translate("Preparing default operations..."))}</p></div>`;
+                    provisionSheetOperations(orderName, sheet, workspace).then(next => {
+                        if (main.__cncSheetPageRequest !== request) return;
+                        const nextWorkspace = next && Array.isArray(next.sheets) ? next : workspace;
+                        nextWorkspace.order_name = nextWorkspace.order_name || orderName;
+                        const nextSheet = (nextWorkspace.sheets || []).find(item => Number(item.sheet_no) === sheetNo) || sheet;
+                        openLoadedSheet(nextWorkspace, nextSheet);
+                        if (next && next.order_settings_notice && window.frappe && frappe.msgprint) {
+                            frappe.msgprint({ message: String(next.order_settings_notice), indicator: "orange" });
+                        }
+                    }).catch(error => {
+                        if (main.__cncSheetPageRequest !== request) return;
+                        workspace.provision_failures = [{
+                            name: "",
+                            source_key: "",
+                            message: serverErrorText(error) || translate("Default operations could not be prepared. You can still add them manually."),
+                        }];
+                        openLoadedSheet(workspace, sheet);
+                    });
+                    return;
+                }
+                openLoadedSheet(workspace, sheet);
             },
             error() {
                 if (main.__cncSheetPageRequest !== request) return;
@@ -4443,7 +4846,9 @@
         frappe.call({
             method: `${METHOD}.get_cnc_sheet_program`,
             args: sheetGenerateArgs(frm, workspace, sheet, state),
+            silent: true,
             callback(response) {
+                if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
                 if (!acceptPerimeterPreview(state, request, dialog._cncProgramPreviewRequest, modeAtRequest, (response && response.message) || {})) return;
                 const liveBody = dialogRoot(dialog);
                 const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
@@ -4486,7 +4891,7 @@
                 }
             },
             error(error) {
-                if (dialog._cncProgramPreviewRequest !== request) return;
+                if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
                 const liveBody = dialogRoot(dialog);
                 const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
                 if (!livePreview) return;
@@ -4899,6 +5304,9 @@
         ensureSheetPerimeterOperation,
         removeSheetPerimeterOperation,
         syncCutPathSequence,
+        showSavedAssociation,
+        applyWorkspaceSheet,
+        previewResponseIsCurrent,
         applyPerimeterJoinMode,
         acceptPerimeterPreview,
         physicalSheetOffsetCm,

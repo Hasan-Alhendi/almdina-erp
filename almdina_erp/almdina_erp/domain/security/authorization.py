@@ -53,6 +53,7 @@ class Capability:
     SET_OFFCUT_EXECUTION_OWNER = "set_offcut_execution_owner"
     VIEW_CNC_OPERATIONAL_FILES = "view_cnc_operational_files"
     PREPARE_CNC_OPERATIONAL_FILES = "prepare_cnc_operational_files"
+    EDIT_ORDER_CNC_OPERATION_DEFAULTS = "edit_order_cnc_operation_defaults"
 
     # Production workflow
     DISPATCH_ORDER = "dispatch_order"
@@ -86,6 +87,7 @@ class Capability:
     EDIT_FACTORY_PRODUCTION_CONTROLS = "edit_factory_production_controls"
     EDIT_FACTORY_PRINT_IDENTITY = "edit_factory_print_identity"
     EDIT_FACTORY_CNC_DEFAULTS = "edit_factory_cnc_defaults"
+    EDIT_FACTORY_CNC_OPERATION_DEFAULTS = "edit_factory_cnc_operation_defaults"
     MANAGE_WHATSAPP_SESSION = "manage_whatsapp_session"
     EDIT_WHATSAPP_MESSAGES = "edit_whatsapp_messages"
     MANAGE_BACKUPS = "manage_backups"
@@ -203,6 +205,12 @@ _CAPABILITY_DEFINITIONS = (
         _ORDER_DOCTYPE,
         "operational_files",
     ),
+    CapabilityDefinition(
+        Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
+        Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
+        _ORDER_DOCTYPE,
+        "operational_files",
+    ),
     # The special-door drawing edits order-piece input. DXF file actions mutate
     # canonical Cutting Plan revisions and therefore belong to that aggregate.
     CapabilityDefinition(Capability.VIEW_DRAWING_WORKSPACE, Capability.VIEW_DRAWING_WORKSPACE, _ORDER_DOCTYPE, "drawing"),
@@ -239,6 +247,12 @@ _CAPABILITY_DEFINITIONS = (
     CapabilityDefinition(
         Capability.EDIT_FACTORY_CNC_DEFAULTS,
         Capability.EDIT_FACTORY_CNC_DEFAULTS,
+        _SETTINGS_DOCTYPE,
+        "operational_files",
+    ),
+    CapabilityDefinition(
+        Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
+        Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
         _SETTINGS_DOCTYPE,
         "operational_files",
     ),
@@ -300,7 +314,10 @@ WORKFORCE_CAPABILITIES = _category_capabilities("workforce")
 # CNC factory defaults are presented under Operational files, but they still
 # open the factory-settings surface and must keep that navigation grant.
 FACTORY_SETTINGS_CAPABILITIES = _category_capabilities("factory_settings") | frozenset(
-    {Capability.EDIT_FACTORY_CNC_DEFAULTS}
+    {
+        Capability.EDIT_FACTORY_CNC_DEFAULTS,
+        Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
+    }
 )
 MASTER_DATA_CAPABILITIES = _category_capabilities("master_data")
 ADMINISTRATION_CAPABILITIES = (

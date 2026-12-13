@@ -341,11 +341,24 @@
         }
 
         if (canReturnToDraft(frm, context)) {
-            ensureLifecycleButton(
+            const draftLabel = labelText(LABELS.return_to_draft);
+            const draftButton = ensureLifecycleButton(
                 frm,
-                labelText(LABELS.return_to_draft),
+                draftLabel,
                 () => returnToDraft(frm)
             );
+            const icons = window.AlmdinaDcoPageActionIcons;
+            if (icons && typeof icons.ensure === "function") {
+                const rendered = draftButton
+                    || (frm.custom_buttons && frm.custom_buttons[draftLabel])
+                    || null;
+                icons.ensure(rendered, {
+                    icon: "file-input",
+                    label: draftLabel,
+                    presentation: "icon",
+                    tone: "warning",
+                });
+            }
         } else {
             removeManagedLifecycleButton(frm, LABELS.return_to_draft);
         }
@@ -364,7 +377,11 @@
                 const rendered = cancelButton
                     || (frm.custom_buttons && frm.custom_buttons[cancelLabel])
                     || null;
-                icons.ensure(rendered, { icon: "circle-x", label: cancelLabel });
+                icons.ensure(rendered, {
+                    icon: "circle-x",
+                    label: cancelLabel,
+                    presentation: "icon",
+                });
             }
         } else {
             removeManagedLifecycleButton(frm, LABELS.cancel);

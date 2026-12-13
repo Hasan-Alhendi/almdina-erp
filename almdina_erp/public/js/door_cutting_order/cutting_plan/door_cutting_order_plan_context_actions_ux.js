@@ -3,13 +3,14 @@
 
     if (window.AlmdinaPlanContextActionsUX) return;
 
-    const STYLE_ID = "dco-plan-context-actions-css-v6";
+    const STYLE_ID = "dco-plan-context-actions-css-v7";
     const LEGACY_STYLE_IDS = Object.freeze([
         "dco-plan-context-actions-css",
         "dco-plan-context-actions-css-v2",
         "dco-plan-context-actions-css-v3",
         "dco-plan-context-actions-css-v4",
         "dco-plan-context-actions-css-v5",
+        "dco-plan-context-actions-css-v6",
     ]);
     const EDIT_SUSPEND_REASON = "Unavailable while editing cutting settings";
     const HOST_CLASS = "dco-plan-context-actions-host";
@@ -623,6 +624,16 @@
                 background:var(--alm-warning-soft, #fff7ed);
                 color:var(--alm-warning-ink, #9a3412);
                 border-color:color-mix(in srgb, var(--alm-warning-ink, #9a3412) 22%, transparent);
+            }
+            [data-theme="dark"] .dco-plan-context-chip.is-approved {
+                background:var(--alm-status-success-bg, rgba(34, 197, 94, 0.14));
+                color:var(--alm-status-success-fg, #4ade80);
+                border-color:var(--alm-status-success-border, rgba(74, 222, 128, 0.28));
+            }
+            [data-theme="dark"] .dco-plan-context-chip.is-blocked {
+                background:var(--alm-warning-bg, rgba(245, 158, 11, 0.14));
+                color:var(--alm-status-warning-fg, #fbbf24);
+                border-color:var(--alm-status-warning-border, rgba(251, 191, 36, 0.28));
             }
             .dco-plan-context-bar .btn {
                 min-height:36px;

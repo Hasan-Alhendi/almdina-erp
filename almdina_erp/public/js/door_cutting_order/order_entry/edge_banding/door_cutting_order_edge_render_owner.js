@@ -12,24 +12,24 @@
         const style = document.createElement("style");
         style.id = STYLE_ID;
         style.textContent = `
-            .dco-operator-form .dco-fast-table tbody tr:not(.dco-special-row)
+            .dco-fast-entry-shell .dco-fast-table tbody tr:not(.dco-special-row)
             .dco-check-toggle.dco-edge-profile-target.is-edge-missing.is-checked {
                 background:var(--alm-primary,#172033)!important;
                 border-color:var(--alm-primary,#172033)!important;
                 color:var(--alm-on-primary,#ffffff)!important;
                 box-shadow:0 2px 7px rgba(15,23,42,.16)!important;
             }
-            [data-theme="dark"] .dco-operator-form .dco-fast-table tbody tr:not(.dco-special-row)
+            [data-theme="dark"] .dco-fast-entry-shell .dco-fast-table tbody tr:not(.dco-special-row)
             .dco-check-toggle.dco-edge-profile-target.is-edge-missing.is-checked {
-                background:var(--alm-accent,#2563eb)!important;
-                border-color:var(--alm-accent,#2563eb)!important;
+                background:var(--dco-dispatch-fill, color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c)))!important;
+                border-color:var(--dco-dispatch-fill, color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c)))!important;
                 color:var(--alm-on-primary,#ffffff)!important;
             }
-            .dco-operator-form .dco-fast-table tbody tr.dco-special-row
+            .dco-fast-entry-shell .dco-fast-table tbody tr.dco-special-row
             .dco-check-toggle.is-checked,
-            .dco-operator-form .dco-fast-table tbody tr.dco-special-row
+            .dco-fast-entry-shell .dco-fast-table tbody tr.dco-special-row
             .dco-check-toggle.dco-edge-profile-target.is-edge-custom.is-checked,
-            .dco-operator-form .dco-fast-table tbody tr.dco-special-row
+            .dco-fast-entry-shell .dco-fast-table tbody tr.dco-special-row
             .dco-check-toggle.dco-edge-profile-target.is-edge-missing.is-checked {
                 background:#b5701c!important;
                 border-color:#b5701c!important;

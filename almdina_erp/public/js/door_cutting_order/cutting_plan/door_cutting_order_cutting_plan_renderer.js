@@ -942,7 +942,9 @@
         back_groove: "#2a7d4f",
         recessed_handle_cutout: "#c45c12",
     });
-    const EXTRA_DOUBLE_MARK_COLOR = "#5a2d82";
+    const EXTRA_DOUBLE_MARK_COLOR = (
+        window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
+    ) || "#FF8000";
     const DOUBLE_EDGE_STROKE_WIDTH = 1.4;
     const DOUBLE_EDGE_END_TRIM = 6;
     const EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR = "#1a5f4a";
@@ -2130,8 +2132,8 @@
                 const width = (num(placement.widthCm) / frame.usableW) * 100;
                 const height = (num(placement.heightCm) / frame.usableH) * 100;
                 const special_piece_style = piece.piece_type === "Special"
-                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,#fff2cf,#ffe2a3);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
-                    : "border:1px solid #111;background:#e4f5ff;";
+                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
+                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
                 const clippedGeometry = window.AlmdinaClippedCornerGeometry;
                 const clipped = Boolean(clippedGeometry && clippedGeometry.isCornerCut(piece));
                 const exactSpecial = piece.piece_type === "Special"
@@ -2139,7 +2141,7 @@
                 const shaped = geometryModel.vector;
                 const nestDepth = glassNestPaintDepth(piece, piecesById);
                 const shapeOutline = shaped
-                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "#ffe5ad" : "#fff0c7"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
+                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
                     : "";
                 const pieceStyle = shaped
                     ? `border:0;background:transparent;box-shadow:none;${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
@@ -2713,7 +2715,7 @@ ${printHeaderCss()}
 .dco-piece-double-edge-svg .dco-edge-line-svg,
 .dco-piece-double-edge-svg line,
 .dco-piece-double-edge-svg polyline {
-    stroke: #5a2d82 !important;
+    stroke: ${EXTRA_DOUBLE_MARK_COLOR} !important;
     stroke-width: .4pt !important;
     stroke-dasharray: none !important;
     -webkit-print-color-adjust: exact !important;

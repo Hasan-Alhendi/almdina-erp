@@ -50,7 +50,7 @@
             const source = direct || hosted;
             if (source) {
                 const labelNode = source.querySelector(".nav-link, .form-tab, .tab-label, span") || source;
-                labelNode.textContent = label;
+                if (labelNode.textContent !== label) labelNode.textContent = label;
             }
         });
     }
@@ -245,29 +245,64 @@
 
         const top = currentFixedTop(frm);
         const anchorRect = placeholder.getBoundingClientRect();
-        const shouldFix = anchorRect.top <= top;
+        const pinned = tabs.classList.contains("dco-tabs-is-fixed");
+        // Phone logs: pinning drops this anchor by 10px (58.8 -> 68.8) across
+        // the header line, so the next frame unpins and the bar chatters.
+        const hold = pinned ? 12 : 0;
+        const shouldFix = anchorRect.top <= top + hold;
 
         if (shouldFix) {
             const measured = tabs.getBoundingClientRect().height || tabs.offsetHeight || 0;
-            const height = measured > 0 ? measured : 44;
-            placeholder.style.height = `${height}px`;
-            tabs.classList.add("dco-tabs-is-fixed");
-            tabs.style.top = `${top}px`;
-            tabs.style.left = `${Math.round(anchorRect.left)}px`;
-            tabs.style.width = `${Math.round(anchorRect.width)}px`;
+            const height = quantizePx(measured) || 44;
+            writePx(placeholder.style, "height", height);
+            if (!tabs.classList.contains("dco-tabs-is-fixed")) tabs.classList.add("dco-tabs-is-fixed");
+            writePx(tabs.style, "top", quantizePx(top));
+            writePx(tabs.style, "left", quantizePx(anchorRect.left));
+            writePx(tabs.style, "width", quantizePx(anchorRect.width));
         } else {
-            placeholder.style.height = "0px";
+            writePx(placeholder.style, "height", 0);
             tabs.classList.remove("dco-tabs-is-fixed");
-            tabs.style.removeProperty("top");
-            tabs.style.removeProperty("left");
-            tabs.style.removeProperty("width");
+            clearInline(tabs.style, "top");
+            clearInline(tabs.style, "left");
+            clearInline(tabs.style, "width");
         }
     }
 
-    function clearFixedTabListeners(frm, schedule, root, observer, cleanup) {
-        document.removeEventListener("scroll", schedule, true);
+    function quantizePx(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return 0;
+        return Math.round(number);
+    }
+
+    function writePx(style, property, value) {
+        if (!style) return;
+        const next = `${value}px`;
+        if (style[property] === next) return;
+        style[property] = next;
+    }
+
+    function clearInline(style, property) {
+        if (!style || !style[property]) return;
+        if (typeof style.removeProperty === "function") style.removeProperty(property);
+        else delete style[property];
+    }
+
+    function isStripScroll(event) {
+        const classList = event && event.target && event.target.classList;
+        return Boolean(
+            classList
+            && (
+                classList.contains("dco-route-stepper__scroller")
+                || classList.contains("dco-mobile-tab-scroller")
+            )
+        );
+    }
+
+    function clearFixedTabListeners(frm, schedule, root, observer, structureObserver, cleanup, onScroll) {
+        document.removeEventListener("scroll", onScroll || schedule, true);
         window.removeEventListener("resize", schedule);
         if (observer) observer.disconnect();
+        if (structureObserver) structureObserver.disconnect();
         const $root = root && window.jQuery && window.jQuery(root);
         if ($root) $root.off(HIDE_EVENT, cleanup);
         if (frm._dco_fixed_tabs_schedule === schedule) {
@@ -296,18 +331,59 @@
         const schedule = () => {
             scheduleFrame(frm, "header-fixed-tabs-scroll", () => updateFixedTabs(frm));
         };
+        const onScroll = (event) => {
+            if (isStripScroll(event)) return;
+            schedule();
+        };
         const observer = window.ResizeObserver ? new window.ResizeObserver(schedule) : null;
         if (observer) {
             observer.observe(nodes.head);
             if (resizeParent && resizeParent !== nodes.head) observer.observe(resizeParent);
             if (nodes.tabs && nodes.tabs !== nodes.head && nodes.tabs !== resizeParent) observer.observe(nodes.tabs);
         }
-        const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, cleanup);
+        const structureObserver = typeof window.MutationObserver === "function"
+            ? new window.MutationObserver(() => {
+                scheduleFrame(frm, "header-structure-recovery", () => {
+                    const owner = window.AlmdinaDcoFormPresentationOwner;
+                    if (owner && typeof owner.isReady === "function" && !owner.isReady(frm)) {
+                        owner.recover(frm);
+                    } else {
+                        updateFixedTabs(frm);
+                    }
+                });
+            })
+            : null;
+        if (structureObserver) {
+            // Observe only the live structural surfaces. Class changes are
+            // limited to the owner classes; childList observes rebuilds inside
+            // the current head/list without watching the entire document.
+            structureObserver.observe(nodes.head, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["class"],
+            });
+            if (nodes.tabs && nodes.tabs !== nodes.head) {
+                structureObserver.observe(nodes.tabs, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["class"],
+                });
+            }
+            if (nodes.pageContainer && nodes.pageContainer !== nodes.head && nodes.pageContainer !== nodes.tabs) {
+                structureObserver.observe(nodes.pageContainer, {
+                    attributes: true,
+                    attributeFilter: ["class"],
+                });
+            }
+        }
+        const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, structureObserver, cleanup, onScroll);
         const $root = pageRoot && window.jQuery && window.jQuery(pageRoot);
         if ($root) $root.on(HIDE_EVENT, cleanup);
         // Frappe may scroll a nested Desk container instead of window. Capture scrolls
         // from every ancestor so the tabs stay fixed regardless of which container scrolls.
-        document.addEventListener("scroll", schedule, true);
+        document.addEventListener("scroll", onScroll, true);
         window.addEventListener("resize", schedule, { passive: true });
         frm._dco_fixed_tabs_schedule = schedule;
         frm._dco_fixed_tabs_listener_root = pageRoot;
@@ -334,7 +410,7 @@
             );
         },
         isReady(frm, nodes) {
-            return Boolean(
+            const fixedTabsReady = Boolean(
                 frm
                 && nodes
                 && frm._dco_fixed_tabs === nodes.tabs
@@ -346,6 +422,9 @@
                 && frm._dco_fixed_tabs_resize_parent === nodes.placeholder.parentElement
                 && frm._dco_fixed_tabs_listener_installed
             );
+            if (!fixedTabsReady) return false;
+            const unified = window.AlmdinaDcoUnifiedDesktopHeader;
+            return !unified || typeof unified.isReady !== "function" || unified.isReady(frm);
         },
         syncMobileTabStrip,
         suspendPresentation(frm) {

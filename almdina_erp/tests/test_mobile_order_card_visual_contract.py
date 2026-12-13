@@ -76,12 +76,10 @@ def test_mobile_card_matches_approved_reference_hierarchy() -> None:
     assert "text-align: left" not in order_link
 
 
-def test_dark_mobile_list_shell_does_not_paint_a_panel_behind_cards() -> None:
+def test_mobile_list_shell_does_not_paint_a_panel_behind_cards() -> None:
     css = source(MOBILE_LIST_CSS)
-    shell = css.split(
-        '[data-theme="dark"] .dco-order-list.dco-order-card-layout .frappe-list,',
-        1,
-    )[1].split("}", 1)[0]
+    shell_selector = ".dco-order-list.dco-order-card-layout .layout-main-section .frappe-list,"
+    shell = css.split(shell_selector, 1)[1].split("}", 1)[0]
     assert ".result-container" in shell
     assert "background: transparent;" in shell
     assert "background-color: transparent;" in shell
@@ -89,9 +87,12 @@ def test_dark_mobile_list_shell_does_not_paint_a_panel_behind_cards() -> None:
     assert "border-radius: 0;" in shell
     assert "box-shadow: none;" in shell
     assert "padding" not in shell
+    assert "data-theme" not in shell
     assert ".dco-mobile-order-card" not in shell
     assert ".list-paging" not in shell
+    assert '[data-theme="dark"] .dco-order-list.dco-order-card-layout .frappe-list' not in css
     assert '[data-theme="light"] .dco-order-list.dco-order-card-layout .frappe-list' not in css
+    assert "--dco-card-bg: var(--alm-card, #ffffff);" in css
     assert "--dco-card-bg: var(--alm-nav-dock);" in css
     assert "border-radius: 22px;" in css
     assert "padding: 6px 8px 24px;" in css

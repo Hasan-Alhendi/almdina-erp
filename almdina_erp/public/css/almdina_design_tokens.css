@@ -189,7 +189,8 @@
     /*
      * Neutral surfaces. Cards follow the dock gray. Inputs sit one step
      * lighter. Muted bars and readonly fields stay distinct from both.
-     * Modals keep --alm-surface-elevated. Not the light theme.
+     * Dialogs use the dock and muted bar. This elevated graphite stays
+     * for popovers. Not the light theme.
      */
     --alm-nav-dock: #1c1c1c;
     --alm-nav-sidebar: var(--alm-nav-dock);

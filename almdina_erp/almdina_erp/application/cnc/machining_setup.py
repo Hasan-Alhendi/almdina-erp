@@ -61,6 +61,7 @@ def accept_sheet_machining(
     known_tools: Mapping[str, Mapping[str, Any]],
     snapshots: Sequence[Mapping[str, Any]] = (),
     stored_profiles: Sequence[Mapping[str, Any]] = (),
+    stored_associations: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     catalog = vectors_from_paths(paths)
     normalized_profiles = normalize_profiles(
@@ -74,6 +75,7 @@ def accept_sheet_machining(
         catalog=catalog,
         keep_unresolved=True,
         known_tools=known_tools,
+        stored_associations=stored_associations,
     )
     stored_associations = release_stale_toolpath_links(stored_associations, snapshots)
     assert_physical_tool_consistency(stored_associations, snapshots)

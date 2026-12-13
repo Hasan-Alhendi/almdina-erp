@@ -29,7 +29,10 @@ window.innerWidth = 1400;
 assert.equal(presenter.desiredBoardColumns(500), 1, "Narrow plan root stays one-column");
 assert.equal(presenter.desiredBoardColumns(600), 2, "Medium plan root uses two columns");
 assert.equal(presenter.desiredBoardColumns(800), 3, "Wide plan root uses three columns");
-assert.equal(presenter.desiredBoardColumns(1200), 4, "Very wide plan root uses four columns");
+assert.equal(presenter.desiredBoardColumns(1200), 4, "Wide plan root uses four columns");
+assert.equal(presenter.desiredBoardColumns(1271), 4, "Five columns wait until each card can stay readable");
+assert.equal(presenter.desiredBoardColumns(1272), 5, "Very wide plan root uses five columns");
+assert.equal(presenter.desiredBoardColumns(1800), 5, "Extra width stays at five columns");
 
 class FakeElement {
     constructor(className) {

@@ -262,7 +262,7 @@ const withDouble = regularPiece({
 });
 const doubleHtml = renderer.build(frm, planFor(withDouble));
 assert.match(doubleHtml, /dco-edge-line--custom/);
-assert.match(doubleHtml, /stroke="#5a2d82"/);
+assert.match(doubleHtml, /stroke="#FF8000"/);
 assert.match(doubleHtml, /data-double-edge-side="edge_width_top"/);
 
 console.log("cutting_plan_edge_band_style tests passed");

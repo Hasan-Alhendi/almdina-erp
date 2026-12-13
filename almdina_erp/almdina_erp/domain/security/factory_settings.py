@@ -15,6 +15,7 @@ class FactorySettingsSection:
     PRINT_IDENTITY = "print_identity"
     WHATSAPP_MESSAGES = "whatsapp_messages"
     CNC = "cnc"
+    CNC_OPERATION_DEFAULTS = "cnc_operation_defaults"
     BACKUP_RESTORE = "backup_restore"
 
 
@@ -80,25 +81,10 @@ SECTION_FIELDS = MappingProxyType(
                 "whatsapp_stage_messages",
             }
         ),
-        FactorySettingsSection.CNC: frozenset(
-            {
-                "cnc_default_preset_cut_path",
-                "cnc_default_preset_liner",
-                "cnc_default_preset_rear_groove",
-                "cnc_default_preset_handle_recess",
-                "cnc_machine_tool_number",
-                "cnc_machine_spindle_speed_rpm",
-                "cnc_machine_cutting_feed_mm_min",
-                "cnc_machine_plunge_feed_mm_min",
-                "cnc_machine_retract_z_mm",
-                "cnc_machine_distance_mode",
-                "cnc_machine_work_offset",
-                "cnc_machine_example_depth_a_mm",
-                "cnc_machine_example_depth_b_mm",
-                "cnc_machine_profile_production_approved",
-                "cnc_machine_profile_source",
-            }
+        FactorySettingsSection.CNC_OPERATION_DEFAULTS: frozenset(
+            {"cnc_operation_defaults_json", "cnc_default_operational_machine"}
         ),
+        FactorySettingsSection.CNC: frozenset(),
         FactorySettingsSection.BACKUP_RESTORE: frozenset(
             {
                 "local_backup_enabled",
@@ -134,6 +120,7 @@ SECTION_CAPABILITIES = MappingProxyType(
         FactorySettingsSection.PRINT_IDENTITY: Capability.EDIT_FACTORY_PRINT_IDENTITY,
         FactorySettingsSection.WHATSAPP_MESSAGES: Capability.EDIT_WHATSAPP_MESSAGES,
         FactorySettingsSection.CNC: Capability.EDIT_FACTORY_CNC_DEFAULTS,
+        FactorySettingsSection.CNC_OPERATION_DEFAULTS: Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,
         FactorySettingsSection.BACKUP_RESTORE: Capability.MANAGE_BACKUPS,
     }
 )
@@ -165,12 +152,13 @@ def settings_context(capabilities: Iterable[str] | None) -> dict[str, object]:
     granted = expand_factory_settings_capabilities(capabilities)
     return {
         "can_view": Capability.VIEW_FACTORY_SETTINGS in granted,
+        "can_manage_cnc": Capability.EDIT_FACTORY_CNC_DEFAULTS in granted,
         "can_manage_whatsapp_session": Capability.MANAGE_WHATSAPP_SESSION in granted,
         "can_manage_backups": Capability.MANAGE_BACKUPS in granted,
         "can_restore_backups": Capability.RESTORE_BACKUPS in granted,
         "sections": {
             section: {
-                "editable": required in granted,
+                "editable": bool(SECTION_FIELDS[section]) and required in granted,
                 "capability": required,
                 "fields": sorted(SECTION_FIELDS[section]),
             }

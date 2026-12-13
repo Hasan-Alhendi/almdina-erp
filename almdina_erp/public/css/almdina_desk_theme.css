@@ -76,7 +76,8 @@
     --outline-gray-2: var(--alm-control-border);
     --outline-gray-3: var(--alm-control-border);
     --bg-color: var(--alm-canvas);
-    --modal-bg: var(--alm-surface-elevated);
+    /* Dialog chrome follows the neutral dock. Popovers stay elevated. */
+    --modal-bg: var(--alm-nav-dock);
     --popover-bg: var(--alm-surface-elevated);
     --placeholder-color: var(--alm-placeholder);
     --input-disabled-bg: var(--alm-canvas);
@@ -165,11 +166,30 @@
 }
 
 /* Frappe dark.scss declares these locally, overriding inherited root aliases.
-   Controls use inset borders so dense grid geometry does not change. */
+   Controls use inset borders so dense grid geometry does not change.
+   Header and footer sit one step above the dialog body. */
 [data-theme="dark"] .modal,
 [data-theme="dark"] .form-in-grid {
     --control-bg: var(--alm-control-surface);
     --border-color: var(--alm-card-border);
+    --text-color: var(--alm-list-header-ink);
+    --heading-color: var(--alm-list-header-ink);
+    --text-muted: var(--alm-text-subtle);
+    --text-light: var(--alm-text-subtle);
+    --fg-hover-color: var(--alm-nav-hover);
+    color: var(--alm-list-header-ink);
+    scrollbar-color: var(--alm-list-header-border) transparent;
+}
+
+[data-theme="dark"] .modal .modal-header,
+[data-theme="dark"] .modal .modal-footer {
+    background: var(--alm-surface-muted);
+    color: var(--alm-list-header-ink);
+    border-color: var(--alm-nav-border);
+}
+
+[data-theme="dark"] .modal .btn-modal-close {
+    color: var(--alm-list-header-ink);
 }
 
 [data-theme="dark"] .grid-body .editable-row {

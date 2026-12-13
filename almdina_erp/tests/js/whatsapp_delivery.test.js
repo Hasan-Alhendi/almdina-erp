@@ -203,7 +203,9 @@ const invoiceToolbarSource = fs.readFileSync(
     ),
     "utf8"
 );
-assert.match(invoiceToolbarSource, /Send the invoice on WhatsApp/);
+assert.match(invoiceToolbarSource, /Share the invoice/);
+assert.match(invoiceToolbarSource, /presentAction\(button, "printer", PRINT_LABEL\)/);
+assert.match(invoiceToolbarSource, /presentAction\(button, "whatsapp", SHARE_LABEL\)/);
 assert.match(invoiceToolbarSource, /Send the invoice to the customer\?/);
 assert.match(invoiceToolbarSource, /dco-whatsapp-send-invoice/);
 assert.match(invoiceToolbarSource, /send_order_invoice/);

@@ -222,8 +222,66 @@ assert.match(html, /dco-sheet-board/);
 assert.match(html, /dco-board-waste-hatch[\s\S]*repeating-linear-gradient\(45deg,rgba\(71,85,105,\.18\) 0 1px,transparent 1px 8px\)/);
 assert.ok(html.indexOf("dco-board-waste-hatch") < html.indexOf("dco-usable-sheet"));
 assert.equal(html.split("dco-board-waste-hatch").length - 1, 1);
-assert.match(html, /background:#e4f5ff/);
-assert.match(html, /fill="#ffe5ad"/);
+assert.match(html, /background:var\(--dco-door-fill-regular, #e4f5ff\)/);
+assert.match(html, /fill="var\(--dco-door-fill-exact, #ffe5ad\)"/);
+assert.match(html, /stroke="#7a4c13"/);
+assert.equal(source.includes('stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}"'), true);
+assert.equal(source.includes('const EDGE_BAND_DEFAULT_COLOR = "#d00000"'), true);
+assert.equal(source.includes('const EDGE_BAND_CUSTOM_COLOR = "#2563eb"'), true);
+const doorFillCss = fs.readFileSync(
+    path.resolve(__dirname, "../../public/css/door_cutting_order_operational_files.css"),
+    "utf8"
+);
+const darkDoorFills = doorFillCss.slice(
+    doorFillCss.indexOf("/* Dark door-leaf fills"),
+    doorFillCss.indexOf("/* Dark sheet-settings chrome")
+);
+assert.equal(darkDoorFills.split("--dco-door-fill-regular:").length - 1, 2);
+function doorChannel(hex, index) {
+    return parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+}
+function doorLuminance(hex) {
+    const linear = [0, 1, 2].map((index) => {
+        const value = doorChannel(hex, index);
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+function doorContrast(foreground, background) {
+    const lighter = Math.max(doorLuminance(foreground), doorLuminance(background));
+    const darker = Math.min(doorLuminance(foreground), doorLuminance(background));
+    return (lighter + 0.05) / (darker + 0.05);
+}
+const darkFills = {
+    regular: "#34495e",
+    shaped: "#c9a35a",
+    exact: "#c07238",
+    special: "#d4b06a",
+    specialEnd: "#b8893f",
+};
+const lightFills = {
+    regular: "#e4f5ff",
+    shaped: "#fff0c7",
+    exact: "#ffe5ad",
+    special: "#fff2cf",
+    specialEnd: "#ffe2a3",
+};
+Object.entries(darkFills).forEach(([name, hex]) => {
+    const token = name === "specialEnd" ? "special-end" : name;
+    assert.equal(darkDoorFills.includes(`--dco-door-fill-${token}: ${hex}`), true);
+    assert.ok(doorLuminance(hex) < doorLuminance(lightFills[name]), `${name} dark fill is darker than light`);
+    if (name === "regular") {
+        assert.ok(doorContrast("#e5e5e5", hex) >= 4.5, "regular door uses light text on #34495e");
+    } else {
+        assert.ok(doorContrast("#111111", hex) >= 4.5, `${name} keeps black door text readable`);
+        assert.ok(doorContrast(hex, "#1c1c1c") >= 3, `${name} stays distinct from the dark board`);
+    }
+});
+assert.ok(doorContrast(darkFills.shaped, darkFills.exact) >= 1.4);
+assert.ok(doorContrast(darkFills.regular, darkFills.shaped) >= 1.4);
+assert.equal(darkDoorFills.includes("#d00000"), false);
+assert.equal(darkDoorFills.includes("#2563eb"), false);
+assert.equal(darkDoorFills.includes("@media print"), true);
 assert.match(html, /dco-special-exact-piece/);
 assert.match(html, /Special door · geometric path/);
 assert.match(html, /<path d="/);
@@ -305,7 +363,7 @@ assert.doesNotMatch(extraAddonHtml, /dco-extra-addon-icon/);
 assert.match(extraAddonHtml, /dco-extra-overlay/);
 assert.match(extraAddonHtml, /data-overlay-layer="Liner"/);
 assert.match(extraAddonHtml, /dco-extra-addon-legend/);
-assert.match(extraAddonHtml, /#5a2d82/);
+assert.match(extraAddonHtml, /#FF8000/);
 assert.match(extraAddonHtml, /data-double-edge-lines="1"/);
 assert.doesNotMatch(extraAddonHtml, /dco-extra-addon-mark[^>]*data-addon-kind="double"/);
 
@@ -355,7 +413,7 @@ const selectedDoubleHtml = renderer.build(regularOnlyFrm, selectedDoublePlan);
 assert.match(selectedDoubleHtml, /data-double-edge-side="edge_width_top"/);
 assert.doesNotMatch(selectedDoubleHtml, /data-double-edge-side="edge_long_left"/);
 assert.equal((selectedDoubleHtml.match(/data-double-edge-line-index="1"/g) || []).length, 1);
-assert.match(selectedDoubleHtml, /border-top:1\.4px solid #5a2d82/);
+assert.match(selectedDoubleHtml, /border-top:1\.4px solid #FF8000/);
 
 const selectedDoubleWithBandPlan = {
     ...selectedDoublePlan,
@@ -369,8 +427,8 @@ const selectedDoubleWithBandPlan = {
 };
 const selectedDoubleWithBandHtml = renderer.build(regularOnlyFrm, selectedDoubleWithBandPlan);
 assert.match(selectedDoubleWithBandHtml, /top:3px;left:16\.667%;width:66\.666%;border-top:3px solid #d00000/);
-assert.match(selectedDoubleWithBandHtml, /top:8px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #5a2d82/);
-assert.match(selectedDoubleWithBandHtml, /top:11px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #5a2d82/);
+assert.match(selectedDoubleWithBandHtml, /top:8px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #FF8000/);
+assert.match(selectedDoubleWithBandHtml, /top:11px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #FF8000/);
 
 const pastFiftyPlan = {
     ...plan,

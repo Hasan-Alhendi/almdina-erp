@@ -33,6 +33,9 @@
     const TWO_COLUMN_MIN_PX = 520;
     const THREE_COLUMN_MIN_PX = 760;
     const FOUR_COLUMN_MIN_PX = 1180;
+    // Five columns only when each card can stay at the three-column floor:
+    // (760 - 2×8) / 3 = 248px, plus four 8px gaps.
+    const FIVE_COLUMN_MIN_PX = 1272;
     const FOCUS_INITIAL_ZOOM = 1.25;
     const FOCUS_MIN_ZOOM = 1;
     const FOCUS_MAX_ZOOM = 2;
@@ -108,6 +111,7 @@
         if (isPhoneGallery()) return 2;
         if (available < TWO_COLUMN_MIN_PX) return 1;
         if (viewport <= TABLET_VIEWPORT_MAX_PX || available < THREE_COLUMN_MIN_PX) return 2;
+        if (available >= FIVE_COLUMN_MIN_PX) return 5;
         if (available >= FOUR_COLUMN_MIN_PX) return 4;
         return 3;
     }
