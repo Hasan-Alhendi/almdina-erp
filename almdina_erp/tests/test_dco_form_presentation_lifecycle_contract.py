@@ -129,8 +129,8 @@ def test_static_styles_load_with_manifest_and_are_not_injected_at_refresh():
     toolbar = text(TOOLBAR)
 
     assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_sidebar.css"') == 1
-    assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=10"') == 1
-    assert '"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=10"' in assets
+    assert assets.count('"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=11"') == 1
+    assert '"/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=11"' in assets
     assert "door_cutting_order_page_action_icons.js" in assets
     assert ".dco-sticky-tabs .nav-link.active" in css
     assert ".page-head.dco-stable-actions-head .page-actions" in css
@@ -260,7 +260,8 @@ def test_dark_dco_selection_uses_accent_and_l_edge_box_is_not_cream():
     assert "background: var(--dco-dispatch-fill);" in dark
     assert ".dco-fast-entry-shell .dco-rotate-toggle.is-checked" in dark
     rotate = dark.split(".dco-fast-entry-shell .dco-rotate-toggle.is-checked {", 1)[1].split("}", 1)[0]
-    assert "background: var(--alm-accent, #2563eb);" in rotate
+    assert "background: var(--dco-dispatch-fill);" in rotate
+    assert "background: var(--alm-accent, #2563eb);" not in rotate
     assert ".dco-fast-entry-shell .dco-corner-edges-summary" in dark
     assert ".dco-fast-entry-shell .dco-special-edges-disabled" in dark
     assert "background: var(--alm-control-surface, #262626);" in dark
@@ -289,3 +290,46 @@ def test_dark_dco_selection_uses_accent_and_l_edge_box_is_not_cream():
     header = text(ROOT / "public" / "css" / "door_cutting_order_unified_desktop_header.css")
     assert "background: color-mix(in srgb, var(--alm-accent, #60a5fa) 18%, transparent) !important;" in header
     assert "--alm-accent: #2563eb;" in text(ROOT / "public" / "css" / "almdina_design_tokens.css")
+
+
+def test_checked_rotation_uses_the_default_edge_fill_in_both_themes():
+    css = text(PRESENTATION_CSS)
+    operator = text(OPERATOR)
+    keyboard = text(PUBLIC / "order_entry" / "measurements" / "door_cutting_order_keyboard_columns_ux.js")
+    structure = text(ROOT / "public" / "css" / "door_cutting_order_measurement_structure.css")
+    dispatch_fill = "color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c))"
+
+    assert "background:var(--alm-primary,#172033)" in operator.replace(" ", "")
+    assert f"--dco-dispatch-fill: {dispatch_fill};" in css
+
+    light = css.split(".dco-fast-entry-shell .dco-rotate-toggle.is-checked,", 1)[1].split("}", 1)[0]
+    assert "background: var(--alm-primary, #172033);" in light
+    assert "border-color: var(--alm-primary, #172033);" in light
+    assert "color: var(--alm-on-primary, #fff);" in light
+    assert "--alm-accent" not in light
+
+    read_only = css.split(".dco-fast-entry-shell .dco-rotate-toggle.is-checked:disabled,", 1)[1].split("}", 1)[0]
+    assert "opacity: 1;" in read_only
+    assert "cursor: not-allowed;" in read_only
+
+    dark_desktop = css.split('[data-theme="dark"] .dco-fast-entry-shell .dco-rotate-toggle.is-checked {', 1)[1].split("}", 1)[0]
+    dark_edges = css.split(
+        '[data-theme="dark"] .dco-fast-entry-shell .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle) {',
+        1,
+    )[1].split("}", 1)[0]
+    assert "background: var(--dco-dispatch-fill);" in dark_desktop
+    assert dark_desktop == dark_edges
+    assert "--alm-accent" not in dark_desktop
+
+    dark_mobile = css.split('[data-theme="dark"] .dco-mobile-piece-read-table .dco-rotate-toggle.is-checked {', 1)[1].split("}", 1)[0]
+    dark_mobile_edges = css.split(
+        '[data-theme="dark"] .dco-mobile-piece-read-table .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle) {',
+        1,
+    )[1].split("}", 1)[0]
+    assert "background: var(--dco-dispatch-fill) !important;" in dark_mobile
+    assert dark_mobile == dark_mobile_edges
+
+    assert ".dco-edge-break-toggle.is-checked" in structure
+    assert "background: #b42318;" in structure
+    assert "accent-color:var(--alm-primary,#172033);" in keyboard.replace(" ", "")
+    assert "indeterminate" in keyboard

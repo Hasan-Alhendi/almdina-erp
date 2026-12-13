@@ -1025,9 +1025,23 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
     color: var(--alm-on-primary, #fff) !important;
 }
 
+.dco-fast-entry-shell .dco-rotate-toggle.is-checked,
+.dco-mobile-piece-read-table .dco-rotate-toggle.is-checked {
+    background: var(--alm-primary, #172033);
+    border-color: var(--alm-primary, #172033);
+    color: var(--alm-on-primary, #fff);
+    appearance: none;
+}
+
+.dco-fast-entry-shell .dco-rotate-toggle.is-checked:disabled,
+.dco-mobile-piece-read-table .dco-rotate-toggle.is-checked:disabled {
+    opacity: 1;
+    cursor: not-allowed;
+}
+
 [data-theme="dark"] .dco-fast-entry-shell .dco-rotate-toggle.is-checked {
-    background: var(--alm-accent, #2563eb);
-    border-color: var(--alm-accent, #2563eb);
+    background: var(--dco-dispatch-fill);
+    border-color: var(--dco-dispatch-fill);
     color: var(--alm-on-primary, #fff);
 }
 
@@ -1038,8 +1052,8 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 }
 
 [data-theme="dark"] .dco-mobile-piece-read-table .dco-rotate-toggle.is-checked {
-    background: var(--alm-accent, #2563eb) !important;
-    border-color: var(--alm-accent, #2563eb) !important;
+    background: var(--dco-dispatch-fill) !important;
+    border-color: var(--dco-dispatch-fill) !important;
     color: var(--alm-on-primary, #fff) !important;
 }
 
