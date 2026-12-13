@@ -181,6 +181,7 @@ function harness(width, pointer) {
 
 const desktop = harness(1440, "fine");
 assert.equal(desktop.api.REMOVED_TAB_STRIP_PX, 70);
+assert.equal("UNIFIED_DESKTOP_HEADER_EXPERIMENT" in desktop.api, false);
 assert.equal(desktop.api.sync(desktop.frm), true);
 assert.equal(desktop.api.sync(desktop.frm), true);
 assert.equal(desktop.api.isReady(desktop.frm), true);
@@ -299,4 +300,4 @@ assert.equal(desktop.actions.querySelector(".dco-unified-order-actions"), null);
 assert.equal(desktop.actions.querySelector(".dco-unified-navigation-actions"), null);
 assert.equal(desktop.actions.querySelector(".menu-btn-group").parentElement, desktop.actions);
 
-console.log("Unified desktop header experiment tests passed");
+console.log("Unified desktop header tests passed");

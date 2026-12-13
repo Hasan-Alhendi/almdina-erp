@@ -3,9 +3,8 @@
 
     if (window.AlmdinaDcoUnifiedDesktopHeader) return;
 
-    // Desktop experiment. Set this to false to restore the separate tab strip
-    // without removing the original header, tab, or edit modules.
-    const UNIFIED_DESKTOP_HEADER_EXPERIMENT = true;
+    // Unified Desktop Header is the canonical desktop presentation. The native
+    // tab strip remains available as the source structure for restore/mobile.
     // Removed strip from the current presentation rules:
     // 10px + 10px padding, 40px tab, 8px margin, 2px border.
     const REMOVED_TAB_STRIP_PX = 70;
@@ -31,7 +30,6 @@
     }
 
     function isDesktop() {
-        if (!UNIFIED_DESKTOP_HEADER_EXPERIMENT) return false;
         const device = window.AlmdinaResponsiveDevice;
         if (!device || typeof device.isPhoneDevice !== "function" || typeof device.isTabletDevice !== "function") {
             return false;
@@ -348,7 +346,6 @@
     }
 
     window.AlmdinaDcoUnifiedDesktopHeader = Object.freeze({
-        UNIFIED_DESKTOP_HEADER_EXPERIMENT,
         REMOVED_TAB_STRIP_PX,
         sync,
         restore,

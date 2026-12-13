@@ -293,6 +293,16 @@ assert.equal(runtime.window.AlmdinaDcoFormPresentationOwner.isReady(frm), true);
 runtime.hooks[0].refresh(frm);
 assert.equal(currentSurface.root.querySelectorAll(".dco-tabs-fixed-placeholder").length, 1, "recovery remains idempotent");
 
+// Frappe may reuse the same frm/page object for another document. A hide
+// callback captured for the old identity must not clean the new presentation.
+const oldIdentityHide = frm._dco_presentation_hide_handler;
+frm.doc.name = "DCO-2";
+runtime.hooks[0].refresh(frm);
+assert.notEqual(frm._dco_presentation_hide_handler, oldIdentityHide, "document reuse binds a new lifecycle token");
+oldIdentityHide();
+assert.equal(frm._dco_presentation_active, true, "a stale hide callback cannot suspend the reused form");
+assert.equal(runtime.registered.get("dco-form-presentation").isReady(frm), true);
+
 // A later Frappe refresh can remove decorator classes and rebuild controls.
 currentSurface.head.classList.remove("dco-stable-actions-head");
 currentSurface.tabs.classList.remove("dco-sticky-tabs");
@@ -313,8 +323,9 @@ assert.equal(frm._dco_presentation_head, null);
 assert.equal(frm._dcoToolbarObserver, null);
 runtime.events.get("almdina:permissions-updated").forEach(handler => handler({ detail: { frm } }));
 assert.equal(beforeHideRoot.classList.contains("dco-operator-form"), false, "late events do not revive a hidden form shell");
-runtime.hooks[0].before_load(frm);
+assert.equal(runtime.window.AlmdinaDcoFormPresentationOwner.recover(frm), false, "hidden presentation is not reactivated by a generic recovery call");
 runtime.hooks[0].refresh(frm);
-assert.equal(runtime.registered.get("dco-form-presentation").isReady(frm), true, "returning to DCO binds a fresh presentation lifecycle");
+assert.equal(frm._dco_presentation_active, true, "refresh reactivates a previously suspended presentation");
+assert.equal(runtime.registered.get("dco-form-presentation").isReady(frm), true, "returning to DCO binds a fresh presentation lifecycle without before_load");
 
 console.log("dco form presentation owner lifecycle tests passed");

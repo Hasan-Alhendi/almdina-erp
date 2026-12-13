@@ -18,6 +18,29 @@
         return Boolean(element && element.isConnected);
     }
 
+    function lifecycleToken(frm) {
+        const context = window.AlmdinaDocumentContext;
+        if (context && typeof context.capture === "function") return context.capture(frm);
+        const doc = frm && frm.doc;
+        return `${String(doc && doc.doctype || frm && frm.doctype || "")}::${String(doc && doc.name || "__new__")}`;
+    }
+
+    function tokenKey(token) {
+        if (typeof token === "string") return token;
+        if (!token || typeof token !== "object") return "";
+        return `${String(token.identity || "")}::${Number(token.generation || 0)}`;
+    }
+
+    function isActivationCandidate(frm) {
+        if (!frm || frm.doctype !== DOCTYPE || !connected(frm.wrapper)) return false;
+        if (window.cur_frm && window.cur_frm !== frm) return false;
+        const context = window.AlmdinaDocumentContext;
+        const token = lifecycleToken(frm);
+        return !context
+            || typeof context.isCurrent !== "function"
+            || context.isCurrent(frm, token);
+    }
+
     function acquire(frm) {
         const root = node(frm && frm.wrapper);
         if (!connected(root)) return null;
@@ -112,20 +135,30 @@
         frm._dco_presentation_page_container = null;
         frm._dco_fixed_tabs = null;
         frm._dco_tabs_placeholder = null;
+        frm._dco_presentation_bound_page_root = null;
+        frm._dco_presentation_bound_page_token = null;
+        frm._dco_presentation_hide_handler = null;
         frm._dco_presentation_active = false;
     }
 
     function bindPageLifecycle(frm, nodes) {
         const pageRoot = nodes.pageWrapper || nodes.pageContainer;
         if (!pageRoot || !pageRoot.isConnected) return;
-        if (frm._dco_presentation_bound_page_root === pageRoot) return;
+        const boundToken = lifecycleToken(frm);
+        if (
+            frm._dco_presentation_bound_page_root === pageRoot
+            && tokenKey(frm._dco_presentation_bound_page_token) === tokenKey(boundToken)
+        ) return;
         const previous = frm._dco_presentation_bound_page_root;
         const previousHandler = frm._dco_presentation_hide_handler;
         if (previous && previousHandler && window.jQuery) {
             window.jQuery(previous).off(HIDE_EVENT, previousHandler);
         }
         const handleHide = () => {
-            if (frm._dco_presentation_bound_page_root !== pageRoot) return;
+            if (
+                frm._dco_presentation_bound_page_root !== pageRoot
+                || tokenKey(lifecycleToken(frm)) !== tokenKey(boundToken)
+            ) return;
             window.jQuery && window.jQuery(pageRoot).off(HIDE_EVENT, handleHide);
             frm._dco_presentation_bound_page_root = null;
             frm._dco_presentation_hide_handler = null;
@@ -133,6 +166,7 @@
         };
         if (window.jQuery) window.jQuery(pageRoot).on(HIDE_EVENT, handleHide);
         frm._dco_presentation_bound_page_root = pageRoot;
+        frm._dco_presentation_bound_page_token = boundToken;
         frm._dco_presentation_hide_handler = handleHide;
     }
 
@@ -152,6 +186,7 @@
     }
 
     function isReady(frm) {
+        if (!isActivationCandidate(frm) || frm._dco_presentation_active !== true) return false;
         const current = presentationNodes(frm, false);
         if (!current || !connected(current.placeholder)) return false;
         const ready = current.root.classList.contains(ROOT_CLASS)
@@ -178,8 +213,16 @@
         );
     }
 
-    function recover(frm) {
-        if (!frm || frm.doctype !== DOCTYPE || frm._dco_presentation_active === false) return false;
+    function activate(frm) {
+        if (!isActivationCandidate(frm)) return false;
+        return primeShell(frm);
+    }
+
+    function recover(frm, options = {}) {
+        if (!isActivationCandidate(frm)) return false;
+        if (frm._dco_presentation_active !== true) {
+            if (options.activate !== true || !activate(frm)) return false;
+        }
         const current = presentationNodes(frm);
         if (!current) return false;
         clearReplacedNodes(frm, current);
@@ -212,7 +255,7 @@
         return isReady(frm);
     }
 
-    const owner = Object.freeze({ recover, isReady });
+    const owner = Object.freeze({ activate, recover, isReady });
     window[OWNER_KEY] = owner;
     window.AlmdinaDcoFormPresentationOwner = owner;
 
@@ -225,9 +268,9 @@
     }
 
     frappe.ui.form.on(DOCTYPE, {
-        before_load(frm) { primeShell(frm); },
-        onload_post_render(frm) { recover(frm); },
-        refresh(frm) { recover(frm); },
+        before_load(frm) { activate(frm); },
+        onload_post_render(frm) { activate(frm); recover(frm, { activate: true }); },
+        refresh(frm) { activate(frm); recover(frm, { activate: true }); },
     });
 
     if (typeof window.addEventListener === "function") {
@@ -238,7 +281,7 @@
         ].forEach(eventName => {
             window.addEventListener(eventName, event => {
                 const frm = (event && event.detail && event.detail.frm) || window.cur_frm;
-                if (!(frm && frm.doctype === DOCTYPE && frm._dco_presentation_active && window.cur_frm === frm)) {
+                if (!(frm && frm.doctype === DOCTYPE && frm._dco_presentation_active === true && window.cur_frm === frm)) {
                     return;
                 }
                 // surfaces-settled already means every registered surface reported
