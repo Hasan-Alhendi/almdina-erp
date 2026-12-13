@@ -144,19 +144,25 @@
         const gap = 48;
         const boards = Object.values((session && session.boards) || {});
         if (!boards.length) return { x: 0, y: TITLE_BAND_MM };
+        let minLeft = Infinity;
         let maxRight = 0;
         let maxBottom = 0;
         boards.forEach((board) => {
-            maxRight = Math.max(maxRight, (Number(board.origin_x_mm) || 0) + (Number(board.width_mm) || 0));
+            const left = Number(board.origin_x_mm) || 0;
+            minLeft = Math.min(minLeft, left);
+            maxRight = Math.max(maxRight, left + (Number(board.width_mm) || 0));
             maxBottom = Math.max(
                 maxBottom,
                 (Number(board.origin_y_mm) || 0) + (Number(board.height_mm) || 0)
             );
         });
+        // Continue the right-to-left row. The next row starts on the same right edge.
+        const leftX = minLeft - gap - widthMm;
+        const nextRowX = maxRight - widthMm;
         const candidates = [
-            { x: maxRight + gap, y: TITLE_BAND_MM },
-            { x: 0, y: maxBottom + gap + TITLE_BAND_MM },
-            { x: maxRight + gap, y: maxBottom + gap + TITLE_BAND_MM },
+            { x: leftX, y: TITLE_BAND_MM },
+            { x: nextRowX, y: maxBottom + gap + TITLE_BAND_MM },
+            { x: leftX, y: maxBottom + gap + TITLE_BAND_MM },
         ];
         for (let index = 0; index < candidates.length; index += 1) {
             const candidate = candidates[index];
@@ -169,7 +175,7 @@
             )) || outsidePieceOverlaps(session, candidate.x, candidate.y, widthMm, heightMm);
             if (!blocked) return candidate;
         }
-        return { x: maxRight + gap, y: maxBottom + gap + TITLE_BAND_MM };
+        return { x: leftX, y: maxBottom + gap + TITLE_BAND_MM };
     }
 
     function addFullBoard(session, projection) {
