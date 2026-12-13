@@ -218,9 +218,28 @@ def _build_snapshot(
     sheets: list[dict[str, Any]] = []
     used_area = 0.0
     total_board_area = 0.0
+    # Keep the cutting plan's sheet sequence. Shop-floor presentation reverses
+    # the list while sheet_no stays fill order; sorting here would reassign
+    # full_board_no and swap the numbers the plan shows. Boards created in the
+    # editor are appended after that sequence.
+    ordered_sheet_nos: list[int] = []
+    seen_sheet_nos: set[int] = set()
+    for source_sheet in source_snapshot.get("sheets") or []:
+        if not isinstance(source_sheet, Mapping):
+            continue
+        try:
+            source_no = int(source_sheet.get("sheet_no") or 0)
+        except (TypeError, ValueError):
+            continue
+        if source_no in by_sheet and source_no not in seen_sheet_nos:
+            ordered_sheet_nos.append(source_no)
+            seen_sheet_nos.add(source_no)
+    for extra_no in sorted(by_sheet):
+        if extra_no not in seen_sheet_nos:
+            ordered_sheet_nos.append(extra_no)
     # Empty editor/source boards stay in the draft for continued editing, but they
     # never become operational sheets or consume full-board allocation.
-    for sheet_no in sorted(by_sheet):
+    for sheet_no in ordered_sheet_nos:
         pieces = by_sheet[sheet_no]
         if not pieces:
             continue

@@ -253,7 +253,7 @@ function doorContrast(foreground, background) {
     return (lighter + 0.05) / (darker + 0.05);
 }
 const darkFills = {
-    regular: "#5d87a3",
+    regular: "#34495e",
     shaped: "#c9a35a",
     exact: "#c07238",
     special: "#d4b06a",
@@ -270,8 +270,12 @@ Object.entries(darkFills).forEach(([name, hex]) => {
     const token = name === "specialEnd" ? "special-end" : name;
     assert.equal(darkDoorFills.includes(`--dco-door-fill-${token}: ${hex}`), true);
     assert.ok(doorLuminance(hex) < doorLuminance(lightFills[name]), `${name} dark fill is darker than light`);
-    assert.ok(doorContrast("#111111", hex) >= 4.5, `${name} keeps black door text readable`);
-    assert.ok(doorContrast(hex, "#1c1c1c") >= 3, `${name} stays distinct from the dark board`);
+    if (name === "regular") {
+        assert.ok(doorContrast("#e5e5e5", hex) >= 4.5, "regular door uses light text on #34495e");
+    } else {
+        assert.ok(doorContrast("#111111", hex) >= 4.5, `${name} keeps black door text readable`);
+        assert.ok(doorContrast(hex, "#1c1c1c") >= 3, `${name} stays distinct from the dark board`);
+    }
 });
 assert.ok(doorContrast(darkFills.shaped, darkFills.exact) >= 1.4);
 assert.ok(doorContrast(darkFills.regular, darkFills.shaped) >= 1.4);

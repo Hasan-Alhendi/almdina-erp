@@ -123,11 +123,20 @@
         sheets.forEach((sheet) => {
             projectionByNo[String(sheet.sheet_no)] = sheet;
         });
+        function planBoardNumber(sheetNo) {
+            const sheet = projectionByNo[String(sheetNo)];
+            const number = Number(sheet && sheet.display_board_no);
+            if (Number.isInteger(number) && number > 0) return number;
+            return sheetNo;
+        }
         const visibleSheetNos = (session && session.boards)
             ? Object.keys(session.boards)
                 .map((key) => Number(session.boards[key].sheet_no != null ? session.boards[key].sheet_no : key))
                 .filter((number) => Number.isFinite(number))
-                .sort((left, right) => left - right)
+                .sort((left, right) => {
+                    const order = planBoardNumber(left) - planBoardNumber(right);
+                    return order || (left - right);
+                })
             : sheets.map((sheet) => Number(sheet.sheet_no)).filter((number) => Number.isFinite(number));
         const selectedKeySet = new Set(
             Array.isArray(storeView.selectedPieceKeys) && storeView.selectedPieceKeys.length
@@ -174,7 +183,7 @@
             const kindLabel = compositionLabel
                 ? `<span class="abe-sheet-kind${composition === "mixed" ? " is-mixed" : ""}" dir="ltr" title="${esc(compositionTitle)}">${esc(__(compositionLabel))}${composition === "mixed" ? " ⚠" : ""}</span>`
                 : "";
-            const sheetLabel = __("Sheet {0}", [sheetNo]);
+            const sheetLabel = __("Sheet {0}", [planBoardNumber(sheetNo)]);
             return `<div class="abe-sheet-block${selected ? " is-selected" : ""}${composition === "mixed" ? " is-mixed" : ""}" data-sheet-block="${esc(sheetNo)}" data-resource-kind="${esc(String(sheet.resource_kind || "FULL_BOARD"))}">
                 <div class="abe-sheet-head">
                     <button type="button" class="abe-sheet-chevron" data-sheet-toggle="${esc(sheetNo)}" aria-expanded="${expanded ? "true" : "false"}">${expanded ? "▾" : "▸"}</button>

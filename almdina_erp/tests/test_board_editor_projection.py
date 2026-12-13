@@ -801,3 +801,141 @@ def test_special_exact_json_uses_real_contour():
     )
     assert len(outline["geometry"]["outer"]) == 6
     assert outline["payload"]["geometry_source"] == "special_shape_geometry_json"
+
+
+def _plain_piece(instance, piece_id, x, y):
+    return {
+        "id": piece_id,
+        "label": instance,
+        "piece_instance_id": instance,
+        "piece_type": "Regular",
+        "x": x,
+        "y": y,
+        "w": 40,
+        "h": 50,
+        "rotated": False,
+    }
+
+
+def _plain_sheet(sheet_no, pieces, *, kind="FULL_BOARD"):
+    return {
+        "sheet_no": sheet_no,
+        "resource_kind": kind,
+        "w": 122,
+        "h": 244,
+        "full_width_cm": 122,
+        "full_length_cm": 244,
+        "pieces": pieces,
+    }
+
+
+def _outline_display(projection, sheet_no):
+    outline = next(
+        element
+        for element in projection["elements"]
+        if element["kind"] == "sheet_outline" and element["sheet_no"] == sheet_no
+    )
+    return outline["payload"]["display_board_no"]
+
+
+def test_editor_keeps_plan_board_numbers_when_list_order_differs_from_sheet_no():
+    """Opening the editor must not swap the number the cutting plan shows.
+
+    Shop-floor presentation stores the last-filled board first and keeps the
+    fill-order sheet_no. The plan labels that list with full_board_no. Piece
+    links stay on sheet_no.
+    """
+
+    snapshot = {
+        "sheets": [
+            _plain_sheet(2, [_plain_piece("tail", 1, 3, 4)]),
+            _plain_sheet(1, [
+                _plain_piece("head-a", 2, 10, 11),
+                _plain_piece("head-b", 3, 20, 21),
+            ]),
+        ]
+    }
+    frozen = copy.deepcopy(snapshot)
+    projection = project_board_editor(snapshot, source_kind="system")
+
+    assert snapshot == frozen
+    by_display = {sheet["display_board_no"]: sheet for sheet in projection["sheets"]}
+    assert [sheet["display_board_no"] for sheet in projection["sheets"]] == [1, 2]
+    assert [sheet["sheet_no"] for sheet in projection["sheets"]] == [2, 1]
+    assert _outline_display(projection, 2) == 1
+    assert _outline_display(projection, 1) == 2
+    plan_board_1 = {piece["piece_instance_id"] for piece in by_display[1]["pieces"]}
+    plan_board_2 = {piece["piece_instance_id"] for piece in by_display[2]["pieces"]}
+    assert plan_board_1 == {"tail"}
+    assert plan_board_2 == {"head-a", "head-b"}
+    placed = {piece["piece_instance_id"]: piece for piece in projection["pieces"]}
+    assert placed["tail"]["sheet_no"] == 2
+    assert placed["tail"]["placement_cm"]["x"] == 3
+    assert placed["tail"]["placement_cm"]["y"] == 4
+    assert placed["head-a"]["sheet_no"] == 1
+    assert placed["head-a"]["placement_cm"] == {
+        "x": 10, "y": 11, "w": 40, "h": 50, "rotated": False,
+    }
+
+
+def test_editor_board_numbers_follow_sheet_identity_for_one_and_many_boards():
+    single = project_board_editor({"sheets": [_plain_sheet(1, [_plain_piece("only", 1, 1, 2)])]})
+    assert single["sheets"][0]["sheet_no"] == 1
+    assert single["sheets"][0]["display_board_no"] == 1
+    assert single["pieces"][0]["sheet_no"] == 1
+    assert single["pieces"][0]["placement_cm"]["x"] == 1
+
+    # Explicit TEXT numbers already stored as sheet_no, listed in that order.
+    labeled = project_board_editor({
+        "sheets": [
+            _plain_sheet(1, [_plain_piece("n1", 1, 1, 1)]),
+            _plain_sheet(2, [_plain_piece("n2", 2, 2, 2)]),
+            _plain_sheet(3, [_plain_piece("n3", 3, 3, 3)]),
+        ]
+    })
+    assert [(sheet["sheet_no"], sheet["display_board_no"]) for sheet in labeled["sheets"]] == [
+        (1, 1), (2, 2), (3, 3),
+    ]
+    assert [piece["sheet_no"] for piece in labeled["pieces"]] == [1, 2, 3]
+
+    # No TEXT numbers: legacy list order is the identity, so the two stay equal.
+    unlabeled = project_board_editor({
+        "sheets": [
+            _plain_sheet(1, [_plain_piece("u1", 1, 5, 6)]),
+            _plain_sheet(2, [_plain_piece("u2", 2, 7, 8)]),
+        ]
+    })
+    assert [(sheet["sheet_no"], sheet["display_board_no"]) for sheet in unlabeled["sheets"]] == [
+        (1, 1), (2, 2),
+    ]
+
+    # Three boards whose list order is not fill order.
+    scrambled = project_board_editor({
+        "sheets": [
+            _plain_sheet(3, [_plain_piece("c", 3, 30, 31)]),
+            _plain_sheet(1, [_plain_piece("a", 1, 10, 11)]),
+            _plain_sheet(2, [_plain_piece("b", 2, 20, 21)]),
+        ]
+    })
+    assert [(sheet["sheet_no"], sheet["display_board_no"]) for sheet in scrambled["sheets"]] == [
+        (3, 1), (1, 2), (2, 3),
+    ]
+    assert {piece["piece_instance_id"]: piece["sheet_no"] for piece in scrambled["pieces"]} == {
+        "c": 3, "a": 1, "b": 2,
+    }
+
+
+def test_editor_board_numbers_skip_offcuts_like_the_cutting_plan():
+    projection = project_board_editor({
+        "sheets": [
+            _plain_sheet(4, [_plain_piece("full-a", 1, 1, 1)]),
+            _plain_sheet(5, [_plain_piece("off", 2, 2, 2)], kind="OFFCUT"),
+            _plain_sheet(6, [_plain_piece("full-b", 3, 3, 3)]),
+        ]
+    })
+    assert [(sheet["sheet_no"], sheet["display_board_no"]) for sheet in projection["sheets"]] == [
+        (4, 1), (5, None), (6, 2),
+    ]
+    assert {piece["piece_instance_id"]: piece["sheet_no"] for piece in projection["pieces"]} == {
+        "full-a": 4, "off": 5, "full-b": 6,
+    }
