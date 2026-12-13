@@ -50,7 +50,7 @@
             const source = direct || hosted;
             if (source) {
                 const labelNode = source.querySelector(".nav-link, .form-tab, .tab-label, span") || source;
-                labelNode.textContent = label;
+                if (labelNode.textContent !== label) labelNode.textContent = label;
             }
         });
     }
@@ -298,10 +298,11 @@
         );
     }
 
-    function clearFixedTabListeners(frm, schedule, root, observer, cleanup, onScroll) {
+    function clearFixedTabListeners(frm, schedule, root, observer, structureObserver, cleanup, onScroll) {
         document.removeEventListener("scroll", onScroll || schedule, true);
         window.removeEventListener("resize", schedule);
         if (observer) observer.disconnect();
+        if (structureObserver) structureObserver.disconnect();
         const $root = root && window.jQuery && window.jQuery(root);
         if ($root) $root.off(HIDE_EVENT, cleanup);
         if (frm._dco_fixed_tabs_schedule === schedule) {
@@ -340,7 +341,44 @@
             if (resizeParent && resizeParent !== nodes.head) observer.observe(resizeParent);
             if (nodes.tabs && nodes.tabs !== nodes.head && nodes.tabs !== resizeParent) observer.observe(nodes.tabs);
         }
-        const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, cleanup, onScroll);
+        const structureObserver = typeof window.MutationObserver === "function"
+            ? new window.MutationObserver(() => {
+                scheduleFrame(frm, "header-structure-recovery", () => {
+                    const owner = window.AlmdinaDcoFormPresentationOwner;
+                    if (owner && typeof owner.isReady === "function" && !owner.isReady(frm)) {
+                        owner.recover(frm);
+                    } else {
+                        updateFixedTabs(frm);
+                    }
+                });
+            })
+            : null;
+        if (structureObserver) {
+            // Observe only the live structural surfaces. Class changes are
+            // limited to the owner classes; childList observes rebuilds inside
+            // the current head/list without watching the entire document.
+            structureObserver.observe(nodes.head, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["class"],
+            });
+            if (nodes.tabs && nodes.tabs !== nodes.head) {
+                structureObserver.observe(nodes.tabs, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["class"],
+                });
+            }
+            if (nodes.pageContainer && nodes.pageContainer !== nodes.head && nodes.pageContainer !== nodes.tabs) {
+                structureObserver.observe(nodes.pageContainer, {
+                    attributes: true,
+                    attributeFilter: ["class"],
+                });
+            }
+        }
+        const cleanup = () => clearFixedTabListeners(frm, schedule, pageRoot, observer, structureObserver, cleanup, onScroll);
         const $root = pageRoot && window.jQuery && window.jQuery(pageRoot);
         if ($root) $root.on(HIDE_EVENT, cleanup);
         // Frappe may scroll a nested Desk container instead of window. Capture scrolls
@@ -372,7 +410,7 @@
             );
         },
         isReady(frm, nodes) {
-            return Boolean(
+            const fixedTabsReady = Boolean(
                 frm
                 && nodes
                 && frm._dco_fixed_tabs === nodes.tabs
@@ -384,6 +422,9 @@
                 && frm._dco_fixed_tabs_resize_parent === nodes.placeholder.parentElement
                 && frm._dco_fixed_tabs_listener_installed
             );
+            if (!fixedTabsReady) return false;
+            const unified = window.AlmdinaDcoUnifiedDesktopHeader;
+            return !unified || typeof unified.isReady !== "function" || unified.isReady(frm);
         },
         syncMobileTabStrip,
         suspendPresentation(frm) {
