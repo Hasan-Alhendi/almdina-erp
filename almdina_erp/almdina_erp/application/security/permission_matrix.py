@@ -38,7 +38,7 @@ CATEGORY_PRESENTATION: dict[str, dict[str, str]] = {
     "cutting_plan": {"label": "Cutting plan", "description": "View the plan tabs (system / uploaded / approved), calculate plans, edit optimizer settings, approve plans, and print them.", "icon": "organization"},
     "operational_files": {
         "label": "Operational files",
-        "description": "View and prepare CNC operational files, download NC cutting files, and edit factory CNC defaults.",
+        "description": "View and prepare CNC operational files, download NC cutting files, manage CNC tools, machines, and profiles, and edit the default operational-file operations.",
         "icon": "file",
     },
     "drawing": {"label": "Drawing and DXF", "description": "Special drawing, plus exporting, uploading, and replacing DXF files.", "icon": "image-view"},
@@ -140,9 +140,19 @@ CAPABILITY_PRESENTATION: dict[str, dict[str, str]] = {
         "View operational files",
         "Open operational files for an order with a current approved cutting plan, and download the NC cutting file from the saved sheet settings.",
     ),
+    Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS: _presentation(
+        "Edit order operational settings",
+        "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",
+        "sensitive",
+    ),
     Capability.PREPARE_CNC_OPERATIONAL_FILES: _presentation(
         "Prepare operational files",
         "Edit sheet settings, associations, toolpaths, and path direction, then save them. Downloading NC still uses the view permission and the saved settings.",
+        "sensitive",
+    ),
+    Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS: _presentation(
+        "Edit order operational settings",
+        "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",
         "sensitive",
     ),
     Capability.VIEW_USERS: _presentation("View factory users", "View Almdina accounts only, along with their status and assigned roles."),
@@ -159,7 +169,12 @@ CAPABILITY_PRESENTATION: dict[str, dict[str, str]] = {
     Capability.EDIT_FACTORY_PRINT_IDENTITY: _presentation("Edit print identity", "Edit the factory name, tagline, address, and contact numbers shown on printed sheets. Does not include WhatsApp messages or session linking.", "sensitive"),
     Capability.EDIT_FACTORY_CNC_DEFAULTS: _presentation(
         "Edit CNC defaults",
-        "Edit factory default tool presets for operational layers and the sample machine profile. Does not change operational files that were already saved.",
+        "Manage CNC tool presets, machines, and machining profiles used by operational files. Does not edit default operational-file operations.",
+        "sensitive",
+    ),
+    Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS: _presentation(
+        "Edit default operational file settings",
+        "Edit the default operation name, machining profile, execution order, and default machine for operational vector sources. Does not change sheets that were already prepared.",
         "sensitive",
     ),
     Capability.MANAGE_WHATSAPP_SESSION: _presentation("Manage WhatsApp session", "View the factory session status, create it, link it via QR code, and reconnect. Does not grant message editing or sending customer files.", "critical"),
@@ -276,6 +291,8 @@ def normalize_capability_state(raw: Mapping[str, Any] | None) -> dict[str, bool]
         state[Capability.VIEW_APPROVED_CUTTING_PLAN] = True
         state[Capability.PRINT_CUTTING_PLAN] = True
     if state[Capability.PREPARE_CNC_OPERATIONAL_FILES]:
+        state[Capability.VIEW_CNC_OPERATIONAL_FILES] = True
+    if state[Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS]:
         state[Capability.VIEW_CNC_OPERATIONAL_FILES] = True
     if state[Capability.EDIT_FACTORY_CNC_DEFAULTS]:
         state[Capability.VIEW_FACTORY_SETTINGS] = True

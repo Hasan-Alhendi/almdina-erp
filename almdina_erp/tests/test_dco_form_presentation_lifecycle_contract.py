@@ -56,6 +56,8 @@ def test_form_presentation_has_one_lifecycle_owner_and_current_dom_probe():
     assert 'frm._dco_presentation_head = null' in context
     assert 'frm._dco_presentation_root = null' in context
     assert 'frm._dco_presentation_page_container = null' in context
+    assert 'unified.restore(frm)' in owner
+    assert 'const isCurrentForm = !window.cur_frm || window.cur_frm === frm' in owner
     assert "recover(frm)" in owner
     assert "frm.reload_doc(" not in owner
     assert "frm.refresh(" not in owner

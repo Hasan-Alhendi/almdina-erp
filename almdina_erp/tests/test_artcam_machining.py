@@ -935,24 +935,22 @@ def test_association_keeps_local_overrides_without_changing_the_profile_or_tool(
             known_tools=known,
         )
     assert missing.value.code == "preset_not_found"
-    with pytest.raises(MachiningSetupError) as locked:
-        normalize_associations(
-            [{
-                "association_id": "association:tool",
-                "name": "Local tool",
-                "profile_id": profile["profile_id"],
-                "selection": {"kind": "vectors", "vector_ids": ["cut_path:piece-a:outer"]},
-                "local_values": {
-                    "tool_preset": "Other",
-                    "tool_values": {"diameter_mm": 3},
-                },
-            }],
-            profiles=[profile],
-            catalog=catalog,
-            known_tools={"T9_CUT": known["T9_CUT"], "Other": other},
-        )
-    assert locked.value.code == "tool_property_locked"
-    assert locked.value.detail == "Diameter"
+    merged = normalize_associations(
+        [{
+            "association_id": "association:tool",
+            "name": "Local tool",
+            "profile_id": profile["profile_id"],
+            "selection": {"kind": "vectors", "vector_ids": ["cut_path:piece-a:outer"]},
+            "local_values": {
+                "tool_preset": "Other",
+                "tool_values": {"diameter_mm": 3},
+            },
+        }],
+        profiles=[profile],
+        catalog=catalog,
+        known_tools={"T9_CUT": known["T9_CUT"], "Other": other},
+    )
+    assert merged[0]["local_values"]["tool_values"]["diameter_mm"] == 8
 
 
 def test_repeated_layer_order_follows_association_identity():
@@ -1444,6 +1442,44 @@ def test_legacy_tool_copy_does_not_invent_artcam_fields():
     assert copied["diameter_mm"] == 6
 
 
+def test_legacy_tool_copy_prefers_canonical_description_and_aliases():
+    stored = {
+        "description": "Stored description",
+        "tool_name": "Stale tool name",
+        "preset_name": "Stale preset",
+        "tool_number": "T9",
+        "diameter_mm": 6,
+        "tool_diameter_mm": 9,
+        "tool_units": "mm",
+        "rate_units": "mm/min",
+        "final_tool_offset": 1.25,
+        "notes": "kept",
+        "enabled": True,
+    }
+    copied = tool_copy_from_stored(stored, tool_preset="Finish")
+    assert copied["description"] == "Stored description"
+    assert copied["diameter_mm"] == 6
+    assert copied["final_tool_offset_mm"] == 1.25
+    assert tool_copy_from_stored(copied, tool_preset="Finish") == copied
+
+
+def test_locked_tool_aliases_compare_against_the_same_canonical_property():
+    stored = _stored_tool()
+    profile = normalize_profile(_profile(), known_tools={"T9_CUT": stored})
+    aliases = copy.deepcopy(profile["tool_values"])
+    aliases.pop("description")
+    aliases["tool_name"] = profile["tool_values"]["description"]
+    aliases.pop("final_tool_offset_mm")
+    aliases["final_tool_offset"] = profile["tool_values"]["final_tool_offset_mm"]
+    reopened = normalize_profile(
+        {**profile, "tool_values": aliases},
+        known_tools={},
+        stored_profile=profile,
+    )
+    assert reopened["tool_values"]["description"] == profile["tool_values"]["description"]
+    assert reopened["tool_values"]["final_tool_offset_mm"] == profile["tool_values"]["final_tool_offset_mm"]
+
+
 def _linked(profile, association_id, vector_ids, **local_overrides):
     local = {**copy.deepcopy(profile), **local_overrides}
     return {
@@ -1460,14 +1496,12 @@ def test_profile_edits_keep_an_independent_validated_tool_copy():
     created = normalize_profile(_profile(), known_tools=known)
     edited_tool = copy.deepcopy(created["tool_values"])
     edited_tool["diameter_mm"] = 8
-    with pytest.raises(MachiningSetupError) as locked_diameter:
-        normalize_profile(
-            {**created, "tool_values": edited_tool},
-            known_tools={"T9_CUT": stored},
-            stored_profile=created,
-        )
-    assert locked_diameter.value.code == "tool_property_locked"
-    assert locked_diameter.value.detail == "Diameter"
+    edited_snapshot = normalize_profile(
+        {**created, "tool_values": edited_tool},
+        known_tools={"T9_CUT": stored},
+        stored_profile=created,
+    )
+    assert edited_snapshot["tool_values"]["diameter_mm"] == 5
     allowed = copy.deepcopy(created["tool_values"])
     allowed["feed_rate_mm_sec"] = 20
     allowed["stepover_percent"] = 10
@@ -1505,6 +1539,51 @@ def test_profile_edits_keep_an_independent_validated_tool_copy():
             stored_profile=created,
         )
     assert invalid.value.code == "stepover_invalid"
+
+
+def test_saved_association_merge_ignores_client_tool_snapshot_and_keeps_operation_copy():
+    profile_tool = _stored_tool()
+    profile = normalize_profile(_profile(), known_tools={"T9_CUT": profile_tool})
+    operation_tool = {**_stored_tool(), "description": "Operation T2", "tool_name": "Operation T2", "diameter_mm": 4}
+    trusted = normalize_associations(
+        [{
+            "association_id": "association:independent",
+            "profile_id": profile["profile_id"],
+            "selection": {"kind": "vectors", "vector_ids": ["cut_path:piece-a:outer"]},
+            "local_values": {"tool_preset": "T2", "tool_values": operation_tool},
+        }],
+        profiles=[profile],
+        catalog=_catalog(_vector("cut_path:piece-a:outer")),
+        known_tools={"T1": profile_tool, "T2": operation_tool},
+    )
+    current_t2 = {**operation_tool, "description": "Catalog T2", "tool_name": "Catalog T2", "diameter_mm": 7}
+    submitted = normalize_associations(
+        [{
+            "association_id": "association:independent",
+            "profile_id": profile["profile_id"],
+            "selection": {"kind": "vectors", "vector_ids": ["cut_path:piece-a:outer"]},
+            "local_values": {
+                "tool_preset": "T2",
+                "final_depth_mm": 12,
+                "tool_values": {
+                    "description": "forged",
+                    "notes": "forged",
+                    "diameter_mm": 99,
+                    "feed_rate_mm_sec": 25,
+                },
+            },
+        }],
+        profiles=[profile],
+        catalog=_catalog(_vector("cut_path:piece-a:outer")),
+        known_tools={"T1": profile_tool, "T2": current_t2},
+        stored_associations=trusted,
+    )
+    tool = submitted[0]["local_values"]["tool_values"]
+    assert tool["description"] == "Operation T2"
+    assert tool["diameter_mm"] == 4
+    assert tool["notes"] == operation_tool["notes"]
+    assert tool["feed_rate_mm_sec"] == 25
+    assert submitted[0]["local_values"]["final_depth_mm"] == 12
 
 
 def test_association_stepover_size_alone_derives_percent_from_the_protected_diameter():

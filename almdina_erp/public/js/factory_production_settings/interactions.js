@@ -55,6 +55,16 @@
             event.preventDefault();
             if (callbacks.onAddMachiningProfile) callbacks.onAddMachiningProfile();
         });
+        $body.on(`click${EVENT_NAMESPACE}`, "[data-operation-default-move]", event => {
+            event.preventDefault();
+            const source = String(event.currentTarget.getAttribute("data-source-key") || "");
+            const direction = String(event.currentTarget.getAttribute("data-operation-default-move") || "");
+            if (callbacks.onMoveOperationDefault) callbacks.onMoveOperationDefault(source, direction);
+        });
+        $body.on(`click${EVENT_NAMESPACE}`, "[data-save-operation-defaults]", event => {
+            event.preventDefault();
+            if (callbacks.onSaveOperationDefaults) callbacks.onSaveOperationDefaults();
+        });
         $body.on(`click${EVENT_NAMESPACE}`, ".aps-cnc-profile-edit", event => {
             event.preventDefault();
             const profileId = String(event.currentTarget.dataset.profileId || "");

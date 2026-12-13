@@ -305,15 +305,19 @@ def tool_copy_from_stored(raw: Mapping[str, Any], *, tool_preset: str) -> dict[s
         payload["enabled"] = True if stored.get("enabled", True) else False
     else:
         payload = {
-            "description": str(stored.get("tool_name") or stored.get("preset_name") or tool_preset),
+            # ``description`` is the canonical ArtCAM field. Older rows used
+            # ``tool_name``/``preset_name``; those are fallbacks only.
+            "description": str(
+                _present(stored, "description", "tool_name", "preset_name") or tool_preset
+            ),
             "tool_type": tool_type,
             "tool_number": str(stored.get("tool_number") or ""),
-            "tool_units": TOOL_UNITS_MM,
+            "tool_units": str(stored.get("tool_units") or TOOL_UNITS_MM),
             "rate_units": str(stored.get("rate_units") or LEGACY_RATE_UNITS_MM_MIN),
             "notes": str(stored.get("notes") or ""),
-            "diameter_mm": stored.get("tool_diameter_mm", stored.get("diameter_mm")),
+            "diameter_mm": _present(stored, "diameter_mm", "tool_diameter_mm"),
             "stepdown_mm": stored.get("stepdown_mm", stored.get("pass_depth_mm")),
-            "final_tool_offset_mm": stored.get("final_tool_offset_mm"),
+            "final_tool_offset_mm": _present(stored, "final_tool_offset_mm", "final_tool_offset"),
             "stepover_size_mm": stored.get("stepover_size_mm"),
             "stepover_percent": stored.get("stepover_percent"),
             "spindle_speed_rpm": stored.get("spindle_speed_rpm"),
@@ -395,7 +399,7 @@ def _same_tool_value(left: Any, right: Any) -> bool:
 
 
 def _stored_diameter(tool: Mapping[str, Any]) -> float | None:
-    raw = tool.get("diameter_mm", tool.get("tool_diameter_mm"))
+    raw = _present(tool, "diameter_mm", "tool_diameter_mm")
     try:
         number = float(raw)
     except (TypeError, ValueError):
@@ -413,19 +417,16 @@ def _present(raw: Mapping[str, Any], *keys: str) -> Any:
 
 
 def _reject_locked_tool_fields(base: Mapping[str, Any], explicit: Mapping[str, Any]) -> None:
-    base_diameter = _stored_diameter(base)
-    for key in ("diameter_mm", "tool_diameter_mm"):
-        if key in explicit and not _same_tool_value(base_diameter, explicit.get(key)):
-            raise MachiningSetupError("tool_property_locked", "Diameter")
-    for key, label in _LOCKED_TOOL_FIELDS:
-        if key not in explicit:
-            continue
-        if not _same_tool_value(base.get(key), explicit.get(key)):
-            raise MachiningSetupError("tool_property_locked", label)
-    sent_tool = str(explicit.get("tool_preset") or "").strip()
-    base_tool = str(base.get("tool_preset") or "").strip()
-    if sent_tool and base_tool and sent_tool != base_tool:
-        raise MachiningSetupError("tool_property_locked", "Tool")
+    """Compatibility hook for the old comparison-based protection.
+
+    Protected values are now protected by the merge in
+    ``_apply_allowed_tool_overrides``: the server-owned base is copied and
+    only the explicit editable fields are read.  Comparing client values to
+    that base was both redundant and incorrect for independent snapshots.
+    Keep this private hook so older callers/imports remain source-compatible,
+    but deliberately do not compare or reject any protected value here.
+    """
+    return None
 
 
 def _apply_stepover_override(merged: dict[str, Any], explicit: Mapping[str, Any]) -> dict[str, Any]:
@@ -471,7 +472,6 @@ def _apply_allowed_tool_overrides(base: Mapping[str, Any], explicit: Mapping[str
     merged = _copy(base)
     if not isinstance(explicit, Mapping) or not explicit:
         return merged
-    _reject_locked_tool_fields(merged, explicit)
     if explicit.get("tool_number") not in (None, ""):
         merged["tool_number"] = explicit.get("tool_number")
     stepdown = _present(explicit, "stepdown_mm", "stepdown")
@@ -764,6 +764,7 @@ def _association_tool_base(
     profile: Mapping[str, Any],
     raw_local: Any,
     known_tools: Mapping[str, Mapping[str, Any]],
+    trusted_tool_values: Mapping[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Protected tool properties come from the profile, or from a tool chosen on the association."""
 
@@ -772,6 +773,10 @@ def _association_tool_base(
     if isinstance(raw_local, Mapping):
         requested = str(raw_local.get("tool_preset") or "").strip()
     tool_name = requested or profile_tool
+    if isinstance(trusted_tool_values, Mapping):
+        trusted_name = str(trusted_tool_values.get("tool_preset") or "").strip()
+        if trusted_name and tool_name == trusted_name:
+            return tool_name, tool_copy_from_stored(trusted_tool_values, tool_preset=tool_name)
     if tool_name == profile_tool:
         stored = profile.get("tool_values") if isinstance(profile.get("tool_values"), Mapping) else {}
         return tool_name, _copy(stored)
@@ -787,13 +792,19 @@ def _local_from_profile(
     profile: Mapping[str, Any],
     raw_local: Any,
     known_tools: Mapping[str, Mapping[str, Any]] | None = None,
+    trusted_tool_values: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if isinstance(raw_local, Mapping) and raw_local:
         local = _copy(raw_local)
     else:
         local = _copy(profile)
     local["profile_id"] = profile["profile_id"]
-    tool_name, base = _association_tool_base(profile, raw_local, known_tools or {})
+    tool_name, base = _association_tool_base(
+        profile,
+        raw_local,
+        known_tools or {},
+        trusted_tool_values,
+    )
     local["tool_preset"] = tool_name
     explicit = raw_local.get("tool_values") if isinstance(raw_local, Mapping) and isinstance(raw_local.get("tool_values"), Mapping) else None
     local["tool_values"] = canonical_tool_copy(
@@ -816,8 +827,14 @@ def normalize_associations(
     catalog: Sequence[MachinableVector],
     keep_unresolved: bool = False,
     known_tools: Mapping[str, Mapping[str, Any]] | None = None,
+    stored_associations: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     by_profile = {str(profile.get("profile_id") or ""): profile for profile in profiles}
+    stored_by_id = {
+        str(row.get("association_id") or ""): row
+        for row in stored_associations
+        if isinstance(row, Mapping) and row.get("association_id")
+    }
     normalized: list[dict[str, Any]] = []
     seen: set[str] = set()
     covered_owner: dict[str, str] = {}
@@ -862,22 +879,68 @@ def normalize_associations(
                 raise MachiningSetupError("vector_already_assigned")
             covered_owner[vector_id] = association_id
             owner_names[vector_id] = association_name or association_id
-        local = _local_from_profile(profile, row.get("local_values"), known_tools or {})
-        seen.add(association_id)
-        normalized.append(
-            {
-                "association_id": association_id,
-                "name": str(row.get("name") or "").strip()[:_NAME_LIMIT],
-                "selection": _copy(selection),
-                "profile_id": profile["profile_id"],
-                "local_values": local,
-                "toolpath_name": str(row.get("toolpath_name") or "").strip(),
-                "toolpath_id": str(row.get("toolpath_id") or "").strip(),
-                "vector_ids": list(covered),
-                "conflict": conflict,
-                "geometry_ready": not conflict,
-            }
+        raw_local = row.get("local_values")
+        trusted = stored_by_id.get(association_id)
+        trusted_local = trusted.get("local_values") if isinstance(trusted, Mapping) else None
+        # A normal save may echo the selected tool id and protected fields
+        # from the browser.  For the same operation/profile/tool, use the
+        # persisted association snapshot as the merge base.  A different
+        # tool id remains an explicit tool selection and is copied from the
+        # current catalog by ``_association_tool_base``.
+        trusted_tool_values = None
+        if (
+            isinstance(trusted, Mapping)
+            and str(trusted.get("profile_id") or "") == str(profile.get("profile_id") or "")
+            and isinstance(trusted_local, Mapping)
+        ):
+            requested_tool = (
+                str(raw_local.get("tool_preset") or "").strip()
+                if isinstance(raw_local, Mapping)
+                else ""
+            )
+            trusted_tool = str(trusted_local.get("tool_preset") or "").strip()
+            if not requested_tool or requested_tool == trusted_tool:
+                trusted_tool_values = (
+                    trusted_local.get("tool_values")
+                    if isinstance(trusted_local.get("tool_values"), Mapping)
+                    else None
+                )
+                raw_local = {
+                    **dict(trusted_local),
+                    **(dict(raw_local) if isinstance(raw_local, Mapping) else {}),
+                    "tool_values": {
+                        **(
+                            dict(trusted_local.get("tool_values"))
+                            if isinstance(trusted_local.get("tool_values"), Mapping)
+                            else {}
+                        ),
+                        **(dict(raw_local.get("tool_values")) if isinstance(raw_local, Mapping) and isinstance(raw_local.get("tool_values"), Mapping) else {}),
+                    },
+                }
+        local = _local_from_profile(
+            profile,
+            raw_local,
+            known_tools or {},
+            trusted_tool_values,
         )
+        seen.add(association_id)
+        stored = {
+            "association_id": association_id,
+            "name": str(row.get("name") or "").strip()[:_NAME_LIMIT],
+            "selection": _copy(selection),
+            "profile_id": profile["profile_id"],
+            "local_values": local,
+            "toolpath_name": str(row.get("toolpath_name") or "").strip(),
+            "toolpath_id": str(row.get("toolpath_id") or "").strip(),
+            "vector_ids": list(covered),
+            "conflict": conflict,
+            "geometry_ready": not conflict,
+        }
+        calculation_error = str(row.get("calculation_error") or "").strip()[:_NAME_LIMIT]
+        if calculation_error:
+            stored["calculation_error"] = calculation_error
+            stored["geometry_ready"] = False
+        normalized.append(stored)
     _assert_single_physical_tool(
         [_preset_from_local(row["local_values"]) for row in normalized]
     )

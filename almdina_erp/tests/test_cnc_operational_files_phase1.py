@@ -13,10 +13,9 @@ from almdina_erp.almdina_erp.application.security.supporting_doctype_permissions
     supporting_standard_permission_projection,
 )
 from almdina_erp.almdina_erp.domain.cnc.machine_profile import (
-    SAMPLE_MACHINE_PROFILE,
-    machine_profile_seed_updates,
     normalize_machine_profile,
 )
+from almdina_erp.tests.cnc_legacy_profile_fixture import SAMPLE_MACHINE_PROFILE
 from almdina_erp.almdina_erp.domain.cnc.operations import (
     CNC_OPERATION_TYPES,
     is_operational_layer,
@@ -247,6 +246,59 @@ def test_saved_sheet_settings_ignore_a_later_factory_default_change():
     assert workspace["sheets"][0]["status"] == SETTINGS_SAVED
 
 
+def test_new_sheet_does_not_inherit_legacy_factory_tool_fields():
+    piece = _piece("piece-a")
+    plan = _approved(SYSTEM_PLAN_SOURCE)
+    workspace = build_operational_workspace(
+        order_name="DCO-1",
+        approved_plan=plan,
+        plan_is_current=True,
+        pieces=[piece],
+        saved_files=[],
+        factory_defaults={},
+        legacy_factory_defaults={"cut_path": "Legacy preset"},
+        known_presets={},
+        machine_profile={},
+        can_prepare=True,
+    )
+    operation = next(
+        row for row in workspace["sheets"][0]["operations"] if row["operation_key"] == "cut_path"
+    )
+    assert operation["tool_preset"] == ""
+    assert operation["preset_source"] == "factory"
+
+
+def test_historical_factory_source_uses_only_legacy_saved_value():
+    piece = _piece("piece-a")
+    plan = _approved(SYSTEM_PLAN_SOURCE)
+    saved = {
+        "name": "CNC-FILE-00001",
+        "cutting_plan": plan.name,
+        "plan_revision": plan.revision,
+        "sheet_no": 1,
+        "operations": [{"operation_key": "cut_path", "tool_preset": "", "preset_source": "Factory"}],
+        "paths": [],
+        "generation_fingerprint": "",
+        "generated_file": "",
+    }
+    workspace = build_operational_workspace(
+        order_name="DCO-1",
+        approved_plan=plan,
+        plan_is_current=True,
+        pieces=[piece],
+        saved_files=[saved],
+        factory_defaults={"cut_path": "Modern preset"},
+        legacy_factory_defaults={"cut_path": "Historical preset"},
+        known_presets={},
+        machine_profile={},
+        can_prepare=False,
+    )
+    operation = next(
+        row for row in workspace["sheets"][0]["operations"] if row["operation_key"] == "cut_path"
+    )
+    assert operation["tool_preset"] == "Historical preset"
+
+
 def test_preset_fingerprint_changes_without_a_stored_nc_status():
     known = {"Finish T9": _raw()}
     original = settings_fingerprint(
@@ -289,21 +341,12 @@ def test_sheet_assignment_rejects_conflicting_tools_and_unknown_paths():
     assert unknown.value.code == "unknown_path"
 
 
-def test_machine_profile_sample_is_not_production_approved_and_seed_is_idempotent():
+def test_historical_machine_profile_payload_can_still_be_decoded():
     profile = normalize_machine_profile(SAMPLE_MACHINE_PROFILE)
     assert profile.production_approved is False
     assert profile.tool_number == "T9"
     assert profile.example_depth_a_mm == 7
     assert profile.example_depth_b_mm == 18.5
-
-    updates = machine_profile_seed_updates(
-        {"cnc_machine_tool_number": "T4", "cnc_machine_profile_production_approved": 0}
-    )
-    assert "cnc_machine_tool_number" not in updates
-    assert "cnc_machine_profile_production_approved" not in updates
-    assert updates["cnc_machine_distance_mode"] == "G90"
-    assert machine_profile_seed_updates(SAMPLE_MACHINE_PROFILE) == {}
-
 
 def test_capabilities_split_view_prepare_and_factory_defaults():
     prepare = normalize_capability_state({Capability.PREPARE_CNC_OPERATIONAL_FILES: True})
@@ -346,7 +389,8 @@ def test_capabilities_split_view_prepare_and_factory_defaults():
         {"cnc_default_preset_cut_path": "Finish T9"},
     )
     assert without_factory.allowed is False
-    assert with_factory.allowed is True
+    assert with_factory.allowed is False
+    assert with_factory.code == "unknown_fields"
 
 
 def test_server_boundary_does_not_accept_a_client_plan_or_offer_machine_output():

@@ -8,12 +8,11 @@ import pytest
 
 from almdina_erp.almdina_erp.application.cnc.workspace import build_operational_workspace
 from almdina_erp.almdina_erp.domain.cnc.machine_profile import (
-    SAMPLE_MACHINE_PROFILE,
     MachineProfileError,
     machine_profile_for_workspace,
-    machine_profile_seed_updates,
     normalize_machine_profile,
 )
+from almdina_erp.tests.cnc_legacy_profile_fixture import SAMPLE_MACHINE_PROFILE
 from almdina_erp.almdina_erp.domain.cnc.operational_file import (
     SYSTEM_PLAN_SOURCE,
     ApprovedPlanRef,
@@ -121,46 +120,7 @@ def test_invalid_profile_loads_an_unapproved_workspace_without_a_fingerprint():
     )
     assert workspace["eligible"] is True
     assert workspace["order_name"] == "26-00132"
-    assert workspace["machine_profile_production_approved"] is False
-
-
-def test_repair_values_fill_only_absent_or_blank_fields():
-    updates = machine_profile_seed_updates({})
-    assert updates == SAMPLE_MACHINE_PROFILE
-    assert updates["cnc_machine_tool_number"] == "T9"
-    assert updates["cnc_machine_profile_production_approved"] == 0
-
-    blank = machine_profile_seed_updates(
-        {"cnc_machine_tool_number": "  ", "cnc_machine_distance_mode": ""}
-    )
-    assert blank["cnc_machine_tool_number"] == "T9"
-    assert blank["cnc_machine_distance_mode"] == "G90"
-
-
-def test_repair_values_keep_user_entered_settings_and_approval():
-    stored = {
-        "cnc_machine_tool_number": "T4",
-        "cnc_machine_cutting_feed_mm_min": "4000",
-        "cnc_machine_profile_production_approved": "1",
-    }
-    updates = machine_profile_seed_updates(stored)
-    assert "cnc_machine_tool_number" not in updates
-    assert "cnc_machine_cutting_feed_mm_min" not in updates
-    assert "cnc_machine_profile_production_approved" not in updates
-    assert updates["cnc_machine_spindle_speed_rpm"] == SAMPLE_MACHINE_PROFILE[
-        "cnc_machine_spindle_speed_rpm"
-    ]
-
-    unapproved = machine_profile_seed_updates(
-        {"cnc_machine_profile_production_approved": "0"}
-    )
-    assert "cnc_machine_profile_production_approved" not in unapproved
-    assert machine_profile_seed_updates(SAMPLE_MACHINE_PROFILE) == {}
-
-
-def test_cast_zero_is_not_a_blank_value_for_the_seed_rule():
-    updates = machine_profile_seed_updates({"cnc_machine_spindle_speed_rpm": 0})
-    assert "cnc_machine_spindle_speed_rpm" not in updates
+    assert "machine_profile_production_approved" not in workspace
 
 
 def test_reader_does_not_hide_unexpected_errors_or_hardcode_a_tool_number():
@@ -189,22 +149,12 @@ def test_reader_does_not_hide_unexpected_errors_or_hardcode_a_tool_number():
     )
 
 
-def test_repair_patch_is_registered_once_at_the_end_and_uses_the_sample_rule():
+def test_historical_repair_patch_is_registered_and_retired_without_writes():
     lines = [line.strip() for line in PATCHES.read_text(encoding="utf-8").splitlines() if line.strip()]
     patch_name = "almdina_erp.patches.v1_0.repair_missing_cnc_machine_profile_fields"
-    assert lines[-6:] == [
-        "almdina_erp.patches.v1_0.backfill_cnc_operational_file_settings_revision",
-        "almdina_erp.patches.v1_0.drop_cnc_machine_travel_extensions",
-        "almdina_erp.patches.v1_0.configure_cnc_machine_work_zero",
-        "almdina_erp.patches.v1_0.configure_cnc_machine_corner_stops",
-        "almdina_erp.patches.v1_0.configure_cnc_machine_post_processor",
-        "almdina_erp.patches.v1_0.configure_cnc_machine_stop_sides",
-    ]
     assert lines.count(patch_name) == 1
     assert lines.count("almdina_erp.patches.v1_0.migrate_cnc_operational_file_status") == 1
     source = PATCH.read_text(encoding="utf-8")
-    assert "SAMPLE_MACHINE_PROFILE" in source
-    assert "machine_profile_seed_updates" in source
-    assert "get_single_value(" not in source
-    assert ".save(" not in source
-    assert "T9" not in source
+    assert "def execute()" in source
+    assert "frappe" not in source
+    assert "machine_profile_seed_updates" not in source

@@ -748,6 +748,7 @@ Handle recess tool diameter,قطر ريشة فرزة المقبض
 Rear groove tool diameter,قطر ريشة فرزة الظهر
 Deduct edge banding thickness,خصم سماكة القشاط
 Cutting machine type,نوع آلة القص
+Packing algorithm,خوارزمية التعشيق
 Board packing algorithm,خوارزمية توزيع الألواح
 Not enabled,غير مفعّل
 empty,فارغ
@@ -3240,10 +3241,6 @@ Monotonic revision of persisted sheet settings used for optimistic concurrency c
 CNC Operational Operation,عملية تشغيل
 CNC Operational Path,مسار تشغيل
 CNC Operational Defaults,إعدادات التشغيل الافتراضية
-Cut Between Pieces Preset,إعداد القص بين الدرفات
-Liner Preset,إعداد اللاينر
-Rear Groove Preset,إعداد فرزة الظهر
-Handle Recess Preset,إعداد مسكة الغطس
 Sample Tool Number,رقم الريشة في العينة
 Sample Spindle Speed RPM,سرعة دوران العينة
 Sample Cutting Feed MM/Min,سرعة القطع في العينة
@@ -3253,13 +3250,10 @@ Sample Distance Mode,نمط الإحداثيات في العينة
 Sample Work Offset,إزاحة العمل في العينة
 Sample Example Depth A MM,عمق المثال الأول
 Sample Example Depth B MM,عمق المثال الثاني
-Machine Profile Approved For Production,اعتماد ملف الماكينة للإنتاج
-Machine Profile Source Note,ملاحظة مصدر ملف الماكينة
 View operational files,عرض الملفات التشغيلية
 Prepare operational files,تجهيز الملفات التشغيلية
 Edit CNC defaults,تعديل إعدادات CNC الافتراضية
 CNC operational defaults,إعدادات التشغيل الافتراضية
-"Default tool presets for the operational DXF layers, plus the sample machine profile. A sheet that still uses the factory preset inherits a new default. A sheet or path with its own choice keeps that choice. Saved machine files and generation snapshots stay as they were, and a generated file is marked when its effective preset changes. This sample is not approved for production and does not generate an NC file.",إعدادات الريش الافتراضية لطبقات التشغيل، مع عينة ملف الماكينة. اللوح الذي ما زال يستخدم إعداد المصنع يرث الإعداد الجديد. اللوح أو المسار الذي له اختيار خاص يحتفظ به. ملفات الماكينة المحفوظة ولقطات التوليد تبقى كما هي، ويُعلَّم الملف المولَّد عندما يتغير الإعداد الفعلي. هذه العينة غير معتمدة للإنتاج ولا تولّد ملف NC.
 Cut between pieces,القص بين الدرفات
 Liner operation,اللاينر
 Sample tool number,رقم الريشة في العينة
@@ -3271,7 +3265,6 @@ Sample distance mode,نمط الإحداثيات في العينة
 Sample work offset,إزاحة العمل في العينة
 Sample example depth A (mm),عمق المثال الأول (مم)
 Sample example depth B (mm),عمق المثال الثاني (مم)
-Machine profile,ملف الماكينة
 Approved for production,معتمد للإنتاج
 Sample only — not approved for production,عينة فقط — غير معتمدة للإنتاج
 Profile note,ملاحظة الملف
@@ -3301,8 +3294,6 @@ Earlier operational files,ملفات تشغيلية سابقة
 These files stay linked to the plan revision they were prepared for.,تبقى هذه الملفات مرتبطة بإصدار الخطة الذي جُهّزت له.
 Plan revision,إصدار الخطة
 Approved plan,الخطة المعتمدة
-The stored machine profile is marked approved for production.,ملف الماكينة المحفوظ معلّم بأنه معتمد للإنتاج.
-The stored machine profile is a sample and is not approved for production.,ملف الماكينة المحفوظ عينة وغير معتمد للإنتاج.
 This step saves machining settings only. It does not create a machine file.,هذه الخطوة تحفظ إعدادات التشغيل فقط. لا تنشئ ملف ماكينة.
 Save the order before preparing operational files.,احفظ الطلب قبل تجهيز الملفات التشغيلية.
 Loading operational files...,جارٍ تحميل الملفات التشغيلية...
@@ -3329,7 +3320,6 @@ Pass depth cannot be deeper than the final depth.,لا يجوز أن يتجاو�
 You do not have permission to use operational files for this order.,ليست لديك صلاحية استخدام الملفات التشغيلية لهذا الطلب.
 Operational file settings are not valid.,إعدادات الملف التشغيلي غير صالحة.
 The approved plan snapshot cannot be read.,تعذر قراءة لقطة الخطة المعتمدة.
-The CNC machine profile sample is not valid.,عينة ملف الماكينة غير صالحة.
 Preset name is required.,اسم الإعداد مطلوب.
 Tool name is required.,اسم الريشة مطلوب.
 Operational file status is not valid.,حالة الملف التشغيلي غير صالحة.
@@ -3598,6 +3588,7 @@ Sheet Perimeter Cut,قص محيط اللوح
 Inherited from Cut between pieces,موروث من القص بين الدرفات
 Cutting the sheet perimeter first may let the pieces move after they separate from the board.,قص محيط اللوح أولاً قد يجعل القطع تتحرك بعد انفصالها عن اللوح.
 Cutting the sheet perimeter before milling may let pieces move after they separate from the board.,قص محيط اللوح قبل التفريز قد يجعل القطع تتحرك بعد انفصالها عن اللوح.
+Cutting IN before the internal operations may let pieces move after they separate from the board.,تنفيذ قص IN قبل عمليات التشغيل الداخلية قد يجعل القطع تتحرك بعد انفصالها عن اللوح.
 I understand and want to cut the sheet perimeter before the other CUT_PATH paths.,أفهم وأريد قص محيط اللوح قبل مسارات CUT_PATH الأخرى.
 "I understand and want to cut the sheet perimeter before liner, recessed handle, or rear groove.",أفهم وأريد قص محيط اللوح قبل البطانة أو اليد الغاطسة أو الأخدود الخلفي.
 Move the path earlier,تقديم المسار
@@ -4126,9 +4117,6 @@ Profile,البروفايل
 Toolpath name,اسم مسار التشغيل
 Calculate Now,احسب الآن
 Toolpaths,مسارات التشغيل
-Sample machine profile,عينة تعريف الماكينة
-"Stored sample used by the NC post processor. It is not a per-sheet profile, and it is not approved for production.",عينة مخزنة يستخدمها مولد ملف NC. ليست بروفايل لوح، وليست معتمدة للإنتاج.
-Edit sample machine profile,تعديل عينة تعريف الماكينة
 Operational file management,إدارة الملفات التشغيلية
 Ball Nose tools and operational file settings,ريش Ball Nose وإعدادات الملفات التشغيلية
 Loading operational file settings,جارٍ تحميل إعدادات الملفات التشغيلية
@@ -4628,7 +4616,6 @@ No new cutting plan was saved.,لم تُحفظ خطة قص جديدة.
 "View and prepare CNC operational files, download NC cutting files, and edit factory CNC defaults.",عرض وتجهيز الملفات التشغيلية لـ CNC، وتحميل ملفات القص NC، وتعديل إعدادات CNC الافتراضية للمعمل.
 "Open operational files for an order with a current approved cutting plan, and download the NC cutting file from the saved sheet settings.",فتح الملفات التشغيلية لطلب بخطّة قص معتمدة حالية، وتحميل ملف القص NC من إعدادات اللوح المحفوظة.
 "Edit sheet settings, associations, toolpaths, and path direction, then save them. Downloading NC still uses the view permission and the saved settings.",تعديل إعدادات اللوح والارتباطات ومسارات الأدوات واتجاه المسارات ثم حفظها. يبقى تحميل NC بصلاحية العرض والإعدادات المحفوظة.
-Edit factory default tool presets for operational layers and the sample machine profile. Does not change operational files that were already saved.,تعديل إعدادات الريش الافتراضية لطبقات التشغيل ومعاينة الماكينة. لا يغيّر الملفات التشغيلية المحفوظة مسبقًا.
 Save the sheet settings before generating the NC file.,احفظ إعدادات اللوح قبل توليد ملف NC.
 "The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.","تغير هامش التشذيب. الهامش الحالي {0} مم؛ تم التحقق من هذه الخطة المرفوعة بهامش {1} مم. ارفع DXF جديدًا يطابق الهامش الحالي قبل الاعتماد."
 "Uploaded plan was validated with {0} mm trim margin.","تم التحقق من الخطة المرفوعة بهامش تشذيب {0} مم."
@@ -4773,4 +4760,59 @@ not set,غير محدد
 "Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
 Unable to load the order form,تعذر تحميل نموذج الطلب
 The order form resources could not be loaded. Check the connection and open the order again to retry.,تعذر تحميل موارد نموذج الطلب. تحقق من الاتصال وافتح الطلب مرة أخرى لإعادة المحاولة.
+Default operational file settings,الإعدادات الافتراضية للملفات التشغيلية
+Default operation name,اسم العملية الافتراضي
+Default machining profile,البروفايل الافتراضي
+No default profile,بدون بروفايل افتراضي
+Save default operational file settings,حفظ الإعدادات الافتراضية للملفات التشغيلية
+Save settings,حفظ الإعدادات
+"Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.",اختر اسمًا وبروفايلًا افتراضيين لكل مصدر متجهات، ورتّب التنفيذ المستخدم عند تجهيز اللوح للمرة الأولى. تبقى إعدادات البروفايل على البروفايل نفسه.
+You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.,يمكنك استخدام هذه الإعدادات عند تجهيز اللوح. تعديلها يحتاج صلاحية الإعدادات الافتراضية للملفات التشغيلية.
+Edit default operational file settings,تعديل الإعدادات الافتراضية للملفات التشغيلية
+"Edit the default operation name, machining profile, execution order, and default machine for operational vector sources. Does not change sheets that were already prepared.",عدّل اسم العملية الافتراضي وبروفايل التشغيل وترتيب مصادر المتجهات والماكينة الافتراضية. لا يغيّر الألواح التي جُهّزت سابقًا.
+"Manage CNC tool presets, machines, and machining profiles used by operational files. Does not edit default operational-file operations.",أدِر إعدادات ريش CNC والماكينات وبروفايلات التشغيل المستخدمة في الملفات التشغيلية. لا يعدّل العمليات الافتراضية للملفات التشغيلية.
+"View and prepare CNC operational files, download NC cutting files, manage CNC tools, machines, and profiles, and edit the default operational-file operations.",اعرض وجهّز الملفات التشغيلية، ونزّل ملفات القص، وأدر ريش CNC والماكينات والبروفايلات، وعدّل العمليات الافتراضية للملفات التشغيلية.
+Preparing default operations...,جارٍ تجهيز العمليات الافتراضية...
+Default operations could not be prepared. You can still add them manually.,تعذر تجهيز العمليات الافتراضية. يمكنك إضافتها يدويًا.
+"These operations were not calculated. Fix the cause, then retry. Successful operations are kept.",لم تُحسب هذه العمليات. عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
+"Fix the cause, then retry. Successful operations are kept.",عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
+Retry calculation,إعادة الحساب
+Not calculated,غير محسوبة
+"Deleting OUT disconnects the perimeter and returns its vectors to the CUT operation.",حذف OUT يفصل المحيط ويعيد متجهاته إلى عملية القص.
+"Disconnecting the perimeter removes the OUT operation because there is no CUT operation to receive the perimeter vectors.",فصل المحيط يحذف عملية OUT لأنه لا توجد عملية قص تستقبل متجهات المحيط.
+The sheet perimeter was not changed.,لم تتغير حالة المحيط.
+"Set the default OUT profile in Factory settings before connecting the sheet perimeter while a CUT operation exists.",حدد البروفايل الافتراضي لـ OUT في إعدادات المعمل قبل وصل محيط اللوح عندما توجد عملية قص.
+"Selected vectors no longer match this sheet after the perimeter change: {0}. Edit those assignments before connecting or disconnecting the perimeter.","المتجهات المحددة لم تعد تطابق هذا اللوح بعد تغيير المحيط: {0}. عدّل هذا الإسناد قبل وصل المحيط أو فصله."
+"These operations are not calculated, so the NC file was not created: {0}.","هذه العمليات غير محسوبة، لذلك لم يُنشأ ملف NC: {0}."
+"Each vector source can appear only once in the operational file defaults.",كل مصدر متجهات يظهر مرة واحدة فقط في الإعدادات الافتراضية.
+The operational file defaults must include each supported vector source once.,يجب أن تتضمن الإعدادات الافتراضية كل مصدر متجهات مدعوم مرة واحدة.
+The operational file default order is not valid.,ترتيب الإعدادات الافتراضية غير صالح.
+The selected default profile does not exist.,البروفايل الافتراضي المحدد غير موجود.
+The default operation name is too long.,اسم العملية الافتراضي أطول من المسموح.
+Default machine,الماكينة الافتراضية
+No default machine,بدون ماكينة افتراضية
+Machine size,أبعاد الماكينة
+Order operational settings,إعدادات تشغيل الطلب
+Restore factory settings,استعادة إعدادات المعمل
+Restore order settings,استعادة إعدادات الطلب
+Perimeter cut,طريقة قص المحيط
+Separate,غير متصل
+Connected,متصل
+Loading order operational settings...,جارٍ تحميل إعدادات تشغيل الطلب...
+Order operational settings could not be loaded.,تعذر تحميل إعدادات تشغيل الطلب.
+Order settings interface could not be loaded. Reload the page and try again.,تعذر تحميل واجهة إعدادات تشغيل الطلب. أعد تحميل الصفحة ثم حاول مرة أخرى.
+Order operational settings could not be saved.,تعذر حفظ إعدادات تشغيل الطلب.
+The order settings link is incomplete.,رابط إعدادات تشغيل الطلب غير مكتمل.
+No vector sources are available for this order.,لا توجد مصادر متجهات متاحة لهذا الطلب.
+The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.,سيتم استبدال الإعدادات المخصصة لهذا الطلب بالإعدادات الافتراضية الحالية للمعمل. لن تتغير الألواح المجهزة إلا بعد الحفظ ثم استعادة لوح بعينه.
+"This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.",سيتم استبدال إعدادات هذا اللوح بإعدادات تشغيل الطلب الحالية وإعادة حساب المسارات التشغيلية. ستفقد التعديلات الخاصة بهذا اللوح، ولن تتأثر الألواح الأخرى. ستزال أيضاً العمليات اليدوية التي لا يمكن إنشاؤها من إعدادات الطلب، ومنها العمليات المبنية على المتجهات المحددة.
+The sheet could not be restored from the order settings.,تعذر استعادة إعدادات الطلب داخل هذا اللوح.
+The default CNC machine is disabled or no longer available. Choose another machine. A different machine was not selected automatically.,الماكينة الافتراضية معطلة أو لم تعد متاحة. اختر ماكينة أخرى. لم يتم اختيار ماكينة بديلة تلقائياً.
+The default CNC machine does not fit this sheet. Choose a machine that can hold the sheet. A different machine was not selected automatically.,الماكينة الافتراضية لا تتسع لهذا اللوح. اختر ماكينة مناسبة. لم يتم اختيار ماكينة بديلة تلقائياً.
+Order operational settings were saved by someone else. Reload them before saving again.,تم حفظ إعدادات تشغيل الطلب من جهة أخرى. أعد تحميلها قبل الحفظ مرة أخرى.
+"Choose an enabled CNC machine, or leave the default machine empty.",اختر ماكينة CNC مفعلة، أو اترك الماكينة الافتراضية فارغة.
+The default operational machine is not available until migrate has run.,حقل الماكينة الافتراضية غير متاح قبل تنفيذ الترحيل.
+Edit order operational settings,تعديل إعدادات تشغيل الطلب
+"Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",تعديل ماكينة الطلب وطريقة المحيط وأسماء العمليات والبروفايلات والقيم التشغيلية المحلية وترتيب المصادر. لا يغير إعدادات المعمل ولا الألواح التي تم تجهيزها.
+Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
 Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech

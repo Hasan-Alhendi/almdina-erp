@@ -112,6 +112,84 @@
             `;
         }
 
+        function operationDefaultsMarkup(panel) {
+            const rows = Array.isArray(panel.operationDefaults) ? panel.operationDefaults : [];
+            const editable = Boolean(panel.defaultsEditable);
+            const disabled = editable ? "" : " disabled";
+            const profiles = Array.isArray(panel.profiles) ? panel.profiles : [];
+            const last = Math.max(0, rows.length - 1);
+            const body = rows.map((row, index) => {
+                const source = String(row.source_key || "");
+                const selected = String(row.profile_id || "");
+                const options = [`<option value="">${esc(t("No default profile"))}</option>`]
+                    .concat(profiles.filter(profile => profile && profile.enabled !== false && profile.enabled !== 0).map(profile => {
+                        const id = String(profile.profile_id || profile.name || "");
+                        if (!id) return "";
+                        const label = String(profile.name || profile.profile_id || id);
+                        return `<option value="${esc(id)}"${id === selected ? " selected" : ""}>${esc(label)}</option>`;
+                    }))
+                    .join("");
+                return `<li class="aps-operation-default" data-operation-default data-source-key="${esc(source)}">
+                    <span class="aps-operation-default__order">${index + 1}</span>
+                    <span class="aps-operation-default__source">${esc(row.source_label || source)}</span>
+                    <label class="aps-operation-default__name"><span class="aps-operation-default__label">${esc(t("Default operation name"))}</span>
+                        <input class="form-control" data-default-name value="${esc(row.default_name || "")}"${disabled}>
+                    </label>
+                    <label class="aps-operation-default__profile"><span class="aps-operation-default__label">${esc(t("Default machining profile"))}</span>
+                        <select class="form-control" data-default-profile${disabled}>${options}</select>
+                    </label>
+                    <span class="aps-operation-default__moves">
+                        <button type="button" class="btn btn-default btn-xs" data-operation-default-move="earlier" data-source-key="${esc(source)}" title="${esc(t("Move earlier"))}" aria-label="${esc(t("Move earlier"))}"${editable && index > 0 ? "" : " disabled"}>↑</button>
+                        <button type="button" class="btn btn-default btn-xs" data-operation-default-move="later" data-source-key="${esc(source)}" title="${esc(t("Move later"))}" aria-label="${esc(t("Move later"))}"${editable && index < last ? "" : " disabled"}>↓</button>
+                    </span>
+                </li>`;
+            }).join("");
+            const save = editable ? uiButton({
+                label: t("Save settings"),
+                variant: "primary",
+                className: "aps-operation-defaults-save",
+                attrs: { "data-save-operation-defaults": "1" },
+            }) : "";
+            const machines = (Array.isArray(panel.machines) ? panel.machines : []).filter(machine => machine && machine.enabled);
+            const selectedMachine = String(panel.defaultMachine || "");
+            const selected = machines.find(machine => machine.name === selectedMachine);
+            const machineSize = selected
+                ? `${Number(selected.width_cm)} × ${Number(selected.length_cm)} cm`
+                : "";
+            const machineOptions = [`<option value="">${esc(t("No default machine"))}</option>`]
+                .concat(machines.map(machine => `<option value="${esc(machine.name)}"${machine.name === selectedMachine ? " selected" : ""}>${esc(machine.machine_name || machine.name)}</option>`))
+                .join("");
+            const machineField = `<div class="aps-operation-defaults__machine">
+                <label class="aps-operation-defaults__machine-field">
+                    <span>${esc(t("Default machine"))}</span>
+                    <select class="form-control" data-default-machine ${editable ? "" : "disabled"}>${machineOptions}</select>
+                </label>
+                <p class="aps-operation-defaults__machine-size" data-default-machine-size>${machineSize ? `${esc(t("Machine size"))}: ${esc(machineSize)}` : ""}</p>
+            </div>`;
+            const head = rows.length ? `<li class="aps-operation-defaults__head" aria-hidden="true">
+                    <span class="aps-operation-default__order"></span>
+                    <span>${esc(t("Vector Source"))}</span>
+                    <span>${esc(t("Default operation name"))}</span>
+                    <span>${esc(t("Default machining profile"))}</span>
+                    <span>${esc(t("Sequence"))}</span>
+                </li>` : "";
+            return `<article class="aps-section ${editable ? "is-editable" : "is-readonly"}" data-section="cnc_operation_defaults">
+                <div class="aps-section-head">
+                    <div class="aps-section-copy">
+                        <span class="aps-section-accent" aria-hidden="true"></span>
+                        <div class="aps-section-titles">
+                            <span class="aps-section-kicker">${t("Operational files")}</span>
+                            <h3>${t("Default operational file settings")}</h3>
+                        </div>
+                    </div>
+                    <div class="aps-section-tools">${save}</div>
+                </div>
+                ${machineField}
+                <ol class="aps-operation-defaults">${head}${body}</ol>
+                ${editable ? "" : `<p class="aps-readonly-note">${t("You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.")}</p>`}
+            </article>`;
+        }
+
         function operationalFilesPanel(model) {
             const panel = model.operationalFiles || {};
             const count = Number(panel.presetCount || 0);
@@ -213,6 +291,7 @@
                         ${panel.editable ? "" : `<p class="aps-readonly-note">${t("A factory settings manager must create the machining profiles.")}</p>`}
                     </div>
                 </article>
+                ${operationDefaultsMarkup(panel)}
             `;
         }
 

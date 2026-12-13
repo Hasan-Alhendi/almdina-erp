@@ -146,23 +146,6 @@
                         true,
                     ]),
                 ], current),
-                section("cnc", t("Sample machine profile"), t("Stored sample used by the NC post processor. It is not a per-sheet profile, and it is not approved for production."), [
-                    [t("Cut Between Pieces Preset"), source.cnc_default_preset_cut_path],
-                    [t("Liner Preset"), source.cnc_default_preset_liner],
-                    [t("Rear Groove Preset"), source.cnc_default_preset_rear_groove],
-                    [t("Handle Recess Preset"), source.cnc_default_preset_handle_recess],
-                    [t("Sample tool number"), source.cnc_machine_tool_number || t("Not specified")],
-                    [t("Sample spindle speed (RPM)"), source.cnc_machine_spindle_speed_rpm],
-                    [t("Sample cutting feed (mm/min)"), source.cnc_machine_cutting_feed_mm_min],
-                    [t("Sample plunge feed (mm/min)"), source.cnc_machine_plunge_feed_mm_min],
-                    [t("Sample retract Z (mm)"), source.cnc_machine_retract_z_mm],
-                    [t("Sample distance mode"), source.cnc_machine_distance_mode || t("Not specified")],
-                    [t("Sample work offset"), source.cnc_machine_work_offset || t("Not specified")],
-                    [t("Sample example depth A (mm)"), source.cnc_machine_example_depth_a_mm],
-                    [t("Sample example depth B (mm)"), source.cnc_machine_example_depth_b_mm],
-                    [t("Machine profile"), source.cnc_machine_profile_production_approved ? t("Approved for production") : t("Sample only — not approved for production")],
-                    [t("Profile note"), source.cnc_machine_profile_source, true],
-                ], current),
                 ...(canManageBackups(current) ? [section("backup_restore", t("Backup & Restore"), t("Independent local and external backups built on the official Frappe mechanism, with separate retention and a secure SFTP connection."), [
                     [t("Local backup"), source.local_backup_enabled ? t("Enabled") : t("Disabled")],
                     [t("Local schedule"), `${t(source.local_backup_frequency || "Daily")} · ${display(source.local_backup_time, "02:00")}`],
@@ -202,13 +185,23 @@
             const machines = Array.isArray(current.cnc_machines) ? current.cnc_machines : [];
             const profiles = Array.isArray(current.cnc_machining_profiles) ? current.cnc_machining_profiles : [];
             return {
-                editable: sectionEditable(current, "cnc"),
+                editable: Boolean(
+                    current
+                    && current.permissions
+                    && (
+                        current.permissions.can_manage_cnc
+                        || sectionEditable(current, "cnc")
+                    )
+                ),
+                defaultsEditable: sectionEditable(current, "cnc_operation_defaults"),
                 presetCount: presets.length,
                 machineCount: machines.length,
                 profileCount: profiles.length,
                 presets,
                 machines,
                 profiles,
+                operationDefaults: Array.isArray(current.cnc_operation_defaults) ? current.cnc_operation_defaults : [],
+                defaultMachine: String(current.cnc_default_operational_machine || ""),
             };
         }
 

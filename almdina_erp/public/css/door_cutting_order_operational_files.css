@@ -20,6 +20,17 @@
     gap: 8px;
     min-inline-size: 0;
 }
+.dco-operational-files__order-settings {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-inline-size: 0;
+}
+.dco-operational-files__order-machine {
+    color: var(--alm-text-subtle, var(--text-muted));
+    font-size: 12px;
+}
 .dco-operational-files__banner,
 .dco-operational-files__note,
 .dco-operational-files__meta {
