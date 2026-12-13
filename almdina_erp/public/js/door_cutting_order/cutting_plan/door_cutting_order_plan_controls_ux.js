@@ -189,6 +189,24 @@
                     [data-fieldname="plan_control_actions"] .dco-export-dxf,
                     [data-fieldname="plan_control_actions"] .dco-upload-dxf-plan { width:100%;min-width:0; }
                 }
+                [data-theme="dark"] .dco-plan-approve-confirm .modal-footer .es-button[data-variant="solid"] {
+                    background: var(--alm-control-surface, #262626);
+                    color: var(--alm-list-header-ink, #e5e5e5);
+                    border-color: transparent;
+                }
+                @media (hover: hover) {
+                    [data-theme="dark"] .dco-plan-approve-confirm .modal-footer .es-button[data-variant="solid"]:hover {
+                        background: var(--alm-nav-hover, #2a2a2a);
+                        color: var(--alm-list-header-ink, #e5e5e5);
+                    }
+                }
+                [data-theme="dark"] .dco-plan-approve-confirm .modal-footer .es-button[data-variant="solid"]:active,
+                [data-theme="dark"] .dco-plan-approve-confirm .modal-footer .es-button[data-variant="solid"]:focus-visible {
+                    background: var(--alm-control-surface, #262626);
+                    color: var(--alm-list-header-ink, #e5e5e5);
+                    outline: var(--focus-default);
+                    outline-offset: 0;
+                }
             </style>
         `);
     }
@@ -560,7 +578,7 @@
         const row = approvalRow(frm, source);
         const planName = String((row && row.name) || "").trim();
         return new Promise((resolve) => {
-            frappe.confirm(
+            const dialog = frappe.confirm(
                 `${warning}<br><br><b>${sourceLabel}</b>`,
                 async () => {
                     try {
@@ -610,6 +628,7 @@
                 },
                 () => resolve(false)
             );
+            if (dialog && dialog.$wrapper) dialog.$wrapper.addClass("dco-plan-approve-confirm");
         });
     }
 
