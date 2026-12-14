@@ -240,6 +240,17 @@
         // entry_pivot_mm stays in the immutable entry usable-sheet frame.
     }
 
+    function pieceAtProposedPose(piece, boards, fromSheet, toSheet, worldDx, worldDy, localX, localY) {
+        // Validation must see the same rings applyPieceMove will commit.
+        // A shallow copy keeps the source piece intact; reframe assigns new rings.
+        const posed = { ...piece };
+        reframePieceGeometry(posed, boards, fromSheet, toSheet, worldDx, worldDy);
+        posed.sheet_no = toSheet;
+        posed.local_x_mm = localX;
+        posed.local_y_mm = localY;
+        return posed;
+    }
+
     function pieceWorldOrigin(session, pieceKeyOrInstance) {
         const key = resolvePieceKey(session, pieceKeyOrInstance);
         const piece = key && session.pieces[key];
@@ -315,20 +326,16 @@
                 return { ok: false, code: decision.code, reason: reasonMessage(decision.code), commands: [] };
             }
             const piece = session.pieces[key];
-            const trial = {
-                ...piece,
-                sheet_no: decision.sheet_no,
-                local_x_mm: decision.local_x_mm,
-                local_y_mm: decision.local_y_mm,
-                outline_mm: reframePoints(
-                    piece.outline_mm,
-                    session.boards,
-                    piece.sheet_no,
-                    decision.sheet_no,
-                    decision.delta_x_mm,
-                    decision.delta_y_mm
-                ),
-            };
+            const trial = pieceAtProposedPose(
+                piece,
+                session.boards,
+                piece.sheet_no,
+                decision.sheet_no,
+                decision.delta_x_mm,
+                decision.delta_y_mm,
+                decision.local_x_mm,
+                decision.local_y_mm
+            );
             const hosting = (piece.glass_host_key && moving.has(piece.glass_host_key))
                 ? { detach_host: false, attach_host_key: null, attach_host_piece_id: null }
                 : resolveHostRelationship(session, piece, trial);
@@ -645,32 +652,16 @@
         const target = resolveDropSheet(proposed, session.boards);
         if (!target.ok) return { ok: false, code: target.code, delta_x_mm: dx, delta_y_mm: dy };
 
-        const moved = {
-            ...piece,
-            sheet_no: target.sheet_no,
-            local_x_mm: target.local_x_mm,
-            local_y_mm: target.local_y_mm,
-            outline_mm: reframePoints(
-                piece.outline_mm,
-                session.boards,
-                piece.sheet_no,
-                target.sheet_no,
-                dx,
-                dy
-            ),
-            pivot_mm: piece.pivot_mm
-                ? {
-                    x: num(piece.pivot_mm.x)
-                        + sheetOriginMm(session.boards, piece.sheet_no).x
-                        + dx
-                        - sheetOriginMm(session.boards, target.sheet_no).x,
-                    y: num(piece.pivot_mm.y)
-                        + sheetOriginMm(session.boards, piece.sheet_no).y
-                        + dy
-                        - sheetOriginMm(session.boards, target.sheet_no).y,
-                }
-                : piece.pivot_mm,
-        };
+        const moved = pieceAtProposedPose(
+            piece,
+            session.boards,
+            piece.sheet_no,
+            target.sheet_no,
+            dx,
+            dy,
+            target.local_x_mm,
+            target.local_y_mm
+        );
         const movedLocal = footprint(moved);
         const movingKeys = ignoreKeys && typeof ignoreKeys.has === "function"
             ? ignoreKeys
@@ -746,20 +737,16 @@
             };
         }
         const piece = session.pieces[pieceKey];
-        const trial = {
-            ...piece,
-            sheet_no: decision.sheet_no,
-            local_x_mm: decision.local_x_mm,
-            local_y_mm: decision.local_y_mm,
-            outline_mm: reframePoints(
-                piece.outline_mm,
-                session.boards,
-                piece.sheet_no,
-                decision.sheet_no,
-                decision.delta_x_mm,
-                decision.delta_y_mm
-            ),
-        };
+        const trial = pieceAtProposedPose(
+            piece,
+            session.boards,
+            piece.sheet_no,
+            decision.sheet_no,
+            decision.delta_x_mm,
+            decision.delta_y_mm,
+            decision.local_x_mm,
+            decision.local_y_mm
+        );
         const hosting = resolveHostRelationship(session, piece, trial);
         return {
             ok: true,
