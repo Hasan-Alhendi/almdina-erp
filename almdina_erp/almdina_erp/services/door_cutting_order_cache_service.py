@@ -8,6 +8,7 @@ permission checked independently.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -19,6 +20,9 @@ from almdina_erp.almdina_erp.domain.security.authorization import Capability
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization import (
     cutting_plan_capability_allowed,
 )
+from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
+    granted_capabilities,
+)
 
 
 DOCTYPE = "Door Cutting Order"
@@ -26,6 +30,7 @@ MAX_CANDIDATES = 100
 MAX_BATCH = 5
 MAX_VERSION_CHECK = 100
 MAX_RESPONSE_BYTES = 12 * 1024 * 1024
+PROJECTION_VERSION = 2
 
 # Financial fields are never included unless the existing document-scoped
 # capability grants them.  DXF/NC/file fields are intentionally excluded from
@@ -36,10 +41,25 @@ FINANCIAL_FIELDS = frozenset({
     "special_shapes_baseline_cost_usd", "special_shapes_estimated_total_usd",
     "special_shapes_final_total_usd", "extra_addons_total_usd",
     "customer_quote_total_usd", "material_variance_cost_usd", "actual_cost_usd",
+    "customer_quote_status", "current_price_approval",
+    "edge_break_rate_usd", "edge_break_cost_usd", "edge_long_rate_usd",
+    "edge_width_rate_usd", "edge_long_cost_usd", "edge_width_cost_usd",
+    "edge_rate_usd", "special_shape_estimated_unit_price_usd",
+    "special_shape_custom_unit_price_usd", "special_shape_final_unit_price_usd",
+    "special_shape_price_status", "special_shape_price_note",
+    "special_shape_price_approved_by", "special_shape_price_approved_on",
+    "clipped_corner_edge_price_usd", "clipped_corner_edge_price_status",
+    "clipped_corner_edge_price_note", "extra_double_unit_price_usd",
+    "extra_double_total_usd", "extra_full_door_double_unit_price_usd",
+    "extra_full_door_double_total_usd", "extra_liner_unit_price_usd",
+    "extra_liner_total_usd", "extra_back_groove_unit_price_usd",
+    "extra_back_groove_total_usd", "extra_recessed_handle_cutout_unit_price_usd",
+    "extra_recessed_handle_cutout_total_usd", "extra_addons_total_usd",
 })
 EXCLUDED_FIELDS = frozenset({
     "cutting_plan_html", "operational_files_html", "order_cost_invoice_html",
     "system_plan_json", "cutting_plan_json", "dxf_file", "nc_file",
+    "cancellation_snapshot",
 })
 
 
@@ -73,6 +93,23 @@ def _can_view_costs(order: Any) -> bool:
     return bool(cutting_plan_capability_allowed(order, Capability.VIEW_COSTS))
 
 
+def _permission_fingerprint() -> str:
+    """Fingerprint effective projection inputs, not role names."""
+
+    parts: list[str] = [f"projection:{PROJECTION_VERSION}", f"user:{frappe.session.user}"]
+    for doctype in (DOCTYPE, "Door Cutting Order Detail"):
+        meta = frappe.get_meta(doctype)
+        levels = sorted(meta.get_permlevel_access("read", user=frappe.session.user))
+        fields = sorted(
+            f"{df.fieldname}:{df.permlevel}"
+            for df in meta.fields
+            if (df.permlevel or 0) in levels
+        )
+        parts.extend([doctype, ",".join(map(str, levels)), ",".join(fields)])
+    parts.append(",".join(sorted(granted_capabilities(user=frappe.session.user))))
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
 def _sanitize(value: Any, *, include_financial: bool) -> Any:
     if isinstance(value, Mapping):
         return {
@@ -88,10 +125,12 @@ def _sanitize(value: Any, *, include_financial: bool) -> Any:
 
 def _payload(order: Any) -> dict[str, Any]:
     include_financial = _can_view_costs(order)
-    payload = _sanitize(order.as_dict(no_nulls=False), include_financial=include_financial)
+    projected = order.copy_with_fieldlevel_read_permissions()
+    payload = _sanitize(projected.as_dict(no_nulls=False), include_financial=include_financial)
     payload["doctype"] = DOCTYPE
     payload["name"] = str(order.name)
     payload["modified"] = str(order.modified)
+    payload["_cache_projection_version"] = PROJECTION_VERSION
     return payload
 
 
@@ -116,6 +155,7 @@ def get_order_cache_candidates(limit: int = 100) -> list[dict[str, Any]]:
         order_by="modified desc, name desc",
         limit_page_length=requested,
     )
+    permission_fingerprint = _permission_fingerprint()
     return [
         {
             "name": row.name,
@@ -123,6 +163,8 @@ def get_order_cache_candidates(limit: int = 100) -> list[dict[str, Any]]:
             "status": row.status,
             "order_date": row.order_date,
             "customer": row.customer,
+            "permission_fingerprint": permission_fingerprint,
+            "projection_version": PROJECTION_VERSION,
         }
         for row in rows
     ]
@@ -142,7 +184,12 @@ def get_order_cache_batch(order_names: Sequence[str] | str | None = None) -> dic
             unavailable.append(name)
             continue
         orders.append(_payload(order))
-    return _bounded_response({"orders": orders, "unavailable": unavailable})
+    return _bounded_response({
+        "orders": orders,
+        "unavailable": unavailable,
+        "permission_fingerprint": _permission_fingerprint(),
+        "projection_version": PROJECTION_VERSION,
+    })
 
 
 @frappe.whitelist()
@@ -175,7 +222,13 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
             unchanged.append(name)
         else:
             changed.append({"name": name, "modified": modified})
-    return {"unchanged": unchanged, "changed": changed, "unavailable": unavailable}
+    return {
+        "unchanged": unchanged,
+        "changed": changed,
+        "unavailable": unavailable,
+        "permission_fingerprint": _permission_fingerprint(),
+        "projection_version": PROJECTION_VERSION,
+    }
 
 
 __all__ = [
