@@ -11,6 +11,9 @@
     const DROP_KERF = "kerf_clearance";
     const DROP_BOARD_OVERLAP = "board_overlap";
     const DROP_NOT_EDITABLE = "not_editable";
+    // System-plan kerf slack is 1e-7 cm. Editor geometry is millimetres: 1e-6 mm.
+    // Overlap and containment keep their own 1e-9 checks.
+    const SYSTEM_PLAN_KERF_TOLERANCE_MM = 1e-6;
 
     const REASON_LABELS = Object.freeze({
         [DROP_PARTIAL_BOARD]: "Drop rejected: the piece crosses a board edge.",
@@ -60,13 +63,14 @@
             && a.y + a.h <= b.y + b.h;
     }
 
-    function rectsHaveClearance(a, b, clearance) {
+    function rectsHaveClearance(a, b, clearance, tolerance) {
         const gap = Math.max(0, num(clearance));
+        const slack = Math.max(0, num(tolerance));
         return (
-            a.x + a.w + gap <= b.x
-            || b.x + b.w + gap <= a.x
-            || a.y + a.h + gap <= b.y
-            || b.y + b.h + gap <= a.y
+            a.x + a.w + gap <= b.x + slack
+            || b.x + b.w + gap <= a.x + slack
+            || a.y + a.h + gap <= b.y + slack
+            || b.y + b.h + gap <= a.y + slack
         );
     }
 
@@ -584,7 +588,7 @@
         const guest = footprintPoints(guestFp);
         const gap = Math.max(0, num(kerfMm));
         if (!hole || !guest || gap <= 0) return null;
-        if (polygonDistance(hole, guest) + 1e-9 < gap) return DROP_KERF;
+        if (polygonDistance(hole, guest) + SYSTEM_PLAN_KERF_TOLERANCE_MM < gap) return DROP_KERF;
         return null;
     }
 
@@ -650,12 +654,12 @@
         const gap = Math.max(0, num(kerfMm));
         if (a.kind === "polygon" && b.kind === "polygon" && a.points && b.points) {
             if (polygonsOverlap(a.points, b.points)) return DROP_OVERLAP;
-            if (rectsHaveClearance(a.bounds, b.bounds, gap)) return null;
-            if (polygonDistance(a.points, b.points) + 1e-9 < gap) return DROP_KERF;
+            if (rectsHaveClearance(a.bounds, b.bounds, gap, SYSTEM_PLAN_KERF_TOLERANCE_MM)) return null;
+            if (polygonDistance(a.points, b.points) + SYSTEM_PLAN_KERF_TOLERANCE_MM < gap) return DROP_KERF;
             return null;
         }
         if (rectIntersects(a.bounds, b.bounds)) return DROP_OVERLAP;
-        if (!rectsHaveClearance(a.bounds, b.bounds, gap)) return DROP_KERF;
+        if (!rectsHaveClearance(a.bounds, b.bounds, gap, SYSTEM_PLAN_KERF_TOLERANCE_MM)) return DROP_KERF;
         return null;
     }
 
@@ -1060,6 +1064,7 @@
         DROP_KERF,
         DROP_BOARD_OVERLAP,
         DROP_NOT_EDITABLE,
+        SYSTEM_PLAN_KERF_TOLERANCE_MM,
         reasonMessage,
         round4,
         footprint,

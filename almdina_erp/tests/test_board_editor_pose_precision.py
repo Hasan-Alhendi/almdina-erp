@@ -11,6 +11,8 @@ import copy
 import unittest
 
 from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import (
+    SYSTEM_PLAN_KERF_TOLERANCE_CM,
+    SYSTEM_PLAN_KERF_TOLERANCE_MM,
     distribution_fingerprint,
     normalize_layout,
     quantize_draft_deg,
@@ -26,6 +28,7 @@ from almdina_erp.almdina_erp.domain.cutting.board_editor_rotation import (
     validate_piece_rotation,
 )
 from almdina_erp.almdina_erp.domain.cutting.board_editor_session_edit import (
+    _hole_kerf_conflict,
     _pair_conflict,
     piece_footprint_mm,
     validate_piece_drop,
@@ -589,8 +592,21 @@ class ClearancePolicyTests(unittest.TestCase):
 
         self.assertEqual(IMPORT_KERF_MM, 0.1)
         self.assertEqual(DXF_KERF_NUMERIC_TOLERANCE_CM, 0.01)
+        import inspect
 
-    def test_existing_short_gap_is_still_rejected_by_the_editor_drop(self):
+        from almdina_erp.almdina_erp.domain.cutting.evaluation import validate_plan
+
+        self.assertEqual(
+            inspect.signature(validate_plan).parameters["tolerance"].default,
+            SYSTEM_PLAN_KERF_TOLERANCE_CM,
+        )
+        self.assertEqual(
+            inspect.signature(material_layout_issues).parameters["numeric_tolerance"].default,
+            0.0,
+        )
+        self.assertEqual(SYSTEM_PLAN_KERF_TOLERANCE_MM, _GEOMETRY_TOLERANCE_CM * 10)
+
+    def test_editor_drop_matches_system_plan_kerf_boundary(self):
         def leaf(key, piece_id, x):
             return {
                 "piece_key": key,
@@ -627,14 +643,27 @@ class ClearancePolicyTests(unittest.TestCase):
             world_y_mm=0,
             kerf_mm=5,
         )
-        self.assertFalse(decision["ok"])
-        self.assertEqual(decision["code"], "kerf_clearance")
+        self.assertTrue(decision["ok"], decision)
+
+        short = leaf("b", 2, 104.99999)
+        rejected = validate_piece_drop(
+            piece=short,
+            pieces={"a": left, "b": short},
+            boards=boards_by_key,
+            world_x_mm=104.99999,
+            world_y_mm=0,
+            kerf_mm=5,
+        )
+        self.assertFalse(rejected["ok"])
+        self.assertEqual(rejected["code"], "kerf_clearance")
 
     def test_each_path_keeps_its_current_verdict(self):
         expected = {
             5.1: (None, None, None, None),
             5.0: (None, None, None, None),
-            4.999999: (None, "PART_CLEARANCE_VIOLATION", None, "kerf_clearance"),
+            4.9999999: (None, None, None, None),
+            4.999999: (None, None, None, None),
+            4.99999: ("kerf", "PART_CLEARANCE_VIOLATION", None, "kerf_clearance"),
             4.95: ("kerf", "PART_CLEARANCE_VIOLATION", None, "kerf_clearance"),
             4.9: ("kerf", "PART_CLEARANCE_VIOLATION", None, "kerf_clearance"),
             4.89: (
@@ -666,6 +695,108 @@ class ClearancePolicyTests(unittest.TestCase):
             system, copy_code, dxf_code, editor = _policy_verdicts(gap)
             self.assertEqual((system, copy_code, dxf_code, editor), verdict, gap)
 
+    def test_layout_function_default_still_rejects_the_system_slack_window(self):
+        issues = material_layout_issues(
+            _gap_parts(4.999999),
+            required_clearance=5,
+        )
+        self.assertEqual(issues[0]["code"], "PART_CLEARANCE_VIOLATION")
+
+    def test_copy_review_accepts_system_slack_and_rejects_a_real_shortfall(self):
+        accepted = review_saved_draft(*_review_pair(4.999999))
+        self.assertTrue(accepted["ready"], codes(accepted))
+        rejected = review_saved_draft(*_review_pair(4.99999))
+        self.assertFalse(rejected["ready"])
+        self.assertIn("kerf_clearance", codes(rejected))
+
+    def test_zero_kerf_touch_is_not_imported_from_system_edge_gap(self):
+        editor = _pair_conflict(_footprint(rect(0, 0, 100, 80)), _footprint(rect(100, 0, 100, 80)), kerf_mm=0)
+        copy = material_layout_issues(_gap_parts(0), required_clearance=0, numeric_tolerance=SYSTEM_PLAN_KERF_TOLERANCE_MM)
+        system = layout_pair_fault(
+            {"id": 1, "x": 0, "y": 0, "w": 10, "h": 8, "piece_type": "Regular"},
+            {"id": 2, "x": 10, "y": 0, "w": 10, "h": 8, "piece_type": "Regular"},
+            kerf_cm=0,
+        )
+        self.assertIsNone(editor)
+        self.assertEqual(copy, [])
+        self.assertEqual(system, "kerf")
+
+    def test_same_non_rect_geometry_matches_system_editor_and_copy(self):
+        cases = (
+            ("l-side", lambda gap: (_l_cm(0), _l_cm(20 + gap))),
+            ("l-notch", lambda gap: (_l_cm(0), _rect_cm(8 + gap, 10, 4, 4))),
+            ("clipped", lambda gap: (_clipped_cm(0), _rect_cm(10 + gap, 0, 4, 4))),
+            ("curve", lambda gap: (_bulge_cm(0), _bulge_cm(10 + gap))),
+            ("rotated", lambda gap: (_diamond_cm(0), _rect_cm(8 + gap, 2, 4, 4))),
+            ("mirrored", lambda gap: (_mirrored_l_cm(0), _rect_cm(20 + gap, 0, 4, 4))),
+        )
+        for name, build in cases:
+            for gap_cm, accepted in (
+                (0.51, True),
+                (0.5, True),
+                (0.49999999, True),
+                (0.499999, False),
+                (-0.1, False),
+            ):
+                with self.subTest(shape=name, gap_cm=gap_cm):
+                    system, copy_code, editor = _shaped_verdicts_cm(*build(gap_cm))
+                    self.assertEqual(system is None, accepted, system)
+                    self.assertEqual(copy_code is None, accepted, copy_code)
+                    self.assertEqual(editor is None, accepted, editor)
+
+    def test_centimetre_ulp_at_the_slack_boundary_stays_below_one_picometre(self):
+        """A binary undershoot of about 1e-15 cm can reject in the system only.
+
+        The editor and the copy path still accept, because their millimetre
+        comparison lands on the inclusive side of the same 1e-6 mm slack.
+        """
+
+        system, copy_code, editor = _shaped_verdicts_cm(_l_cm(0), _l_cm(20.4999999))
+        distance = polygon_distance(_l_cm(0), _l_cm(20.4999999))
+        shortfall = 0.5 - (distance + SYSTEM_PLAN_KERF_TOLERANCE_CM)
+        self.assertEqual(system, "kerf")
+        self.assertIsNone(copy_code)
+        self.assertIsNone(editor)
+        self.assertGreater(shortfall, 0)
+        self.assertLess(shortfall, 1e-12)
+
+    def test_reservation_footprint_uses_the_same_kerf_slack(self):
+        reservation = rect(0, 0, 200, 200)
+        neighbor = rect(204.999999, 0, 100, 80)
+        footprint = piece_footprint_mm(
+            {
+                "reserves_blank": True,
+                "reservation_mm": reservation,
+                "outline_mm": rect(10, 10, 40, 40),
+            }
+        )
+        self.assertEqual(footprint["bounds"]["w"], 200)
+        self.assertIsNone(_pair_conflict(footprint, _footprint(neighbor), kerf_mm=5))
+        short = rect(204.99999, 0, 100, 80)
+        self.assertEqual(
+            _pair_conflict(footprint, _footprint(short), kerf_mm=5),
+            "kerf_clearance",
+        )
+
+    def test_hole_clearance_uses_the_same_kerf_slack(self):
+        hole = rect(100, 100, 200, 200)
+        guest = rect(104.999999, 140, 40, 40)
+        self.assertIsNone(_hole_kerf_conflict(_footprint(guest), {"glass_hole_local_mm": hole}, 5))
+        accepted = material_layout_issues(
+            [
+                PlacedPartGeometry("host", PartGeometry(_poly(rect(0, 0, 400, 400)), (_poly(hole),))),
+                PlacedPartGeometry("guest", PartGeometry(_poly(guest), ())),
+            ],
+            required_clearance=5,
+            numeric_tolerance=SYSTEM_PLAN_KERF_TOLERANCE_MM,
+        )
+        self.assertEqual(accepted, [])
+        tight = rect(104.99999, 140, 40, 40)
+        self.assertEqual(
+            _hole_kerf_conflict(_footprint(tight), {"glass_hole_local_mm": hole}, 5),
+            "kerf_clearance",
+        )
+
 
 def _policy_verdicts(gap):
     width, height, kerf = 100.0, 80.0, 5.0
@@ -675,7 +806,11 @@ def _policy_verdicts(gap):
         PlacedPartGeometry("a", PartGeometry(_poly(outline_a), ())),
         PlacedPartGeometry("b", PartGeometry(_poly(outline_b), ())),
     ]
-    copy_issues = material_layout_issues(parts, required_clearance=kerf)
+    copy_issues = material_layout_issues(
+        parts,
+        required_clearance=kerf,
+        numeric_tolerance=SYSTEM_PLAN_KERF_TOLERANCE_MM,
+    )
     dxf_issues = material_layout_issues(
         parts,
         required_clearance=kerf,
@@ -700,6 +835,106 @@ def _policy_verdicts(gap):
         dxf_issues[0]["code"] if dxf_issues else None,
         editor,
     )
+
+
+def _gap_parts(gap):
+    outline_b = rect(100 + gap, 0, 100, 80)
+    return [
+        PlacedPartGeometry("a", PartGeometry(_poly(rect(0, 0, 100, 80)), ())),
+        PlacedPartGeometry("b", PartGeometry(_poly(outline_b), ())),
+    ]
+
+
+def _review_pair(gap):
+    x2 = 100 + gap
+    trusted = model(
+        [
+            piece("pi-a", 1, 0, 0, 100, 80, outline=rect(0, 0, 100, 80)),
+            piece("pi-b", 2, x2, 0, 100, 80, outline=rect(x2, 0, 100, 80)),
+        ],
+        kerf=5,
+    )
+    layout = _layout([row("pi-a", 0, 0), row("pi-b", x2, 0)])
+    return draft(layout), trusted
+
+
+def _rect_cm(x, y, w, h):
+    return ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
+
+
+def _l_cm(origin_x):
+    x = float(origin_x)
+    return (
+        (x, 0),
+        (x + 20, 0),
+        (x + 20, 8),
+        (x + 8, 8),
+        (x + 8, 16),
+        (x, 16),
+    )
+
+
+def _clipped_cm(origin_x):
+    x = float(origin_x)
+    return ((x, 0), (x + 10, 0), (x + 10, 5), (x + 7, 8), (x, 8))
+
+
+def _bulge_cm(origin_x):
+    x = float(origin_x)
+    return (
+        (x, 2),
+        (x + 3, 0),
+        (x + 7, 0),
+        (x + 10, 2),
+        (x + 10, 6),
+        (x + 7, 8),
+        (x + 3, 8),
+        (x, 6),
+    )
+
+
+def _diamond_cm(origin_x):
+    x = float(origin_x)
+    return ((x, 4), (x + 4, 0), (x + 8, 4), (x + 4, 8))
+
+
+def _mirrored_l_cm(origin_x):
+    x = float(origin_x)
+    return ((x + 20, 0), (x, 0), (x, 8), (x + 12, 8), (x + 12, 16), (x + 20, 16))
+
+
+def _cm_piece(points, piece_id):
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    return {
+        "id": piece_id,
+        "piece_type": "Regular",
+        "x": min(xs),
+        "y": min(ys),
+        "w": max(xs) - min(xs),
+        "h": max(ys) - min(ys),
+        "placement_outline_cm": points,
+    }
+
+
+def _shaped_verdicts_cm(first_cm, second_cm):
+    first_mm = tuple((point[0] * 10.0, point[1] * 10.0) for point in first_cm)
+    second_mm = tuple((point[0] * 10.0, point[1] * 10.0) for point in second_cm)
+    system = layout_pair_fault(
+        _cm_piece(first_cm, 1),
+        _cm_piece(second_cm, 2),
+        kerf_cm=0.5,
+    )
+    issues = material_layout_issues(
+        [
+            PlacedPartGeometry("a", PartGeometry(first_mm, ())),
+            PlacedPartGeometry("b", PartGeometry(second_mm, ())),
+        ],
+        required_clearance=5,
+        numeric_tolerance=SYSTEM_PLAN_KERF_TOLERANCE_MM,
+    )
+    editor = _pair_conflict(_footprint(first_mm), _footprint(second_mm), kerf_mm=5)
+    return system, issues[0]["code"] if issues else None, editor
 
 
 def _footprint(points):

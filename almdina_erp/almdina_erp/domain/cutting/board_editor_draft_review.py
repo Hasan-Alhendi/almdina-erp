@@ -12,6 +12,7 @@ from typing import Any, Mapping
 
 from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import (
     EDITOR_ORIGIN_FULL_BOARD,
+    SYSTEM_PLAN_KERF_TOLERANCE_MM,
     DraftLayoutError,
     distribution_fingerprint,
     normalize_layout,
@@ -1283,7 +1284,11 @@ def _material_rules(
                     ),
                 )
             )
-        for found in material_layout_issues(parts, required_clearance=max(0.0, kerf_mm)):
+        for found in material_layout_issues(
+            parts,
+            required_clearance=max(0.0, kerf_mm),
+            numeric_tolerance=SYSTEM_PLAN_KERF_TOLERANCE_MM,
+        ):
             code = {
                 "MATERIAL_FOOTPRINT_OVERLAP": "piece_overlap",
                 "PART_CLEARANCE_VIOLATION": "kerf_clearance",

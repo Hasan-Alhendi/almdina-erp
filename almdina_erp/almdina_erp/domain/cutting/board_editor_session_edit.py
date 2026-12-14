@@ -9,14 +9,16 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Mapping, Sequence
 
-from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import quantize_draft_mm
+from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import (
+    SYSTEM_PLAN_KERF_TOLERANCE_MM,
+    quantize_draft_mm,
+)
 from almdina_erp.almdina_erp.domain.cutting.board_editor_hosting import (
     _would_create_cycle,
     declared_host_piece_id,
     piece_placement_id,
 )
 from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import (
-    EPSILON,
     polygon_distance,
     polygon_inside_rect,
     polygons_overlap,
@@ -282,15 +284,20 @@ def _pair_conflict(
         if polygons_overlap(first["points"], second["points"]):
             return DROP_OVERLAP
         # Far AABB ⇒ kerf is already satisfied; skip segment distance.
-        if rects_have_clearance(first["bounds"], second["bounds"], gap):
+        # Slack matches system-plan layout_pair_fault (1e-7 cm), in millimetres.
+        if rects_have_clearance(
+            first["bounds"], second["bounds"], gap, SYSTEM_PLAN_KERF_TOLERANCE_MM
+        ):
             return None
         # Close/overlapping AABB with no material overlap (e.g. L cutout): real edge distance.
-        if polygon_distance(first["points"], second["points"]) + EPSILON < gap:
+        if polygon_distance(first["points"], second["points"]) + SYSTEM_PLAN_KERF_TOLERANCE_MM < gap:
             return DROP_KERF
         return None
     if rect_intersects(first["bounds"], second["bounds"]):
         return DROP_OVERLAP
-    if not rects_have_clearance(first["bounds"], second["bounds"], gap):
+    if not rects_have_clearance(
+        first["bounds"], second["bounds"], gap, SYSTEM_PLAN_KERF_TOLERANCE_MM
+    ):
         return DROP_KERF
     return None
 
@@ -313,7 +320,7 @@ def _hole_kerf_conflict(
     gap = max(0.0, num(kerf_mm))
     if not isinstance(hole, list) or len(hole) < 3 or not guest_points or gap <= 0:
         return None
-    if polygon_distance(hole, guest_points) + EPSILON < gap:
+    if polygon_distance(hole, guest_points) + SYSTEM_PLAN_KERF_TOLERANCE_MM < gap:
         return DROP_KERF
     return None
 

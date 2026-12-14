@@ -367,13 +367,14 @@
         return false;
     }
 
-    function rectsHaveClearance(a, b, gap) {
+    function rectsHaveClearance(a, b, gap, tolerance) {
         const g = Math.max(0, num(gap));
+        const slack = Math.max(0, num(tolerance));
         return (
-            a.x + a.w + g <= b.x
-            || b.x + b.w + g <= a.x
-            || a.y + a.h + g <= b.y
-            || b.y + b.h + g <= a.y
+            a.x + a.w + g <= b.x + slack
+            || b.x + b.w + g <= a.x + slack
+            || a.y + a.h + g <= b.y + slack
+            || b.y + b.h + g <= a.y + slack
         );
     }
 
@@ -384,9 +385,11 @@
         }
         // Fallback mirrors MoveGeometry when the module order is incomplete in tests.
         const gap = Math.max(0, num(kerfMm));
+        const kerfSlackMm = 1e-6;
         if (a.kind === "polygon" && b.kind === "polygon" && a.points && b.points) {
             if (polygonsOverlap(a.points, b.points)) return "piece_overlap";
-            if (rectsHaveClearance(a.bounds, b.bounds, gap)) return null;
+            // Fallback only. The loaded MoveGeometry path measures polygon distance.
+            if (rectsHaveClearance(a.bounds, b.bounds, gap, kerfSlackMm)) return null;
             return "kerf_clearance";
         }
         const ax2 = a.bounds.x + a.bounds.w;
@@ -396,7 +399,7 @@
         if (!(ax2 <= b.bounds.x || bx2 <= a.bounds.x || ay2 <= b.bounds.y || by2 <= a.bounds.y)) {
             return "piece_overlap";
         }
-        if (!rectsHaveClearance(a.bounds, b.bounds, gap)) return "kerf_clearance";
+        if (!rectsHaveClearance(a.bounds, b.bounds, gap, 1e-6)) return "kerf_clearance";
         return null;
     }
 

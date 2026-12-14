@@ -28,6 +28,11 @@ SCHEMA = 1
 MAX_ABS_MM = 1_000_000.0
 MAX_ABS_DEG = 3600.0
 ANGLE_EPS = 1e-4
+# System-plan kerf comparison slack: validate_plan / layout_pair_fault use
+# 1e-7 cm. Editor outlines and copy review are millimetres, so the same slack
+# is 1e-6 mm. This is not the DXF upload allowance and not EPSILON.
+SYSTEM_PLAN_KERF_TOLERANCE_CM = 1e-7
+SYSTEM_PLAN_KERF_TOLERANCE_MM = SYSTEM_PLAN_KERF_TOLERANCE_CM * 10.0
 
 DISTRIBUTION_ACTIVE = "active"
 DISTRIBUTION_EXCLUDED = "excluded"

@@ -431,7 +431,9 @@ function outlineX(session, instance) {
 
 {
     const moveSource = fs.readFileSync(path.join(root, "public/js/board_editor/move_geometry.js"), "utf8");
-    assert.match(moveSource, /polygonDistance\(a\.points, b\.points\) \+ 1e-9 < gap/);
+    assert.equal(MoveGeometry.SYSTEM_PLAN_KERF_TOLERANCE_MM, 1e-6);
+    assert.match(moveSource, /polygonDistance\(a\.points, b\.points\) \+ SYSTEM_PLAN_KERF_TOLERANCE_MM < gap/);
+    assert.doesNotMatch(moveSource, /polygonDistance\(a\.points, b\.points\) \+ 1e-9 < gap/);
     function footprintAt(x) {
         return {
             kind: "polygon",
@@ -443,7 +445,9 @@ function outlineX(session, instance) {
     const expectKerf = {
         5.1: null,
         5: null,
-        4.999999: "kerf_clearance",
+        4.9999999: null,
+        4.999999: null,
+        4.99999: "kerf_clearance",
         4.95: "kerf_clearance",
         4.9: "kerf_clearance",
         4.89: "kerf_clearance",
@@ -458,6 +462,29 @@ function outlineX(session, instance) {
         );
     });
     assert.equal(MoveGeometry.pairConflict(left, footprintAt(99), 5), "piece_overlap");
+    const lLeaf = {
+        kind: "polygon",
+        points: [[0, 0], [200, 0], [200, 80], [80, 80], [80, 160], [0, 160]],
+        bounds: { x: 0, y: 0, w: 200, h: 160 },
+    };
+    function notchGuest(gap) {
+        const x = 80 + gap;
+        return { kind: "polygon", points: rect(x, 100, 40, 40), bounds: { x, y: 100, w: 40, h: 40 } };
+    }
+    assert.equal(MoveGeometry.pairConflict(lLeaf, notchGuest(4.999999), 5), null);
+    assert.equal(MoveGeometry.pairConflict(lLeaf, notchGuest(4.99999), 5), "kerf_clearance");
+    assert.equal(MoveGeometry.pairConflict(lLeaf, notchGuest(-1), 5), "piece_overlap");
+    function glassGuest(gap) {
+        const x = 100 + gap;
+        return { kind: "polygon", points: rect(x, 140, 40, 40), bounds: { x, y: 140, w: 40, h: 40 } };
+    }
+    const glassHost = { glass_hole_local_mm: rect(100, 100, 200, 200) };
+    const hostFootprint = { kind: "polygon", points: rect(0, 0, 400, 400), bounds: { x: 0, y: 0, w: 400, h: 400 } };
+    assert.equal(MoveGeometry.materialPairConflict({}, glassGuest(4.999999), glassHost, hostFootprint, 5), null);
+    assert.equal(
+        MoveGeometry.materialPairConflict({}, glassGuest(4.99999), glassHost, hostFootprint, 5),
+        "kerf_clearance"
+    );
 }
 
 console.log("board_editor_pose_precision.test.js: ok");
