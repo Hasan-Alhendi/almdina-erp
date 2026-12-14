@@ -365,6 +365,29 @@
                 };
             }
             const piece = session.pieces[box.key];
+            const localShiftX = decision.local_x_mm - num(piece.local_x_mm);
+            const localShiftY = decision.local_y_mm - num(piece.local_y_mm);
+            const members = MG.draggedPieceIds(session, box.key);
+            for (let memberIndex = 0; memberIndex < members.length; memberIndex += 1) {
+                const memberKey = members[memberIndex];
+                if (memberKey === box.key) continue;
+                const member = session.pieces[memberKey];
+                const memberNextX = num(member && member.local_x_mm) + localShiftX;
+                const memberNextY = num(member && member.local_y_mm) + localShiftY;
+                const memberShiftX = MG.round4(memberNextX) - MG.round4(member && member.local_x_mm);
+                const memberShiftY = MG.round4(memberNextY) - MG.round4(member && member.local_y_mm);
+                if (Math.abs(memberShiftX - localShiftX) >= 1e-8 || Math.abs(memberShiftY - localShiftY) >= 1e-8) {
+                    return {
+                        ok: false,
+                        code: CODE.FINAL_CONFLICT,
+                        reason: reasonMessage(CODE.FINAL_CONFLICT),
+                        commands: [],
+                        stage: "piece_drop",
+                        piece_key: memberKey,
+                        sheet_no: piece.sheet_no,
+                    };
+                }
+            }
             const trialPiece = {
                 ...piece,
                 sheet_no: decision.sheet_no,

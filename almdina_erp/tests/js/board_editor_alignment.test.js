@@ -669,7 +669,7 @@ const arCsv = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 assert.match(css, /--abe-right-sidebar-width:\s*240px/);
 assert.match(css, /grid-template-areas:\s*"sidebar canvas inspector"/);
 assert.doesNotMatch(css, /\.abe-right-sidebar\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)\s+auto/);
-assert.match(page, /alignment_geometry\.js\?v=2/);
+assert.match(page, /alignment_geometry\.js\?v=3/);
 assert.match(page, /right_sidebar_renderer\.js\?v=5/);
 assert.match(page, /board_editor\.css\?v=59/);
 assert.match(controller, /RightSidebarRenderer/);
