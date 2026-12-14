@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Mapping, Sequence
 
+from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import quantize_draft_mm
 from almdina_erp.almdina_erp.domain.cutting.board_editor_hosting import (
     _would_create_cycle,
     declared_host_piece_id,
@@ -391,6 +392,77 @@ def resolve_drop_sheet(
     }
 
 
+def _shift_world_footprint(footprint: Mapping[str, Any], dx: float, dy: float) -> dict[str, Any]:
+    bounds = footprint["bounds"]
+    points = footprint.get("points")
+    return {
+        "kind": footprint.get("kind"),
+        "bounds": {
+            "x": num(bounds["x"]) + dx,
+            "y": num(bounds["y"]) + dy,
+            "w": num(bounds["w"]),
+            "h": num(bounds["h"]),
+        },
+        "points": (
+            [[num(point[0]) + dx, num(point[1]) + dy] for point in points]
+            if points
+            else None
+        ),
+    }
+
+
+def _drop_pose_matching_draft(
+    piece: Mapping[str, Any],
+    boards: Mapping[str, Mapping[str, Any]],
+    *,
+    world_x_mm: float,
+    world_y_mm: float,
+) -> dict[str, Any]:
+    """Pose checked for a drop, identical to the pose a later rebuild applies.
+
+    The draft stores four decimal places. The move is the difference of those
+    quanta. The smaller residue stays on the piece, so a shared translation
+    does not pull neighbours together. A landing whose quantum is not stable
+    under that shift is refused: the draft cannot represent it.
+    """
+
+    current_world = _world_footprint(piece, boards)
+    dx = num(world_x_mm) - num(current_world["bounds"]["x"])
+    dy = num(world_y_mm) - num(current_world["bounds"]["y"])
+    proposed = _shift_world_footprint(current_world, dx, dy)
+    target = resolve_drop_sheet(footprint_world=proposed, boards=boards)
+    if not target["ok"]:
+        return {"ok": False, "code": target["code"], "message": target["code"], "delta_x_mm": dx, "delta_y_mm": dy}
+
+    stored_x = quantize_draft_mm(target["local_x_mm"])
+    stored_y = quantize_draft_mm(target["local_y_mm"])
+    source_x = num(piece.get("local_x_mm"))
+    source_y = num(piece.get("local_y_mm"))
+    shift_x = stored_x - quantize_draft_mm(source_x)
+    shift_y = stored_y - quantize_draft_mm(source_y)
+    next_x = source_x + shift_x
+    next_y = source_y + shift_y
+    if abs(quantize_draft_mm(next_x) - stored_x) > 1e-9 or abs(quantize_draft_mm(next_y) - stored_y) > 1e-9:
+        return {
+            "ok": False,
+            "code": "draft_quantum",
+            "message": "draft_quantum",
+            "delta_x_mm": shift_x,
+            "delta_y_mm": shift_y,
+        }
+    from_x, from_y = _sheet_origin_mm(boards, piece.get("sheet_no"))
+    to_x, to_y = _sheet_origin_mm(boards, target["sheet_no"])
+    return {
+        "ok": True,
+        "code": DROP_OK,
+        "sheet_no": target["sheet_no"],
+        "local_x_mm": next_x,
+        "local_y_mm": next_y,
+        "delta_x_mm": shift_x + to_x - from_x,
+        "delta_y_mm": shift_y + to_y - from_y,
+    }
+
+
 def validate_piece_drop(
     *,
     piece: Mapping[str, Any],
@@ -404,36 +476,25 @@ def validate_piece_drop(
         return {"ok": False, "code": DROP_NOT_EDITABLE, "message": piece.get("block_reason")}
 
     moved = deepcopy(dict(piece))
-    # Anchor translation uses the footprint top-left in world space.
-    current_world = _world_footprint(piece, boards)
-    dx = num(world_x_mm) - current_world["bounds"]["x"]
-    dy = num(world_y_mm) - current_world["bounds"]["y"]
-    proposed_world = {
-        "kind": current_world["kind"],
-        "bounds": {
-            "x": current_world["bounds"]["x"] + dx,
-            "y": current_world["bounds"]["y"] + dy,
-            "w": current_world["bounds"]["w"],
-            "h": current_world["bounds"]["h"],
-        },
-        "points": (
-            [[p[0] + dx, p[1] + dy] for p in current_world["points"]]
-            if current_world.get("points")
-            else None
-        ),
-    }
-    target = resolve_drop_sheet(footprint_world=proposed_world, boards=boards)
-    if not target["ok"]:
-        return {"ok": False, "code": target["code"], "message": target["code"]}
+    pose = _drop_pose_matching_draft(
+        piece,
+        boards,
+        world_x_mm=world_x_mm,
+        world_y_mm=world_y_mm,
+    )
+    if not pose["ok"]:
+        return pose
 
-    moved["sheet_no"] = target["sheet_no"]
-    moved["local_x_mm"] = target["local_x_mm"]
-    moved["local_y_mm"] = target["local_y_mm"]
+    dx = pose["delta_x_mm"]
+    dy = pose["delta_y_mm"]
+    moved["sheet_no"] = pose["sheet_no"]
+    moved["local_x_mm"] = pose["local_x_mm"]
+    moved["local_y_mm"] = pose["local_y_mm"]
     _reframe_piece_geometry(
         moved,
         boards,
         from_sheet=piece.get("sheet_no"),
-        to_sheet=target["sheet_no"],
+        to_sheet=pose["sheet_no"],
         world_dx=dx,
         world_dy=dy,
     )
@@ -443,11 +504,11 @@ def validate_piece_drop(
         key for key, other in pieces.items() if other.get("glass_host_key") == piece.get("piece_key")
     )
 
-    if target["sheet_no"] is not None:
+    if pose["sheet_no"] is not None:
         for other_key, other in pieces.items():
             if other_key in moving_keys:
                 continue
-            if other.get("sheet_no") != target["sheet_no"]:
+            if other.get("sheet_no") != pose["sheet_no"]:
                 continue
             # Relationship alone never skips material checks; openings use outer-holes.
             conflict = _material_pair_conflict(
@@ -467,12 +528,12 @@ def validate_piece_drop(
     source_key = piece.get("source_glass_host_key")
     if active_key and active_key in pieces:
         host = pieces[active_key]
-        if target["sheet_no"] != host.get("sheet_no") or not _guest_remains_in_host(moved, host):
+        if pose["sheet_no"] != host.get("sheet_no") or not _guest_remains_in_host(moved, host):
             detach_host = True
     elif source_key and source_key in pieces:
         host = pieces[source_key]
         if (
-            target["sheet_no"] == host.get("sheet_no")
+            pose["sheet_no"] == host.get("sheet_no")
             and _guest_remains_in_host(moved, host)
             and _hole_kerf_conflict(moved_local, host, kerf_mm) is None
         ):
@@ -482,9 +543,9 @@ def validate_piece_drop(
     return {
         "ok": True,
         "code": DROP_OK,
-        "sheet_no": target["sheet_no"],
-        "local_x_mm": target["local_x_mm"],
-        "local_y_mm": target["local_y_mm"],
+        "sheet_no": pose["sheet_no"],
+        "local_x_mm": pose["local_x_mm"],
+        "local_y_mm": pose["local_y_mm"],
         "delta_x_mm": dx,
         "delta_y_mm": dy,
         "detach_host": detach_host,

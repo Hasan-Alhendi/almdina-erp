@@ -318,6 +318,7 @@
         const moving = new Set();
         roots.forEach((key) => draggedPieceIds(session, key).forEach((id) => moving.add(id)));
         const commands = [];
+        let sharedDelta = null;
         for (let index = 0; index < roots.length; index += 1) {
             const key = roots[index];
             const origin = pieceWorldOrigin(session, key);
@@ -325,7 +326,33 @@
             if (!decision.ok) {
                 return { ok: false, code: decision.code, reason: reasonMessage(decision.code), commands: [] };
             }
+            if (
+                sharedDelta
+                && (
+                    Math.abs(decision.delta_x_mm - sharedDelta.x) >= 1e-8
+                    || Math.abs(decision.delta_y_mm - sharedDelta.y) >= 1e-8
+                )
+            ) {
+                // Independent quanta would change the gap between members.
+                return { ok: false, code: "draft_quantum", reason: reasonMessage("draft_quantum"), commands: [] };
+            }
+            sharedDelta = { x: decision.delta_x_mm, y: decision.delta_y_mm };
             const piece = session.pieces[key];
+            const localShiftX = decision.local_x_mm - num(piece.local_x_mm);
+            const localShiftY = decision.local_y_mm - num(piece.local_y_mm);
+            const members = draggedPieceIds(session, key);
+            for (let memberIndex = 0; memberIndex < members.length; memberIndex += 1) {
+                const memberKey = members[memberIndex];
+                if (memberKey === key) continue;
+                const member = session.pieces[memberKey];
+                if (
+                    !member
+                    || !shiftMatchesQuantum(member.local_x_mm, localShiftX)
+                    || !shiftMatchesQuantum(member.local_y_mm, localShiftY)
+                ) {
+                    return { ok: false, code: "draft_quantum", reason: reasonMessage("draft_quantum"), commands: [] };
+                }
+            }
             const trial = pieceAtProposedPose(
                 piece,
                 session.boards,
@@ -351,6 +378,10 @@
                 attach_host_piece_id: hosting.attach_host_piece_id,
             });
         }
+        const moved = commands.some((command) => (
+            Math.abs(command.delta_x_mm) >= 1e-8 || Math.abs(command.delta_y_mm) >= 1e-8
+        ));
+        if (!moved) return { ok: true, commands: [], dx: num(dx), dy: num(dy) };
         return { ok: true, commands, dx: num(dx), dy: num(dy) };
     }
 
@@ -628,49 +659,126 @@
         return null;
     }
 
+    function round4(value) {
+        // Same Python round(value, 4) quantum as SessionDocument.layoutDocument.
+        const number = Number(value);
+        if (!Number.isFinite(number) || number === 0) return 0;
+        const buf = new ArrayBuffer(8);
+        const view = new DataView(buf);
+        view.setFloat64(0, Math.abs(number));
+        const bits = view.getBigUint64(0);
+        const expBits = Number((bits >> 52n) & 0x7ffn);
+        const frac = bits & ((1n << 52n) - 1n);
+        let mantissa;
+        let exp;
+        if (expBits === 0) {
+            mantissa = frac;
+            exp = -1022 - 52;
+        } else if (expBits === 0x7ff) {
+            return 0;
+        } else {
+            mantissa = frac | (1n << 52n);
+            exp = expBits - 1023 - 52;
+        }
+        let scaled = mantissa * 625n;
+        const shift = exp + 4;
+        if (shift >= 0) {
+            scaled <<= BigInt(shift);
+        } else {
+            const rshift = BigInt(-shift);
+            const half = 1n << (rshift - 1n);
+            const remainder = scaled & ((1n << rshift) - 1n);
+            scaled >>= rshift;
+            if (remainder > half || (remainder === half && (scaled & 1n) === 1n)) scaled += 1n;
+        }
+        const quantized = Number(scaled) / 10000;
+        return number < 0 ? -quantized : quantized;
+    }
+
+    function shiftMatchesQuantum(local, shift) {
+        const next = num(local) + num(shift);
+        return Math.abs((round4(next) - round4(local)) - num(shift)) < 1e-8;
+    }
+
+    function shiftWorld(footprint, dx, dy) {
+        return {
+            kind: footprint.kind,
+            points: footprint.points
+                ? footprint.points.map((point) => [point[0] + dx, point[1] + dy])
+                : null,
+            bounds: {
+                x: footprint.bounds.x + dx,
+                y: footprint.bounds.y + dy,
+                w: footprint.bounds.w,
+                h: footprint.bounds.h,
+            },
+        };
+    }
+
+    function poseMatchingDraft(piece, boards, worldX, worldY) {
+        // The draft stores four decimal places. The checked pose moves by that
+        // quantum only and keeps the smaller residue, so neighbours that share
+        // the translation keep the gap between them.
+        const current = worldFootprint(piece, boards);
+        const dx = num(worldX) - current.bounds.x;
+        const dy = num(worldY) - current.bounds.y;
+        const proposed = shiftWorld(current, dx, dy);
+        const target = resolveDropSheet(proposed, boards);
+        if (!target.ok) return { ok: false, code: target.code, delta_x_mm: dx, delta_y_mm: dy };
+        const storedX = round4(target.local_x_mm);
+        const storedY = round4(target.local_y_mm);
+        const sourceX = num(piece.local_x_mm);
+        const sourceY = num(piece.local_y_mm);
+        const shiftX = storedX - round4(sourceX);
+        const shiftY = storedY - round4(sourceY);
+        const nextX = sourceX + shiftX;
+        const nextY = sourceY + shiftY;
+        if (Math.abs(round4(nextX) - storedX) > 1e-9 || Math.abs(round4(nextY) - storedY) > 1e-9) {
+            return { ok: false, code: "draft_quantum", delta_x_mm: shiftX, delta_y_mm: shiftY };
+        }
+        const fromOrigin = sheetOriginMm(boards, piece.sheet_no);
+        const toOrigin = sheetOriginMm(boards, target.sheet_no);
+        return {
+            ok: true,
+            code: DROP_OK,
+            sheet_no: target.sheet_no,
+            local_x_mm: nextX,
+            local_y_mm: nextY,
+            delta_x_mm: shiftX + toOrigin.x - fromOrigin.x,
+            delta_y_mm: shiftY + toOrigin.y - fromOrigin.y,
+        };
+    }
+
     function validatePieceDrop(session, pieceKeyOrInstance, worldX, worldY, ignoreKeys) {
         const pieceKey = resolvePieceKey(session, pieceKeyOrInstance);
         const piece = pieceKey && session.pieces[pieceKey];
         if (!piece || !piece.editable || piece.distribution === "excluded") {
             return { ok: false, code: DROP_NOT_EDITABLE };
         }
-        const current = worldFootprint(piece, session.boards);
-        const dx = num(worldX) - current.bounds.x;
-        const dy = num(worldY) - current.bounds.y;
-        const proposed = {
-            kind: current.kind,
-            points: current.points
-                ? current.points.map((point) => [point[0] + dx, point[1] + dy])
-                : null,
-            bounds: {
-                x: current.bounds.x + dx,
-                y: current.bounds.y + dy,
-                w: current.bounds.w,
-                h: current.bounds.h,
-            },
-        };
-        const target = resolveDropSheet(proposed, session.boards);
-        if (!target.ok) return { ok: false, code: target.code, delta_x_mm: dx, delta_y_mm: dy };
+        const pose = poseMatchingDraft(piece, session.boards, worldX, worldY);
+        if (!pose.ok) return pose;
+        const dx = pose.delta_x_mm;
+        const dy = pose.delta_y_mm;
 
         const moved = pieceAtProposedPose(
             piece,
             session.boards,
             piece.sheet_no,
-            target.sheet_no,
+            pose.sheet_no,
             dx,
             dy,
-            target.local_x_mm,
-            target.local_y_mm
+            pose.local_x_mm,
+            pose.local_y_mm
         );
         const movedLocal = footprint(moved);
         const movingKeys = ignoreKeys && typeof ignoreKeys.has === "function"
             ? ignoreKeys
             : new Set(draggedPieceIds(session, pieceKey));
-        if (target.sheet_no != null) {
+        if (pose.sheet_no != null) {
             for (const [otherKey, other] of Object.entries(session.pieces)) {
                 if (movingKeys.has(otherKey)) continue;
                 if (other.distribution === "excluded") continue;
-                if (Number(other.sheet_no) !== Number(target.sheet_no)) continue;
+                if (Number(other.sheet_no) !== Number(pose.sheet_no)) continue;
                 // Host/guest relationship alone never skips material checks.
                 const conflict = materialPairConflict(
                     moved,
@@ -685,9 +793,9 @@
         return {
             ok: true,
             code: DROP_OK,
-            sheet_no: target.sheet_no,
-            local_x_mm: target.local_x_mm,
-            local_y_mm: target.local_y_mm,
+            sheet_no: pose.sheet_no,
+            local_x_mm: pose.local_x_mm,
+            local_y_mm: pose.local_y_mm,
             delta_x_mm: dx,
             delta_y_mm: dy,
         };
@@ -953,6 +1061,7 @@
         DROP_BOARD_OVERLAP,
         DROP_NOT_EDITABLE,
         reasonMessage,
+        round4,
         footprint,
         worldFootprint,
         sheetOriginMm,

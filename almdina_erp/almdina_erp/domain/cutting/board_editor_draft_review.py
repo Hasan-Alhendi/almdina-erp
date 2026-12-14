@@ -15,6 +15,7 @@ from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import (
     DraftLayoutError,
     distribution_fingerprint,
     normalize_layout,
+    quantize_draft_mm,
 )
 from almdina_erp.almdina_erp.domain.cutting.board_editor_rotation import (
     angles_equivalent,
@@ -543,8 +544,18 @@ def _posed_pieces(
         target = row.get("sheet_no")
         origin_from = _origin(sheets, piece.get("sheet_no"))
         origin_to = _origin(sheets, target)
-        world_dx = (num(row.get("local_x_mm")) + origin_to[0]) - (num(piece.get("local_x_mm")) + origin_from[0])
-        world_dy = (num(row.get("local_y_mm")) + origin_to[1]) - (num(piece.get("local_y_mm")) + origin_from[1])
+        draft_x = num(row.get("local_x_mm"))
+        draft_y = num(row.get("local_y_mm"))
+        source_x = num(piece.get("local_x_mm"))
+        source_y = num(piece.get("local_y_mm"))
+        # Move by the stored quantum only. A draft that is round(source, 4)
+        # therefore shifts by zero and keeps an exact kerf gap. A real edit
+        # shifts every piece by the same quantum when the translation was shared,
+        # instead of snapping each absolute coordinate onto the grid.
+        shift_x = quantize_draft_mm(draft_x) - quantize_draft_mm(source_x)
+        shift_y = quantize_draft_mm(draft_y) - quantize_draft_mm(source_y)
+        world_dx = shift_x + origin_to[0] - origin_from[0]
+        world_dy = shift_y + origin_to[1] - origin_from[1]
         from_sheet = piece.get("sheet_no")
         _reframe_piece_geometry(
             piece,
@@ -570,8 +581,8 @@ def _posed_pieces(
             for item in (piece.get("machining_paths") or [])
         ]
         piece["sheet_no"] = target
-        piece["local_x_mm"] = num(row.get("local_x_mm"))
-        piece["local_y_mm"] = num(row.get("local_y_mm"))
+        piece["local_x_mm"] = source_x + shift_x
+        piece["local_y_mm"] = source_y + shift_y
         piece["rotation_deg"] = angle
         piece["distribution"] = row.get("distribution")
         piece["glass_host_piece_id"] = row.get("glass_host_piece_id")

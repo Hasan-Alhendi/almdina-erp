@@ -18,6 +18,42 @@
         return Number.isFinite(n) ? n : 0;
     }
 
+    function round4(value) {
+        // Same Python round(value, 4) degree quantum as SessionDocument.layoutDocument.
+        const number = Number(value);
+        if (!Number.isFinite(number) || number === 0) return 0;
+        const buf = new ArrayBuffer(8);
+        const view = new DataView(buf);
+        view.setFloat64(0, Math.abs(number));
+        const bits = view.getBigUint64(0);
+        const expBits = Number((bits >> 52n) & 0x7ffn);
+        const frac = bits & ((1n << 52n) - 1n);
+        let mantissa;
+        let exp;
+        if (expBits === 0) {
+            mantissa = frac;
+            exp = -1022 - 52;
+        } else if (expBits === 0x7ff) {
+            return 0;
+        } else {
+            mantissa = frac | (1n << 52n);
+            exp = expBits - 1023 - 52;
+        }
+        let scaled = mantissa * 625n;
+        const shift = exp + 4;
+        if (shift >= 0) {
+            scaled <<= BigInt(shift);
+        } else {
+            const rshift = BigInt(-shift);
+            const half = 1n << (rshift - 1n);
+            const remainder = scaled & ((1n << rshift) - 1n);
+            scaled >>= rshift;
+            if (remainder > half || (remainder === half && (scaled & 1n) === 1n)) scaled += 1n;
+        }
+        const quantized = Number(scaled) / 10000;
+        return number < 0 ? -quantized : quantized;
+    }
+
     function normalizeAngleDeg(value) {
         const n = Number(value);
         if (!Number.isFinite(n)) return 0;
@@ -400,7 +436,9 @@
                 blocking_guest_key: eligibility.blocking_guest_key,
             };
         }
-        const target = normalizeAngleDeg(rotationDeg);
+        // Check the angle the draft will store. That quantum can move an edge
+        // across an exact kerf gap.
+        const target = normalizeAngleDeg(round4(rotationDeg));
         if (anglesEquivalent(target, piece.rotation_deg)) {
             return {
                 ok: true,
