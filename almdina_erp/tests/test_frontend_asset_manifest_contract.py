@@ -3,11 +3,13 @@ from __future__ import annotations
 import hashlib
 import runpy
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ROOT / "hooks.py"
 MANIFEST = ROOT / "frontend_assets.py"
+GLOBAL_BUNDLE = ROOT / "public" / "js" / "almdina_global.bundle.js"
 
 def test_hooks_delegate_frontend_assets_to_one_manifest():
     hooks_source = HOOKS.read_text(encoding="utf-8")
@@ -37,6 +39,14 @@ def test_global_asset_order_is_frozen_during_manifest_extraction():
     assert css.count(sidebar) == 1
     assert css.index(responsive) < css.index(presentation) < css.index(version_timeline) < css.index(sidebar)
     assert len(js) == len(set(js)), "global app scripts must not be loaded twice"
+
+
+def test_global_bundle_imports_match_manifest_sources_in_order():
+    manifest = runpy.run_path(str(MANIFEST))
+    expected = [asset.split("/js/", 1)[1].split("?", 1)[0] for asset in manifest["app_include_js_sources"]]
+    imports = re.findall(r'^import "\./(.+)";$', GLOBAL_BUNDLE.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    assert imports == expected
+    assert "door_cutting_order/official_cache/door_cutting_order_cache.js" in imports
 
 
 def test_addons_modal_stylesheet_url_tracks_css_content() -> None:

@@ -15,7 +15,7 @@
         retryMaxMs: 5 * 60 * 1000,
     });
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 3;
+    const DB_VERSION = 4;
     const STORE = "official_orders";
     const META_STORE = "official_order_metadata";
     const PAYLOAD_STORE = "official_order_payloads";
@@ -23,7 +23,8 @@
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
-    let enabled = window.__ALMDINA_DCO_CACHE_ENABLED__ === true;
+    let enabled = false;
+    const bootstrapEnabled = window.__ALMDINA_DCO_CACHE_ENABLED__ === true;
     let paused = false;
     let dbPromise = null;
     const invalidation = new Map();
@@ -41,9 +42,14 @@
     let periodicTimer = null;
     let realtimeTimer = null;
     let leadershipTimer = null;
+    let lifecycleBound = false;
+    let autoInitContextKey = null;
+    let autoInitPromise = null;
+    let enableInFlight = null;
+    let activeScopeKey = null;
     let online = navigator.onLine !== false;
     let httpReachable = null;
-    const metrics = { http_requests: 0, fetched_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, retries: 0, fetched_bytes: 0 };
+    const metrics = { http_requests: 0, fetched_orders: 0, stored_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, storage_rejections: {}, retries: 0, fetched_bytes: 0 };
     const tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const leaseKey = () => `almdina:dco-cache-leader:${scopeKey()}`;
     const leaseMs = 15000;
@@ -52,19 +58,26 @@
     const persistedFlagKey = () => `almdina:dco-cache-enabled:${scopeKey()}`;
 
     const scope = () => ({
-        site: String(window.frappe && window.frappe.boot && (window.frappe.boot.sitename || window.frappe.boot.site) || "").trim(),
+        site: String(window.frappe && window.frappe.boot && (window.frappe.boot.sitename || window.frappe.boot.site || window.frappe.boot.site_name) || "").trim(),
         user: String(window.frappe && window.frappe.session && window.frappe.session.user || "").trim(),
     });
     const scopeKey = () => {
         const current = scope();
         return `${encodeURIComponent(current.site)}::${encodeURIComponent(current.user)}`;
     };
+    const runtimeReady = () => Boolean(scope().site && authenticated());
     const currentOrderName = () => {
         const route = window.frappe && typeof window.frappe.get_route === "function" ? window.frappe.get_route() : [];
         return route && route[0] === "Form" && route[1] === DOCTYPE ? String(route[2] || "").trim() : "";
     };
     const now = () => Date.now();
     const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+    const validModified = (value) => typeof value === "string" && value.trim().length > 0;
+    const recordStorageRejection = (reason) => {
+        const key = String(reason || "unknown");
+        metrics.storage_rejections[key] = Number(metrics.storage_rejections[key] || 0) + 1;
+        if (key === "older_response") metrics.rejected_old_responses += 1;
+    };
     const generationFor = (name) => Number(invalidation.get(name) || 0);
     const contextSnapshot = (requiresLeader = false) => ({ scopeKey: scopeKey(), site: scope().site, user: scope().user, epoch: runtimeEpoch, requiresLeader });
     const authenticated = () => Boolean(scope().user && scope().user !== "Guest");
@@ -119,16 +132,20 @@
         if (!window.indexedDB) return Promise.reject(Object.assign(new Error("IndexedDB unavailable"), { code: "api_unavailable" }));
         dbPromise = new Promise((resolve, reject) => {
             const request = window.indexedDB.open(DB_NAME, DB_VERSION);
-            request.onupgradeneeded = () => {
+            request.onupgradeneeded = (event) => {
                 const db = request.result;
                 const tx = request.transaction;
                 // Official cache payloads are disposable.  Version 1 and 2
                 // projections predate field-level permission enforcement, so
                 // never migrate their data into the trusted stores.
-                if (request.oldVersion < 3) {
+                if (event.oldVersion < 3) {
                     [STORE, META_STORE, PAYLOAD_STORE, INVALIDATION_STORE].forEach((name) => {
                         if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
                     });
+                } else if (db.objectStoreNames.contains(STORE)) {
+                    // Version 3 could have been opened by an older build that
+                    // retained the legacy combined store. It is never trusted.
+                    db.deleteObjectStore(STORE);
                 }
                 const meta = db.objectStoreNames.contains(META_STORE)
                     ? tx.objectStore(META_STORE)
@@ -218,7 +235,9 @@
         return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
             const existing = await request(stores[META_STORE].get(key));
             const persistentTombstone = await request(stores[INVALIDATION_STORE].get(key));
-            if (existing && String(existing.server_modified) > modified) { metrics.rejected_old_responses += 1; return { stored: false, reason: "older_response" }; }
+            if (existing && validModified(existing.server_modified) && existing.server_modified > modified) {
+                return { stored: false, reason: "older_response" };
+            }
             if (!contextValid(context) || generationFor(name) !== requestedGeneration) return { stored: false, reason: "newer_invalidation" };
             if (existing && Number(existing.invalidation_generation || 0) !== requestedGeneration) return { stored: false, reason: "newer_persisted_generation" };
             if (persistentTombstone && Number(persistentTombstone.generation) > Number(context.tombstones[name] || 0)) return { stored: false, reason: "tombstoned" };
@@ -226,7 +245,7 @@
             stores[META_STORE].put({
                 cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user,
                 doctype: DOCTYPE, name, schema_version: 1, server_modified: modified,
-                payload_size_bytes: size, cached_at: existing ? existing.cached_at : timestamp,
+                payload_size_bytes: size, cached_at: existing && existing.cached_at ? existing.cached_at : timestamp,
                 last_accessed_at: existing ? existing.last_accessed_at : null, last_checked_at: timestamp, last_successful_sync_at: timestamp,
                 freshness_state: "fresh", pending_refresh: false, payload_present: true,
                 retry_count: 0, next_retry_at: null, invalidation_generation: requestedGeneration,
@@ -238,6 +257,7 @@
             if (persistentTombstone) stores[INVALIDATION_STORE].delete(key);
             if (tombstones.get(name) === Number(context.tombstones[name] || 0)) tombstones.delete(name);
             inflight.delete(name);
+            metrics.stored_orders += 1;
             return { stored: true };
         });
     }
@@ -367,16 +387,31 @@
                 metrics.fetched_orders += 1;
                 metrics.fetched_bytes += Number(bytesOf(payload) || 0);
                 const result = await putOfficial(payload, context);
+                if (!contextValid(context)) return false;
                 if (result && result.stored) storedNames.add(payload.name);
+                else recordStorageRejection(result && result.reason);
             }
+            if (!contextValid(context)) return false;
             for (const unavailable of (response && response.unavailable) || []) await removeUnavailable(unavailable, context);
+            const resolvedNames = new Set([...storedNames, ...((response && response.unavailable) || [])]);
+            const unresolvedNames = names.filter((name) => !resolvedNames.has(name));
+            unresolvedNames.forEach((name) => {
+                if (!pending.has(name)) pending.set(name, { generation: generationFor(name), reason: "storage_rejected" });
+            });
             storedNames.forEach((name) => {
                 if (generationFor(name) === context.generations[name]) pending.delete(name);
             });
-            if (storedNames.size || (response && response.unavailable && response.unavailable.length)) {
+            if (!unresolvedNames.length && (storedNames.size || (response && response.unavailable && response.unavailable.length))) {
                 retryCount = 0; nextRetryAt = null; lastErrorCode = null;
             }
             await cleanup(context);
+            if (unresolvedNames.length) {
+                retryCount += 1;
+                metrics.retries += 1;
+                lastErrorCode = "storage_incomplete";
+                nextRetryAt = now() + Math.min(CONFIG.retryMaxMs, CONFIG.retryBaseMs * (2 ** Math.min(retryCount, 8)));
+                return false;
+            }
             return true;
         } catch (error) {
             if (!operationContext || !contextValid(operationContext)) return false;
@@ -558,20 +593,29 @@
             if (typeof window.frappe.router.off === "function") listenerCleanup.push(() => { if (protectedRouteOrder) openOrders.delete(protectedRouteOrder); window.frappe.router.off("change", onRouteChange); });
         }
     }
-    async function enable() {
-        enabled = true; runtimeEpoch += 1;
-        try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) { /* local flag is best effort */ }
-        const context = contextSnapshot();
-        try {
-            await openDb();
-            await restorePending(context);
-            if (!contextValid(context)) return status();
-            claimLeadership();
-            installListeners();
-            await checkVersions();
-            await prefetch();
-        } finally { schedule(); startLeadershipHeartbeat(); }
-        return status();
+    function enable() {
+        if (!runtimeReady()) return status();
+        if (enabled && listenersInstalled && activeScopeKey === scopeKey()) return status();
+        if (enableInFlight) return enableInFlight;
+        enableInFlight = (async () => {
+            if (enabled && activeScopeKey && activeScopeKey !== scopeKey()) await disable();
+            enabled = true; runtimeEpoch += 1; activeScopeKey = scopeKey();
+            try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) { /* local flag is best effort */ }
+            const context = contextSnapshot();
+            try {
+                await openDb();
+                await restorePending(context);
+                if (!contextValid(context)) return status();
+                claimLeadership();
+                installListeners();
+                await checkVersions();
+                await prefetch();
+            } finally {
+                if (enabled && contextValid(context)) { schedule(); startLeadershipHeartbeat(); }
+            }
+            return status();
+        })().finally(() => { enableInFlight = null; });
+        return enableInFlight;
     }
     async function disable() {
         enabled = false; runtimeEpoch += 1;
@@ -580,7 +624,7 @@
         if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null;
         if (leadershipTimer) clearInterval(leadershipTimer); leadershipTimer = null;
         listenerCleanup.splice(0).forEach((cleanup) => { try { cleanup(); } catch (_) { /* best effort */ } });
-        listenersInstalled = false; pending = new Map(); releaseLeadership();
+        listenersInstalled = false; pending = new Map(); activeScopeKey = null; releaseLeadership();
         return status();
     }
     async function restorePending(context = contextSnapshot()) {
@@ -627,7 +671,7 @@
         let rows = [];
         try { rows = await records(); } catch (_) { /* reported below */ }
         const socket = window.frappe && window.frappe.realtime && window.frappe.realtime.socket;
-        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), cached_orders: rows.filter((row) => row.payload_present).length, total_cache_size: rows.reduce((sum, row) => sum + (row.payload_present ? Number(row.payload_size_bytes || 0) : 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: paused ? "paused" : "running", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
+        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), cached_orders: rows.filter((row) => row.payload_present).length, total_cache_size: rows.reduce((sum, row) => sum + (row.payload_present ? Number(row.payload_size_bytes || 0) : 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: enabled ? (paused ? "paused" : "running") : "disabled", storage_state: enabled ? (rows.length ? "enabled_with_data" : "enabled_empty") : "disabled_not_read", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
     }
     const api = {
         config: CONFIG, enable, disable, status,
@@ -639,10 +683,29 @@
         pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; return status(); },
         resume() { paused = false; schedule(); return status(); },
         async clearOfficialCache() { runtimeEpoch += 1; const context = contextSnapshot(false); const key = context.scopeKey; await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => { const rows = await request(stores[META_STORE].index("scope_key").getAll(key)); rows.forEach((row) => { const generation = Number(row.invalidation_generation || 0) + 1; stores[INVALIDATION_STORE].put({ cache_key: row.cache_key, scope_key: key, name: row.name, generation, created_at: new Date().toISOString() }); stores[META_STORE].delete(row.cache_key); stores[PAYLOAD_STORE].delete(row.cache_key); tombstones.set(row.name, generation); invalidation.set(row.name, generation); }); }); pending.clear(); return status(); },
-        configure(options = {}) { if (options.enabled === true) { try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) {} return enable(); } if (options.enabled === false) { try { window.localStorage.removeItem(persistedFlagKey()); } catch (_) {} return disable(); } return status(); },
+        configure(options = {}) { if (options.enabled === true) { return enable(); } if (options.enabled === false) { if (runtimeReady()) { try { window.localStorage.removeItem(persistedFlagKey()); } catch (_) {} } return disable(); } return status(); },
         _markOpen(name, value = true) { if (value) { openOrders.add(name); touchOrder(name); } else openOrders.delete(name); },
     };
     namespace.dcoCache = Object.freeze(api);
-    try { enabled = enabled || window.localStorage.getItem(persistedFlagKey()) === "1"; } catch (_) { /* default disabled */ }
-    if (enabled) enable().catch(() => {});
+
+    function initializeFromLifecycle() {
+        if (!runtimeReady()) return null;
+        const contextKey = scopeKey();
+        if (autoInitContextKey === contextKey) return autoInitPromise;
+        autoInitContextKey = contextKey;
+        let persisted = false;
+        try { persisted = window.localStorage.getItem(persistedFlagKey()) === "1"; } catch (_) { /* default disabled */ }
+        autoInitPromise = (persisted || bootstrapEnabled ? enable() : status()).catch(() => status());
+        return autoInitPromise;
+    }
+
+    function bindLifecycle() {
+        if (lifecycleBound) return;
+        lifecycleBound = true;
+        if (window.jQuery && typeof window.jQuery === "function") {
+            window.jQuery(document).on("app_ready.almdinaDcoCache", initializeFromLifecycle);
+        }
+        initializeFromLifecycle();
+    }
+    bindLifecycle();
 })();

@@ -20,10 +20,8 @@ class FakeStore {
     _request(fn) {
         const request = new FakeRequest();
         this.tx.pending += 1;
-        queueMicrotask(() => {
-            try { request.succeed(fn()); } catch (error) { request.fail(error); }
-            queueMicrotask(() => { this.tx.pending -= 1; });
-        });
+        try { request.succeed(fn()); } catch (error) { request.fail(error); }
+        queueMicrotask(() => { this.tx.pending -= 1; });
         return request;
     }
     get(key) { return this._request(() => this.data.get(key)); }
@@ -36,7 +34,7 @@ class FakeStore {
 }
 
 class FakeTransaction {
-    constructor(db, names) { this.db = db; this.names = names; this.pending = 0; this.oncomplete = null; this.onerror = null; this.onabort = null; setTimeout(() => this._complete(), 0); }
+    constructor(db, names) { this.db = db; this.names = names; this.pending = 0; this.oncomplete = null; this.onerror = null; this.onabort = null; if (names.length) setTimeout(() => this._complete(), 0); }
     objectStore(name) { return new FakeStore(this, this.db.stores.get(name), this.db.keyPaths.get(name)); }
     _complete() { if (this.pending === 0 && this.oncomplete) this.oncomplete(); else setTimeout(() => this._complete(), 0); }
     abort() {}
@@ -50,9 +48,10 @@ class FakeDb {
     close() {}
 }
 
-function fakeIndexedDb(seedVersion = 0) {
+function fakeIndexedDb(seedVersion = 0, seed = {}) {
     const stores = new Map();
-    if (seedVersion === 2) { stores.set("official_orders", new Map([["site::A", { cache_key: "site::A", name: "A", payload: { total_cost_usd: 99 } }]])); }
+    if (seedVersion === 2) stores.set("official_orders", new Map([["site::A", { cache_key: "site::A", name: "A", payload: { total_cost_usd: 99 } }]]));
+    Object.entries(seed).forEach(([name, rows]) => stores.set(name, new Map(rows.map((row) => [row.cache_key, structuredClone(row)]))));
     const db = new FakeDb(seedVersion, stores);
     return { db, open(_name, version) {
         const request = new FakeRequest();
@@ -61,8 +60,8 @@ function fakeIndexedDb(seedVersion = 0) {
             if (version > db.version) {
                 request.oldVersion = db.version;
                 db.version = version;
-                request.transaction = { objectStore: (name) => new FakeStore({ pending: 0 }, db.stores.get(name), db.keyPaths.get(name)) };
-                request.onupgradeneeded && request.onupgradeneeded({ target: request });
+                request.transaction = new FakeTransaction(db, []);
+                request.onupgradeneeded && request.onupgradeneeded({ target: request, oldVersion: request.oldVersion });
             }
             request.onsuccess && request.onsuccess({ target: request });
         });
@@ -70,10 +69,11 @@ function fakeIndexedDb(seedVersion = 0) {
     } };
 }
 
-function load({ indexedDB = null, calls = {}, onRealtime = null, route = [] } = {}) {
+function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {} } = {}) {
     const listeners = new Map();
-    const storage = new Map();
+    const storage = new Map(Object.entries(storageEntries));
     const realtimeHandlers = new Map();
+    const lifecycleHandlers = new Map();
     const window = {
         almdina: {},
         __ALMDINA_DCO_CACHE_ENABLED__: false,
@@ -85,12 +85,12 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [] } = 
             removeItem(key) { storage.delete(key); },
         },
         frappe: {
-            boot: { sitename: "site1.local" }, session: { user: "user@example.com" },
+            boot, session: { user },
             get_route() { return route; },
-            call({ method, callback, error }) {
+            call({ method, args, callback, error }) {
                 Promise.resolve().then(() => {
                     const key = method.split(".").pop();
-                    if (calls[key]) return calls[key]();
+                    if (calls[key]) return calls[key](args || {});
                     return [];
                 }).then((message) => callback({ message })).catch(error);
             },
@@ -98,6 +98,7 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [] } = 
             router: { on() {}, off() {} },
         },
     };
+    window.jQuery = () => ({ on(name, callback) { lifecycleHandlers.set(name, callback); }, off(name) { lifecycleHandlers.delete(name); } });
     window.indexedDB = indexedDB;
     const context = {
         window,
@@ -112,7 +113,7 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [] } = 
     };
     vm.runInNewContext(source, context, { filename: "door_cutting_order_cache.js" });
     if (onRealtime) onRealtime((message) => realtimeHandlers.get("list_update")?.(message));
-    return { cache: window.almdina.dcoCache, db: indexedDB && indexedDB.db };
+    return { cache: window.almdina.dcoCache, db: indexedDB && indexedDB.db, window, triggerAppReady() { return lifecycleHandlers.get("app_ready.almdinaDcoCache")?.(); } };
 }
 
 test("official cache stays inert and status is read-only while disabled", async () => {
@@ -120,7 +121,57 @@ test("official cache stays inert and status is read-only while disabled", async 
     const status = await cache.status();
     assert.equal(status.enabled, false);
     assert.equal(status.current_tab_leader, false);
+    assert.equal(status.coordinator, "disabled");
+    assert.equal(status.storage_state, "disabled_not_read");
     assert.equal(status.cached_orders, 0);
+});
+
+test("app_ready after boot restores the saved site/user activation exactly once", async () => {
+    const scopeKey = "site1.local::Administrator";
+    const names = Array.from({ length: 100 }, (_, index) => `DCO-${index + 1}`);
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: names.map((name) => ({ cache_key: `${scopeKey}::${name}`, scope_key: scopeKey, name, payload_present: true, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, cached_at: "2026-12-15T10:00:00.000Z", invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp", projection_version: 2 })),
+        official_order_payloads: names.map((name) => ({ cache_key: `${scopeKey}::${name}`, payload: { name, modified: "2026-12-15 10:00:00" } })),
+        official_order_invalidations: [],
+    });
+    const boot = {};
+    let versionCalls = 0;
+    const { cache, window, triggerAppReady } = load({
+        indexedDB, boot, user: "",
+        storageEntries: { [`almdina:dco-cache-enabled:${scopeKey}`]: "1" },
+        calls: {
+            check_order_cache_versions: ({ local_versions }) => {
+                versionCalls += 1;
+                return { unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 2 };
+            },
+        },
+    });
+    assert.equal((await cache.status()).enabled, false);
+    boot.sitename = "site1.local";
+    window.frappe.session.user = "Administrator";
+    await triggerAppReady();
+    const restored = await cache.status();
+    assert.equal(restored.enabled, true);
+    assert.equal(restored.cached_orders, 100);
+    assert.equal(restored.metrics.fetched_orders, 0);
+    assert.equal((await cache.inspect("DCO-1")).payload_present, true);
+    await triggerAppReady();
+    assert.equal(versionCalls, 1);
+});
+
+test("saved activation is isolated from another site or user", async () => {
+    const indexedDB = fakeIndexedDb();
+    const { cache, triggerAppReady } = load({
+        indexedDB,
+        boot: { sitename: "site1.local" },
+        user: "Other User",
+        storageEntries: { "almdina:dco-cache-enabled:site1.local::Administrator": "1" },
+    });
+    await triggerAppReady();
+    const status = await cache.status();
+    assert.equal(status.enabled, false);
+    assert.equal(status.metrics.http_requests, 0);
+    assert.equal(status.coordinator, "disabled");
 });
 
 test("version 2 official payload store is discarded during version 3 upgrade", async () => {
@@ -129,6 +180,96 @@ test("version 2 official payload store is discarded during version 3 upgrade", a
     await cache.configure({ enabled: true });
     assert.equal(db.stores.has("official_orders"), false);
     assert.equal((await cache.list()).length, 0);
+});
+
+test("version 3 devices discard a leftover legacy combined store", async () => {
+    const indexedDB = fakeIndexedDb(3, {
+        official_orders: [{ cache_key: "site::A", name: "A", payload: { total_cost_usd: 99 } }],
+        official_order_metadata: [],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    const { cache, db } = load({ indexedDB });
+    await cache.configure({ enabled: true });
+    assert.equal(db.stores.has("official_orders"), false);
+    assert.equal((await cache.list()).length, 0);
+});
+
+test("an initial official fetch stores metadata and payload", async () => {
+    const indexedDB = fakeIndexedDb();
+    const { cache, db } = load({
+        indexedDB,
+        calls: {
+            get_order_cache_candidates: () => [{ name: "DCO-1" }],
+            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00" }], unavailable: [], permission_fingerprint: "fp", projection_version: 2 }),
+        },
+    });
+    const status = await cache.configure({ enabled: true });
+    const row = await cache.inspect("DCO-1");
+    assert.equal(status.cached_orders, 1);
+    assert.equal(row.payload_present, true);
+    assert.equal(row.pending_refresh, false);
+    assert.equal(row.freshness_state, "fresh");
+    assert.equal(status.metrics.rejected_old_responses, 0);
+    assert.equal(db.stores.get("official_order_metadata").has(row.cache_key), true);
+    assert.equal(db.stores.get("official_order_payloads").has(row.cache_key), true);
+});
+
+test("one hundred candidates are stored in batches of five", async () => {
+    const names = Array.from({ length: 100 }, (_, index) => `DCO-${index + 1}`);
+    const indexedDB = fakeIndexedDb();
+    const batchSizes = [];
+    const { cache } = load({
+        indexedDB,
+        calls: {
+            get_order_cache_candidates: () => names.map((name) => ({ name })),
+            get_order_cache_batch: ({ order_names }) => {
+                batchSizes.push(order_names.length);
+                return { orders: order_names.map((name) => ({ name, modified: "2026-12-15 10:00:00" })), unavailable: [], permission_fingerprint: "fp", projection_version: 2 };
+            },
+        },
+    });
+    const status = await cache.configure({ enabled: true });
+    assert.equal(status.cached_orders, 100);
+    assert.deepEqual(batchSizes, Array(20).fill(5));
+});
+
+test("metadata without server_modified can be completed without resetting IndexedDB", async () => {
+    const key = "site1.local::user%40example.com::DCO-1";
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [{ cache_key: key, scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: false, pending_refresh: true, invalidation_generation: 0 }],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    const { cache } = load({
+        indexedDB,
+        calls: { get_order_cache_candidates: () => [{ name: "DCO-1" }], get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00" }], unavailable: [], permission_fingerprint: "fp", projection_version: 2 }) },
+    });
+    const status = await cache.configure({ enabled: true });
+    assert.equal(status.cached_orders, 1);
+    assert.equal((await cache.inspect("DCO-1")).payload_present, true);
+});
+
+test("null and empty local versions do not reject a valid incoming version", async () => {
+    const scopeKey = "site1.local::user%40example.com";
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [
+            { cache_key: `${scopeKey}::DCO-NULL`, scope_key: scopeKey, name: "DCO-NULL", server_modified: null, payload_present: false, pending_refresh: true, invalidation_generation: 0 },
+            { cache_key: `${scopeKey}::DCO-EMPTY`, scope_key: scopeKey, name: "DCO-EMPTY", server_modified: "", payload_present: false, pending_refresh: true, invalidation_generation: 0 },
+        ],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    const { cache } = load({
+        indexedDB,
+        calls: {
+            get_order_cache_candidates: () => [{ name: "DCO-NULL" }, { name: "DCO-EMPTY" }],
+            get_order_cache_batch: ({ order_names }) => ({ orders: order_names.map((name) => ({ name, modified: "2026-12-15 10:00:00" })), unavailable: [], permission_fingerprint: "fp", projection_version: 2 }),
+        },
+    });
+    const status = await cache.configure({ enabled: true });
+    assert.equal(status.cached_orders, 2);
+    assert.equal(status.metrics.rejected_old_responses, 0);
 });
 
 test("realtime event during an initial fetch becomes durable pending metadata", async () => {
@@ -154,5 +295,31 @@ test("realtime event during an initial fetch becomes durable pending metadata", 
     const row = await cache.inspect("DCO-1");
     assert.equal(row.payload_present, false);
     assert.equal(row.pending_refresh, true);
+    const status = await cache.status();
+    assert.equal(status.metrics.rejected_old_responses, 0);
+    assert.equal(status.metrics.storage_rejections.newer_invalidation, 1);
+});
+
+test("a valid V3 payload rejects an older V2 response", async () => {
+    const key = "site1.local::user%40example.com::DCO-1";
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [{ cache_key: key, scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: true, server_modified: "2026-12-15 12:00:00", payload_size_bytes: 2, cached_at: "2026-12-15T12:00:00.000Z", invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp", projection_version: 2 }],
+        official_order_payloads: [{ cache_key: key, payload: { name: "DCO-1", modified: "2026-12-15 12:00:00" } }],
+        official_order_invalidations: [],
+    });
+    const { cache } = load({
+        indexedDB,
+        calls: {
+            check_order_cache_versions: () => ({ unchanged: ["DCO-1"], changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 2 }),
+            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 11:00:00" }], unavailable: [], permission_fingerprint: "fp", projection_version: 2 }),
+        },
+    });
+    await cache.configure({ enabled: true });
+    const status = await cache.refreshOrder("DCO-1");
+    const row = await cache.inspect("DCO-1");
+    assert.equal(row.server_modified, "2026-12-15 12:00:00");
+    assert.equal(row.payload_present, true);
+    assert.equal(status.metrics.rejected_old_responses, 1);
+    assert.equal(status.metrics.storage_rejections.older_response, 1);
 });
 
