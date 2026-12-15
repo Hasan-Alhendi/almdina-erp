@@ -603,9 +603,42 @@
     }
 
     function round4(value) {
+        // Python round(value, 4): half-to-even on the exact binary value.
+        // Math.round goes halfway toward +infinity, so ties, negative ties,
+        // and some exact *.xxxx5 values would make the browser keep a pose
+        // the server treats as a move.
         const number = Number(value);
-        if (!Number.isFinite(number)) return 0;
-        return Math.round(number * 10000) / 10000;
+        if (!Number.isFinite(number) || number === 0) return 0;
+        const buf = new ArrayBuffer(8);
+        const view = new DataView(buf);
+        view.setFloat64(0, Math.abs(number));
+        const bits = view.getBigUint64(0);
+        const expBits = Number((bits >> 52n) & 0x7ffn);
+        const frac = bits & ((1n << 52n) - 1n);
+        let mantissa;
+        let exp;
+        if (expBits === 0) {
+            mantissa = frac;
+            exp = -1022 - 52;
+        } else if (expBits === 0x7ff) {
+            return 0;
+        } else {
+            mantissa = frac | (1n << 52n);
+            exp = expBits - 1023 - 52;
+        }
+        let scaled = mantissa * 625n;
+        const shift = exp + 4;
+        if (shift >= 0) {
+            scaled <<= BigInt(shift);
+        } else {
+            const rshift = BigInt(-shift);
+            const half = 1n << (rshift - 1n);
+            const remainder = scaled & ((1n << rshift) - 1n);
+            scaled >>= rshift;
+            if (remainder > half || (remainder === half && (scaled & 1n) === 1n)) scaled += 1n;
+        }
+        const quantized = Number(scaled) / 10000;
+        return number < 0 ? -quantized : quantized;
     }
 
     function layoutDocument(session) {
@@ -714,17 +747,21 @@
             const toSheet = row.sheet_no == null || row.sheet_no === "" ? null : Number(row.sheet_no);
             const fromOrigin = MoveGeometry.sheetOriginMm(next.boards, fromSheet);
             const toOrigin = MoveGeometry.sheetOriginMm(next.boards, toSheet);
+            // Shift by the quantum difference only. The sub-quantum residue
+            // stays, so a shared translation cannot pull neighbours together.
+            const shiftX = round4(row.local_x_mm) - round4(piece.local_x_mm);
+            const shiftY = round4(row.local_y_mm) - round4(piece.local_y_mm);
             MoveGeometry.reframePieceGeometry(
                 piece,
                 next.boards,
                 fromSheet,
                 toSheet,
-                (Number(row.local_x_mm) + toOrigin.x) - (Number(piece.local_x_mm) + fromOrigin.x),
-                (Number(row.local_y_mm) + toOrigin.y) - (Number(piece.local_y_mm) + fromOrigin.y)
+                shiftX + toOrigin.x - fromOrigin.x,
+                shiftY + toOrigin.y - fromOrigin.y
             );
             piece.sheet_no = toSheet;
-            piece.local_x_mm = Number(row.local_x_mm);
-            piece.local_y_mm = Number(row.local_y_mm);
+            piece.local_x_mm = Number(piece.local_x_mm) + shiftX;
+            piece.local_y_mm = Number(piece.local_y_mm) + shiftY;
             piece.distribution = row.distribution === "excluded" ? "excluded" : "active";
             piece.exclusion_reason = piece.distribution === "excluded" ? (row.exclusion_reason || null) : null;
             if (row.resource_kind != null && row.resource_kind !== "") {
@@ -873,6 +910,7 @@
         excludedRoots,
         isExcluded,
         clone,
+        quantizeDraft: round4,
         layoutDocument,
         distributionFingerprint,
         exportLayout,

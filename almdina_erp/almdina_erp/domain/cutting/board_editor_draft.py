@@ -28,6 +28,11 @@ SCHEMA = 1
 MAX_ABS_MM = 1_000_000.0
 MAX_ABS_DEG = 3600.0
 ANGLE_EPS = 1e-4
+# System-plan kerf comparison slack: validate_plan / layout_pair_fault use
+# 1e-7 cm. Editor outlines and copy review are millimetres, so the same slack
+# is 1e-6 mm. This is not the DXF upload allowance and not EPSILON.
+SYSTEM_PLAN_KERF_TOLERANCE_CM = 1e-7
+SYSTEM_PLAN_KERF_TOLERANCE_MM = SYSTEM_PLAN_KERF_TOLERANCE_CM * 10.0
 
 DISTRIBUTION_ACTIVE = "active"
 DISTRIBUTION_EXCLUDED = "excluded"
@@ -676,18 +681,58 @@ def _required_int(value: Any) -> int:
     return number
 
 
+def quantize_draft_mm(value: float) -> float:
+    """Millimetre value as stored on a draft.
+
+    ``_finite_mm`` keeps four decimal places so the distribution fingerprint
+    stays stable. This is storage precision, not a kerf or fit tolerance.
+    """
+
+    return round(float(value), 4)
+
+
+def quantize_draft_deg(value: float) -> float:
+    """Degree value as stored on a draft. Same contract as ``_finite_deg``."""
+
+    return round(float(value), 4)
+
+
+def same_draft_sheet(left: Any, right: Any) -> bool:
+    """True when two sheet slots are the same board, including the outside slot."""
+
+    def token(value: Any) -> str | None:
+        if value in (None, ""):
+            return None
+        return str(value)
+
+    return token(left) == token(right)
+
+
+def draft_pose_matches_quantized_source(
+    source_x: float,
+    source_y: float,
+    draft_x: float,
+    draft_y: float,
+) -> bool:
+    """True when the saved locals are only the four-decimal form of the source."""
+
+    return quantize_draft_mm(source_x) == quantize_draft_mm(draft_x) and quantize_draft_mm(
+        source_y
+    ) == quantize_draft_mm(draft_y)
+
+
 def _finite_mm(value: Any) -> float:
     number = _finite_number(value)
     if abs(number) > MAX_ABS_MM:
         raise DraftLayoutError("unbounded")
-    return round(number, 4)
+    return quantize_draft_mm(number)
 
 
 def _finite_deg(value: Any) -> float:
     number = _finite_number(value)
     if abs(number) > MAX_ABS_DEG:
         raise DraftLayoutError("unbounded")
-    return round(number, 4)
+    return quantize_draft_deg(number)
 
 
 def _finite_number(value: Any) -> float:
