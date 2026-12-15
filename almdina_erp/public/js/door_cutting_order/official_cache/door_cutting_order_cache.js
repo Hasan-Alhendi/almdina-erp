@@ -15,10 +15,11 @@
         retryMaxMs: 5 * 60 * 1000,
     });
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 2;
+    const DB_VERSION = 3;
     const STORE = "official_orders";
     const META_STORE = "official_order_metadata";
     const PAYLOAD_STORE = "official_order_payloads";
+    const INVALIDATION_STORE = "official_order_invalidations";
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -27,6 +28,7 @@
     let dbPromise = null;
     const invalidation = new Map();
     const tombstones = new Map();
+    const inflight = new Map();
     let runtimeEpoch = 0;
     let lastVersionCheck = null;
     let activeFetches = 0;
@@ -64,12 +66,18 @@
     const now = () => Date.now();
     const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
     const generationFor = (name) => Number(invalidation.get(name) || 0);
-    const contextSnapshot = () => ({ scopeKey: scopeKey(), site: scope().site, user: scope().user, epoch: runtimeEpoch });
+    const contextSnapshot = (requiresLeader = false) => ({ scopeKey: scopeKey(), site: scope().site, user: scope().user, epoch: runtimeEpoch, requiresLeader });
     const authenticated = () => Boolean(scope().user && scope().user !== "Guest");
-    const contextValid = (context) => Boolean(
-        enabled && context && context.epoch === runtimeEpoch && context.scopeKey === scopeKey()
-        && context.user && context.user !== "Guest"
-    );
+    const backoffActive = () => Boolean(nextRetryAt && now() < nextRetryAt);
+    const contextValid = (context) => {
+        if (!enabled || !context || context.epoch !== runtimeEpoch || context.scopeKey !== scopeKey() || !context.user || context.user === "Guest") return false;
+        if (!context.requiresLeader) return true;
+        if (!leader) return false;
+        try {
+            const lease = JSON.parse(window.localStorage.getItem(leaseKey()) || "null");
+            return Boolean(lease && lease.tab_id === tabId && Number(lease.expires_at || 0) > now());
+        } catch (_) { return true; }
+    };
     function claimLeadership() {
         try {
             const key = leaseKey();
@@ -114,27 +122,24 @@
             request.onupgradeneeded = () => {
                 const db = request.result;
                 const tx = request.transaction;
+                // Official cache payloads are disposable.  Version 1 and 2
+                // projections predate field-level permission enforcement, so
+                // never migrate their data into the trusted stores.
+                if (request.oldVersion < 3) {
+                    [STORE, META_STORE, PAYLOAD_STORE, INVALIDATION_STORE].forEach((name) => {
+                        if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+                    });
+                }
                 const meta = db.objectStoreNames.contains(META_STORE)
                     ? tx.objectStore(META_STORE)
                     : db.createObjectStore(META_STORE, { keyPath: "cache_key" });
-                const payloads = db.objectStoreNames.contains(PAYLOAD_STORE)
-                    ? tx.objectStore(PAYLOAD_STORE)
-                    : db.createObjectStore(PAYLOAD_STORE, { keyPath: "cache_key" });
+                if (!db.objectStoreNames.contains(PAYLOAD_STORE)) db.createObjectStore(PAYLOAD_STORE, { keyPath: "cache_key" });
+                const invalidations = db.objectStoreNames.contains(INVALIDATION_STORE)
+                    ? tx.objectStore(INVALIDATION_STORE)
+                    : db.createObjectStore(INVALIDATION_STORE, { keyPath: "cache_key" });
                 if (!meta.indexNames.contains("scope_key")) meta.createIndex("scope_key", "scope_key");
                 if (!meta.indexNames.contains("last_accessed_at")) meta.createIndex("last_accessed_at", "last_accessed_at");
-                if (db.objectStoreNames.contains(STORE)) {
-                    const old = tx.objectStore(STORE);
-                    const cursorRequest = old.openCursor();
-                    cursorRequest.onsuccess = () => {
-                        const cursor = cursorRequest.result;
-                        if (!cursor) return;
-                        const row = cursor.value;
-                        const { payload, ...metadata } = row;
-                        meta.put({ ...metadata, payload_key: row.cache_key });
-                        payloads.put({ cache_key: row.cache_key, payload: payload || null });
-                        cursor.continue();
-                    };
-                }
+                if (!invalidations.indexNames.contains("scope_key")) invalidations.createIndex("scope_key", "scope_key");
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -168,9 +173,38 @@
         req.onerror = () => reject(req.error || new Error("IndexedDB request failed"));
     });
 
-    async function records() {
-        const key = scopeKey();
-        return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(key)));
+    async function records(context = contextSnapshot()) {
+        if (!contextValid(context)) return [];
+        return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)));
+    }
+    async function beginInflight(names, context) {
+        if (!contextValid(context)) return false;
+        return transaction([META_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
+            for (const name of names) {
+                const key = `${context.scopeKey}::${encodeURIComponent(name)}`;
+                const current = await request(stores[META_STORE].get(key));
+                const persistentTombstone = await request(stores[INVALIDATION_STORE].get(key));
+                if (persistentTombstone) {
+                    tombstones.set(name, Number(persistentTombstone.generation || 0));
+                    invalidation.set(name, Math.max(generationFor(name), Number(persistentTombstone.generation || 0)));
+                }
+                const generation = current
+                    ? Number(current.invalidation_generation || 0)
+                    : generationFor(name);
+                context.generations[name] = generation;
+                context.tombstones[name] = tombstones.get(name) || 0;
+                inflight.set(name, { epoch: context.epoch, generation });
+                stores[META_STORE].put({
+                    ...(current || {}), cache_key: key, scope_key: context.scopeKey,
+                    site: context.site, user: context.user, doctype: DOCTYPE, name,
+                    schema_version: 2, payload_present: Boolean(current && current.payload_present),
+                    pending_refresh: Boolean(current && current.pending_refresh),
+                    invalidation_generation: generation,
+                    last_error_code: current ? current.last_error_code : null,
+                });
+            }
+            return true;
+        });
     }
     async function putOfficial(payload, context) {
         const name = String(payload && payload.name || "").trim();
@@ -180,42 +214,52 @@
         if (size > CONFIG.maxBytes) return { stored: false, reason: "order_too_large" };
         if (!contextValid(context) || (tombstones.get(name) || 0) > Number(context.tombstones[name] || 0)) return { stored: false, reason: "stale_context" };
         const key = `${context.scopeKey}::${encodeURIComponent(name)}`;
-        const requestedGeneration = Number(context.generations[name] || generationFor(name));
-        return transaction([META_STORE, PAYLOAD_STORE], "readwrite", async (stores) => {
+        const requestedGeneration = Number(context.generations[name] ?? generationFor(name));
+        return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
             const existing = await request(stores[META_STORE].get(key));
+            const persistentTombstone = await request(stores[INVALIDATION_STORE].get(key));
             if (existing && String(existing.server_modified) > modified) { metrics.rejected_old_responses += 1; return { stored: false, reason: "older_response" }; }
             if (!contextValid(context) || generationFor(name) !== requestedGeneration) return { stored: false, reason: "newer_invalidation" };
+            if (existing && Number(existing.invalidation_generation || 0) !== requestedGeneration) return { stored: false, reason: "newer_persisted_generation" };
+            if (persistentTombstone && Number(persistentTombstone.generation) > Number(context.tombstones[name] || 0)) return { stored: false, reason: "tombstoned" };
             const timestamp = new Date().toISOString();
             stores[META_STORE].put({
                 cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user,
                 doctype: DOCTYPE, name, schema_version: 1, server_modified: modified,
                 payload_size_bytes: size, cached_at: existing ? existing.cached_at : timestamp,
-                last_accessed_at: timestamp, last_checked_at: timestamp, last_successful_sync_at: timestamp,
-                freshness_state: "fresh", pending_refresh: false,
+                last_accessed_at: existing ? existing.last_accessed_at : null, last_checked_at: timestamp, last_successful_sync_at: timestamp,
+                freshness_state: "fresh", pending_refresh: false, payload_present: true,
                 retry_count: 0, next_retry_at: null, invalidation_generation: requestedGeneration,
                 permission_fingerprint: context.permissionFingerprint,
                 projection_version: context.projectionVersion,
                 last_error_code: null,
             });
             stores[PAYLOAD_STORE].put({ cache_key: key, payload });
+            if (persistentTombstone) stores[INVALIDATION_STORE].delete(key);
             if (tombstones.get(name) === Number(context.tombstones[name] || 0)) tombstones.delete(name);
+            inflight.delete(name);
             return { stored: true };
         });
     }
-    async function markPending(name, reason = "realtime") {
+    async function markPending(name, reason = "realtime", context = contextSnapshot(false)) {
         const normalized = String(name || "").trim();
         if (!normalized) return;
-        const key = `${scopeKey()}::${encodeURIComponent(normalized)}`;
+        const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         const known = await transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].get(key)));
-        if (!known) return;
+        if (!contextValid(context) || (!known && !inflight.has(normalized))) return;
         if (pending.has(normalized)) metrics.coalesced_events += 1;
-        const nextGeneration = generationFor(normalized) + 1;
+        const nextGeneration = Math.max(generationFor(normalized), Number(known && known.invalidation_generation || 0)) + 1;
         invalidation.set(normalized, nextGeneration);
         pending.set(normalized, { generation: nextGeneration, reason });
         try {
             await transaction([META_STORE], "readwrite", async (stores) => {
                 const value = await request(stores[META_STORE].get(key));
-                if (!value) return;
+                if (!contextValid(context)) return;
+                if (!value) {
+                    if (!inflight.has(normalized)) return;
+                    stores[META_STORE].put({ cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user, doctype: DOCTYPE, name: normalized, schema_version: 2, payload_present: false, pending_refresh: true, freshness_state: "stale", invalidation_generation: nextGeneration });
+                    return;
+                }
                 value.pending_refresh = true;
                 value.freshness_state = "stale";
                 value.invalidation_generation = nextGeneration;
@@ -224,47 +268,77 @@
         } catch (_) { /* pending state remains in coordinator memory and retries */ }
         scheduleRealtime();
     }
-    async function removeUnavailable(name) {
+    async function removeUnavailable(name, context = contextSnapshot()) {
         const normalized = String(name || "").trim();
         if (!normalized) return;
+        if (!contextValid(context)) return;
         const nextGeneration = generationFor(normalized) + 1;
         invalidation.set(normalized, nextGeneration);
         tombstones.set(normalized, nextGeneration);
         pending.delete(normalized);
-        const key = `${scopeKey()}::${encodeURIComponent(normalized)}`;
+        const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         try {
-            await transaction([META_STORE, PAYLOAD_STORE], "readwrite", (stores) => {
+            await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", (stores) => {
+                if (!contextValid(context)) return;
                 stores[META_STORE].delete(key);
                 stores[PAYLOAD_STORE].delete(key);
+                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
             });
         } catch (error) {
             pending.set(normalized, { generation: nextGeneration, reason: "storage_failure" });
             throw error;
         }
     }
-    async function cleanup() {
-        const rows = await records();
+    async function invalidatePermission(row, context) {
+        if (!contextValid(context)) return false;
+        const name = row.name;
+        const key = row.cache_key;
+        const nextGeneration = Math.max(generationFor(name), Number(row.invalidation_generation || 0)) + 1;
+        invalidation.set(name, nextGeneration);
+        pending.set(name, { generation: nextGeneration, reason: "permission_changed" });
+        await transaction([META_STORE, PAYLOAD_STORE], "readwrite", async (stores) => {
+            if (!contextValid(context)) return;
+            const current = await request(stores[META_STORE].get(key));
+            if (!current || Number(current.invalidation_generation || 0) !== Number(row.invalidation_generation || 0)) return;
+            stores[PAYLOAD_STORE].delete(key);
+            current.payload_present = false;
+            current.payload_size_bytes = 0;
+            current.pending_refresh = true;
+            current.freshness_state = "unknown";
+            current.permission_invalidated = true;
+            current.invalidation_generation = nextGeneration;
+            current.last_error_code = null;
+            stores[META_STORE].put(current);
+        });
+        return true;
+    }
+    async function cleanup(context = contextSnapshot()) {
+        if (!contextValid(context)) return;
+        const rows = await records(context);
         const cutoff = now() - CONFIG.retentionMs;
-        const removable = rows.filter((row) => !row.pending_refresh && !openOrders.has(row.name));
-        removable.sort((a, b) => String(a.last_accessed_at).localeCompare(String(b.last_accessed_at)));
-        let total = rows.reduce((sum, row) => sum + Number(row.payload_size_bytes || 0), 0);
+        const removable = rows.filter((row) => row.payload_present && !row.pending_refresh && !openOrders.has(row.name));
+        removable.sort((a, b) => String(a.last_accessed_at || a.cached_at || "").localeCompare(String(b.last_accessed_at || b.cached_at || "")));
+        let total = rows.reduce((sum, row) => sum + (row.payload_present ? Number(row.payload_size_bytes || 0) : 0), 0);
         const remove = [];
         for (const row of removable) {
-            if (rows.length - remove.length <= CONFIG.maxOrders && total <= CONFIG.maxBytes && Date.parse(row.last_accessed_at) >= cutoff) break;
+            if (rows.length - remove.length <= CONFIG.maxOrders && total <= CONFIG.maxBytes && Date.parse(row.last_accessed_at || row.cached_at || "") >= cutoff) break;
             remove.push(row.cache_key);
             total -= Number(row.payload_size_bytes || 0);
         }
         if (!remove.length) return;
         await transaction([META_STORE, PAYLOAD_STORE], "readwrite", (stores) => {
+            if (!contextValid(context)) return;
             remove.forEach((key) => { stores[META_STORE].delete(key); stores[PAYLOAD_STORE].delete(key); });
         });
     }
     async function touchOrder(name) {
         const normalized = String(name || "").trim();
         if (!normalized) return;
-        const key = `${scopeKey()}::${encodeURIComponent(normalized)}`;
+        const context = contextSnapshot(false);
+        const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         try {
             await transaction([META_STORE], "readwrite", async (stores) => {
+                if (!contextValid(context)) return;
                 const row = await request(stores[META_STORE].get(key));
                 if (!row) return;
                 row.last_accessed_at = new Date().toISOString();
@@ -273,13 +347,19 @@
         } catch (_) { /* cache diagnostics must not affect form navigation */ }
     }
     async function saveBatch(names) {
-        if (!online || paused || !names.length || activeFetches >= CONFIG.concurrency) return false;
+        if (!online || paused || backoffActive() || !names.length || activeFetches >= CONFIG.concurrency) return false;
         activeFetches += 1;
+        let operationContext = null;
         try {
-            const context = contextSnapshot();
-            context.generations = Object.fromEntries(names.map((name) => [name, generationFor(name)]));
-            context.tombstones = Object.fromEntries(names.map((name) => [name, tombstones.get(name) || 0]));
+            if (!claimLeadership()) return false;
+            const context = contextSnapshot(true);
+            operationContext = context;
+            context.generations = {};
+            context.tombstones = {};
+            await beginInflight(names, context);
+            if (!contextValid(context)) return false;
             const response = await apiCall("get_order_cache_batch", { order_names: names });
+            if (!contextValid(context)) return false;
             context.permissionFingerprint = response && response.permission_fingerprint;
             context.projectionVersion = response && response.projection_version;
             const storedNames = new Set();
@@ -289,16 +369,17 @@
                 const result = await putOfficial(payload, context);
                 if (result && result.stored) storedNames.add(payload.name);
             }
-            for (const unavailable of (response && response.unavailable) || []) await removeUnavailable(unavailable);
+            for (const unavailable of (response && response.unavailable) || []) await removeUnavailable(unavailable, context);
             storedNames.forEach((name) => {
                 if (generationFor(name) === context.generations[name]) pending.delete(name);
             });
             if (storedNames.size || (response && response.unavailable && response.unavailable.length)) {
                 retryCount = 0; nextRetryAt = null; lastErrorCode = null;
             }
-            await cleanup();
+            await cleanup(context);
             return true;
         } catch (error) {
+            if (!operationContext || !contextValid(operationContext)) return false;
             retryCount += 1;
             metrics.retries += 1;
             lastErrorCode = String(error && error.code || "http_failure");
@@ -307,7 +388,8 @@
             try {
                 await transaction([META_STORE], "readwrite", async (stores) => {
                     for (const name of names) {
-                        const key = `${scopeKey()}::${encodeURIComponent(name)}`;
+                        if (!contextValid(operationContext)) return;
+                        const key = `${operationContext.scopeKey}::${encodeURIComponent(name)}`;
                         const row = await request(stores[META_STORE].get(key));
                         if (!row) continue;
                         row.pending_refresh = true; row.freshness_state = "unknown";
@@ -320,26 +402,45 @@
         } finally { activeFetches -= 1; schedule(); if (pending.size) scheduleRealtime(); }
     }
     async function checkVersions() {
-        if (!enabled || paused || !online || activeFetches || !authenticated() || !claimLeadership()) return;
-        const rows = await records();
+        if (!enabled || paused || !online || backoffActive() || activeFetches || !authenticated() || !claimLeadership()) return;
+        const context = contextSnapshot(true);
+        const pendingNames = [...pending.keys()].slice(0, CONFIG.batchSize);
+        if (pendingNames.length) {
+            const pendingResult = await saveBatch(pendingNames);
+            if (pendingResult === false || !contextValid(context)) return;
+        }
+        const rows = await records(context);
+        if (!contextValid(context)) return;
         if (!rows.length) { lastVersionCheck = new Date().toISOString(); schedule(); return; }
         activeFetches += 1;
         try {
-            const result = await apiCall("check_order_cache_versions", { local_versions: rows.map((row) => ({ name: row.name, modified: row.server_modified, permission_fingerprint: row.permission_fingerprint, projection_version: row.projection_version })) });
-            const permissionChanged = rows.filter((row) => row.permission_fingerprint !== result.permission_fingerprint || Number(row.projection_version) !== Number(result.projection_version));
-            for (const row of permissionChanged) await markPending(row.name, "permission_changed");
-            for (const item of (result && result.changed) || []) await markPending(item.name, "version_check");
-            for (const name of (result && result.unavailable) || []) await removeUnavailable(name);
+            const result = await apiCall("check_order_cache_versions", { local_versions: rows.filter((row) => row.payload_present).map((row) => ({ name: row.name, modified: row.server_modified, permission_fingerprint: row.permission_fingerprint, projection_version: row.projection_version })) });
+            if (!result || !Array.isArray(result.unchanged) || !Array.isArray(result.changed) || !Array.isArray(result.unavailable)) throw Object.assign(new Error("Invalid version response"), { code: "invalid_response" });
+            const requestedNames = new Set(rows.map((row) => row.name));
+            const responseNames = [
+                ...result.unchanged,
+                ...result.unavailable,
+                ...result.changed.map((item) => item && item.name),
+            ];
+            if (responseNames.some((name) => !requestedNames.has(name))) throw Object.assign(new Error("Version response scope mismatch"), { code: "invalid_response" });
+            if (!contextValid(context)) return;
+            const permissionChanged = rows.filter((row) => row.payload_present && (row.permission_fingerprint !== result.permission_fingerprint || Number(row.projection_version) !== Number(result.projection_version)));
+            for (const row of permissionChanged) await invalidatePermission(row, context);
+            for (const item of (result && result.changed) || []) await markPending(item.name, "version_check", context);
+            for (const name of (result && result.unavailable) || []) await removeUnavailable(name, context);
+            const unchangedNames = new Set(result.unchanged);
             const changedNames = new Set((result && result.changed || []).map((item) => item.name));
             const unavailableNames = new Set(result && result.unavailable || []);
             await transaction([META_STORE], "readwrite", async (stores) => {
+                if (!contextValid(context)) return;
                 for (const row of rows) {
-                    if (changedNames.has(row.name) || unavailableNames.has(row.name) || permissionChanged.some((item) => item.name === row.name)) continue;
+                    if (!unchangedNames.has(row.name) || changedNames.has(row.name) || unavailableNames.has(row.name) || permissionChanged.some((item) => item.name === row.name)) continue;
                     if (generationFor(row.name) !== Number(row.invalidation_generation || 0)) continue;
                     const current = await request(stores[META_STORE].get(row.cache_key));
                     if (!current) continue;
                     current.last_checked_at = new Date().toISOString();
                     current.pending_refresh = false;
+                    current.permission_invalidated = false;
                     current.freshness_state = "fresh";
                     current.permission_fingerprint = result.permission_fingerprint;
                     current.projection_version = result.projection_version;
@@ -351,19 +452,31 @@
             lastVersionCheck = new Date().toISOString();
             activeFetches -= 1;
             await saveBatch([...pending.keys()].slice(0, CONFIG.batchSize));
-        } catch (_) { /* unknown freshness is retained locally */ }
+        } catch (error) {
+            lastErrorCode = String(error && error.code || "version_check_failed");
+            retryCount += 1; metrics.retries += 1;
+            nextRetryAt = now() + Math.min(CONFIG.retryMaxMs, CONFIG.retryBaseMs * (2 ** Math.min(retryCount, 8)) + Math.floor(Math.random() * 1000));
+        }
         finally { if (activeFetches > 0) activeFetches -= 1; schedule(); }
     }
     async function prefetch() {
-        if (!enabled || paused || !online || activeFetches || !authenticated() || !claimLeadership()) return;
+        if (!enabled || paused || !online || backoffActive() || activeFetches || !authenticated() || !claimLeadership()) return;
         const rows = await records();
-        const existing = new Set(rows.map((row) => row.name));
+        const existing = new Set(rows.filter((row) => row.payload_present).map((row) => row.name));
         const current = currentOrderName();
         if (current && !existing.has(current)) {
             const currentResult = await saveBatch([current]);
             if (currentResult) existing.add(current);
         }
-        const candidates = await apiCall("get_order_cache_candidates", { limit: CONFIG.maxOrders });
+        let candidates;
+        try {
+            candidates = await apiCall("get_order_cache_candidates", { limit: CONFIG.maxOrders });
+        } catch (error) {
+            lastErrorCode = String(error && error.code || "candidate_fetch_failed");
+            retryCount += 1; metrics.retries += 1;
+            nextRetryAt = now() + Math.min(CONFIG.retryMaxMs, CONFIG.retryBaseMs * (2 ** Math.min(retryCount, 8)) + Math.floor(Math.random() * 1000));
+            return;
+        }
         const names = (candidates || [])
             .slice()
             .sort((left, right) => (left.name === current ? -1 : right.name === current ? 1 : 0))
@@ -433,17 +546,31 @@
             }
         }
         if (window.frappe && window.frappe.router && typeof window.frappe.router.on === "function") {
-            const onRouteChange = () => { const name = currentOrderName(); if (name) { openOrders.add(name); touchOrder(name); prefetch().catch(() => {}); } };
+            let protectedRouteOrder = currentOrderName();
+            if (protectedRouteOrder) openOrders.add(protectedRouteOrder);
+            const onRouteChange = () => {
+                const name = currentOrderName();
+                if (protectedRouteOrder && protectedRouteOrder !== name) openOrders.delete(protectedRouteOrder);
+                protectedRouteOrder = name;
+                if (name) { openOrders.add(name); touchOrder(name); prefetch().catch(() => {}); }
+            };
             window.frappe.router.on("change", onRouteChange);
-            if (typeof window.frappe.router.off === "function") listenerCleanup.push(() => window.frappe.router.off("change", onRouteChange));
+            if (typeof window.frappe.router.off === "function") listenerCleanup.push(() => { if (protectedRouteOrder) openOrders.delete(protectedRouteOrder); window.frappe.router.off("change", onRouteChange); });
         }
     }
     async function enable() {
         enabled = true; runtimeEpoch += 1;
         try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) { /* local flag is best effort */ }
-        installListeners();
-        try { await openDb(); await checkVersions(); await prefetch(); }
-        finally { restorePending(); schedule(); startLeadershipHeartbeat(); }
+        const context = contextSnapshot();
+        try {
+            await openDb();
+            await restorePending(context);
+            if (!contextValid(context)) return status();
+            claimLeadership();
+            installListeners();
+            await checkVersions();
+            await prefetch();
+        } finally { schedule(); startLeadershipHeartbeat(); }
         return status();
     }
     async function disable() {
@@ -456,12 +583,24 @@
         listenersInstalled = false; pending = new Map(); releaseLeadership();
         return status();
     }
-    async function restorePending() {
+    async function restorePending(context = contextSnapshot()) {
         try {
-            const rows = await records();
-            rows.filter((row) => row.pending_refresh).forEach((row) => {
+            if (!contextValid(context)) return;
+            const state = await transaction([META_STORE, INVALIDATION_STORE], "readonly", (stores) => Promise.all([
+                request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)),
+                request(stores[INVALIDATION_STORE].index("scope_key").getAll(context.scopeKey)),
+            ]).then(([rows, tombstones]) => ({ rows, tombstones })));
+            if (!contextValid(context)) return;
+            const rows = state.rows || [];
+            (state.tombstones || []).forEach((row) => {
+                tombstones.set(row.name, Number(row.generation || 0));
+                invalidation.set(row.name, Number(row.generation || 0));
+            });
+            rows.forEach((row) => {
                 invalidation.set(row.name, Number(row.invalidation_generation || 0));
-                pending.set(row.name, { generation: generationFor(row.name), reason: "restored" });
+                if (row.pending_refresh) pending.set(row.name, { generation: generationFor(row.name), reason: "restored" });
+                retryCount = Math.max(retryCount, Number(row.retry_count || 0));
+                if (row.next_retry_at && (!nextRetryAt || Date.parse(row.next_retry_at) < nextRetryAt)) nextRetryAt = Date.parse(row.next_retry_at);
             });
         } catch (_) { /* status exposes storage failure; no Recovery data is touched */ }
     }
@@ -488,7 +627,7 @@
         let rows = [];
         try { rows = await records(); } catch (_) { /* reported below */ }
         const socket = window.frappe && window.frappe.realtime && window.frappe.realtime.socket;
-        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), cached_orders: rows.length, total_cache_size: rows.reduce((sum, row) => sum + Number(row.payload_size_bytes || 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: paused ? "paused" : "running", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
+        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), cached_orders: rows.filter((row) => row.payload_present).length, total_cache_size: rows.reduce((sum, row) => sum + (row.payload_present ? Number(row.payload_size_bytes || 0) : 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: paused ? "paused" : "running", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
     }
     const api = {
         config: CONFIG, enable, disable, status,
@@ -499,7 +638,7 @@
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },
         pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; return status(); },
         resume() { paused = false; schedule(); return status(); },
-        async clearOfficialCache() { runtimeEpoch += 1; const key = scopeKey(); await transaction([META_STORE, PAYLOAD_STORE], "readwrite", async (stores) => { const rows = await request(stores[META_STORE].index("scope_key").getAll(key)); rows.forEach((row) => { stores[META_STORE].delete(row.cache_key); stores[PAYLOAD_STORE].delete(row.cache_key); }); }); pending.clear(); tombstones.clear(); return status(); },
+        async clearOfficialCache() { runtimeEpoch += 1; const context = contextSnapshot(false); const key = context.scopeKey; await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => { const rows = await request(stores[META_STORE].index("scope_key").getAll(key)); rows.forEach((row) => { const generation = Number(row.invalidation_generation || 0) + 1; stores[INVALIDATION_STORE].put({ cache_key: row.cache_key, scope_key: key, name: row.name, generation, created_at: new Date().toISOString() }); stores[META_STORE].delete(row.cache_key); stores[PAYLOAD_STORE].delete(row.cache_key); tombstones.set(row.name, generation); invalidation.set(row.name, generation); }); }); pending.clear(); return status(); },
         configure(options = {}) { if (options.enabled === true) { try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) {} return enable(); } if (options.enabled === false) { try { window.localStorage.removeItem(persistedFlagKey()); } catch (_) {} return disable(); } return status(); },
         _markOpen(name, value = true) { if (value) { openOrders.add(name); touchOrder(name); } else openOrders.delete(name); },
     };
