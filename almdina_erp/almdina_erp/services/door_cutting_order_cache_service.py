@@ -49,7 +49,8 @@ FINANCIAL_FIELDS = frozenset({
     "special_shape_price_status", "special_shape_price_note",
     "special_shape_price_approved_by", "special_shape_price_approved_on",
     "clipped_corner_edge_price_usd", "clipped_corner_edge_price_status",
-    "clipped_corner_edge_price_note", "extra_double_unit_price_usd",
+    "clipped_corner_edge_price_note", "clipped_corner_edge_price_set_by",
+    "clipped_corner_edge_price_set_on", "extra_double_unit_price_usd",
     "extra_double_total_usd", "extra_full_door_double_unit_price_usd",
     "extra_full_door_double_total_usd", "extra_liner_unit_price_usd",
     "extra_liner_total_usd", "extra_back_groove_unit_price_usd",
@@ -82,11 +83,31 @@ def _names(value: Any, limit: int) -> list[str]:
 
 
 def _authorized(name: str) -> Any | None:
-    order = frappe.get_doc(DOCTYPE, name)
-    if not frappe.has_permission(DOCTYPE, ptype="read", doc=order):
+    try:
+        order = frappe.get_doc(DOCTYPE, name)
+        if not frappe.has_permission(DOCTYPE, ptype="read", doc=order):
+            return None
+        order.check_permission("read")
+        return order
+    except (frappe.DoesNotExistError, frappe.PermissionError):
+        # A requested name is already known to the caller. Returning it as
+        # unavailable does not disclose whether it exists or is inaccessible.
         return None
-    order.check_permission("read")
-    return order
+
+
+def _read_availability() -> str:
+    """Return the caller's effective collection-read state without disclosure."""
+
+    return "available" if frappe.has_permission(DOCTYPE, ptype="read") else "denied"
+
+
+def _denied_response() -> dict[str, Any]:
+    return {
+        "availability": "denied",
+        "scope_denied": True,
+        "reason": "doctype_read_denied",
+        "projection_version": PROJECTION_VERSION,
+    }
 
 
 def _can_view_costs(order: Any) -> bool:
@@ -142,13 +163,15 @@ def _bounded_response(value: Any) -> Any:
 
 
 @frappe.whitelist()
-def get_order_cache_candidates(limit: int = 100) -> list[dict[str, Any]]:
+def get_order_cache_candidates(limit: int = 100) -> dict[str, Any]:
     """Return a light, permission-filtered candidate list; no full documents."""
 
     try:
         requested = min(max(int(limit), 1), MAX_CANDIDATES)
     except (TypeError, ValueError):
         requested = MAX_CANDIDATES
+    if _read_availability() == "denied":
+        return _denied_response()
     rows = frappe.get_list(
         DOCTYPE,
         fields=["name", "modified", "status", "order_date", "customer"],
@@ -156,7 +179,10 @@ def get_order_cache_candidates(limit: int = 100) -> list[dict[str, Any]]:
         limit_page_length=requested,
     )
     permission_fingerprint = _permission_fingerprint()
-    return [
+    return {
+        "availability": "available",
+        "scope_denied": False,
+        "orders": [
         {
             "name": row.name,
             "modified": str(row.modified),
@@ -167,11 +193,16 @@ def get_order_cache_candidates(limit: int = 100) -> list[dict[str, Any]]:
             "projection_version": PROJECTION_VERSION,
         }
         for row in rows
-    ]
+        ],
+        "permission_fingerprint": permission_fingerprint,
+        "projection_version": PROJECTION_VERSION,
+    }
 
 
 @frappe.whitelist()
 def get_order_cache_batch(order_names: Sequence[str] | str | None = None) -> dict[str, Any]:
+    if _read_availability() == "denied":
+        return _denied_response()
     names = _names(order_names, MAX_BATCH)
     orders: list[dict[str, Any]] = []
     unavailable: list[str] = []
@@ -185,6 +216,8 @@ def get_order_cache_batch(order_names: Sequence[str] | str | None = None) -> dic
             continue
         orders.append(_payload(order))
     return _bounded_response({
+        "availability": "available",
+        "scope_denied": False,
         "orders": orders,
         "unavailable": unavailable,
         "permission_fingerprint": _permission_fingerprint(),
@@ -194,6 +227,8 @@ def get_order_cache_batch(order_names: Sequence[str] | str | None = None) -> dic
 
 @frappe.whitelist()
 def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str | None = None) -> dict[str, Any]:
+    if _read_availability() == "denied":
+        return _denied_response()
     if isinstance(local_versions, str):
         try:
             local_versions = json.loads(local_versions)
@@ -223,6 +258,8 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
         else:
             changed.append({"name": name, "modified": modified})
     return {
+        "availability": "available",
+        "scope_denied": False,
         "unchanged": unchanged,
         "changed": changed,
         "unavailable": unavailable,

@@ -27,6 +27,7 @@ class FakeStore {
     get(key) { return this._request(() => this.data.get(key)); }
     put(value) { return this._request(() => { this.data.set(value[this.keyPath], structuredClone(value)); return value; }); }
     delete(key) { return this._request(() => { this.data.delete(key); return undefined; }); }
+    getAll() { return this._request(() => [...this.data.values()].map((row) => structuredClone(row))); }
     index(name) {
         return { getAll: (value) => this._request(() => [...this.data.values()].filter((row) => row[name] === value).map((row) => structuredClone(row))) };
     }
@@ -69,7 +70,7 @@ function fakeIndexedDb(seedVersion = 0, seed = {}) {
     } };
 }
 
-function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {} } = {}) {
+function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {}, online = true } = {}) {
     const listeners = new Map();
     const storage = new Map(Object.entries(storageEntries));
     const realtimeHandlers = new Map();
@@ -102,7 +103,7 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boo
     window.indexedDB = indexedDB;
     const context = {
         window,
-        navigator: { onLine: true },
+        navigator: { onLine: online },
         document: { hidden: true, addEventListener() {}, removeEventListener() {} },
         TextEncoder,
         setTimeout() { return 1; },
@@ -321,5 +322,86 @@ test("a valid V3 payload rejects an older V2 response", async () => {
     assert.equal(row.payload_present, true);
     assert.equal(status.metrics.rejected_old_responses, 1);
     assert.equal(status.metrics.storage_rejections.older_response, 1);
+});
+
+test("explicit global read denial atomically removes only the official scope", async () => {
+    const scopeKey = "site1.local::user%40example.com";
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: ["DCO-1", "DCO-2"].map((name) => ({
+            cache_key: `${scopeKey}::${name}`, scope_key: scopeKey, name,
+            payload_present: true, server_modified: "2026-12-15 10:00:00",
+            payload_size_bytes: 10, invalidation_generation: 0,
+        })),
+        official_order_payloads: ["DCO-1", "DCO-2"].map((name) => ({
+            cache_key: `${scopeKey}::${name}`, scope_key: scopeKey, payload: { name },
+        })),
+        official_order_invalidations: [],
+    });
+    const { cache, db } = load({ indexedDB, calls: {
+        check_order_cache_versions: () => ({ scope_denied: true, availability: "denied", reason: "doctype_read_denied" }),
+    }});
+    await cache.configure({ enabled: true });
+    assert.equal((await cache.status()).cached_orders, 0);
+    assert.equal(db.stores.get("official_order_metadata").size, 0);
+    assert.equal(db.stores.get("official_order_payloads").size, 0);
+    assert.equal(db.stores.get("official_order_invalidations").has(`${scopeKey}::__scope__`), true);
+});
+
+test("a single unavailable order is deleted and tombstoned without affecting another order", async () => {
+    const indexedDB = fakeIndexedDb();
+    const { cache, db } = load({ indexedDB, calls: {
+        get_order_cache_candidates: () => [{ name: "DCO-1" }, { name: "DCO-2" }],
+        get_order_cache_batch: ({ order_names }) => ({
+            availability: "available", scope_denied: false,
+            orders: order_names.filter((name) => name === "DCO-2").map((name) => ({ name, modified: "2026-12-15 10:00:00" })),
+            unavailable: order_names.filter((name) => name === "DCO-1"), permission_fingerprint: "fp", projection_version: 2,
+        }),
+    }});
+    await cache.configure({ enabled: true });
+    assert.equal(await cache.inspect("DCO-1"), null);
+    assert.equal((await cache.inspect("DCO-2")).payload_present, true);
+    assert.equal(db.stores.get("official_order_invalidations").size > 0, true);
+});
+
+test("transport failure preserves official payloads and is not treated as authorization denial", async () => {
+    const scopeKey = "site1.local::user%40example.com";
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, name: "DCO-1", payload_present: true, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, invalidation_generation: 0 }],
+        official_order_payloads: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, payload: { name: "DCO-1" } }],
+        official_order_invalidations: [],
+    });
+    const { cache, db } = load({ indexedDB, calls: { check_order_cache_versions: () => { throw new Error("temporary"); } } });
+    await cache.configure({ enabled: true });
+    assert.equal(db.stores.get("official_order_metadata").has(`${scopeKey}::DCO-1`), true);
+    assert.equal(db.stores.get("official_order_payloads").has(`${scopeKey}::DCO-1`), true);
+    assert.equal((await cache.status()).http_reachable, false);
+});
+
+test("offline enable does not delete or fetch the local official cache", async () => {
+    const scopeKey = "site1.local::user%40example.com";
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, name: "DCO-1", payload_present: true, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, invalidation_generation: 0 }],
+        official_order_payloads: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, payload: { name: "DCO-1" } }],
+        official_order_invalidations: [],
+    });
+    const { cache } = load({ indexedDB, online: false, calls: { check_order_cache_versions: () => { throw new Error("must not call"); } } });
+    await cache.configure({ enabled: true });
+    assert.equal((await cache.status()).cached_orders, 1);
+});
+
+test("a late response cannot resurrect a payload after scope invalidation", async () => {
+    const indexedDB = fakeIndexedDb();
+    let release;
+    const batch = new Promise((resolve) => { release = resolve; });
+    const { cache } = load({ indexedDB, calls: {
+        get_order_cache_candidates: () => [{ name: "DCO-1" }],
+        get_order_cache_batch: () => batch,
+    }});
+    const enabling = cache.configure({ enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await cache.clearOfficialCache();
+    release({ availability: "available", scope_denied: false, orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00" }], unavailable: [], permission_fingerprint: "fp", projection_version: 2 });
+    await enabling;
+    assert.equal(await cache.inspect("DCO-1"), null);
 });
 

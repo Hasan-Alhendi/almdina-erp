@@ -20,6 +20,7 @@
     const META_STORE = "official_order_metadata";
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
+    const SCOPE_TOMBSTONE_NAME = "__scope__";
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -49,6 +50,8 @@
     let activeScopeKey = null;
     let online = navigator.onLine !== false;
     let httpReachable = null;
+    let permissionDenied = false;
+    const scopeGenerations = new Map();
     const metrics = { http_requests: 0, fetched_orders: 0, stored_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, storage_rejections: {}, retries: 0, fetched_bytes: 0 };
     const tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const leaseKey = () => `almdina:dco-cache-leader:${scopeKey()}`;
@@ -79,7 +82,7 @@
         if (key === "older_response") metrics.rejected_old_responses += 1;
     };
     const generationFor = (name) => Number(invalidation.get(name) || 0);
-    const contextSnapshot = (requiresLeader = false) => ({ scopeKey: scopeKey(), site: scope().site, user: scope().user, epoch: runtimeEpoch, requiresLeader });
+    const contextSnapshot = (requiresLeader = false) => ({ scopeKey: scopeKey(), site: scope().site, user: scope().user, epoch: runtimeEpoch, requiresLeader, scopeGeneration: Number(scopeGenerations.get(scopeKey()) || 0) });
     const authenticated = () => Boolean(scope().user && scope().user !== "Guest");
     const backoffActive = () => Boolean(nextRetryAt && now() < nextRetryAt);
     const contextValid = (context) => {
@@ -118,13 +121,16 @@
         }
         window.frappe.call({ method: API + method, args, callback: (response) => {
             if (response && response.exc) {
+                // A raw 403/PermissionError is not proof that DCO read access
+                // was revoked. Only the server's explicit scope_denied result
+                // below is allowed to trigger destructive cache invalidation.
                 httpReachable = false;
-                reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure" }));
+                reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure", authorization_unknown: true }));
                 return;
             }
             httpReachable = true;
             resolve(response && response.message);
-        }, error: () => { httpReachable = false; reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure" })); } });
+        }, error: () => { httpReachable = false; reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure", authorization_unknown: true })); } });
     });
 
     function openDb() {
@@ -157,6 +163,8 @@
                 if (!meta.indexNames.contains("scope_key")) meta.createIndex("scope_key", "scope_key");
                 if (!meta.indexNames.contains("last_accessed_at")) meta.createIndex("last_accessed_at", "last_accessed_at");
                 if (!invalidations.indexNames.contains("scope_key")) invalidations.createIndex("scope_key", "scope_key");
+                const payloads = tx.objectStore(PAYLOAD_STORE);
+                if (!payloads.indexNames.contains("scope_key")) payloads.createIndex("scope_key", "scope_key");
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -201,6 +209,11 @@
                 const key = `${context.scopeKey}::${encodeURIComponent(name)}`;
                 const current = await request(stores[META_STORE].get(key));
                 const persistentTombstone = await request(stores[INVALIDATION_STORE].get(key));
+                const scopeFence = await request(stores[INVALIDATION_STORE].get(`${context.scopeKey}::${SCOPE_TOMBSTONE_NAME}`));
+                if (scopeFence) {
+                    scopeGenerations.set(context.scopeKey, Math.max(Number(scopeGenerations.get(context.scopeKey) || 0), Number(scopeFence.generation || 0)));
+                    context.scopeGeneration = Number(scopeGenerations.get(context.scopeKey) || 0);
+                }
                 if (persistentTombstone) {
                     tombstones.set(name, Number(persistentTombstone.generation || 0));
                     invalidation.set(name, Math.max(generationFor(name), Number(persistentTombstone.generation || 0)));
@@ -238,6 +251,8 @@
             if (existing && validModified(existing.server_modified) && existing.server_modified > modified) {
                 return { stored: false, reason: "older_response" };
             }
+            const scopeFence = await request(stores[INVALIDATION_STORE].get(`${context.scopeKey}::${SCOPE_TOMBSTONE_NAME}`));
+            if (scopeFence && Number(scopeFence.generation || 0) > Number(context.scopeGeneration || 0)) return { stored: false, reason: "newer_scope_invalidation" };
             if (!contextValid(context) || generationFor(name) !== requestedGeneration) return { stored: false, reason: "newer_invalidation" };
             if (existing && Number(existing.invalidation_generation || 0) !== requestedGeneration) return { stored: false, reason: "newer_persisted_generation" };
             if (persistentTombstone && Number(persistentTombstone.generation) > Number(context.tombstones[name] || 0)) return { stored: false, reason: "tombstoned" };
@@ -253,7 +268,7 @@
                 projection_version: context.projectionVersion,
                 last_error_code: null,
             });
-            stores[PAYLOAD_STORE].put({ cache_key: key, payload });
+            stores[PAYLOAD_STORE].put({ cache_key: key, scope_key: context.scopeKey, payload });
             if (persistentTombstone) stores[INVALIDATION_STORE].delete(key);
             if (tombstones.get(name) === Number(context.tombstones[name] || 0)) tombstones.delete(name);
             inflight.delete(name);
@@ -308,6 +323,41 @@
             pending.set(normalized, { generation: nextGeneration, reason: "storage_failure" });
             throw error;
         }
+    }
+    async function removeAllOfficial(context = contextSnapshot()) {
+        if (!contextValid(context)) return false;
+        const key = context.scopeKey;
+        const scopeKeyValue = `${key}::${SCOPE_TOMBSTONE_NAME}`;
+        const nextGeneration = Math.max(Number(scopeGenerations.get(key) || 0), Number(context.scopeGeneration || 0)) + 1;
+        scopeGenerations.set(key, nextGeneration);
+        return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
+            const rows = await request(stores[META_STORE].index("scope_key").getAll(key));
+            const invalidated = await request(stores[INVALIDATION_STORE].index("scope_key").getAll(key));
+            const payloads = await request(stores[PAYLOAD_STORE].getAll());
+            stores[INVALIDATION_STORE].put({ cache_key: scopeKeyValue, scope_key: key, name: SCOPE_TOMBSTONE_NAME, generation: nextGeneration, created_at: new Date().toISOString() });
+            rows.forEach((row) => {
+                const generation = Math.max(nextGeneration, Number(row.invalidation_generation || 0) + 1);
+                stores[INVALIDATION_STORE].put({ cache_key: row.cache_key, scope_key: key, name: row.name, generation, created_at: new Date().toISOString() });
+                stores[META_STORE].delete(row.cache_key);
+                stores[PAYLOAD_STORE].delete(row.cache_key);
+                tombstones.set(row.name, generation);
+                invalidation.set(row.name, generation);
+            });
+            invalidated.forEach((row) => { if (row.name && row.name !== SCOPE_TOMBSTONE_NAME) { tombstones.set(row.name, Math.max(Number(row.generation || 0), nextGeneration)); invalidation.set(row.name, Math.max(Number(row.generation || 0), nextGeneration)); } });
+            payloads.filter((row) => String(row.scope_key || "") === key || String(row.cache_key || "").startsWith(`${key}::`)).forEach((row) => stores[PAYLOAD_STORE].delete(row.cache_key));
+            pending.clear();
+            return true;
+        });
+    }
+    async function handleScopeDenied() {
+        permissionDenied = true;
+        httpReachable = true;
+        retryCount = 0;
+        nextRetryAt = null;
+        lastErrorCode = "read_permission_denied";
+        runtimeEpoch += 1;
+        await removeAllOfficial(contextSnapshot(false));
+        schedule();
     }
     async function invalidatePermission(row, context) {
         if (!contextValid(context)) return false;
@@ -379,6 +429,8 @@
             await beginInflight(names, context);
             if (!contextValid(context)) return false;
             const response = await apiCall("get_order_cache_batch", { order_names: names });
+            if (response && response.scope_denied === true) { await handleScopeDenied(); return false; }
+            if (response && response.scope_denied === false) permissionDenied = false;
             if (!contextValid(context)) return false;
             context.permissionFingerprint = response && response.permission_fingerprint;
             context.projectionVersion = response && response.projection_version;
@@ -446,10 +498,20 @@
         }
         const rows = await records(context);
         if (!contextValid(context)) return;
-        if (!rows.length) { lastVersionCheck = new Date().toISOString(); schedule(); return; }
+        if (!rows.length) {
+            if (permissionDenied) {
+                try {
+                    const probe = await apiCall("get_order_cache_candidates", { limit: 1 });
+                    if (probe && probe.scope_denied !== true) { permissionDenied = false; lastErrorCode = null; await prefetch(); }
+                } catch (_) { /* keep local data empty and retry discovery later */ }
+            }
+            lastVersionCheck = new Date().toISOString(); schedule(); return;
+        }
         activeFetches += 1;
         try {
             const result = await apiCall("check_order_cache_versions", { local_versions: rows.filter((row) => row.payload_present).map((row) => ({ name: row.name, modified: row.server_modified, permission_fingerprint: row.permission_fingerprint, projection_version: row.projection_version })) });
+            if (result && result.scope_denied === true) { await handleScopeDenied(); return; }
+            if (result && result.scope_denied === false) permissionDenied = false;
             if (!result || !Array.isArray(result.unchanged) || !Array.isArray(result.changed) || !Array.isArray(result.unavailable)) throw Object.assign(new Error("Invalid version response"), { code: "invalid_response" });
             const requestedNames = new Set(rows.map((row) => row.name));
             const responseNames = [
@@ -506,6 +568,9 @@
         let candidates;
         try {
             candidates = await apiCall("get_order_cache_candidates", { limit: CONFIG.maxOrders });
+            if (candidates && candidates.scope_denied === true) { await handleScopeDenied(); return; }
+            if (candidates && !Array.isArray(candidates)) permissionDenied = false;
+            candidates = Array.isArray(candidates) ? candidates : ((candidates && candidates.orders) || []);
         } catch (error) {
             lastErrorCode = String(error && error.code || "candidate_fetch_failed");
             retryCount += 1; metrics.retries += 1;
@@ -682,7 +747,7 @@
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },
         pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; return status(); },
         resume() { paused = false; schedule(); return status(); },
-        async clearOfficialCache() { runtimeEpoch += 1; const context = contextSnapshot(false); const key = context.scopeKey; await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => { const rows = await request(stores[META_STORE].index("scope_key").getAll(key)); rows.forEach((row) => { const generation = Number(row.invalidation_generation || 0) + 1; stores[INVALIDATION_STORE].put({ cache_key: row.cache_key, scope_key: key, name: row.name, generation, created_at: new Date().toISOString() }); stores[META_STORE].delete(row.cache_key); stores[PAYLOAD_STORE].delete(row.cache_key); tombstones.set(row.name, generation); invalidation.set(row.name, generation); }); }); pending.clear(); return status(); },
+        async clearOfficialCache() { runtimeEpoch += 1; await removeAllOfficial(contextSnapshot(false)); return status(); },
         configure(options = {}) { if (options.enabled === true) { return enable(); } if (options.enabled === false) { if (runtimeReady()) { try { window.localStorage.removeItem(persistedFlagKey()); } catch (_) {} } return disable(); } return status(); },
         _markOpen(name, value = true) { if (value) { openOrders.add(name); touchOrder(name); } else openOrders.delete(name); },
     };

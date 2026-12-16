@@ -14,7 +14,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             "total_cost_usd": 12,
             "customer": "C-1",
             "cutting_plan_html": "<svg>",
-            "pieces": [{"width_cm": 10, "edge_cost_usd": 2}],
+            "pieces": [{"width_cm": 10, "edge_cost_usd": 2, "clipped_corner_edge_price_set_by": "u", "clipped_corner_edge_price_set_on": "d"}],
         }
 
         result = cache._sanitize(value, include_financial=False)
@@ -70,4 +70,26 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             result = cache.get_order_cache_candidates(1000)
 
         get_list.assert_called_once()
-        self.assertEqual(result, [{"name": "DCO-1", "modified": "m", "status": "Draft", "order_date": "d", "customer": "C", "permission_fingerprint": "fp", "projection_version": 2}])
+        self.assertEqual(result, {
+            "availability": "available",
+            "scope_denied": False,
+            "orders": [{"name": "DCO-1", "modified": "m", "status": "Draft", "order_date": "d", "customer": "C"}],
+            "permission_fingerprint": "fp",
+            "projection_version": 2,
+        })
+
+    def test_all_cache_apis_return_structured_global_read_denial(self):
+        with patch.object(cache.frappe, "has_permission", return_value=False):
+            self.assertEqual(cache.get_order_cache_candidates(), {
+                "availability": "denied",
+                "scope_denied": True,
+                "reason": "doctype_read_denied",
+                "projection_version": 2,
+            })
+            self.assertEqual(cache.get_order_cache_batch(["DCO-1"])["scope_denied"], True)
+            self.assertEqual(cache.check_order_cache_versions([])["scope_denied"], True)
+
+    def test_single_order_permission_denial_is_unavailable_without_disclosure(self):
+        with patch.object(cache.frappe, "get_doc", side_effect=cache.frappe.PermissionError):
+            order = cache._authorized("DCO-1")
+        self.assertIsNone(order)
