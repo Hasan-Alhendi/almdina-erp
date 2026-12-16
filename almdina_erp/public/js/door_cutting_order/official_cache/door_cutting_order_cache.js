@@ -4,7 +4,9 @@
     const namespace = window.almdina = window.almdina || {};
     if (namespace.dcoCache) return;
 
+    const PROJECTION_VERSION = 4;
     const CONFIG = Object.freeze({
+        projectionVersion: PROJECTION_VERSION,
         maxOrders: 100,
         maxBytes: 200 * 1024 * 1024,
         retentionMs: 7 * 24 * 60 * 60 * 1000,
@@ -21,7 +23,6 @@
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
-    const PROJECTION_VERSION = 4;
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -55,6 +56,7 @@
     let permissionDenied = false;
     const scopeGenerations = new Map();
     const metrics = { http_requests: 0, fetched_orders: 0, stored_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, storage_rejections: {}, retries: 0, fetched_bytes: 0 };
+    let formOpenAdapter = null;
     const tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const leaseKey = () => `almdina:dco-cache-leader:${scopeKey()}`;
     const leaseMs = 15000;
@@ -227,7 +229,7 @@
         const context = contextSnapshot(false);
         if (!orderName || !contextValid(context)) return null;
         const key = `${context.scopeKey}::${encodeURIComponent(orderName)}`;
-        return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readonly", async (stores) => {
+        const result = await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readonly", async (stores) => {
             const metadata = await request(stores[META_STORE].get(key));
             if (!metadata) return null;
             const tombstone = await request(stores[INVALIDATION_STORE].get(key));
@@ -236,6 +238,7 @@
                 : null;
             return { metadata, payload: payload && payload.payload, tombstone };
         });
+        return contextValid(context) ? result : null;
     }
     async function beginInflight(names, context) {
         if (!contextValid(context)) return false;
@@ -303,7 +306,7 @@
                 last_accessed_at: existing ? existing.last_accessed_at : null, last_checked_at: timestamp, last_successful_sync_at: timestamp,
                 freshness_state: "fresh", pending_refresh: false, payload_present: true,
                 retry_count: 0, next_retry_at: null, invalidation_generation: requestedGeneration,
-                permission_fingerprint: context.permissionFingerprint,
+                permission_fingerprint: context.permissionFingerprints?.[name] || context.permissionFingerprint,
                 projection_version: context.projectionVersion,
                 last_error_code: null,
             });
@@ -503,10 +506,19 @@
             if (!contextValid(context)) return false;
             const response = await apiCall("get_order_cache_batch", { order_names: names });
             if (!contextValid(context)) return false;
+            // Realtime callbacks are intentionally not awaited by the event
+            // bus.  Fence any event that arrived while HTTP was in flight
+            // before accepting the response into the payload store.
+            for (const name of names) {
+                if (!earlyRealtime.has(name)) continue;
+                earlyRealtime.delete(name);
+                await markPending(name, "realtime", operationContext);
+            }
             if (response && response.scope_denied === true) { await handleScopeDenied(context); return false; }
             if (response && response.scope_denied === false && contextValid(context)) setPermissionDenied(false);
             if (!contextValid(context)) return false;
             context.permissionFingerprint = response && response.permission_fingerprint;
+            context.permissionFingerprints = response && response.permission_fingerprints || {};
             context.projectionVersion = response && response.projection_version;
             const storedNames = new Set();
             for (const payload of (response && response.orders) || []) {
@@ -698,7 +710,11 @@
         if (!enabled || !message || message.doctype !== DOCTYPE) return;
         metrics.realtime_events += 1;
         if (message.name) {
-            if (enableInFlight) earlyRealtime.add(String(message.name));
+            const name = String(message.name);
+            // Keep the marker synchronous until saveBatch can fence the
+            // response. This covers the window where markPending's IDB
+            // transaction would otherwise race putOfficial.
+            if (enableInFlight || inflight.has(name)) earlyRealtime.add(name);
             else markPending(message.name, "realtime");
         }
         else checkVersions().catch(() => {});
@@ -856,6 +872,26 @@
     }
     const api = {
         config: CONFIG, enable, disable, status,
+        runtimeContext(name) {
+            const current = scope();
+            return {
+                enabled,
+                epoch: runtimeEpoch,
+                site: current.site,
+                user: current.user,
+                scopeKey: scopeKey(),
+                name: String(name || "").trim(),
+                generation: generationFor(String(name || "").trim()),
+                permissionDenied,
+            };
+        },
+        registerFormOpen(adapter) {
+            if (!formOpenAdapter && adapter && typeof adapter.configure === "function") {
+                formOpenAdapter = Object.freeze(adapter);
+            }
+            return formOpenAdapter;
+        },
+        get formOpen() { return formOpenAdapter; },
         async list() { return records(); },
         async inspect(name) { return (await records()).find((row) => row.name === String(name || "").trim()) || null; },
         async readOfficial(name) { return readOfficial(name); },

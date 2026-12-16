@@ -13,6 +13,7 @@ const source = fs.readFileSync(
 const listeners = {};
 const formHandlers = {};
 const calls = [];
+let formOpen = null;
 const frappe = {
     get_route: () => ["List", "Door Cutting Order"],
     router: { on(event, handler) { listeners[event] = handler; } },
@@ -27,6 +28,10 @@ const frappe = {
     },
 };
 const cache = {
+    config: { projectionVersion: 4 },
+    runtimeContext() { return { epoch: undefined, generation: 0, permissionDenied: false }; },
+    registerFormOpen(adapter) { formOpen = Object.freeze(adapter); return formOpen; },
+    get formOpen() { return formOpen; },
     async readOfficial() {
         return {
             metadata: {

@@ -30,18 +30,33 @@
     let lastReason = "disabled";
     let lastStatus = null;
     let transitionStartedAt = 0;
+    const clock = () => window.performance?.now?.() || Date.now();
 
     function current() { return window.frappe || (typeof frappe !== "undefined" ? frappe : null); }
+    function scope() {
+        const api = current();
+        const site = String(api?.boot?.sitename || api?.boot?.site || api?.boot?.site_name || "").trim();
+        const user = String(api?.session?.user || "").trim();
+        return { site, user, scopeKey: `${encodeURIComponent(site)}::${encodeURIComponent(user)}` };
+    }
+    function flagKey() { return `${FLAG}:${scope().scopeKey}`; }
     function route() { return current()?.get_route?.() || []; }
     function orderName() {
         const value = route();
         return value[0] === "Form" && value[1] === DOCTYPE ? String(value[2] || "").trim() : "";
     }
     function enabledFromStorage() {
-        try { return window.localStorage?.getItem(FLAG) === "1"; } catch (_error) { return false; }
+        try { return window.localStorage?.getItem(flagKey()) === "1"; } catch (_error) { return false; }
     }
     function currentAttempt(name, token) {
-        return token === sequence && epoch > 0 && orderName() === name && enabled;
+        const cache = namespace.dcoCache;
+        const runtime = cache?.runtimeContext?.(name);
+        const currentScope = scope();
+        return token?.id === sequence && token.epoch === epoch && token.runtimeEpoch === runtime?.epoch
+            && token.site === currentScope.site && token.user === currentScope.user
+            && token.scopeKey === currentScope.scopeKey && token.name === name
+            && token.generation === runtime?.generation && !runtime?.permissionDenied
+            && orderName() === name && enabled;
     }
     function markFallback(reason) {
         metrics.fallback_count += 1;
@@ -76,20 +91,23 @@
         const cache = namespace.dcoCache;
         if (!cache || typeof cache.readOfficial !== "function") { markFallback("official_cache_unavailable"); return; }
         if (dirtyDocument(name)) { metrics.dirty_document_bypasses += 1; markFallback("dirty_document"); return; }
-        const readStart = performance?.now?.() || Date.now();
+        const readStart = clock();
         let local;
         try { local = await cache.readOfficial(name); }
         catch (_error) { markFallback("indexeddb_failure"); return; }
-        metrics.indexeddb_read_ms += (performance?.now?.() || Date.now()) - readStart;
+        metrics.indexeddb_read_ms += clock() - readStart;
         if (!currentAttempt(name, token)) { metrics.stale_response_rejections += 1; return; }
         if (!local || !local.metadata || !local.payload) { markFallback("no_local_payload"); return; }
         const metadata = local.metadata;
+        const projectionVersion = Number(namespace.dcoCache?.config?.projectionVersion || 0);
         if (!metadata.payload_present || metadata.pending_refresh || metadata.permission_invalidated || local.tombstone
-            || Number(metadata.projection_version) !== 4) {
+            || Number(metadata.projection_version) !== projectionVersion) {
             markFallback(local.tombstone ? "tombstone" : "local_metadata_not_usable");
             return;
         }
-        const serverStart = performance?.now?.() || Date.now();
+        token.generation = Number(metadata.invalidation_generation || 0);
+        if (!currentAttempt(name, token)) { metrics.stale_response_rejections += 1; return; }
+        const serverStart = clock();
         let result;
         try {
             result = await callValidation({
@@ -97,10 +115,10 @@
                 modified: metadata.server_modified,
                 cache_revision: metadata.cache_revision,
                 permission_fingerprint: metadata.permission_fingerprint,
-                projection_version: metadata.projection_version,
+                projection_version: projectionVersion,
             });
         } catch (_error) { markFallback("validation_failed"); return; }
-        metrics.server_validation_ms += (performance?.now?.() || Date.now()) - serverStart;
+        metrics.server_validation_ms += clock() - serverStart;
         if (!currentAttempt(name, token)) { metrics.stale_response_rejections += 1; return; }
         const latest = await cache.readOfficial(name).catch(() => null);
         if (!latest || latest.metadata?.invalidation_generation !== metadata.invalidation_generation) {
@@ -117,23 +135,35 @@
         const name = orderName();
         epoch += 1;
         sequence += 1;
-        transitionStartedAt = performance?.now?.() || Date.now();
+        transitionStartedAt = clock();
         if (!enabled || !name) return;
         metrics.open_attempts += 1;
-        probe(name, sequence).catch(() => markFallback("adapter_failure"));
+        const runtime = namespace.dcoCache?.runtimeContext?.(name) || {};
+        const currentScope = scope();
+        const token = {
+            id: sequence,
+            epoch,
+            runtimeEpoch: runtime.epoch,
+            site: currentScope.site,
+            user: currentScope.user,
+            scopeKey: currentScope.scopeKey,
+            name,
+            generation: runtime.generation,
+        };
+        probe(name, token).catch(() => markFallback("adapter_failure"));
     }
     function status() { return Promise.resolve({ enabled, last_status: lastStatus, last_reason: lastReason, metrics: { ...metrics } }); }
     function configure(options = {}) {
         if (options.enabled === true) {
             enabled = true;
             epoch += 1;
-            try { window.localStorage?.setItem(FLAG, "1"); } catch (_error) { /* optional flag */ }
+            try { window.localStorage?.setItem(flagKey(), "1"); } catch (_error) { /* optional flag */ }
             return status();
         }
         if (options.enabled === false) {
             enabled = false;
             epoch += 1;
-            try { window.localStorage?.removeItem(FLAG); } catch (_error) { /* optional flag */ }
+            try { window.localStorage?.removeItem(flagKey()); } catch (_error) { /* optional flag */ }
             lastReason = "disabled";
         }
         return status();
@@ -149,11 +179,11 @@
         current().ui.form.on(DOCTYPE, {
             onload_post_render() {
                 if (!transitionStartedAt) return;
-                metrics.form_ready_ms = (performance?.now?.() || Date.now()) - transitionStartedAt;
+                metrics.form_ready_ms = clock() - transitionStartedAt;
             },
         });
     }
-    namespace.dcoCache = namespace.dcoCache || {};
-    namespace.dcoCache.formOpen = Object.freeze({ configure, status, diagnostics });
+    if (!namespace.dcoCache || typeof namespace.dcoCache.registerFormOpen !== "function") return;
+    namespace.dcoCache.registerFormOpen({ configure, status, diagnostics });
     onRouteChange();
 })();

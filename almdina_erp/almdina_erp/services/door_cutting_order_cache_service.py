@@ -114,7 +114,7 @@ def _can_view_costs(order: Any) -> bool:
     return bool(cutting_plan_capability_allowed(order, Capability.VIEW_COSTS))
 
 
-def _permission_fingerprint() -> str:
+def _permission_fingerprint(order: Any | None = None) -> str:
     """Fingerprint effective projection inputs, not role names."""
 
     parts: list[str] = [f"projection:{PROJECTION_VERSION}", f"user:{frappe.session.user}"]
@@ -128,6 +128,8 @@ def _permission_fingerprint() -> str:
         )
         parts.extend([doctype, ",".join(map(str, levels)), ",".join(fields)])
     parts.append(",".join(sorted(granted_capabilities(user=frappe.session.user))))
+    if order is not None:
+        parts.extend([f"order:{order.name}", f"view_costs:{int(_can_view_costs(order))}"])
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -207,6 +209,7 @@ def get_order_cache_batch(order_names: Sequence[str] | str | None = None) -> dic
         return _denied_response()
     names = _names(order_names, MAX_BATCH)
     orders: list[dict[str, Any]] = []
+    permission_fingerprints: dict[str, str] = {}
     unavailable: list[str] = []
     for name in names:
         try:
@@ -217,12 +220,14 @@ def get_order_cache_batch(order_names: Sequence[str] | str | None = None) -> dic
             unavailable.append(name)
             continue
         orders.append(_payload(order))
+        permission_fingerprints[str(order.name)] = _permission_fingerprint(order)
     return _bounded_response({
         "availability": "available",
         "scope_denied": False,
         "orders": orders,
         "unavailable": unavailable,
         "permission_fingerprint": _permission_fingerprint(),
+        "permission_fingerprints": permission_fingerprints,
         "projection_version": PROJECTION_VERSION,
     })
 
@@ -300,11 +305,22 @@ def validate_order_cache_open(
         return {"status": "unavailable", "projection_version": PROJECTION_VERSION}
     try:
         requested_projection = int(projection_version)
+        requested_revision = int(cache_revision)
     except (TypeError, ValueError):
-        requested_projection = 0
+        return {
+            "status": "version_mismatch",
+            "reason": "invalid_cache_revision",
+            "projection_version": PROJECTION_VERSION,
+        }
+    if requested_revision < 0:
+        return {
+            "status": "version_mismatch",
+            "reason": "invalid_cache_revision",
+            "projection_version": PROJECTION_VERSION,
+        }
     if requested_projection != PROJECTION_VERSION:
         return {"status": "projection_mismatch", "projection_version": PROJECTION_VERSION}
-    if str(modified or "") != str(order.modified or "") or int(cache_revision or 0) != int(
+    if str(modified or "") != str(order.modified or "") or requested_revision != int(
         getattr(order, "cache_revision", 0) or 0
     ):
         return {
@@ -313,7 +329,7 @@ def validate_order_cache_open(
             "cache_revision": int(getattr(order, "cache_revision", 0) or 0),
             "projection_version": PROJECTION_VERSION,
         }
-    current_fingerprint = _permission_fingerprint()
+    current_fingerprint = _permission_fingerprint(order)
     if str(permission_fingerprint or "") != current_fingerprint:
         return {
             "status": "permission_changed",

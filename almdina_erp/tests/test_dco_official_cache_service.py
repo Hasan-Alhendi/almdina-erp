@@ -46,9 +46,9 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             SimpleNamespace(name="DCO-1", modified="2026-12-14 10:00:00.000001"),
             SimpleNamespace(name="DCO-2", modified="2026-12-14 10:00:00.000003"),
         ]
-        with patch.object(cache.frappe, "get_list", return_value=rows), patch.object(
-            cache, "_permission_fingerprint", return_value="fp"
-        ):
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache.frappe, "get_list", return_value=rows
+        ), patch.object(cache, "_permission_fingerprint", return_value="fp"):
             result = cache.check_order_cache_versions(
                 [
                     {"name": "DCO-1", "modified": "2026-12-14 10:00:00.000001"},
@@ -63,9 +63,9 @@ class TestDcoOfficialCacheService(unittest.TestCase):
 
     def test_version_check_detects_cache_revision_without_modified_change(self):
         rows = [SimpleNamespace(name="DCO-1", modified="same", cache_revision=8)]
-        with patch.object(cache.frappe, "get_list", return_value=rows), patch.object(
-            cache, "_permission_fingerprint", return_value="fp"
-        ):
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache.frappe, "get_list", return_value=rows
+        ), patch.object(cache, "_permission_fingerprint", return_value="fp"):
             result = cache.check_order_cache_versions([
                 {"name": "DCO-1", "modified": "same", "cache_revision": 7}
             ])
@@ -76,9 +76,9 @@ class TestDcoOfficialCacheService(unittest.TestCase):
 
     def test_candidates_are_permission_filtered_by_native_get_list(self):
         rows = [SimpleNamespace(name="DCO-1", modified="m", status="Draft", order_date="d", customer="C")]
-        with patch.object(cache.frappe, "get_list", return_value=rows) as get_list, patch.object(
-            cache, "_permission_fingerprint", return_value="fp"
-        ):
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache.frappe, "get_list", return_value=rows
+        ) as get_list, patch.object(cache, "_permission_fingerprint", return_value="fp"):
             result = cache.get_order_cache_candidates(1000)
 
         get_list.assert_called_once()
@@ -129,3 +129,13 @@ class TestDcoOfficialCacheService(unittest.TestCase):
 
         self.assertEqual(version["status"], "version_mismatch")
         self.assertEqual(permission["status"], "permission_changed")
+
+    def test_form_open_validation_rejects_invalid_cache_revision_structurally(self):
+        order = SimpleNamespace(modified="same", cache_revision=9)
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache, "_authorized", return_value=order
+        ):
+            result = cache.validate_order_cache_open("DCO-1", "same", "not-a-number", "fp", 4)
+
+        self.assertEqual(result["status"], "version_mismatch")
+        self.assertEqual(result["reason"], "invalid_cache_revision")

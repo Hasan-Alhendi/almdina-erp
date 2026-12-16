@@ -310,7 +310,7 @@ test("realtime event during an initial fetch becomes durable pending metadata", 
         onRealtime: (emit) => { emitRealtime = emit; },
     });
     const enabling = cache.configure({ enabled: true });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     emitRealtime({ doctype: "Door Cutting Order", name: "DCO-1" });
     await new Promise((resolve) => setTimeout(resolve, 5));
     releaseBatch({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 });
