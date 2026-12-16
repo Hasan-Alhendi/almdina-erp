@@ -196,7 +196,7 @@ Store/selectors/actions الخالصة تحصل على Node/unit tests عند ا
 |---|---|---|
 | Ownership | [`docs/design_system/TOKEN_OWNERSHIP.md`](../design_system/TOKEN_OWNERSHIP.md) | من يملك `alm-*` مقابل feature namespaces |
 | Tokens | `public/css/almdina_design_tokens.css` | brand/semantic + type size/weight + spacing + radius + shadow + status |
-| Typography | `public/css/almdina_typography.css` | عائلات الخط و`@font-face`. المقاس والوزن يبقيان في tokens. التفعيل عبر `--font-stack: var(--alm-font-family-ui)` في جسر Desk وحزمة المصادقة |
+| Typography | `public/css/almdina_typography.css` | عائلات الخط و`@font-face`. المقاس والوزن يبقيان في tokens. التفعيل عبر `--font-stack: var(--alm-font-family-ui)` في جسر Desk وحزمة المصادقة. نصوص المعاينة وSVG وCanvas على الشاشة تقرأ `--alm-font-family-ui`؛ مسارات الطباعة ومسارات Noto Naskh الهندسية تبقى خارج هذا التفعيل |
 | Components | `public/css/almdina_components.css` | `.alm-btn-*` / `.alm-control` / `.alm-empty` / `.alm-card` / `.alm-panel` / `.alm-badge` / `.alm-status` / `.alm-state` / `.alm-actions--compact` |
 | Patterns | `public/css/almdina_patterns.css` | `.alm-page-intro` / `.alm-toolbar` / `.alm-summary-*` / `.alm-section-header` |
 | Page templates | `public/css/almdina_page_templates.css` | `.alm-page--admin` / `--workbench` / `--list` / `--transaction` |

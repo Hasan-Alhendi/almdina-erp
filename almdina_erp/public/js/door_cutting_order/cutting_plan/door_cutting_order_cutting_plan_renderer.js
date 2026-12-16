@@ -1018,7 +1018,7 @@
     function extraAddonTextMark(kind, label, options = {}) {
         // In-board marks stay block stacked; legend copy must stay inline beside the swatch.
         const display = options.inline ? "inline" : "block";
-        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
+        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:var(--alm-font-family-ui);">${escape_html(label)}</span>`;
     }
 
     function extraAddonLegendSwatch(item) {
@@ -2056,7 +2056,7 @@
         const board_width_px = 560;
 
         let html = `
-            <div class="dco-cutting-plan" dir="${escape_html(uiDirection())}" data-almdina-order="${escape_html(frm.doc.name || "")}" style="font-family:Arial,Tahoma,sans-serif;color:#111;background:#fff;">
+            <div class="dco-cutting-plan" dir="${escape_html(uiDirection())}" data-almdina-order="${escape_html(frm.doc.name || "")}" style="font-family:var(--alm-font-family-ui);color:#111;background:#fff;">
                 <h2 style="margin:0 0 8px 0;font-size:18px;">${htmlText("Cutting plan")}</h2>
                 ${render_plan_header_cards(frm)}
 
