@@ -69,6 +69,9 @@ class PrintTypographyContractTest(unittest.TestCase):
                 self.assertIn(".masar-en{font-family:Inter", html)
                 self.assertIn("| masar_print_runs }}", html)
                 self.assertNotRegex(html, r"font-family:\s*(?:Tahoma|Arial)\b")
+                if path.parent.name != "door_cutting_measurements":
+                    self.assertIn('json.loads(piece.extra_double_reference_sides or "[]")', html)
+                    self.assertNotIn("frappe.parse_json", html)
         chromium_sources = (
             PRINT_DOCUMENT.read_text(encoding="utf-8"),
             self.theme,
