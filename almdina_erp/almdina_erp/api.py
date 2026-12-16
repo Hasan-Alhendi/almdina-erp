@@ -9,6 +9,7 @@ from frappe.utils import cint, flt
 
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
     sanitize_plan_snapshot_json,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.orders.editability import can_edit_order
 from almdina_erp.almdina_erp.domain.security.authorization import Capability
@@ -231,8 +232,8 @@ def _approved_snapshot_for_order(order_name: str) -> str | None:
     plan_name = _approved_order_plan_name(order_name)
     if not plan_name:
         return None
-    raw = frappe.db.get_value("Cutting Plan", plan_name, "snapshot_json")
-    return sanitize_plan_snapshot_json(raw or "")
+    plan = frappe.get_doc("Cutting Plan", plan_name)
+    return sanitize_stored_plan_snapshot_json(plan.snapshot_json or "", plan)
 
 
 def _existing_preview_order(name: str) -> Any | None:
@@ -351,5 +352,5 @@ def get_approved_cutting_plan_snapshot(order_name: str) -> dict[str, Any]:
         "approved_by": plan.approved_by,
         "approved_on": plan.approved_on,
         "engine_version": plan.engine_version,
-        "snapshot_json": sanitize_plan_snapshot_json(plan.snapshot_json or ""),
+        "snapshot_json": sanitize_stored_plan_snapshot_json(plan.snapshot_json or "", plan),
     }

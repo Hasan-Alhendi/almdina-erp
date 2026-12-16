@@ -123,7 +123,10 @@ def test_recalculation_button_uses_preview_session_without_full_document_plan_sa
         not in controls
     )
     assert "__almdinaRecalculateDelegated" in controls
-    assert 'wrapper.on("click.almdinaRecalculate", ".dco-recalculate-plan"' in controls
+    assert 'target.on("click.almdinaRecalculate", ".dco-recalculate-plan"' in controls
+    assert "bindRecalculateDelegation(frm, wrapper)" in controls
+    assert "bindRecalculateDelegation(frm, scope)" in controls
+    assert "if (current !== window.cur_frm) return;" in controls
     assert "setTextIfChanged" in controls
     assert "preparePlanInputs" in controls
     assert "await preparePlanInputs(frm)" in controls
@@ -240,3 +243,17 @@ def test_algorithm_selector_is_absent_and_machine_catalog_stays_canonical():
     assert "ADVANCED_MODES" not in controls
     for hardcoded in ("Auto Pro", "Deep Search", "Optimal Search"):
         assert hardcoded not in controls
+
+
+def test_plan_approval_confirm_yes_is_not_a_light_solid_in_dark_mode():
+    controls = source(CONTROLS_UX)
+    assert 'dialog.$wrapper.addClass("dco-plan-approve-confirm")' in controls
+    rule = controls.split(
+        '[data-theme="dark"] .dco-plan-approve-confirm .modal-footer .es-button[data-variant="solid"] {',
+        1,
+    )[1].split("}", 1)[0]
+    assert "background: var(--alm-control-surface, #262626);" in rule
+    assert "color: var(--alm-list-header-ink, #e5e5e5);" in rule
+    assert "#f8f8f8" not in rule
+    assert "--surface-gray-10" not in rule
+    assert "secondary_action" not in rule

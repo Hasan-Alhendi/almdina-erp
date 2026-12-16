@@ -51,12 +51,20 @@ def sync_order_costs(order_name: str) -> dict[str, Any]:
 
 
 def _sanitize_cutting_plan_snapshot(doc: Any) -> None:
-    """Persist Cutting Plan geometry without embedded financial metadata."""
+    """Persist Cutting Plan geometry without embedded financial metadata.
+
+    The radii are the plan's own layer diameters. This second pass runs from
+    the document hook after import already accepted the snapshot, so it must
+    not fall back to the historical fixed margin.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import overlay_radii_mm
 
     current = str(getattr(doc, "snapshot_json", None) or "")
     if not current:
         return
-    sanitized = sanitize_plan_snapshot_json(current)
+    radii = overlay_radii_mm(doc, kerf_mm=flt(getattr(doc, "kerf_mm", 0)))
+    sanitized = sanitize_plan_snapshot_json(current, tool_radii_mm=radii or None)
     if sanitized == current:
         return
 

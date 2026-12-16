@@ -113,10 +113,16 @@ def get_order_operational_role_flags(order_names: Any = None) -> dict[str, Any]:
     # List classification has a dedicated bulk read model. Keeping it separate
     # from the document/detail repository avoids per-row get_doc/permission/stage
     # reads while retaining Frappe's native list permission scope.
-    return order_list_query.get_order_operational_role_flags(
-        _order_list_repository,
-        order_names,
-    )
+    try:
+        return order_list_query.get_order_operational_role_flags(
+            _order_list_repository,
+            order_names,
+        )
+    except order_list_query.OrderListQueryLimitError as error:
+        frappe.throw(
+            _("لا يمكن تحميل أكثر من {0} طلب في دفعة واحدة.").format(error.limit),
+            frappe.ValidationError,
+        )
 
 
 @frappe.whitelist()

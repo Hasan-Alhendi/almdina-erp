@@ -60,7 +60,7 @@ def _plan_feature_source(registry: str) -> str:
 
 def _eager_door_cutting_order_scripts() -> list[str]:
     assets = runpy.run_path(str(MANIFEST))
-    return list(assets["doctype_js"]["Door Cutting Order"])
+    return list(assets["door_cutting_order_form_bundle_sources"])
 
 
 def _field(label: str, options: str = "") -> SimpleNamespace:

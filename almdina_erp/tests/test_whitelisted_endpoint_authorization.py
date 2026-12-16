@@ -216,6 +216,21 @@ class TestWhitelistedEndpointAuthorization(unittest.TestCase):
                     f"{endpoint} lost authorization calls: {sorted(required.difference(calls))}",
                 )
 
+    def test_activity_reads_delegate_to_order_scoped_authorization(self) -> None:
+        for module, endpoint, builder, capability in (
+            ("order_version_activity_service", "get_order_version_activity", "build_order_version_activity", "VIEW_COSTS"),
+            ("order_operations_activity_service", "get_order_operations_activity", "build_order_operations_activity", "VIEW_SHOP_FLOOR_HISTORY"),
+            ("plan_settings_activity_service", "get_order_plan_settings_activity", "build_order_plan_settings_activity", "VIEW_CUTTING_PLAN"),
+        ):
+            with self.subTest(module=module):
+                path = APP / "services" / f"{module}.py"
+                source = path.read_text(encoding="utf-8")
+                functions = {node.name: node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+                self.assertIn(builder, _call_names(functions[endpoint]))
+                self.assertIn("check_permission", _call_names(functions[builder]))
+                self.assertIn(f"Capability.{capability}", source)
+                self.assertNotIn("ignore_permissions=True", source)
+
     def test_preview_uses_persisted_state_not_client_status_for_security(self) -> None:
         source = (APP / "api.py").read_text(encoding="utf-8")
         function_source = source.split("def preview_door_cutting_order", 1)[1].split(

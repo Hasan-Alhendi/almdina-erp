@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -77,11 +78,11 @@ class TestOrderToolbarActionVisibilityContract(unittest.TestCase):
         self.assertIn("anchorActionsToViewportLeft(head)", toolbar)
         self.assertIn('removeProperty("--dco-viewport-left-compensation")', toolbar)
         self.assertNotIn("Math.min(...visibleLefts)", toolbar)
-        self.assertIn("position:static!important", presentation_css)
-        self.assertIn("margin-inline-start:auto!important", presentation_css)
-        self.assertIn("flex-wrap:wrap!important", presentation_css)
-        self.assertNotIn("top:10px!important", presentation_css)
-        self.assertNotIn("right:auto!important", presentation_css)
+        self.assertRegex(presentation_css, r"position:\s*static\s*!\s*important")
+        self.assertRegex(presentation_css, r"margin-inline-start:\s*auto\s*!\s*important")
+        self.assertRegex(presentation_css, r"flex-wrap:\s*wrap\s*!\s*important")
+        self.assertNotRegex(presentation_css, r"(?<![\w-])top:\s*10px\s*!\s*important")
+        self.assertNotRegex(presentation_css, r"(?<![\w-])right:\s*auto\s*!\s*important")
         self.assertNotIn("[0, 180]", toolbar)
         self.assertNotIn("[0, 80, 250, 650, 1200]", toolbar)
         self.assertNotIn("permissionVersion", production)

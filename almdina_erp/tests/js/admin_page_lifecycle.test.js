@@ -52,7 +52,10 @@ function createLatestRequestGate() {
 function createHarness() {
     const wrapperEvents = new Map();
     const timers = [];
-    const main = {};
+    const main = {
+        off() { return this; },
+        on() { return this; },
+    };
     const innerButtons = [];
     const alerts = [];
     const messages = [];
@@ -392,30 +395,57 @@ async function testProductionSettingsLifecycle() {
     const settingsQueue = endpointQueue();
     const auditQueue = endpointQueue();
     const renders = { loading: 0, content: 0, audit: 0 };
+    const machine = { value: "" };
+    const submitted = [];
+    let actions;
+    let rowOrder = ["cut_path", "sheet_perimeter"];
+    Object.assign(harness.main, {
+        querySelector(selector) { return selector === "[data-default-machine]" ? machine : null; },
+        querySelectorAll() {
+            return rowOrder.map(key => ({
+                getAttribute: () => key,
+                querySelector: () => null,
+            }));
+        },
+    });
 
     harness.fakeWindow.AlmdinaFactoryProductionSettingsApi = {
         getSettings: () => settingsQueue.call(),
         getAudit: () => auditQueue.call(),
+        updateSettings(values) {
+            submitted.push(values);
+            return Promise.resolve(values);
+        },
     };
     harness.fakeWindow.AlmdinaFactoryProductionSettingsViewModel = {
-        create: () => ({ page: () => ({}), sectionEditable: () => false }),
+        create: () => ({
+            page: state => state.current,
+            sectionEditable: (_current, section) => section === "cnc_operation_defaults",
+        }),
     };
     harness.fakeWindow.AlmdinaFactoryProductionSettingsRenderer = {
         create: () => ({
             renderLoading() { renders.loading += 1; },
             renderError() {},
-            render() { renders.content += 1; },
+            render(model) {
+                renders.content += 1;
+                machine.value = model.cnc_default_operational_machine || "";
+                if (model.cnc_operation_defaults) rowOrder = model.cnc_operation_defaults.map(row => row.source_key);
+            },
             auditLoadingHtml: () => "loading",
             auditHtml: () => "audit",
             auditErrorHtml: () => "error",
         }),
     };
-    harness.fakeWindow.AlmdinaFactoryProductionSettingsInteractions = { bind: () => true };
+    harness.fakeWindow.AlmdinaFactoryProductionSettingsInteractions = {
+        bind({ callbacks }) { actions = callbacks; },
+    };
     harness.fakeWindow.AlmdinaFactoryProductionSettingsDialogs = {
         create: () => ({
             openAudit: () => ({ setHtml() { renders.audit += 1; } }),
             deactivate() {},
             dispose() {},
+            showSaved() {},
         }),
     };
 
@@ -443,6 +473,15 @@ async function testProductionSettingsLifecycle() {
     auditQueue.requests[0].resolve([{ action: "old" }]);
     await flush();
     assert.equal(renders.audit, 0, "stale Production Settings audit must not update its dialog");
+
+    harness.show();
+    settingsQueue.requests[2].resolve({ cnc_default_operational_machine: "PREVIOUS" });
+    await flush();
+    machine.value = "FACTORY-DEFAULT";
+    actions.onMoveOperationDefault("cut_path", "later");
+    await actions.onSaveOperationDefaults();
+    assert.equal(submitted[0].cnc_default_operational_machine, "FACTORY-DEFAULT");
+    assert.equal(submitted[0].cnc_operation_defaults_json[0].source_key, "sheet_perimeter");
 }
 
 async function testPermissionsLifecycle() {

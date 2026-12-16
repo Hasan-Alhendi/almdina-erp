@@ -101,13 +101,19 @@ def test_drawing_profile_command_is_narrow_and_stage_authorized() -> None:
     assert "FrappeOrderCutDimensionAdapter" in service
     assert "apply_stale_approved_plan_cancellation(order)" in service
     assert "invalidate_stale_draft_plans(order)" in service
-    assert "ignore_permissions" not in service
+    # Order writes stay permission-checked; only Version insert mirrors Document.save_version.
+    assert service.count("ignore_permissions") == 1
+    assert "version.insert(ignore_permissions=True)" in service
 
     # The command persists the selected override plus derived operational cutting
     # dimensions only. It must not accept arbitrary request field dictionaries.
     assert "frappe.parse_json" not in command
     assert "setattr(piece, override_field, normalized_type)" in command
     assert "rate_usd_per_meter" not in command
+    # Phase 3.1.1: narrow Version after set_value; never switch this command to doc.save.
+    assert "_insert_edge_override_version" in service
+    assert "doc.save(" not in command
+    assert "frappe.db.commit" not in service
 
 
 def test_safe_lookup_is_order_authorized_and_cost_gated() -> None:

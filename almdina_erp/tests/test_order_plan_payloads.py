@@ -413,8 +413,8 @@ class TestPlanPayloadArchitecture(unittest.TestCase):
 
         # Canonical Cutting Plan calculation/import owns sanitizing geometry.
         self.assertIn("sanitize_plan_snapshot", workspace)
-        self.assertIn("snapshot = sanitize_plan_snapshot(outcome.snapshot)", workspace)
-        self.assertIn("snapshot = sanitize_plan_snapshot(raw_snapshot)", workspace)
+        self.assertIn("tool_radii_mm=_trusted_overlay_radii_mm(plan)", workspace)
+        self.assertEqual(workspace.count("tool_radii_mm=_trusted_overlay_radii_mm(plan)"), 3)
         self.assertIn("plan.snapshot_json = frappe.as_json(snapshot)", workspace)
 
         # A6.3: the pre-cutover DCO snapshot persistence surface is retired and

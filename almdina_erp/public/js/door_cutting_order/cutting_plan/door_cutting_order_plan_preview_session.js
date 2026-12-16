@@ -4,8 +4,17 @@
     if (window.AlmdinaPlanPreviewSession) return;
 
     const STATE_KEY = "__almdinaPlanPreviewSession";
-    const SETTINGS = ["packing_mode", "cutting_machine_type", "kerf_mm", "trim_margin_mm", "optimization_time_limit_sec", "deduct_edge_thickness"];
-    const NUMERIC_SETTINGS = ["kerf_mm", "trim_margin_mm", "optimization_time_limit_sec"];
+    const SETTINGS = [
+        "packing_mode", "cutting_machine_type", "kerf_mm", "trim_margin_mm",
+        "optimization_time_limit_sec", "deduct_edge_thickness",
+        "liner_tool_diameter_mm", "handle_recess_tool_diameter_mm",
+        "rear_groove_tool_diameter_mm",
+    ];
+    const NUMERIC_SETTINGS = [
+        "kerf_mm", "trim_margin_mm", "optimization_time_limit_sec",
+        "liner_tool_diameter_mm", "handle_recess_tool_diameter_mm",
+        "rear_groove_tool_diameter_mm",
+    ];
 
     function deductEdgeThicknessOn(value) {
         if (value === undefined || value === null || value === "") return true;
@@ -135,6 +144,7 @@
             previewId: null,
             payload: null,
             error: null,
+            addonCutterRejections: [],
             generation: 0,
             activeRequestGeneration: null,
             requestedSettings: null,
@@ -165,6 +175,9 @@
             previewId: state.previewId,
             payload: state.payload ? JSON.parse(JSON.stringify(state.payload)) : null,
             error: state.error,
+            addonCutterRejections: Array.isArray(state.addonCutterRejections)
+                ? state.addonCutterRejections.map(item => ({ ...item }))
+                : [],
             candidateBusy: state.candidateBusy,
             requestedSettings: state.requestedSettings ? { ...state.requestedSettings } : null,
         });
@@ -205,6 +218,7 @@
         state.previewId = null;
         state.payload = null;
         state.error = null;
+        state.addonCutterRejections = [];
         dispatch(frm);
         return true;
     }
@@ -310,10 +324,16 @@
         state.previewId = null;
         state.payload = null;
         state.error = null;
+        state.addonCutterRejections = [];
         dispatch(frm);
         try {
             const payload = await api.preview(orderName, { ...requested }, diagnostics);
             if (!current()) return false;
+            if (payload && payload.calculation_rejected) {
+                applyCalculationRejection(state, payload);
+                dispatch(frm);
+                return false;
+            }
             if (!payload || !payload.preview_id || !payload.plan
                 || payload.order_name !== orderName
                 || !payload.source_plan_name
@@ -332,6 +352,7 @@
             state.expiresAt = payload.expires_in_sec == null ? null : Date.now() + Number(payload.expires_in_sec) * 1000;
             armExpiry(frm, state);
             state.error = null;
+            state.addonCutterRejections = [];
             dispatch(frm);
             return true;
         } catch (error) {
@@ -422,6 +443,10 @@
             const payload = continueSearch ? await api.continueSearch(frm.doc.name, token)
                 : await api.selectCandidate(frm.doc.name, token, candidateId);
             if (!current()) return false;
+            if (continueSearch && payload && payload.calculation_rejected) {
+                applyCalculationRejection(state, payload);
+                return false;
+            }
             if (!payload?.plan || payload.order_name !== frm.doc.name || !matchesSettings(payload, state.requestedSettings)
                 || (!continueSearch && (payload.preview_id !== token || payload.candidate_id !== candidateId
                     || payload.plan.preview_candidate_id !== candidateId
@@ -454,6 +479,18 @@
                 dispatch(frm);
             }
         }
+    }
+
+    function applyCalculationRejection(state, payload) {
+        state.status = "error";
+        state.previewId = null;
+        state.payload = null;
+        state.addonCutterRejections = Array.isArray(payload && payload.addon_cutter_rejections)
+            ? payload.addon_cutter_rejections
+            : [];
+        state.error = state.addonCutterRejections.length
+            ? "The cutting plan was not calculated. Correct the cutter and the add-on, then calculate again."
+            : "No manufacturing-valid cutting plan was found.";
     }
 
     function serverCalculationMessage(error) {

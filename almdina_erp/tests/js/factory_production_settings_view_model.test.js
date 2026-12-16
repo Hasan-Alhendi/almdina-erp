@@ -70,6 +70,7 @@ const current = {
         print_factory_description: "Factory",
         print_factory_address: "Address",
         print_factory_contacts: "111\n222",
+        print_factory_terms_html: "<p><strong>تأكد من القياسات</strong></p><script>alert(1)</script>",
         whatsapp_measurements_text: "قياسات {order_name}",
         whatsapp_measurement_amendments_text: "تعديلات {order_name}",
         whatsapp_invoice_text: "فاتورة {order_name}",
@@ -113,7 +114,7 @@ assert.equal(model.display(null), "—");
 assert.equal(model.values(current).default_kerf_mm, 5);
 
 const sections = model.sections(current);
-assert.equal(sections.length, 7);
+assert.equal(sections.length, 6);
 assert.deepEqual(
     JSON.parse(JSON.stringify(sections.map(section => [section.key, section.editable]))),
     [
@@ -123,7 +124,6 @@ assert.deepEqual(
         ["production", true],
         ["print_identity", false],
         ["whatsapp_messages", true],
-        ["cnc", false],
     ]
 );
 assert.equal(sections[0].rows[0].value, 5);
@@ -135,21 +135,15 @@ assert.equal(sections[2].rows[4].value, "1.25 USD");
 assert.equal(sections[3].rows[1].value, "Denied");
 assert.equal(sections[3].rows[2].value, "Allowed");
 assert.equal(sections[4].rows[3].multiline, true);
+assert.equal(sections[4].rows[4].label, "Factory Print Terms and Instructions");
+assert.equal(sections[4].rows[4].value, "تأكد من القياسات");
+assert.equal(sections[4].editable, false);
 assert.equal(sections[5].rows[0].multiline, true);
 assert.equal(sections[5].rows[0].value, "قياسات {order_name}");
 assert.equal(sections[5].rows[1].value, "تعديلات {order_name}");
 assert.equal(sections[5].rows.length, 4);
 assert.equal(sections[5].rows[3].value, "انتهى CNC {order_name}");
-const cncRows = sections.find(section => section.key === "cnc").rows;
-assert.deepEqual(
-    JSON.parse(JSON.stringify(cncRows.slice(0, 4).map(row => [row.label, row.value]))),
-    [
-        ["Cut Between Pieces Preset", "CUT-TOOL"],
-        ["Liner Preset", "LINER-TOOL"],
-        ["Rear Groove Preset", "—"],
-        ["Handle Recess Preset", "RECESS-TOOL"],
-    ]
-);
+assert.equal(sections.some(section => section.key === "cnc"), false);
 assert.equal(sections[0].rows[1].value, "Enabled");
 assert.equal(sections[0].rows[2].value, "Same as cutting tool");
 assert.equal(sections[0].rows[6].value, 5);
@@ -167,7 +161,7 @@ assert.equal(legacy[9].value, "5 USD");
 const page = model.page(current);
 assert.equal(page.hasLegacy, true);
 assert.equal(page.canManageWhatsAppSession, true);
-assert.equal(page.sections.length, 7);
+assert.equal(page.sections.length, 6);
 assert.equal(page.legacy.length, 10);
 assert.equal(page.activeTab, "settings");
 assert.equal(page.operationalFiles.editable, false);
@@ -199,11 +193,11 @@ backupCurrent.values.external_backup_enabled = 0;
 backupCurrent.values.external_backup_frequency = "Weekly";
 backupCurrent.values.external_backup_retention = 4;
 const backupPage = model.page(backupCurrent);
-assert.equal(backupPage.sections.length, 8);
-assert.equal(backupPage.sections[7].key, "backup_restore");
+assert.equal(backupPage.sections.length, 7);
+assert.equal(backupPage.sections[6].key, "backup_restore");
 assert.equal(backupPage.showBackupPanel, true);
-assert.equal(backupPage.sections[7].rows[2].value, "Last 7 backups");
-assert.equal(backupPage.sections[7].rows[5].value, "Last 4 backups");
+assert.equal(backupPage.sections[6].rows[2].value, "Last 7 backups");
+assert.equal(backupPage.sections[6].rows[5].value, "Last 4 backups");
 
 const arModel = moduleApi.create({
     translate(message, replacements) {
@@ -224,7 +218,7 @@ const arModel = moduleApi.create({
     },
 });
 const arBackup = arModel.page(backupCurrent);
-assert.equal(arBackup.sections[7].rows[2].value, "آخر 7 نسخ احتياطية");
+assert.equal(arBackup.sections[6].rows[2].value, "آخر 7 نسخ احتياطية");
 assert.equal(arModel.catalogLabel(current, "optimization_catalog", "auto"), "تلقائي");
 
 const restoreOnly = model.page({

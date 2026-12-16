@@ -139,7 +139,14 @@
 
         // Keep the legacy activation contract explicit for lifecycle checks:
         // return owner.activateCurrent(frm, options);
-        return owner.activateCurrent(frm, { ...options, fieldname });
+        const loaded = await owner.activateCurrent(frm, { ...options, fieldname });
+        if (fieldname === "cost_tab" && activationStillCurrent(frm, identity, fieldname)) {
+            const costRecovery = window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
+            if (costRecovery && typeof costRecovery.initialize === "function") {
+                costRecovery.initialize(frm);
+            }
+        }
+        return loaded;
     }
 
     function schedule(frm, options = {}) {

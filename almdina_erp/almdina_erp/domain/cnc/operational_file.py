@@ -38,7 +38,10 @@ SHEET_PRESET_SOURCE = "Sheet"
 APPROVED_PLAN_STATUS = "Approved"
 SYSTEM_PLAN_SOURCE = "System"
 UPLOADED_PLAN_SOURCE = "Uploaded DXF"
-_PLAN_SOURCES = frozenset({SYSTEM_PLAN_SOURCE, UPLOADED_PLAN_SOURCE})
+# Keep aligned with domain.cutting.plan_lifecycle.MANUFACTURING_EXPORT_SOURCES:
+# an approved Board Editor tip is a first-class manufacturing source.
+BOARD_EDITOR_PLAN_SOURCE = "Board Editor"
+_PLAN_SOURCES = frozenset({SYSTEM_PLAN_SOURCE, UPLOADED_PLAN_SOURCE, BOARD_EDITOR_PLAN_SOURCE})
 _INTERNAL_OPERATIONS = ("liner", "recessed_handle_cutout", "back_groove")
 
 
@@ -316,6 +319,7 @@ def settings_fingerprint(
     path_overrides: Mapping[str, str],
     presets: Mapping[str, Mapping[str, Any]],
     machine_profile: Mapping[str, Any] | None = None,
+    _legacy_machine_profile: bool = False,
     operation_order: Sequence[str] | None = None,
     cut_path_early_confirmed: bool = False,
     perimeter_join_mode: str = "separate",
@@ -339,9 +343,13 @@ def settings_fingerprint(
         "perimeter_join_mode": str(perimeter_join_mode or "separate"),
         "cut_path_sequence": [str(key) for key in (cut_path_sequence or ())],
         "perimeter_cut_early_confirmed": bool(perimeter_cut_early_confirmed),
-        "machine_profile": dict(machine_profile or {}),
         "sheet_placement": dict(sheet_placement or {}),
     }
+    # Historical fingerprints included a factory sample that was never used by
+    # the selected machine's post processor. Reconstruct that format only when
+    # checking an already generated NC record; new fingerprints omit it.
+    if _legacy_machine_profile:
+        payload["machine_profile"] = dict(machine_profile or {})
     chosen_processor = str(post_processor or "").strip()
     if chosen_processor:
         payload["post_processor"] = chosen_processor
@@ -566,6 +574,50 @@ class SheetPresetPlan:
     path_overrides: dict[str, str]
 
 
+def align_saved_settings_to_catalog(
+    catalog: OperationalSheetCatalog,
+    *,
+    operation_presets: Mapping[str, str],
+    path_overrides: Mapping[str, str],
+    operation_order: Sequence[str] | None = None,
+    operation_sources: Mapping[str, str] | None = None,
+) -> tuple[dict[str, str], dict[str, str], list[str], dict[str, str] | None]:
+    """Keep saved setup that belongs to the target sheet geometry.
+
+    A connected perimeter stores ``sheet_perimeter`` and its path override.
+    After the perimeter is separated those keys are no longer on the sheet.
+    Calculation can ignore them, but saving them is rejected. Keys that are
+    still on the sheet stay in their saved order. This does not accept an
+    unknown operation that is still part of the target setup.
+    """
+
+    present = set(catalog.operations)
+    path_keys = {path.path_key for path in catalog.paths}
+    operations = {
+        str(key): str(value or "")
+        for key, value in operation_presets.items()
+        if str(key) in present
+    }
+    paths = {
+        str(key): str(value or "")
+        for key, value in path_overrides.items()
+        if str(key) in path_keys
+    }
+    order: list[str] = []
+    for raw in operation_order or ():
+        key = str(raw or "").strip()
+        if key in present and key not in order:
+            order.append(key)
+    sources = None
+    if operation_sources is not None:
+        sources = {
+            str(key): str(value or "")
+            for key, value in operation_sources.items()
+            if str(key) in present
+        }
+    return operations, paths, order, sources
+
+
 def assign_sheet_presets(
     *,
     catalog: OperationalSheetCatalog,
@@ -673,6 +725,7 @@ __all__ = [
     "OPERATIONAL_FILE_STATUSES",
     "SYSTEM_PLAN_SOURCE",
     "UPLOADED_PLAN_SOURCE",
+    "BOARD_EDITOR_PLAN_SOURCE",
     "FACTORY_PRESET_SOURCE",
     "SHEET_PRESET_SOURCE",
     "ApprovedPlanRef",
@@ -682,6 +735,7 @@ __all__ = [
     "SheetPresetPlan",
     "assert_viewed_plan_token",
     "assess_approved_plan",
+    "align_saved_settings_to_catalog",
     "assign_sheet_presets",
     "apply_legacy_cut_path_sequence_to_order",
     "operation_preset_choice",

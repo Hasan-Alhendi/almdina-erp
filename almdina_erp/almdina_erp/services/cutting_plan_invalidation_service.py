@@ -5,10 +5,19 @@ from typing import Any
 import frappe
 from frappe.utils import cint
 
+from almdina_erp.almdina_erp.application.cutting.plan_lifecycle_activity import (
+    build_auto_invalidate_version_data,
+)
 from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     decide_approved_plan_freshness,
     decide_draft_plan_freshness,
+    decide_uploaded_manufacturing_tool_mismatch,
+    decide_uploaded_manufacturing_trim_mismatch,
     decide_uploaded_plan_mismatch,
+)
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    TOOL_DIAMETER_FIELDS,
+    compare_manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     BOARD_EDITOR,
@@ -16,21 +25,32 @@ from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     UPLOADED_DXF,
     cancel_approval_transition,
 )
+from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_activity_repository import (
+    insert_auto_invalidation_version,
+)
+from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+    manufacturing_plan_settings,
+    manufacturing_tool_diameters,
+)
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_workspace import (
     manufacturing_baseline_v4,
     plan_fingerprint_compatibility,
 )
 
 
-def _mark_plan_needs_recalculation(plan_name: str) -> None:
+def _set_plan_needs_recalculation(plan_name: str, value: int) -> None:
     frappe.db.set_value(
         "Cutting Plan",
         plan_name,
         "plan_needs_recalculation",
-        1,
+        1 if value else 0,
         update_modified=False,
     )
     frappe.clear_document_cache("Cutting Plan", plan_name)
+
+
+def _mark_plan_needs_recalculation(plan_name: str) -> None:
+    _set_plan_needs_recalculation(plan_name, 1)
 
 
 def _sync_drawing_dxf_status(order: Any) -> None:
@@ -80,12 +100,31 @@ def _expected_fingerprint(order: Any, plan: Any) -> str | None:
     return decision.expected_fingerprint
 
 
+def _insert_auto_invalidate_plan_version(plan_name: str, *, before: str, after: str) -> str:
+    """Record Approved→Cancelled for automatic invalidation (set_value has no Version).
+
+    Runs in the caller's transaction. Failure raises and prevents treating the
+    invalidation as successful. Does not call ``db.commit``.
+    """
+
+    if str(before or "") == str(after or ""):
+        return ""
+
+    data = build_auto_invalidate_version_data(old_status=before, new_status=after)
+    return insert_auto_invalidation_version(plan_name, data)
+
+
 def _cancel_stale_approved_plan(order: Any) -> str | None:
     """Clear a stale production approval on the in-memory order.
 
     The caller must persist Door Cutting Order itself. This function never
     ``set_value``s the parent document, so a normal form save cannot race its
     own ``modified`` timestamp.
+
+    Status mutation still uses ``db.set_value(..., update_modified=False)`` so
+    the plan tip is not rewritten as a full Document.save. A narrow Version is
+    inserted in the same transaction so Activity can distinguish automatic
+    invalidation from manual approval cancellation.
     """
 
     approved_name = str(getattr(order, "approved_plan", None) or "").strip()
@@ -114,7 +153,7 @@ def _cancel_stale_approved_plan(order: Any) -> str | None:
     if not decision.should_invalidate:
         return None
 
-    _, after = cancel_approval_transition(getattr(plan, "status", None))
+    before, after = cancel_approval_transition(getattr(plan, "status", None))
     frappe.db.set_value(
         "Cutting Plan",
         plan.name,
@@ -122,6 +161,8 @@ def _cancel_stale_approved_plan(order: Any) -> str | None:
         after,
         update_modified=False,
     )
+    # Audit must succeed with the status write; otherwise the transaction fails.
+    _insert_auto_invalidate_plan_version(plan.name, before=before, after=after)
     _mark_plan_needs_recalculation(plan.name)
     order.approved_plan = None
     _sync_drawing_dxf_status(order)
@@ -209,6 +250,11 @@ def invalidate_stale_draft_plans(order: Any) -> tuple[str, ...]:
         if str(getattr(plan, "source_type", None) or "") == BOARD_EDITOR:
             continue
         already_stale = bool(cint(plan.plan_needs_recalculation))
+        # A persisted stale Draft is already barred from approval and runtime
+        # use. Re-verifying it cannot change that state and may incorrectly
+        # route an uncomputed settings-only Draft through historical readers.
+        if already_stale:
+            continue
         expected = _expected_fingerprint(order, plan)
         if expected is None:
             continue
@@ -231,7 +277,97 @@ def invalidate_stale_draft_plans(order: Any) -> tuple[str, ...]:
     return tuple(invalidated)
 
 
+def sync_uploaded_draft_manufacturing_trim(order: Any) -> str | None:
+    """Keep Uploaded DXF Draft staleness aligned with manufacturing settings.
+
+    System plan fingerprints include that plan's own trim, and add-on tool
+    diameters stay out of the packing fingerprint. This sync compares the
+    trim and the effective tool diameters stored on the Uploaded Draft with
+    the current manufacturing settings. It only flips
+    ``plan_needs_recalculation``. It never rewrites uploaded geometry, trim,
+    tool diameters, or Approved/historical revisions.
+
+    The stale flag clears only when trim, every tool diameter, and the
+    packing fingerprint are all fresh. Restoring one does not clear another.
+    """
+
+    if not getattr(order, "name", None) or getattr(order, "is_new", lambda: False)():
+        return None
+
+    rows = frappe.get_all(
+        "Cutting Plan",
+        filters={
+            "door_cutting_order": order.name,
+            "plan_kind": "Order",
+            "source_type": UPLOADED_DXF,
+            "status": DRAFT,
+        },
+        fields=[
+            "name",
+            "status",
+            "source_type",
+            "trim_margin_mm",
+            "kerf_mm",
+            *TOOL_DIAMETER_FIELDS,
+            "input_fingerprint",
+            "plan_needs_recalculation",
+        ],
+        order_by="revision desc, creation desc",
+        limit_page_length=1,
+    )
+    if not rows:
+        return None
+
+    row = rows[0]
+    plan_name = str(row.get("name") or "")
+    if not plan_name:
+        return None
+
+    manufacturing = manufacturing_plan_settings(order.name)
+    decision = decide_uploaded_manufacturing_trim_mismatch(
+        source_type=str(row.get("source_type") or ""),
+        status=str(row.get("status") or ""),
+        uploaded_trim_mm=row.get("trim_margin_mm"),
+        manufacturing_trim_mm=manufacturing.preferred_trim_mm,
+    )
+
+    tool_decision = decide_uploaded_manufacturing_tool_mismatch(
+        source_type=str(row.get("source_type") or ""),
+        status=str(row.get("status") or ""),
+        mismatches=compare_manufacturing_tool_diameters(
+            row,
+            manufacturing_tool_diameters(order.name),
+        ),
+    )
+    already_stale = bool(cint(row.get("plan_needs_recalculation")))
+
+    if decision.should_invalidate or tool_decision.should_invalidate:
+        if not already_stale:
+            _mark_plan_needs_recalculation(plan_name)
+        return plan_name
+
+    if not already_stale:
+        return None
+
+    plan = frappe.get_doc("Cutting Plan", plan_name)
+    expected = _expected_fingerprint(order, plan)
+    if expected is None:
+        return None
+    fingerprint = decide_uploaded_plan_mismatch(
+        source_type=str(plan.source_type or ""),
+        stored_fingerprint=str(plan.input_fingerprint or ""),
+        expected_fingerprint=expected,
+        already_needs_recalculation=False,
+    )
+    if fingerprint.should_invalidate:
+        return None
+
+    _set_plan_needs_recalculation(plan_name, 0)
+    return None
+
+
 __all__ = [
     "apply_stale_approved_plan_cancellation",
     "invalidate_stale_draft_plans",
+    "sync_uploaded_draft_manufacturing_trim",
 ]

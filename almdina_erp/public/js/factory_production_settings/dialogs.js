@@ -117,6 +117,7 @@
                 );
                 return [
                     { fieldname: "default_cutting_machine_type", fieldtype: "Select", label: t("Cutting machine type"), options: machines.map(entry => entry.label).join("\n"), default: catalogLabel(machines, values.default_cutting_machine_type), reqd: 1 },
+                    { fieldname: "default_packing_mode", fieldtype: "Select", label: t("Packing algorithm"), options: algorithms.map(entry => entry.label).join("\n"), default: catalogLabel(algorithms, values.default_packing_mode), reqd: 1 },
                     { fieldname: "default_kerf_mm", fieldtype: "Float", label: t("Default kerf (mm)"), default: values.default_kerf_mm, reqd: 1 },
                     { fieldname: "default_deduct_edge_thickness", fieldtype: "Check", label: t("Deduct edge banding thickness by default"), default: values.default_deduct_edge_thickness == null || values.default_deduct_edge_thickness === "" ? 1 : (Number(values.default_deduct_edge_thickness) === 0 ? 0 : 1) },
                     { fieldname: "default_liner_tool_diameter_mm", fieldtype: "Float", label: t("Default liner tool diameter (mm)"), default: values.default_liner_tool_diameter_mm, description: t("Blank copies the cutting tool diameter onto each new order.") },
@@ -155,6 +156,7 @@
                     { fieldname: "print_factory_description", fieldtype: "Small Text", label: t("Factory brief overview"), default: values.print_factory_description, reqd: 1 },
                     { fieldname: "print_factory_address", fieldtype: "Small Text", label: t("Address"), default: values.print_factory_address, reqd: 1 },
                     { fieldname: "print_factory_contacts", fieldtype: "Small Text", label: t("Contact numbers"), description: t("One separate line for each number: landline / mobile / WhatsApp."), default: values.print_factory_contacts || "" },
+                    { fieldname: "print_factory_terms_html", fieldtype: "Text Editor", label: t("Factory Print Terms and Instructions"), description: t("These instructions appear below the measurements table and the customer invoice when printed."), default: values.print_factory_terms_html || "" },
                 ];
             }
             if (section === "whatsapp_messages") {
@@ -186,25 +188,6 @@
                         label: `${t("Completion message")} — ${row && row.label ? row.label : row && row.id}`,
                         description: `${t("Sent when this stage is completed. Use")} {order_name} ${t("and")} {stage_label}.`,
                     })),
-                ];
-            }
-            if (section === "cnc") {
-                return [
-                    { fieldname: "cnc_default_preset_cut_path", fieldtype: "Link", options: "CNC Tool Preset", label: t("Cut Between Pieces Preset"), description: t("DXF layer CUT_PATH. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_cut_path || "" },
-                    { fieldname: "cnc_default_preset_liner", fieldtype: "Link", options: "CNC Tool Preset", label: t("Liner Preset"), description: t("DXF layer Liner. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_liner || "" },
-                    { fieldname: "cnc_default_preset_rear_groove", fieldtype: "Link", options: "CNC Tool Preset", label: t("Rear Groove Preset"), description: t("DXF layer Rear Groove. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_rear_groove || "" },
-                    { fieldname: "cnc_default_preset_handle_recess", fieldtype: "Link", options: "CNC Tool Preset", label: t("Handle Recess Preset"), description: t("DXF layer Handle Recess. Leave empty when this operation has no factory default."), default: values.cnc_default_preset_handle_recess || "" },
-                    { fieldname: "cnc_machine_tool_number", fieldtype: "Data", label: t("Sample tool number"), description: t("Example from a previous file, such as T9. This is not a confirmed tool for every job."), default: values.cnc_machine_tool_number || "" },
-                    { fieldname: "cnc_machine_spindle_speed_rpm", fieldtype: "Int", label: t("Sample spindle speed (RPM)"), default: values.cnc_machine_spindle_speed_rpm, reqd: 1 },
-                    { fieldname: "cnc_machine_cutting_feed_mm_min", fieldtype: "Float", label: t("Sample cutting feed (mm/min)"), default: values.cnc_machine_cutting_feed_mm_min, reqd: 1 },
-                    { fieldname: "cnc_machine_plunge_feed_mm_min", fieldtype: "Float", label: t("Sample plunge feed (mm/min)"), default: values.cnc_machine_plunge_feed_mm_min, reqd: 1 },
-                    { fieldname: "cnc_machine_retract_z_mm", fieldtype: "Float", label: t("Sample retract Z (mm)"), default: values.cnc_machine_retract_z_mm, reqd: 1 },
-                    { fieldname: "cnc_machine_distance_mode", fieldtype: "Data", label: t("Sample distance mode"), description: t("Stored sample token, such as G90. This does not choose a controller."), default: values.cnc_machine_distance_mode || "" },
-                    { fieldname: "cnc_machine_work_offset", fieldtype: "Data", label: t("Sample work offset"), description: t("Stored sample token, such as G54. This does not set the machine origin."), default: values.cnc_machine_work_offset || "" },
-                    { fieldname: "cnc_machine_example_depth_a_mm", fieldtype: "Float", label: t("Sample example depth A (mm)"), default: values.cnc_machine_example_depth_a_mm, reqd: 1 },
-                    { fieldname: "cnc_machine_example_depth_b_mm", fieldtype: "Float", label: t("Sample example depth B (mm)"), default: values.cnc_machine_example_depth_b_mm, reqd: 1 },
-                    { fieldname: "cnc_machine_profile_production_approved", fieldtype: "Check", label: t("Mark the sample as approved for production"), default: values.cnc_machine_profile_production_approved },
-                    { fieldname: "cnc_machine_profile_source", fieldtype: "Small Text", label: t("Profile note"), description: t("The stored sample is not a controller, origin, or travel-limit specification."), default: values.cnc_machine_profile_source || "" },
                 ];
             }
             if (section === "backup_restore") {
@@ -248,7 +231,6 @@
             if (section === "extra_addons") return t("Edit door leaf add-on prices");
             if (section === "print_identity") return t("Edit print sheet identity");
             if (section === "whatsapp_messages") return t("Edit WhatsApp messages");
-            if (section === "cnc") return t("Edit sample machine profile");
             if (section === "backup_restore") return t("Backup & Restore settings");
             return t("Edit production controls");
         }
@@ -309,6 +291,7 @@
             const machine = machines.find(entry => entry.label === payload.default_cutting_machine_type);
             return {
                 ...payload,
+                default_packing_mode: algorithm ? algorithm.id : payload.default_packing_mode,
                 default_cutting_machine_type: machine ? machine.id : payload.default_cutting_machine_type,
             };
         }

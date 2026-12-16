@@ -154,6 +154,7 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
         paths = (
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_edit_session_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_settings_summary_ux.js",
+            PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_settings_dialog_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_fast_save_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_workspace_api.js",
         )
@@ -296,6 +297,7 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
             PUBLIC_JS / "door_cutting_order" / "core" / "door_cutting_order_workspace_store.js",
             PUBLIC_JS / "door_cutting_order" / "list_view" / "door_cutting_order_list.js",
             PUBLIC_JS / "door_cutting_order" / "recovery" / "presentation" / "door_cutting_order_local_checkpoint.js",
+            PUBLIC_JS / "door_cutting_order" / "recovery" / "presentation" / "door_cutting_order_cost_checkpoint.js",
         )
         allowed = (
             "دورة الطلب",

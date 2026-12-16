@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /* Glass door: static DCO feature styling; behavior stays in glass_shape_ux.js. */
 .dco-glass-modal .modal-dialog{max-width:min(860px,94vw)!important;width:860px!important}
         .dco-glass-modal .modal-content{border:0;border-radius:var(--alm-radius-lg,18px);overflow:hidden;background:var(--card-bg,var(--alm-card,#fff));color:var(--text-color)}
@@ -35,3 +36,4 @@
             .dco-glass-controls{border-inline-start:0;border-top:1px solid var(--border-color)}
             .dco-glass-sides{grid-template-columns:repeat(2,minmax(0,1fr))}
         }
+/* rtl:end:ignore */

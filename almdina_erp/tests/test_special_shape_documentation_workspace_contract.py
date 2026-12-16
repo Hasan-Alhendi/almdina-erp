@@ -75,7 +75,17 @@ class TestSpecialShapeDocumentationWorkspaceContract(unittest.TestCase):
         self.assertIn('== "Delivered"', service)
         self.assertIn('frappe.PermissionError', service)
         self.assertIn("if (!readOnly) prepareRow(liveRow)", corner)
-        self.assertIn("else window.AlmdinaSpecialShapeEditor.view(currentFrm, row)", operator)
+        # Both desktop and mobile delegate to the shared shape opener. Resolve
+        # editability from the live form, and preserve inspection-only routing.
+        self.assertIn('openPieceShape(currentFrm, sketch.closest("tr[data-row-name]"))', operator)
+        self.assertIn("return openPieceShape(frm, tr);", operator)
+        shape = operator.split("function openPieceShape(frm, tr)", 1)[1].split("function openPieceShapeFor", 1)[0]
+        self.assertIn("const editable = isEditable(frm);", shape)
+        self.assertIn("const special = window.AlmdinaSpecialShapeEditor;", shape)
+        self.assertIn('if (editable && typeof special.open === "function") special.open(frm, row);', shape)
+        self.assertIn('else if (typeof special.view === "function") special.view(frm, row);', shape)
+        self.assertIn('else if (typeof window.AlmdinaClippedCornerEditor.view === "function") window.AlmdinaClippedCornerEditor.view(frm, row);', shape)
+        self.assertIn("return frappe.almdina.orderCanEdit(frm);", operator)
 
 
     def test_delivered_documentation_denial_keeps_its_arabic_translation(self) -> None:

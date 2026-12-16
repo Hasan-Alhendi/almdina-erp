@@ -195,10 +195,14 @@ def cancel_order(
         update_modified=True,
     )
     order.reload()
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Comment",
         text=_("Order cancelled by {0} on {1}. Reason: {2}").format(
-            frappe.session.user,
+            actor_display_name(),
             now_datetime(),
             reason,
         ),
@@ -281,10 +285,14 @@ def resume_cancelled_order(
         update_modified=True,
     )
     order.reload()
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Comment",
         text=_("Order resumed by {0} on {1}.").format(
-            frappe.session.user,
+            actor_display_name(),
             now_datetime(),
         ),
     )
@@ -332,9 +340,13 @@ def return_order_to_draft(
     order.check_permission("read")
     require_lifecycle_action(order, OrderLifecycleAction.RETURN_TO_DRAFT)
 
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     reason = str(reason or "").strip() or _(
         "Returned to draft for editing by {0}."
-    ).format(frappe.session.user)
+    ).format(actor_display_name())
 
     # Already draft: capability was checked; nothing else to reset.
     if normalize_order_status(order.status) == "Draft" and not (
@@ -365,7 +377,7 @@ def return_order_to_draft(
     order.add_comment(
         "Comment",
         text=_("Order returned to draft by {0} on {1}. Reason: {2}").format(
-            frappe.session.user,
+            actor_display_name(),
             now_datetime(),
             reason,
         ),

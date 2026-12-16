@@ -31,19 +31,25 @@ const isHistoricalRow = new Function(
 const hasOriginalDxfFile = row => Boolean(row.dxf && row.dxf.file);
 const preferOriginalUpload = (_frm, row) => row.dxf.prefer_original_upload !== false;
 const rowHasPlan = row => Boolean(row && row.snapshot_json);
-const canExport = new Function(
-    "workspaceCapabilities", "isEditing", "isHistoricalRow", "hasOriginalDxfFile",
+let editing = false;
+let exportCapability = true;
+let documentCapability = true;
+const exportEligible = new Function(
+    "workspaceCapabilities", "isHistoricalRow", "hasOriginalDxfFile",
     "preferOriginalUpload", "rowHasPlan", "can",
-    `return (${functionSource("canExport")})`,
+    `return (${functionSource("exportEligible")})`,
 )(
-    () => ({ export_dxf: true }),
-    () => false,
+    () => ({ export_dxf: exportCapability }),
     isHistoricalRow,
     hasOriginalDxfFile,
     preferOriginalUpload,
     rowHasPlan,
-    () => true,
+    (_frm, capability) => capability === "export_dxf" && documentCapability,
 );
+const canExport = new Function(
+    "exportEligible", "isEditing",
+    `return (${functionSource("canExport")})`,
+)(exportEligible, () => editing);
 
 const historySystem = {
     name: "CP-SYSTEM-OLD",
@@ -68,6 +74,17 @@ assert.equal(canExport({}, historyUpload), false, "history cannot route to regen
 
 const currentDraft = { ...historySystem, name: "CP-DRAFT", status: "Draft", display_context: "current_draft" };
 assert.equal(canExport({}, currentDraft), true);
+editing = true;
+assert.equal(canExport({}, currentDraft), false, "editing disables export");
+editing = false;
+exportCapability = false;
+assert.equal(canExport({}, currentDraft), false, "workspace capability is required");
+exportCapability = true;
+documentCapability = false;
+assert.equal(canExport({}, currentDraft), false, "document capability is required");
+documentCapability = true;
+assert.equal(canExport({}, { ...currentDraft, can_export: false }), false);
+assert.equal(canExport({}, { ...currentDraft, manufacturing_blocked: true }), false);
 const currentApproved = {
     ...historySystem,
     name: "CP-APPROVED",

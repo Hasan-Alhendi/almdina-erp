@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from almdina_erp.almdina_erp.domain.cnc.operations import (
     CNC_OPERATION_TYPES,
@@ -74,6 +74,7 @@ class CncSourceEntity:
     path_key: str = ""
     piece_instance_id: str = ""
     piece_label: str = ""
+    curves: tuple = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +83,13 @@ class CncMotion:
     x_mm: float | None
     y_mm: float | None
     depth_mm: float | None
+    i_mm: float | None = None
+    j_mm: float | None = None
+    clockwise: bool | None = None
+
+
+class CurveMotionError(ValueError):
+    """The geometric primitives do not form the declared CNC path."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +111,7 @@ class CncToolpath:
     motions: tuple[CncMotion, ...]
     sequence: int
     issue_details: tuple[dict[str, object], ...] = ()
+    curves: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,6 +363,104 @@ def _pass_depths(final_depth: float, pass_depth: float | None) -> tuple[float, .
     return tuple(depths)
 
 
+def _arc_motion(segment: Mapping[str, Any], depth: float) -> CncMotion:
+    center = segment["center"]
+    start = segment["start"]
+    end = segment["end"]
+    clockwise = not bool(segment.get("ccw", True))
+    return CncMotion(
+        "arc",
+        float(end[0]),
+        float(end[1]),
+        depth,
+        float(center[0]) - float(start[0]),
+        float(center[1]) - float(start[1]),
+        clockwise,
+    )
+
+
+def reverse_curves(curves: Sequence[Mapping[str, Any]]) -> tuple[dict, ...]:
+    return tuple(
+        {**segment, "start": segment["end"], "end": segment["start"],
+         **({"ccw": not segment.get("ccw", True)} if segment["kind"] in {"arc", "circle"} else {})}
+        for segment in reversed(curves)
+    )
+
+
+def _oriented_curves(entity, origin, points, *, closed, direction):
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import map_loops, sample_loop
+
+    primitives = entity.curves
+    if not any(segment["kind"] in {"arc", "circle"} for segment in primitives):
+        return ()
+    curves = tuple(map_loops([{"segments": primitives, "closed": closed}],
+                             lambda point: (point[0] - origin[0], point[1] - origin[1]))[0]["segments"])
+    if closed:
+        walk = sample_loop(curves, closed=True)
+        if (_signed_area(walk) > 0) != (direction == "ccw"):
+            curves = reverse_curves(curves)
+        index = min(range(len(curves)), key=lambda index: math.dist(curves[index]["start"], points[0]))
+        return curves[index:] + curves[:index]
+    if math.dist(curves[-1]["end"], points[0]) < math.dist(curves[0]["start"], points[0]):
+        return reverse_curves(curves)
+    return curves
+
+
+def _motions_from_curves(
+    curves: Sequence[Mapping[str, Any]],
+    *,
+    closed: bool,
+    depths: Sequence[float],
+) -> tuple[CncMotion, ...]:
+    if not curves:
+        return ()
+    following = list(curves[1:])
+    if closed:
+        following.append(curves[0])
+    if any(math.dist(current["end"], next_["start"]) > 1e-6
+           for current, next_ in zip(curves, following)):
+        raise CurveMotionError("geometry_invalid")
+    if any(segment["kind"] == "circle" for segment in curves) and (len(curves) != 1 or not closed):
+        raise CurveMotionError("geometry_invalid")
+    motions: list[CncMotion] = []
+    start = curves[0]["start"]
+    end = curves[0]["start"] if closed else curves[-1]["end"]
+    for depth in depths:
+        motions.append(CncMotion("travel", float(start[0]), float(start[1]), None))
+        motions.append(CncMotion("plunge", float(start[0]), float(start[1]), depth))
+        for segment in curves:
+            kind = str(segment.get("kind") or "")
+            if kind == "line":
+                motions.append(CncMotion("cut", float(segment["end"][0]), float(segment["end"][1]), depth))
+            elif kind == "arc":
+                motions.append(_arc_motion(segment, depth))
+            elif kind == "circle":
+                center = segment["center"]
+                ccw = bool(segment.get("ccw", True))
+                first = segment["start"]
+                opposite = (2 * center[0] - first[0], 2 * center[1] - first[1])
+                motions.append(
+                    _arc_motion(
+                        {"start": first, "end": opposite, "center": center, "ccw": ccw},
+                        depth,
+                    )
+                )
+                motions.append(
+                    _arc_motion(
+                        {"start": opposite, "end": first, "center": center, "ccw": ccw},
+                        depth,
+                    )
+                )
+            else:
+                from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import sample_segment
+
+                sampled = sample_segment(segment)
+                for point in sampled[1:]:
+                    motions.append(CncMotion("cut", float(point[0]), float(point[1]), depth))
+        motions.append(CncMotion("retract", float(end[0]), float(end[1]), None))
+    return tuple(motions)
+
+
 def _motions(
     points: Sequence[tuple[float, float]],
     *,
@@ -599,6 +706,33 @@ def _positive_diameter(value: object) -> float | None:
     return number
 
 
+def _source_path_key(
+    operation_key: str, points: Sequence[tuple[float, float]], closed: bool
+) -> str:
+    return f"{operation_key}:center:{_identity(points, closed)}"
+
+
+def keyed_source_vectors(
+    entities: Sequence[CncSourceEntity], operation_key: str
+) -> list[CncSourceEntity]:
+    """Give sheet-local source geometry the same keys it has in the preview."""
+
+    vectors = []
+    for item in _collect_paths(entities, (0.0, 0.0)):
+        entity = item["entity"]
+        points = item.get("points")
+        if not isinstance(entity, CncSourceEntity) or not isinstance(points, tuple):
+            continue
+        closed = bool(item.get("closed"))
+        vectors.append(replace(
+            entity,
+            points=points,
+            closed=closed,
+            path_key=entity.path_key or _source_path_key(operation_key, points, closed),
+        ))
+    return vectors
+
+
 def approved_operation_diameter(
     operation_key: str,
     approved_diameters: Mapping[str, object] | None,
@@ -693,7 +827,7 @@ def build_board_program(
             else:
                 oriented, direction = result
         shown = oriented or raw_points
-        path_key = entity.path_key or f"{operation.key}:center:{_identity(shown, closed)}"
+        path_key = entity.path_key or _source_path_key(operation.key, shown, closed)
         preset_name = str(path_overrides.get(path_key) or operation_presets.get(operation.key) or "").strip()
         preset: ToolPresetValues | None = None
         preset_issue = ""
@@ -792,6 +926,8 @@ def build_board_program(
                     issues.append(pair)
         ready = not path_issues
         points = item["points"] if isinstance(item["points"], tuple) else ()
+        curves = _oriented_curves(entity, frame_origin_mm, points, closed=entity.closed,
+                                  direction=str(item["direction"])) if points and frame_origin_mm is not None else ()
         motions: tuple[CncMotion, ...] = ()
         if ready and preset is not None and points:
             depths = _pass_depths(preset.final_depth_mm, preset.pass_depth_mm)
@@ -799,7 +935,15 @@ def build_board_program(
                 path_issues.append(depths)
                 ready = False
             else:
-                motions = _motions(points, closed=bool(item["closed"]), depths=depths)
+                try:
+                    motions = (
+                        _motions_from_curves(curves, closed=bool(item["closed"]), depths=depths)
+                        if curves
+                        else _motions(points, closed=bool(item["closed"]), depths=depths)
+                    )
+                except CurveMotionError:
+                    path_issues.append("geometry_invalid")
+                    ready = False
         toolpath = CncToolpath(
             path_key=str(item["path_key"]),
             operation_key=operation.key,
@@ -818,6 +962,7 @@ def build_board_program(
             motions=motions,
             sequence=0,
             issue_details=tuple(item["issue_details"]) if isinstance(item.get("issue_details"), tuple) else (),
+            curves=curves,
         )
         grouped.setdefault(operation.key, []).append(toolpath)
 
@@ -900,6 +1045,7 @@ def build_board_program(
                 motions=path.motions,
                 sequence=index,
                 issue_details=path.issue_details,
+                curves=path.curves,
             )
             for index, path in enumerate(paths, start=1)
         ]
@@ -1021,12 +1167,22 @@ def program_payload(program: CncBoardProgram) -> dict[str, object]:
                         "issues": list(path.issues),
                         "issue_details": [dict(detail) for detail in path.issue_details],
                         "sequence": path.sequence,
+                        **({"curves": list(path.curves)} if path.curves else {}),
                         "motions": [
                             {
                                 "kind": motion.kind,
                                 "x_mm": motion.x_mm,
                                 "y_mm": motion.y_mm,
                                 "depth_mm": motion.depth_mm,
+                                **(
+                                    {
+                                        "i_mm": motion.i_mm,
+                                        "j_mm": motion.j_mm,
+                                        "clockwise": motion.clockwise,
+                                    }
+                                    if motion.kind == "arc"
+                                    else {}
+                                ),
                             }
                             for motion in path.motions
                         ],

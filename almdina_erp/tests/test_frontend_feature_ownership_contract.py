@@ -1,5 +1,6 @@
 from pathlib import Path
 import unittest
+import runpy
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,6 +134,16 @@ class TestFrontendFeatureOwnershipContract(unittest.TestCase):
             f"{label} lazy load order changed during migration",
         )
 
+    def _runtime_core_order(self):
+        manifest = runpy.run_path(str(HOOKS))
+        entry = manifest['doctype_js']['Door Cutting Order']
+        bundle = manifest['door_cutting_order_form_bundle_sources']
+        bootstrap = 'public/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js'
+        self.assertIn(bootstrap, entry)
+        self.assertLess(entry.index(CORE_SCRIPTS[0]), entry.index(bootstrap))
+        self.assertNotIn(bootstrap, bundle)
+        return entry + bundle
+
     def test_first_core_batch_is_loaded_once_in_stable_order(self):
         hooks = HOOKS.read_text(encoding="utf-8")
         positions = []
@@ -143,7 +154,7 @@ class TestFrontendFeatureOwnershipContract(unittest.TestCase):
                 1,
                 f"{script} must have one canonical Door Cutting Order asset owner",
             )
-            positions.append(hooks.index(f'"{script}"'))
+            positions.append(self._runtime_core_order().index(script))
 
         self.assertEqual(
             positions,
@@ -152,13 +163,13 @@ class TestFrontendFeatureOwnershipContract(unittest.TestCase):
         )
 
     def test_document_context_stays_ahead_of_other_core_modules(self):
-        hooks = HOOKS.read_text(encoding="utf-8")
-        document_context = hooks.index(f'"{CORE_SCRIPTS[0]}"')
+        order = self._runtime_core_order()
+        document_context = order.index(CORE_SCRIPTS[0])
 
         for script in CORE_SCRIPTS[1:]:
             self.assertLess(
                 document_context,
-                hooks.index(f'"{script}"'),
+                order.index(script),
                 f"Document context must initialize before {script}",
             )
 

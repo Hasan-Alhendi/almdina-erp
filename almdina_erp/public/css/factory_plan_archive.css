@@ -63,7 +63,7 @@
 }
 
 .apa-title a {
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
     text-decoration: none;
 }
 

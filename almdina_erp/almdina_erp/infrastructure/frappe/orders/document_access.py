@@ -99,7 +99,7 @@ class FrappeOrderDocumentAccess:
             flags._order_old_header = frappe.db.get_value(
                 "Door Cutting Order",
                 self.document.name,
-                ["status", "default_edge_type"],
+                ["status", "default_edge_type", "revision_state", "current_production_stage"],
                 as_dict=True,
             )
             flags._order_old_header_loaded = True
@@ -175,7 +175,8 @@ class FrappeOrderDocumentAccess:
     def enforce_immutability(self) -> None:
         if self.document.is_new() or self.document.flags.get("allow_approved_edit"):
             return
-        old = self.old_header()
+        # Native Save has already locked and version-checked this document.
+        old = self.document.get_doc_before_save() or self.old_header()
         if not old:
             return
         from almdina_erp.almdina_erp.services.order_edit_policy import (

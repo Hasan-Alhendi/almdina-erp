@@ -127,14 +127,44 @@ def test_double_side_selection_is_a_plan_metadata_change_not_a_price_input() -> 
     assert '"extra_double_reference_sides"' in PLAN_ADAPTER.read_text(encoding="utf-8")
 
 
-def test_cutting_plan_prints_explain_and_render_purple_double_side_markers() -> None:
+def test_cutting_plan_prints_explain_and_render_orange_double_side_markers() -> None:
     for path in (PRODUCTION_PRINT, OFFICIAL_PRINT):
         html = json.loads(path.read_text(encoding="utf-8"))["html"]
-        assert "#5a2d82" in html
+        assert "#FF8000" in html
+        assert "#5a2d82" not in html
         assert "extra_double_reference_sides" in html
         assert '_("Double Edge")' in html
         assert "box-shadow" in html
         assert "dco-extra-addon-mark" not in html
+        assert ".edge { position: absolute; z-index: 3; border-color: #d00000 !important; }" in html or ".edge-line { position: absolute; z-index: 3; border-color: #d00000 !important; }" in html
+
+
+def test_double_edge_mark_uses_one_orange_across_display_surfaces() -> None:
+    public = ROOT / "public" / "js"
+    sources = {
+        "edge_display": public / "door_cutting_order" / "cutting_plan" / "door_cutting_order_edge_display.js",
+        "renderer": public / "door_cutting_order" / "cutting_plan" / "door_cutting_order_cutting_plan_renderer.js",
+        "styles": public / "door_cutting_order" / "cutting_plan" / "door_cutting_order_plan_content_styles.js",
+        "board": public / "board_editor" / "plan_display_style.js",
+        "canvas": public / "board_editor" / "canvas_renderer.js",
+        "addons": public / "door_cutting_order" / "drawing" / "door_cutting_order_liner_ux.js",
+    }
+    texts = {name: path.read_text(encoding="utf-8") for name, path in sources.items()}
+    assert 'const DOUBLE_EDGE_MARK_COLOR = "#FF8000"' in texts["edge_display"]
+    assert "DOUBLE_EDGE_MARK_COLOR" in texts["edge_display"].split("window.AlmdinaEdgeDisplay = Object.freeze({", 1)[1]
+    for name in ("renderer", "styles", "board"):
+        assert "AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR" in texts[name]
+        assert '"#FF8000"' in texts[name]
+        assert "#5a2d82" not in texts[name]
+    assert "display.DOUBLE_EDGE_MARK_COLOR" in texts["addons"]
+    assert '"#FF8000"' in texts["addons"]
+    assert "#5a2d82" not in texts["addons"]
+    assert '"#FF8000"' in texts["canvas"]
+    assert "#5a2d82" not in texts["canvas"]
+    assert 'const FULL_DOUBLE = "#1a5f4a"' in texts["board"]
+    assert 'const HANDLE = "#c45c12"' in texts["board"]
+    assert 'const EDGE_DEFAULT = "#d00000"' in texts["board"]
+    assert 'const EDGE_BAND_DEFAULT_COLOR = "#d00000"' in texts["renderer"]
 
 
 def test_measurement_table_uses_one_addons_column_and_shared_dialog() -> None:

@@ -150,3 +150,13 @@
 - Aggregate F7 gate أخضر.
 
 بعد تحقق ذلك، العمل التالي يكون Feature/Fix داخل الحدود الحالية، لا استمرار refactor مفتوح بلا نهاية.
+
+## 9. Post-closure DCO form transport contract
+
+إغلاق F7 يظل عقد ownership للمصادر، بينما نقلها أصبح عبر Frappe content-hashed Form
+bundle بدل تضمينها كلها في `getdoctype.__js`. هذا تغيير transport محدود لا يعيد فتح
+refactor: ترتيب المصادر وruntime owners والـpublic APIs باقية. Document Context وForm
+Presentation Owner يسبقان awaited `before_load` gate؛ بقية handlers تسجل قبل
+`onload` و`refresh` للزيارة الأولى. اختبارات closure يجب أن تقرأ القائمة الموحّدة من
+`door_cutting_order_form_bundle_sources` مع pre-form assets، لا أن تفترض أن كل owner
+ما زال مدرجًا مباشرة في `doctype_js`.

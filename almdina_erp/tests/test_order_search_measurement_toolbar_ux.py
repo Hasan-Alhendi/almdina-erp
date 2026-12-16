@@ -142,8 +142,10 @@ def test_toolbar_removes_legacy_edge_button_measurement_duplicate_and_dedupes_ac
     assert "إلغاء تخصيص قشاط الدرف" in source
     assert "طباعة جدول القياسات" in source
     assert "dedupeButtons(head)" in source
-    assert "max-height:none!important" in css
-    assert "overflow:visible!important" in css
+    # CSS formatting is not part of the toolbar visibility contract.
+    compact = "".join(css.split())
+    assert "max-height:none!important" in compact
+    assert "overflow:visible!important" in compact
     assert "MutationObserver" in source
 
 

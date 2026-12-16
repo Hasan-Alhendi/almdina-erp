@@ -84,6 +84,34 @@
         "board_rate_usd",
         "cutting_cost_per_board_usd",
     ]);
+    const COST_RECOVERY_DRAFT_FIELDS = Object.freeze([
+        ...COST_DRAFT_FIELDS,
+        "offcut_price_usd",
+    ]);
+    const COST_BASELINE_FIELDS = Object.freeze([
+        "cutting_plan",
+        "normalized_settings_hash",
+        "order_modified",
+        "offcut_price_usd",
+        "piece_baselines",
+        "offcut_baseline_hash",
+    ]);
+    const MANUAL_PRICE_FIELDS = Object.freeze([
+        "piece_key",
+        "kind",
+        "input_state",
+        "raw_value",
+    ]);
+    const MANUAL_PRICE_KINDS = Object.freeze(["special", "clipped"]);
+    const MANUAL_PRICE_STATES = Object.freeze(["modified", "cleared"]);
+    const OFFCUT_ASSIGNMENT_FIELDS = Object.freeze([
+        "piece_instance_id",
+        "business_state",
+    ]);
+    const PIECE_BASELINE_FIELDS = Object.freeze([
+        "piece_key",
+        "basis_hash",
+    ]);
 
     class RecoveryProjectionError extends Error {
         constructor(code, message) {
@@ -242,6 +270,90 @@
         return projection;
     }
 
+    function normalizeManualPrice(value, index) {
+        const price = {
+            piece_key: String(value && value.piece_key || "").trim(),
+            kind: String(value && value.kind || "").trim(),
+            input_state: String(value && value.input_state || "").trim(),
+            raw_value: value && value.raw_value == null ? "" : String(value.raw_value),
+        };
+        if (!price.piece_key) {
+            throw new RecoveryProjectionError("missing_piece_key", `Cost price ${index} has no piece identity`);
+        }
+        if (!MANUAL_PRICE_KINDS.includes(price.kind) || !MANUAL_PRICE_STATES.includes(price.input_state)) {
+            throw new RecoveryProjectionError("invalid_manual_price", `Cost price ${index} is not a recoverable input`);
+        }
+        return price;
+    }
+
+    function normalizeOffcutAssignment(value, index) {
+        const row = {
+            piece_instance_id: String(value && value.piece_instance_id || "").trim(),
+            business_state: String(value && value.business_state || "").trim(),
+        };
+        if (!row.piece_instance_id || !row.business_state) {
+            throw new RecoveryProjectionError("invalid_offcut_assignment", `Offcut row ${index} is incomplete`);
+        }
+        return row;
+    }
+
+    function createCostRecoveryDraft(input = {}) {
+        const settings = input.settings && typeof input.settings === "object" ? input.settings : {};
+        const draft = {};
+        COST_RECOVERY_DRAFT_FIELDS.forEach((fieldname) => {
+            if (Object.prototype.hasOwnProperty.call(settings, fieldname)) {
+                draft[fieldname] = clone(settings[fieldname]);
+            }
+        });
+        const manualPrices = (Array.isArray(input.manualPrices) ? input.manualPrices : [])
+            .map(normalizeManualPrice);
+        const offcutAssignments = (Array.isArray(input.offcutAssignments) ? input.offcutAssignments : [])
+            .map(normalizeOffcutAssignment);
+        if (!Object.keys(draft).length && !manualPrices.length && !offcutAssignments.length) {
+            throw new RecoveryProjectionError(
+                "workspace_not_dirty",
+                "COST recovery requires unsaved cost inputs"
+            );
+        }
+        const pieceBaselines = (Array.isArray(input.pieceBaselines) ? input.pieceBaselines : [])
+            .map((row, index) => {
+                const baseline = {
+                    piece_key: String(row && row.piece_key || "").trim(),
+                    basis_hash: String(row && row.basis_hash || "").trim(),
+                };
+                if (!baseline.piece_key || !baseline.basis_hash) {
+                    throw new RecoveryProjectionError(
+                        "missing_baseline_hash",
+                        `Cost piece baseline ${index} is incomplete`
+                    );
+                }
+                return baseline;
+            });
+        const projection = {
+            projection_version: PROJECTION_VERSION,
+            baseline: {
+                cutting_plan: input.cutting_plan == null ? null : String(input.cutting_plan),
+                normalized_settings_hash: String(input.normalized_settings_hash || ""),
+                order_modified: input.order_modified == null ? null : String(input.order_modified),
+                offcut_price_usd: Object.prototype.hasOwnProperty.call(input, "offcut_price_usd")
+                    ? clone(input.offcut_price_usd)
+                    : null,
+                piece_baselines: pieceBaselines,
+                offcut_baseline_hash: input.offcut_baseline_hash == null
+                    ? null
+                    : String(input.offcut_baseline_hash),
+            },
+            draft,
+            manual_prices: manualPrices,
+            offcut_assignments: offcutAssignments,
+        };
+        if (!projection.baseline.normalized_settings_hash) {
+            throw new RecoveryProjectionError("missing_baseline_hash", "COST baseline hash is required");
+        }
+        assertDurableValue(projection);
+        return projection;
+    }
+
     function createSpecialShapeDraft(value) {
         const projection = {
             projection_version: PROJECTION_VERSION,
@@ -315,18 +427,55 @@
         }
         if (payload.cost_workspace_draft !== null) {
             const cost = payload.cost_workspace_draft;
-            assertAllowedKeys(cost, ["projection_version", "baseline", "draft"], "payload.cost_workspace_draft");
+            assertAllowedKeys(cost, [
+                "projection_version",
+                "baseline",
+                "draft",
+                "manual_prices",
+                "offcut_assignments",
+            ], "payload.cost_workspace_draft");
             assertAllowedKeys(
                 cost.baseline,
-                ["cutting_plan", "normalized_settings_hash"],
+                COST_BASELINE_FIELDS,
                 "payload.cost_workspace_draft.baseline"
             );
-            assertAllowedKeys(cost.draft, COST_DRAFT_FIELDS, "payload.cost_workspace_draft.draft");
+            assertAllowedKeys(cost.draft, COST_RECOVERY_DRAFT_FIELDS, "payload.cost_workspace_draft.draft");
             if (
                 Number(cost.projection_version) !== PROJECTION_VERSION
                 || !String(cost.baseline.normalized_settings_hash || "").trim()
             ) {
                 throw new RecoveryProjectionError("corrupt_projection", "COST recovery projection is invalid");
+            }
+            if (cost.manual_prices != null) {
+                if (!Array.isArray(cost.manual_prices)) {
+                    throw new RecoveryProjectionError("corrupt_projection", "COST manual prices are invalid");
+                }
+                cost.manual_prices.forEach((price, index) => {
+                    assertAllowedKeys(price, MANUAL_PRICE_FIELDS, `payload.cost_workspace_draft.manual_prices[${index}]`);
+                    normalizeManualPrice(price, index);
+                });
+            }
+            if (cost.offcut_assignments != null) {
+                if (!Array.isArray(cost.offcut_assignments)) {
+                    throw new RecoveryProjectionError("corrupt_projection", "COST offcut assignments are invalid");
+                }
+                cost.offcut_assignments.forEach((row, index) => {
+                    assertAllowedKeys(
+                        row,
+                        OFFCUT_ASSIGNMENT_FIELDS,
+                        `payload.cost_workspace_draft.offcut_assignments[${index}]`
+                    );
+                    normalizeOffcutAssignment(row, index);
+                });
+            }
+            if (Array.isArray(cost.baseline.piece_baselines)) {
+                cost.baseline.piece_baselines.forEach((row, index) => {
+                    assertAllowedKeys(
+                        row,
+                        PIECE_BASELINE_FIELDS,
+                        `payload.cost_workspace_draft.baseline.piece_baselines[${index}]`
+                    );
+                });
             }
         }
         if (!Array.isArray(payload.special_shape_drafts)) {
@@ -428,12 +577,17 @@
         PIECE_FIELDS,
         PLAN_DRAFT_FIELDS,
         COST_DRAFT_FIELDS,
+        COST_RECOVERY_DRAFT_FIELDS,
+        COST_BASELINE_FIELDS,
+        MANUAL_PRICE_FIELDS,
+        MANUAL_PRICE_KINDS,
         RecoveryProjectionError,
         canonicalStringify,
         assertDurableValue,
         createDcoInput,
         createPlanWorkspaceDraft,
         createCostWorkspaceDraft,
+        createCostRecoveryDraft,
         createSpecialShapeDraft,
         createPayload,
         validatePayload,

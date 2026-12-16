@@ -51,8 +51,14 @@ function loadApi() {
         trim_margin_mm: 5,
         optimization_time_limit_sec: 10,
         deduct_edge_thickness: 0,
+        liner_tool_diameter_mm: 4,
+        handle_recess_tool_diameter_mm: 6,
+        rear_groove_tool_diameter_mm: 5,
     });
     assert.equal(off.calls[0].args.deduct_edge_thickness, 0);
+    assert.equal(off.calls[0].args.liner_tool_diameter_mm, 4);
+    assert.equal(off.calls[0].args.handle_recess_tool_diameter_mm, 6);
+    assert.equal(off.calls[0].args.rear_groove_tool_diameter_mm, 5);
 
     const absent = loadApi();
     await absent.api.preview("DCO-1", {

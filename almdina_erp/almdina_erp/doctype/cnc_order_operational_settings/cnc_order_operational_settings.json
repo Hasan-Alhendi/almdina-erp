@@ -1,0 +1,68 @@
+{
+  "actions": [],
+  "allow_rename": 0,
+  "autoname": "field:door_cutting_order",
+  "doctype": "DocType",
+  "engine": "InnoDB",
+  "field_order": [
+    "door_cutting_order",
+    "cnc_machine",
+    "perimeter_join_mode",
+    "settings_revision",
+    "initialized",
+    "sources_json"
+  ],
+  "fields": [
+    {
+      "fieldname": "door_cutting_order",
+      "fieldtype": "Link",
+      "in_list_view": 1,
+      "label": "Door Cutting Order",
+      "options": "Door Cutting Order",
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "description": "Default machine for sheets that have not been prepared. Stops are calculated per sheet and are not stored here.",
+      "fieldname": "cnc_machine",
+      "fieldtype": "Link",
+      "label": "Default CNC Machine",
+      "options": "CNC Machine"
+    },
+    {
+      "default": "separate",
+      "fieldname": "perimeter_join_mode",
+      "fieldtype": "Select",
+      "label": "Default Perimeter",
+      "options": "separate\nconnected"
+    },
+    {
+      "default": "0",
+      "fieldname": "settings_revision",
+      "fieldtype": "Int",
+      "label": "Settings Revision",
+      "non_negative": 1
+    },
+    {
+      "default": "0",
+      "fieldname": "initialized",
+      "fieldtype": "Check",
+      "label": "Initialized"
+    },
+    {
+      "description": "Ordered source defaults, including local machining values. Hidden sources stay here when the approved plan no longer contains them.",
+      "fieldname": "sources_json",
+      "fieldtype": "JSON",
+      "label": "Sources"
+    }
+  ],
+  "links": [],
+  "module": "Almdina ERP",
+  "name": "CNC Order Operational Settings",
+  "naming_rule": "By fieldname",
+  "permissions": [],
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "states": [],
+  "track_changes": 0
+}

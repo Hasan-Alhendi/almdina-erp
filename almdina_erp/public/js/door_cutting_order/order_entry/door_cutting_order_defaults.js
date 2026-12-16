@@ -134,19 +134,33 @@
         return request;
     }
 
+    function storeFactoryDeduct(frm, values) {
+        if (values && Object.prototype.hasOwnProperty.call(values, "deduct_edge_thickness")) {
+            frm._almdina_factory_deduct_edge_thickness = values.deduct_edge_thickness;
+            frm._almdina_factory_deduct_status = "ready";
+            const banding = window.AlmdinaMultiEdgeBanding;
+            if (banding && typeof banding.schedule === "function") banding.schedule(frm);
+            return;
+        }
+        frm._almdina_factory_deduct_status = "absent";
+    }
+
     function apply_factory_defaults(frm) {
-        if (!frm.is_new() || frm._almdina_factory_defaults_loaded) return;
+        if (!frm || typeof frm.is_new !== "function" || !frm.is_new()) return Promise.resolve();
+        if (frm._almdina_factory_defaults_promise) return frm._almdina_factory_defaults_promise;
         frm._almdina_factory_defaults_loaded = true;
+        frm._almdina_factory_deduct_status = "loading";
         const context = documentContext();
         const identity = context.capture(frm);
 
-        return Promise.resolve(
+        const request = Promise.resolve(
             frappe.call({
                 method: "almdina_erp.almdina_erp.services.order_defaults_service.get_order_defaults",
             })
         ).then(r => {
-            if (!context.isCurrent(frm, identity)) return;
+            if (!context.isCurrent(frm, identity)) return undefined;
             const values = r.message || {};
+            storeFactoryDeduct(frm, values);
             const updates = {};
             if (values.kerf_mm !== undefined) updates.kerf_mm = values.kerf_mm;
             if (values.trim_margin_mm !== undefined) updates.trim_margin_mm = values.trim_margin_mm;
@@ -154,13 +168,31 @@
             if (values.packing_mode) updates.packing_mode = values.packing_mode;
             if (values.cutting_machine_type) updates.cutting_machine_type = values.cutting_machine_type;
             if (values.optimization_time_limit_sec !== undefined) updates.optimization_time_limit_sec = values.optimization_time_limit_sec;
-            return frm.set_value(updates);
+            if (Object.keys(updates).length && typeof frm.set_value === "function") {
+                return frm.set_value(updates);
+            }
+            return frm._almdina_factory_deduct_edge_thickness;
         }).catch(error => {
             if (context.isCurrent(frm, identity)) {
                 delete frm._almdina_factory_defaults_loaded;
+                delete frm._almdina_factory_defaults_promise;
+                frm._almdina_factory_deduct_status = "failed";
             }
             console.error("Failed to load Almdina ERP order defaults", error);
         });
+        frm._almdina_factory_defaults_promise = request;
+        return request;
+    }
+
+    function whenFactoryDeductReady(frm) {
+        if (!frm) return Promise.resolve();
+        if (Object.prototype.hasOwnProperty.call(frm, "_almdina_factory_deduct_edge_thickness")) {
+            return Promise.resolve(frm._almdina_factory_deduct_edge_thickness);
+        }
+        if (frm._almdina_factory_deduct_status === "absent") return Promise.resolve();
+        if (frm._almdina_factory_defaults_promise) return frm._almdina_factory_defaults_promise;
+        if (typeof frm.is_new === "function" && frm.is_new()) return apply_factory_defaults(frm);
+        return Promise.resolve();
     }
 
     function applyBoardTextDefaults(frm) {
@@ -313,5 +345,10 @@
     window.AlmdinaOrderEdgeOptions = Object.freeze({
         load: loadSafeEdgeOptions,
         snapshot: safeEdgeOptions,
+    });
+
+    window.AlmdinaOrderDefaults = Object.freeze({
+        apply: apply_factory_defaults,
+        whenFactoryDeductReady,
     });
 })();

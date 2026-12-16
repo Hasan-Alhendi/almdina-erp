@@ -139,6 +139,12 @@
         return wrapper && (wrapper.nodeType ? wrapper : wrapper[0]);
     }
 
+    function queryRoot(frm) {
+        const root = formRoot(frm);
+        if (!root || typeof root.closest !== "function") return root;
+        return root.closest(".dco-form-presentation-shell.dco-unified-desktop-header") || root;
+    }
+
     function pageRoot(frm) {
         const wrapper = frm && frm.page && frm.page.wrapper;
         return wrapper && (wrapper.nodeType ? wrapper : wrapper[0]);
@@ -195,7 +201,7 @@
         const native = String(activeTab && activeTab.df && activeTab.df.fieldname || "");
         if (TAB_KIND[native]) return native;
 
-        const root = formRoot(frm);
+        const root = queryRoot(frm);
         if (!root || !root.querySelector) return "order_tab";
         for (const fieldname of Object.keys(TAB_KIND)) {
             const node = root.querySelector(`[data-fieldname="${fieldname}"]`);
@@ -221,7 +227,7 @@
     }
 
     function toolbarSlotHost(frm) {
-        const root = formRoot(frm);
+        const root = queryRoot(frm);
         if (!root || !root.querySelector) return null;
         for (const fieldname of Object.keys(TAB_KIND)) {
             const node = root.querySelector(`[data-fieldname="${fieldname}"]`);
@@ -234,7 +240,7 @@
     }
 
     function toolbarSlotFor(frm) {
-        const root = formRoot(frm);
+        const root = queryRoot(frm);
         return root && root.querySelector ? root.querySelector(`.${TOOLBAR_SLOT_CLASS}`) : null;
     }
 
@@ -251,7 +257,7 @@
     }
 
     function toolbarFor(frm, kind) {
-        const root = formRoot(frm);
+        const root = queryRoot(frm);
         return root && root.querySelector ? root.querySelector(toolbarSelector(kind)) : null;
     }
 
@@ -269,7 +275,7 @@
     }
 
     function removeToolbars(frm) {
-        const root = formRoot(frm);
+        const root = queryRoot(frm);
         if (!root || !root.querySelectorAll) return;
         root.querySelectorAll(`.${TOOLBAR_CLASS}`).forEach((node) => node.remove());
         root.querySelectorAll(`.${TOOLBAR_SLOT_CLASS}`).forEach((node) => {
@@ -287,7 +293,18 @@
         return "You do not have permission to edit the cost or the special door prices for this document.";
     }
 
-    function button(label, className, disabled, title) {
+    function pencilIconMarkup() {
+        return (
+            '<span class="dco-tab-edit-start__icon" aria-hidden="true">'
+            + '<svg viewBox="0 0 24 24" focusable="false">'
+            + '<path d="M12 20h9"></path>'
+            + '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>'
+            + "</svg>"
+            + "</span>"
+        );
+    }
+
+    function button(label, className, disabled, title, options = {}) {
         const ui = window.AlmdinaUi;
         if (!ui || typeof ui.button !== "function") {
             throw new Error("AlmdinaUi.button is required for DCO tab edit actions");
@@ -304,13 +321,21 @@
             .replace(/\bbtn-success\b/g, "")
             .trim();
         const attrs = title ? { title: translate(title) } : {};
-        return ui.button({
-            label: translate(label),
+        const translatedLabel = translate(label);
+        const withIcon = options && options.icon === "pencil";
+        const markup = ui.button({
+            label: withIcon ? "" : translatedLabel,
             variant,
             className: extraClass,
             disabled: Boolean(disabled),
             attrs,
         });
+        if (!withIcon) return markup;
+        const escapedLabel = frappe.utils.escape_html(translatedLabel);
+        return markup.replace(
+            "</button>",
+            `${pencilIconMarkup()}<span class="dco-tab-edit-start__label">${escapedLabel}</span></button>`
+        );
     }
 
     function flushOrderSurfaces(frm) {
@@ -371,9 +396,15 @@
     }
 
     function renderToolbar(frm, kind) {
+        // Operational files have no section editor. The header still offers the
+        // existing order edit control when that session is allowed, and removes
+        // it only after permissions resolve to a real denial.
         if (kind === "operational_files") {
-            removeToolbars(frm);
-            return false;
+            if (permissionsResolved() && !canEdit(frm, "order")) {
+                removeToolbars(frm);
+                return false;
+            }
+            kind = "order";
         }
         const toolbar = ensureToolbar(frm, kind);
         const config = KIND_CONFIG[kind];
@@ -416,7 +447,7 @@
                 ${editing
                     ? button(CANCEL_LABEL, "btn-default dco-tab-edit-cancel", actionBusy, "Discard the unsaved changes")
                         + button(SAVE_LABEL, "btn-primary dco-tab-edit-save", actionBusy, "Save the changes in this section only")
-                    : button(EDIT_LABEL, "btn-default dco-tab-edit-start", editDisabled, blockMessage)}
+                    : button(EDIT_LABEL, "btn-default dco-tab-edit-start", editDisabled, blockMessage, { icon: "pencil" })}
             </div>
         `;
         return true;

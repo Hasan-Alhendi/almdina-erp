@@ -4,7 +4,7 @@ from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, cstr
 
 from almdina_erp.almdina_erp.domain.security.authorization import Capability
 from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
@@ -58,7 +58,7 @@ _DERIVED_PIECE_FIELDS = (
 )
 
 
-def _authorized_order_for_lookup(order_name: str) -> Any | None:
+def _authorized_order_for_lookup(order_name: str, *, for_update: bool = False) -> Any | None:
     normalized_name = str(order_name or "").strip()
     if not normalized_name or normalized_name.startswith("new-"):
         require_doctype_capability(
@@ -67,7 +67,7 @@ def _authorized_order_for_lookup(order_name: str) -> Any | None:
         )
         return None
 
-    order = frappe.get_doc("Door Cutting Order", normalized_name)
+    order = frappe.get_doc("Door Cutting Order", normalized_name, for_update=for_update)
     order.check_permission("read")
     require_document_capability(
         order,
@@ -97,11 +97,74 @@ def _piece(order: Any, piece_name: str) -> Any:
     frappe.throw(_("الدرفة المحددة لا تنتمي إلى هذا الطلب."), frappe.DoesNotExistError)
 
 
+def _piece_row_index(order: Any, piece_name: str) -> int:
+    requested = str(piece_name or "").strip()
+    for index, row in enumerate(order.pieces or []):
+        if str(getattr(row, "name", "") or "") == requested:
+            return index
+    frappe.throw(_("الدرفة المحددة لا تنتمي إلى هذا الطلب."), frappe.DoesNotExistError)
+
+
+def _normalize_override_value(value: Any) -> str:
+    """Link-compatible empty handling: None / blank → \"\"."""
+    return cstr(value).strip()
+
+
+def _insert_edge_override_version(
+    *,
+    order: Any,
+    piece: Any,
+    row_index: int,
+    override_field: str,
+    old_value: str,
+    new_value: str,
+) -> str:
+    """Insert a narrow Version for one override field in the caller's DB transaction.
+
+    Uses a hand-built ``row_changed`` payload instead of ``Version.update_version_info`` /
+    ``get_diff`` so derived cut dimensions and parent bookkeeping from this command
+    are not audited as user-facing activity. Tuple order matches Frappe's runtime
+    ``get_diff`` output: ``[table, row_index, row_name, [[field, old, new], ...]]``.
+    """
+
+    if old_value == new_value:
+        return ""
+
+    data: dict[str, Any] = {
+        "changed": [],
+        "added": [],
+        "removed": [],
+        "row_changed": [
+            [
+                "pieces",
+                int(row_index),
+                str(piece.name),
+                [[override_field, old_value, new_value]],
+            ]
+        ],
+    }
+    from frappe.core.doctype.version.version import Version
+
+    Version.set_impersonator(data)
+    version = frappe.get_doc(
+        {
+            "doctype": "Version",
+            "ref_doctype": order.doctype,
+            "docname": order.name,
+            "data": frappe.as_json(data, indent=None, separators=(",", ":")),
+        }
+    )
+    # Same pattern as Document.save_version — Version insert is audit, not business auth.
+    version.insert(ignore_permissions=True)
+    return str(version.name)
+
+
 def _authorize_profile_override(order: Any) -> str:
     can_edit_order = document_has_capability(order, Capability.EDIT_ORDER)
     if can_edit_order and user_can_edit_order(
         getattr(order, "status", None),
         revision_state=getattr(order, "revision_state", None),
+        current_production_stage=getattr(order, "current_production_stage", None),
     ):
         return "order"
 
@@ -244,6 +307,7 @@ def save_order_edge_banding_override(
     piece_name: str,
     side: str,
     edge_type: str = "",
+    expected_modified: str | None = None,
 ) -> dict[str, Any]:
     """Persist only one per-side edge profile selection for an existing order.
 
@@ -253,10 +317,15 @@ def save_order_edge_banding_override(
     pricing, or master data.
     """
 
-    order = _authorized_order_for_lookup(order_name)
+    order = _authorized_order_for_lookup(order_name, for_update=True)
     if order is None:
         frappe.throw(_("يجب حفظ الطلب أولًا قبل تخصيص قشاط ضلع منفرد."))
     _authorize_profile_override(order)
+    if not expected_modified or expected_modified != str(order.modified):
+        frappe.throw(
+            _("The order changed after it was opened. Reload it before saving the edge profile."),
+            frappe.TimestampMismatchError,
+        )
 
     side_key = str(side or "").strip()
     config = _SIDE_FIELDS.get(side_key)
@@ -268,18 +337,47 @@ def save_order_edge_banding_override(
     if not cint(getattr(piece, selected_field, 0)):
         frappe.throw(_("لا يمكن اختيار نوع قشاط لضلع غير محدد عليه قشاط في الطلب."))
 
+    # Capture before setattr / cut-dimension recalculation mutate the in-memory row.
+    old_override = _normalize_override_value(getattr(piece, override_field, ""))
+    row_index = _piece_row_index(order, piece.name)
+
     normalized_type = _validate_profile_name(
         edge_type,
         fallback=str(getattr(order, "default_edge_type", None) or ""),
     )
+    new_override = _normalize_override_value(normalized_type)
+
+    if old_override == new_override:
+        # No stored change: skip writes, Version, and modified bump.
+        return {
+            "order_name": order.name,
+            "order_modified": str(order.modified),
+            "piece": _operational_piece_payload(piece, override_field),
+            "side": side_key,
+            "effective_edge_type": str(new_override or order.default_edge_type or ""),
+            "version_name": "",
+            "unchanged": True,
+        }
+
     setattr(piece, override_field, normalized_type)
     _persist_operational_piece_state(order, piece, override_field)
+    version_name = _insert_edge_override_version(
+        order=order,
+        piece=piece,
+        row_index=row_index,
+        override_field=override_field,
+        old_value=old_override,
+        new_value=new_override,
+    )
 
     return {
         "order_name": order.name,
+        "order_modified": str(frappe.db.get_value("Door Cutting Order", order.name, "modified")),
         "piece": _operational_piece_payload(piece, override_field),
         "side": side_key,
         "effective_edge_type": str(normalized_type or order.default_edge_type or ""),
+        "version_name": version_name,
+        "unchanged": False,
     }
 
 

@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /*
  * Door Cutting Order desktop ListView subject-column direction contract.
  *
@@ -24,3 +25,4 @@
         flex: 0 0 auto;
     }
 }
+/* rtl:end:ignore */

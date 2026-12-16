@@ -164,6 +164,19 @@
         return aciToCss(row && row.aci_color, "var(--alm-text, #172033)");
     }
 
+    function isCutPathPresentationElement(element) {
+        // Presentation-only filter. Manufacturing CUT_PATH data stays in the
+        // projection/session; the editor canvas never paints or hit-tests it.
+        if (!element || typeof element !== "object") return false;
+        if (String(element.kind || "").trim().toLowerCase() === "cut_path") return true;
+        const role = String(element.layer_role || "").trim().toUpperCase();
+        if (role === "CUT_PATH") return true;
+        const matchKey = String(element.layer_match_key || "").trim().toUpperCase();
+        if (matchKey === "CUT_PATH") return true;
+        const original = String(element.layer_original_name || "").trim().toUpperCase();
+        return original === "CUT_PATH";
+    }
+
     function clickTargetKeepsSelection(target) {
         if (!target || typeof target.closest !== "function") return false;
         return Boolean(target.closest(
@@ -379,7 +392,7 @@
         if (style && typeof style.piecePaint === "function") {
             return style.piecePaint(role, { shaped, exactSpecial });
         }
-        return { fill: "#e4f5ff", stroke: "#111111", strokeWidth: 1 };
+        return { fill: "var(--dco-door-fill-regular, #e4f5ff)", stroke: "#111111", strokeWidth: 1 };
     }
 
     function edgeBandsVisible(storeView, sessionPiece) {
@@ -407,7 +420,7 @@
             if (!points) return "";
             const paint = (window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.bandPaint)
                 ? window.AlmdinaEdgeDisplay.bandPaint(band.custom)
-                : { color: band.custom ? "#1d4ed8" : "#d00000", dash: band.custom ? "5 2.5 1.5 2.5" : "" };
+                : { color: band.custom ? "#2563eb" : "#d00000", dash: "" };
             const color = paint.color;
             const dash = paint.dash ? ` stroke-dasharray="${paint.dash}"` : "";
             const side = band.side ? ` data-edge-side="${esc(band.side)}"` : "";
@@ -436,7 +449,7 @@
         const span0 = 0.16667;
         const span1 = 0.83333;
         const insets = [0.035, 0.07];
-        const color = (displayStyle() && displayStyle().DOUBLE) || "#5a2d82";
+        const color = (displayStyle() && displayStyle().DOUBLE) || "#FF8000";
         const lines = [];
         insets.forEach((inset) => {
             if (active.top) lines.push(`<line x1="${minX + w * span0}" y1="${minY + h * inset}" x2="${minX + w * span1}" y2="${minY + h * inset}" stroke="${color}" stroke-width="1.4" vector-effect="non-scaling-stroke" pointer-events="none"/>`);
@@ -549,7 +562,38 @@
         };
     }
 
+    function printStyleRowSizes(count) {
+        // Same row packing as cutting-plan print (`printRowSizes`), kept local so
+        // the editor does not couple to the print document builder.
+        if (count <= 0) return [];
+        if (count <= 6) return [count];
+        if (count === 7) return [4, 3];
+        if (count === 8) return [4, 4];
+        if (count === 9) return [5, 4];
+        return [5, Math.max(0, count - 5)].filter(Boolean);
+    }
+
+    function editorBoardRowSizes(totalCount) {
+        const total = Math.max(0, Math.floor(Number(totalCount) || 0));
+        if (!total) return [];
+        const rows = [];
+        let remaining = total;
+        while (remaining > 0) {
+            const chunk = Math.min(10, remaining);
+            rows.push(...printStyleRowSizes(chunk));
+            remaining -= chunk;
+        }
+        return rows;
+    }
+
+    function defaultBoardColumns(sheetCount) {
+        const rows = editorBoardRowSizes(sheetCount);
+        return rows.length ? Math.max(...rows) : 1;
+    }
+
     function columnCount(maxBoardMm, viewportWidth) {
+        // Legacy viewport heuristic kept for older call sites/tests. Default
+        // board arrangement uses defaultBoardColumns(sheetCount) instead.
         const width = Number(viewportWidth) || 0;
         const boardMm = Math.max(1, Number(maxBoardMm) || 1);
         if (width < 40) return 2;
@@ -846,8 +890,8 @@
     function openingScale(maxBoardMm, columns, viewportWidth) {
         const width = Math.max(1, Number(viewportWidth) || 0);
         const boardMm = Math.max(1, Number(maxBoardMm) || 1);
-        const cols = columns === 1 ? 1 : 2;
-        const gridMm = boardMm * cols + BOARD_GAP_MM * (cols - 1);
+        const cols = Math.max(1, Number(columns) || 1);
+        const gridMm = boardMm * cols + BOARD_GAP_MM * Math.max(0, cols - 1);
         let scale = (width * GRID_WIDTH_RATIO) / gridMm;
         if (boardMm * scale > BOARD_SCREEN_MAX_PX) scale = BOARD_SCREEN_MAX_PX / boardMm;
         return scale * OPENING_SCALE_FACTOR;
@@ -923,59 +967,79 @@
         };
     }
 
-    function sheetLayout(sheets, columns) {
+    function planBoardNumber(sheetNo, displayBoardNo) {
+        // Plan titles use full_board_no. sheet_no remains the piece link.
+        const number = Number(displayBoardNo);
+        if (Number.isInteger(number) && number > 0) return number;
+        const physical = Number(sheetNo);
+        return Number.isFinite(physical) ? physical : sheetNo;
+    }
+
+    function sheetLayout(sheets) {
         // Editor display positions only. Piece coordinates stay in usable-sheet
         // millimetres and are translated by origin + applied trim.
+        // Rows follow cutting-plan print packing. Within a row the first board
+        // sits on the right and the next boards continue left. A shorter row
+        // shares that right edge. Viewport width must not reshuffle membership.
         const list = sheets || [];
-        const cols = columns === 1 ? 1 : 2;
         const sizes = list.map((sheet) => sheetSize(sheet));
+        const rowSizes = editorBoardRowSizes(list.length);
+        const cols = rowSizes.length ? Math.max(...rowSizes) : 1;
         let maxWidth = 1;
         sizes.forEach((size) => {
             maxWidth = Math.max(maxWidth, size.widthMm);
         });
-        const stride = maxWidth + BOARD_GAP_MM;
-        const rowCount = Math.max(1, Math.ceil(list.length / cols) || 1);
-        const rowHeightMm = [];
-        for (let row = 0; row < rowCount; row += 1) {
-            let height = 1;
-            for (let col = 0; col < cols; col += 1) {
-                const size = sizes[row * cols + col];
-                if (size) height = Math.max(height, size.heightMm);
+
+        const rows = [];
+        let cursor = 0;
+        rowSizes.forEach((rowCount) => {
+            const rowItems = [];
+            for (let offset = 0; offset < rowCount; offset += 1) {
+                const index = cursor + offset;
+                if (index >= list.length) break;
+                rowItems.push({ sheet: list[index], size: sizes[index] });
             }
-            rowHeightMm.push(height);
-        }
-        const rowOriginY = (row) => {
-            let y = 0;
-            for (let index = 0; index < row; index += 1) {
-                y += BOARD_TITLE_MM + rowHeightMm[index] + BOARD_GAP_MM;
-            }
-            return y;
-        };
-        const positions = {};
-        list.forEach((sheet, index) => {
-            const size = sizes[index];
-            const row = Math.floor(index / cols);
-            const top = rowOriginY(row);
-            positions[String(sheet.sheet_no)] = {
-                originX: (index % cols) * stride,
-                originY: top + BOARD_TITLE_MM,
-                titleY: top + 26,
-                widthMm: size.widthMm,
-                heightMm: size.heightMm,
-                trimX: size.trimX,
-                trimY: size.trimY,
-                sheetNo: sheet.sheet_no,
-            };
+            let rowHeight = 1;
+            let rowWidth = 0;
+            rowItems.forEach((item, itemIndex) => {
+                rowHeight = Math.max(rowHeight, item.size.heightMm);
+                rowWidth += item.size.widthMm;
+                if (itemIndex < rowItems.length - 1) rowWidth += BOARD_GAP_MM;
+            });
+            rows.push({ rowItems, rowHeight, rowWidth });
+            cursor += rowCount;
         });
-        const occupied = Math.min(cols, Math.max(list.length, 1));
-        const gridWidth = occupied * maxWidth + Math.max(0, occupied - 1) * BOARD_GAP_MM;
-        const gridHeight = list.length
-            ? rowOriginY(rowCount - 1) + BOARD_TITLE_MM + rowHeightMm[rowCount - 1]
-            : 1;
+
+        const positions = {};
+        let top = 0;
+        let gridWidth = 1;
+        rows.forEach((row) => {
+            gridWidth = Math.max(gridWidth, row.rowWidth || 1);
+        });
+        rows.forEach((row) => {
+            let x = gridWidth;
+            row.rowItems.forEach((item, itemIndex) => {
+                x -= item.size.widthMm;
+                positions[String(item.sheet.sheet_no)] = {
+                    originX: x,
+                    originY: top + BOARD_TITLE_MM,
+                    titleY: top + 26,
+                    widthMm: item.size.widthMm,
+                    heightMm: item.size.heightMm,
+                    trimX: item.size.trimX,
+                    trimY: item.size.trimY,
+                    sheetNo: item.sheet.sheet_no,
+                };
+                if (itemIndex < row.rowItems.length - 1) x -= BOARD_GAP_MM;
+            });
+            top += BOARD_TITLE_MM + row.rowHeight + BOARD_GAP_MM;
+        });
+        const gridHeight = list.length ? Math.max(1, top - BOARD_GAP_MM) : 1;
         const fitBounds = { x: 0, y: 0, width: Math.max(gridWidth, 1), height: Math.max(gridHeight, 1) };
         return {
             positions,
             columns: cols,
+            rowSizes,
             maxBoardMm: maxWidth,
             fitBounds,
             staging: {
@@ -1946,13 +2010,9 @@
             (previousStage && previousStage.clientHeight) || host.clientHeight || 480,
             1
         );
-        const boardWidths = sheets.map((sheet) => sheetSize(sheet).widthMm);
-        const columns = storeView.viewport.columns || columnCount(
-            boardWidths.length ? Math.max(...boardWidths) : 1,
-            stageW
-        );
-        let layout = sheetLayout(sheets, columns);
+        let layout = sheetLayout(sheets);
         layout = mergeSessionLayout(layout, session);
+        const columns = layout.columns;
         let scale = Number(storeView.viewport.scale) || 0;
         if (!storeView.viewport.opened && !storeView.viewport.userAdjusted) {
             scale = openingScale(layout.maxBoardMm, columns, stageW);
@@ -2124,7 +2184,6 @@
 
         const selectedKeys = new Set(selectedPieceKeys(storeView, session));
         const multiSelection = selectedKeys.size > 1;
-        const staleCut = new Set((session && session.stale_cut_path_sheets) || []);
         const staleText = new Set((session && session.stale_unbound_text_sheets) || []);
         const body = [];
         const sheetGroups = {};
@@ -2142,6 +2201,7 @@
         sheetGroups.__outside = [];
 
         elements.forEach((element) => {
+            if (isCutPathPresentationElement(element)) return;
             const matchKey = String(element.layer_match_key || "");
             const visible = storeView.layerVisibility[matchKey] !== false;
             const sessionPiece = sessionPieceForElement(session, element);
@@ -2228,17 +2288,21 @@
                 const composition = session && SessionDocument && typeof SessionDocument.boardCompositionKind === "function"
                     ? SessionDocument.boardCompositionKind(session, element.sheet_no)
                     : null;
+                const boardNo = planBoardNumber(
+                    element.sheet_no,
+                    element.payload && element.payload.display_board_no
+                );
                 let title = isOffcut
                     ? __("Offcut")
-                    : __("Board {0}", [String(element.sheet_no)]);
+                    : __("Board {0}", [String(boardNo)]);
                 if (composition === "mixed") {
-                    title = `${__("Board {0}", [String(element.sheet_no)])} — ${__("Mixed")}`;
+                    title = `${__("Board {0}", [String(boardNo)])} — ${__("Mixed")}`;
                 } else if (composition === "OFFCUT") {
                     title = isOffcut
                         ? __("Offcut")
-                        : `${__("Board {0}", [String(element.sheet_no)])} — ${__("OFFCUT")}`;
+                        : `${__("Board {0}", [String(boardNo)])} — ${__("OFFCUT")}`;
                 } else if (composition === "GEOMETRY" && !isOffcut) {
-                    title = `${__("Board {0}", [String(element.sheet_no)])} — ${__("GEOMETRY")}`;
+                    title = `${__("Board {0}", [String(boardNo)])} — ${__("GEOMETRY")}`;
                 }
                 const stats = waste
                     ? __("Pieces: {0} | waste: {1} m² ({2}%)", [String(waste.pieces), String(waste.waste), String(waste.percent)])
@@ -2282,7 +2346,7 @@
                     <text class="abe-board-title" data-screen-px="${titlePx}" data-board-drag="${esc(String(element.sheet_no))}" x="${pos.originX}" y="${titleY}" font-size="${screenFontMm(titlePx, scale)}" font-weight="900" fill="#101828" style="pointer-events:all;cursor:default">${esc(title)}</text>
                     <text class="abe-board-stats" data-screen-px="${statsPx}" x="${pos.originX + fullW}" y="${titleY}" text-anchor="end" font-size="${screenFontMm(statsPx, scale)}" fill="#667085" pointer-events="none">${esc(stats)}</text>
                     ${edgeText ? `<text class="abe-board-original-edges" data-screen-px="${edgePx}" x="${pos.originX}" y="${edgeY}" font-size="${screenFontMm(edgePx, scale)}" font-weight="700" fill="#8a5a00" pointer-events="none">${esc(edgeText)}</text>` : ""}
-                    <rect x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
                     <rect class="abe-board-waste-hatch" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="url(#abe-waste-hatch)" pointer-events="none"/>
                 </g>`;
                 // Frame must stay under pieces. Cross-sheet session moves keep the
@@ -2292,15 +2356,6 @@
                 if (frameBucket) frameBucket.unshift(html);
                 else body.push(html);
                 return;
-            }
-
-            if (element.kind === "cut_path" || String(element.layer_role || "").toUpperCase() === "CUT_PATH") {
-                const sheetForStale = String(element.sheet_no == null ? "" : element.sheet_no);
-                if (staleCut.has(sheetForStale)) {
-                    // Shared cut paths are not moved with a single piece; hide
-                    // stale uploaded paths from the experimental layout preview.
-                    return;
-                }
             }
 
             const boards = (session && session.boards) || {};
@@ -2559,7 +2614,7 @@
                 const titleY = (Number(pos.originY) || 0) - screenFontMm(4, scale);
                 const html = `<g data-sheet="${esc(key)}" data-element-id="session-sheet:${esc(key)}" class="abe-sheet${selected ? " is-selected" : ""}${composition === "mixed" ? " is-mixed" : ""}" style="pointer-events:all;opacity:1">
                     <text class="abe-board-title" data-screen-px="${titlePx}" data-board-drag="${esc(key)}" x="${pos.originX}" y="${titleY}" font-size="${screenFontMm(titlePx, scale)}" font-weight="900" fill="#101828" style="pointer-events:all;cursor:default">${esc(title)}</text>
-                    <rect x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
                     <rect class="abe-board-waste-hatch" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="url(#abe-waste-hatch)" pointer-events="none"/>
                 </g>`;
                 sheetGroups[key].unshift(html);
@@ -3886,12 +3941,15 @@
     window.AlmdinaBoardEditor.CanvasRenderer = Object.freeze({
         render,
         renderPageActions,
+        planBoardNumber,
         sheetLayout,
         mergeSessionLayout,
         fitBoards,
         frameCamera,
         contentFrame,
         columnCount,
+        defaultBoardColumns,
+        editorBoardRowSizes,
         openingScale,
         shouldZoomWheel,
         normalizedWheelPixels,

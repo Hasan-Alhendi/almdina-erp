@@ -89,6 +89,17 @@ class TestOrderEditPolicyAdapter(unittest.TestCase):
         self.assertFalse(allowed_policy.user_can_edit_order("At CNC", "editor@example.com"))
         self.assertFalse(allowed_policy.user_can_edit_order("Draft", revision_state="Superseded"))
 
+    def test_real_dispatch_marker_closes_edit_even_with_draft_status(self) -> None:
+        policy = AdapterHarness().load()
+
+        self.assertTrue(policy.user_can_edit_order("Draft", current_production_stage=None))
+        self.assertFalse(policy.user_can_edit_order("Draft", current_production_stage="CONFIGURED-STAGE-1"))
+        policy.assert_order_editable({"name": "DCO", "status": "Draft", "production_path": "ROUTE"})
+        with self.assertRaises(RuntimeError):
+            policy.assert_order_editable({
+                "name": "DCO", "status": "Draft", "current_production_stage": "CONFIGURED-STAGE-1",
+            })
+
     def test_drawing_recalculation_permission_still_short_circuits_before_stage_lookup(self) -> None:
         denied = AdapterHarness(can_recalculate=False)
         denied_policy = denied.load()

@@ -33,8 +33,8 @@ class TestProductScopeContract(unittest.TestCase):
         ):
             self.assertIn(fieldname, fields)
 
-        hooks = runpy.run_path(str(ROOT / "hooks.py"))
-        scripts = hooks["doctype_js"]["Door Cutting Order"]
+        hooks = runpy.run_path(str(ROOT / "frontend_assets.py"))
+        scripts = hooks["door_cutting_order_form_bundle_sources"]
         for script in (
             "public/js/door_cutting_order/printing/door_cutting_order_document_print_theme.js",
             "public/js/door_cutting_order/printing/door_cutting_order_document_print_presenter.js",
@@ -96,7 +96,11 @@ class TestProductScopeContract(unittest.TestCase):
         self.assertNotIn("ignore_permissions", approval_source)
         self.assertIn("_retired_snapshot_api", approval_source)
 
-        order_scripts = hooks["doctype_js"]["Door Cutting Order"]
+        frontend_assets = runpy.run_path(str(ROOT / "frontend_assets.py"))
+        order_scripts = [
+            *frontend_assets["doctype_js"]["Door Cutting Order"],
+            *frontend_assets["door_cutting_order_form_bundle_sources"],
+        ]
         retired_workflow = ROOT / "public" / "js" / "door_cutting_order_workflow.js"
         self.assertFalse(retired_workflow.exists())
         self.assertNotIn(

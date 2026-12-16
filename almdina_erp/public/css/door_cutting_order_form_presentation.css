@@ -1,4 +1,27 @@
+/* rtl:begin:ignore */
 /* Extracted from door_cutting_order_header_ux.js to load DCO shell styles before first render. */
+.dco-form-presentation-shell {
+    /* Mirror tab-shell tokens so page-head nav can share the same end inset as Edit. */
+    --dco-tab-shell-max: 1440px;
+    --dco-tab-content-gutter: 20px;
+    --dco-nav-cluster-gap: 6px;
+    /* Tab bar end padding (16px) + edit-slot end padding (2px). */
+    --dco-tab-edit-end-pad: 18px;
+    --dco-nav-end-inset: calc(var(--dco-tab-content-gutter) + var(--dco-tab-edit-end-pad));
+}
+
+@media (max-width: 1200px) {
+    .dco-form-presentation-shell {
+        --dco-tab-content-gutter: 16px;
+    }
+}
+
+@media (max-width: 720px) {
+    .dco-form-presentation-shell {
+        --dco-tab-content-gutter: 12px;
+    }
+}
+
 .dco-form-presentation-shell .page-head.dco-responsive-head {
     height: auto !important;
     min-height: 54px !important;
@@ -45,28 +68,33 @@
     max-width: calc(100%) !important;
     margin: 0 !important;
     margin-inline-start: auto !important;
+    /* Match Edit button outer edge: tab gutter + tab/edit end padding on the shared container. */
+    padding-inline-end: var(--dco-nav-end-inset) !important;
     display: flex !important;
     align-items: center !important;
     justify-content: flex-start !important;
     flex-wrap: wrap !important;
-    gap: 6px !important;
+    gap: var(--dco-nav-cluster-gap, 6px) !important;
     overflow: visible !important;
     transform: none !important;
 }
 
 .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-actions,
 .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .standard-actions,
-.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group {
+.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group,
+.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .page-icon-group {
     display: flex !important;
     align-items: center !important;
     flex-wrap: wrap !important;
-    gap: 6px !important;
+    gap: var(--dco-nav-cluster-gap, 6px) !important;
     margin: 0 !important;
 }
 
 .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .btn,
 .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .dropdown,
-.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .btn-group {
+.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .btn-group,
+.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .page-icon-group > .btn,
+.dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group > .btn {
     flex: 0 0 auto !important;
     margin: 0 !important;
 }
@@ -78,14 +106,16 @@
 
 .dco-operator-form .dco-tabs-fixed-placeholder {
     display: block;
-    /* Keep the fixed tab anchor on the same geometry as the native tab shell. */
-    width: calc(100% - (2 * var(--dco-tab-content-gutter, 20px)));
-    max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 20px)));
+    /* Match the outer board/card track: form-page already owns the shared gutter. */
+    width: 100%;
+    max-width: var(--dco-tab-shell-max, 1440px);
     height: 0;
     margin: 0 auto;
     padding: 0;
     border: 0;
     box-sizing: border-box;
+    /* Height changes must not drag the scroll position or the sections below. */
+    overflow-anchor: none;
 }
 
 .dco-operator-form .form-tabs-list:has(> .dco-sticky-tabs):not(.dco-sticky-tabs) {
@@ -101,20 +131,22 @@
     border: 1px solid var(--alm-card-border, #e4e8ee) !important;
     border-bottom: 1px solid var(--alm-card-border, #e4e8ee) !important;
     border-radius: var(--alm-radius-card, 16px) !important;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, .04) !important;
-    /* Match .form-page content width: same shell max minus the shared gutter. */
-    width: calc(100% - (2 * var(--dco-tab-content-gutter, 20px)));
-    max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 20px)));
+    box-shadow: var(--alm-shadow-card, 0 8px 24px rgba(15, 23, 42, .045)) !important;
+    /* Fill the form-page content box so outer edges match section cards. */
+    width: 100%;
+    max-width: var(--dco-tab-shell-max, 1440px);
     margin: 0 auto var(--dco-section-stack-gap, 8px) !important;
-    padding-block: 8px 3px !important;
-    padding-inline: 16px 20px !important;
+    padding-block: 10px !important;
+    padding-inline: 14px 16px !important;
     box-sizing: border-box;
-    overflow: hidden;
+    /* Keep rounded card edges without clipping wrapped tab/action rows. */
+    overflow: visible;
+    overflow-anchor: none;
 }
 
 .dco-operator-form .dco-sticky-tabs .form-tabs,
 .dco-operator-form .dco-sticky-tabs .form-tabs-list,
-.dco-operator-form .form-tabs-list.dco-sticky-tabs > .form-tabs {
+.dco-operator-form .form-tabs-list.dco-sticky-tabs>.form-tabs {
     margin-bottom: 0 !important;
     border-bottom: none !important;
 }
@@ -122,24 +154,72 @@
 .dco-operator-form .dco-tab-edit-toolbar-slot {
     display: flex !important;
     align-items: center !important;
-    padding-inline: 10px 4px !important;
+    justify-content: flex-end !important;
+    flex: 1 1 auto !important;
+    min-width: min(100%, 7.5rem) !important;
+    padding-inline: 8px 2px !important;
     margin-inline-start: auto !important;
 }
 
 .dco-operator-form .dco-tab-edit-toolbar {
-    padding: 4px 6px !important;
+    padding: 2px 0 !important;
+    width: 100%;
+    justify-content: flex-end !important;
+}
+
+.dco-operator-form .dco-tab-edit-start {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+}
+
+.dco-operator-form .dco-tab-edit-start__icon {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    width: 14px !important;
+    height: 14px !important;
+    line-height: 0 !important;
+}
+
+.dco-operator-form .dco-tab-edit-start__icon svg {
+    display: block !important;
+    width: 14px !important;
+    height: 14px !important;
+    fill: none !important;
+    stroke: currentColor !important;
+    stroke-width: 1.8 !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+    pointer-events: none !important;
+}
+
+.dco-operator-form .dco-tab-edit-start__label {
+    display: inline-block !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
 }
 
 .dco-operator-form .dco-sticky-tabs.dco-tabs-is-fixed {
     position: fixed !important;
     /* Below Bootstrap/Frappe modal backdrop (1050) and modal (1055). */
     z-index: 1020 !important;
+    /* Keep card chrome while fixed; left/width/top stay owned by updateFixedTabs. */
     margin: 0 !important;
     background: var(--alm-card, #ffffff) !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
+    border: 1px solid var(--alm-card-border, #e4e8ee) !important;
+    border-radius: var(--alm-radius-card, 16px) !important;
+    /*
+     * Opaque canvas side fills close the rounded-corner notches so scrolling
+     * boards/text cannot peek beside the fixed bar. Soft card shadow stays last
+     * (painted on top). Side fills do not extend below the bar bottom edge.
+     */
+    box-shadow:
+        calc(-1 * var(--alm-radius-card, 16px)) 0 0 0 var(--alm-canvas, #eef1f6),
+        var(--alm-radius-card, 16px) 0 0 0 var(--alm-canvas, #eef1f6),
+        var(--alm-shadow-card, 0 8px 24px rgba(15, 23, 42, .045)) !important;
 }
+
 body.modal-open .dco-operator-form .dco-sticky-tabs.dco-tabs-is-fixed,
 body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-fixed {
     z-index: 1020 !important;
@@ -156,6 +236,13 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
     margin-bottom: 0 !important;
 }
 
+.dco-operator-form .dco-sticky-tabs .nav-item,
+.dco-operator-form .form-tabs-list .nav-item {
+    margin: 0 !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+}
+
 .dco-operator-form .dco-sticky-tabs .nav-link,
 .dco-operator-form .dco-sticky-tabs .form-tab,
 .dco-operator-form .form-tabs-list .nav-link,
@@ -168,7 +255,7 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
     white-space: nowrap !important;
     width: auto !important;
     max-width: none !important;
-    flex: 0 0 auto !important;
+    flex: 0 1 auto !important;
     min-width: 0 !important;
     padding-block: 8px !important;
     padding-inline: 14px !important;
@@ -181,8 +268,8 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
 .dco-operator-form .dco-sticky-tabs .nav-link.active,
 .dco-operator-form .dco-sticky-tabs .form-tab.active,
-.dco-operator-form .dco-sticky-tabs .nav-item.active > .nav-link,
-.dco-operator-form .dco-sticky-tabs .nav-item.active > .form-tab {
+.dco-operator-form .dco-sticky-tabs .nav-item.active>.nav-link,
+.dco-operator-form .dco-sticky-tabs .nav-item.active>.form-tab {
     background: var(--alm-primary, #172033) !important;
     border-color: var(--alm-primary, #172033) !important;
     color: var(--alm-on-primary, #fff) !important;
@@ -191,8 +278,8 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
 .dco-operator-form .dco-sticky-tabs .nav-link.active:hover,
 .dco-operator-form .dco-sticky-tabs .form-tab.active:hover,
-.dco-operator-form .dco-sticky-tabs .nav-item.active > .nav-link:hover,
-.dco-operator-form .dco-sticky-tabs .nav-item.active > .form-tab:hover {
+.dco-operator-form .dco-sticky-tabs .nav-item.active>.nav-link:hover,
+.dco-operator-form .dco-sticky-tabs .nav-item.active>.form-tab:hover {
     background: var(--alm-primary-hover, #0f172a) !important;
     border-color: var(--alm-primary-hover, #0f172a) !important;
     color: var(--alm-on-primary, #fff) !important;
@@ -200,17 +287,17 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
 .dco-operator-form .dco-sticky-tabs .form-tabs-list,
 .dco-operator-form .dco-sticky-tabs .nav-tabs,
-.dco-operator-form .dco-sticky-tabs > .form-tabs,
-.dco-operator-form .form-tabs-list.dco-sticky-tabs > .form-tabs {
+.dco-operator-form .dco-sticky-tabs>.form-tabs,
+.dco-operator-form .form-tabs-list.dco-sticky-tabs>.form-tabs {
     display: flex !important;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
     align-items: center !important;
-    gap: 4px !important;
+    column-gap: 4px !important;
+    row-gap: 6px !important;
     width: 100% !important;
     max-width: 100% !important;
-    overflow-x: auto !important;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: thin;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
 }
 
 @media (max-width: 1200px) and (min-width: 721px) {
@@ -219,6 +306,15 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
         overflow-y: auto !important;
         align-content: flex-start !important;
         padding-bottom: 2px !important;
+    }
+
+    /* Keep tabs readable; park the edit action on its own trailing row when the shell narrows. */
+    .dco-operator-form .dco-tab-edit-toolbar-slot {
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+        margin-inline-start: 0 !important;
+        padding-inline: 0 !important;
+        justify-content: flex-end !important;
     }
 }
 
@@ -261,7 +357,7 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
         min-width: 0 !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-actions > .search-bar {
+    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-actions>.search-bar {
         flex: 0 0 auto !important;
         width: auto !important;
         max-width: none !important;
@@ -291,82 +387,90 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
 @media (max-width: 720px) {
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-head-content {
+        display: flex !important;
+        flex-direction: column !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
         gap: 6px !important;
         padding: 8px 10px !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section {
-        flex: 1 1 100% !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-title {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
         width: 100% !important;
         min-width: 0 !important;
-        max-width: 100% !important;
-        display: grid !important;
-        grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-        gap: 6px !important;
-        align-items: stretch !important;
+        flex: 0 0 auto !important;
     }
 
+    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section,
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions {
-        display: contents !important;
-        width: 100% !important;
-        max-width: 100% !important;
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
+        gap: 8px !important;
+        min-width: 0 !important;
+        max-width: calc(100%) !important;
         margin: 0 !important;
         margin-inline-start: 0 !important;
         max-height: none !important;
         overflow: visible !important;
-        flex-wrap: unset !important;
     }
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-mobile-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .standard-actions,
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions .custom-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions .custom-mobile-actions,
     .dco-form-presentation-shell .page-head.dco-responsive-head.dco-stable-actions-head .page-actions .standard-actions {
         display: contents !important;
-        flex-wrap: unset !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="primary-left"] {
-        grid-column: 1 / 4 !important;
-        grid-row: 1 !important;
-        order: 1 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-title .ellipsis,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .title-area .ellipsis {
+        white-space: nowrap !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="primary-right"] {
-        grid-column: 4 / 7 !important;
-        grid-row: 1 !important;
-        order: 2 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-icon-group.dco-mobile-nav-suppressed,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .page-icon-group {
+        display: none !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-search"] {
-        grid-column: 1 / 3 !important;
-        grid-row: 2 !important;
-        order: 10 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="primary"],
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="companion"],
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="utility-cancel"] {
+        flex: 0 0 36px !important;
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        height: 36px !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-notes"] {
-        grid-column: 3 / 5 !important;
-        grid-row: 2 !important;
-        order: 11 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions.dco-mobile-actions-empty {
+        display: none !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-menu"] {
-        grid-column: 5 / 7 !important;
-        grid-row: 2 !important;
-        order: 12 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head [data-dco-mobile-slot="overflow"] {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        overflow: hidden !important;
+        clip-path: inset(50%) !important;
+        pointer-events: none !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="secondary"] {
-        grid-column: var(--dco-mobile-grid-col, 1 / 4) !important;
-        grid-row: var(--dco-mobile-grid-row, 3) !important;
-        order: 100 !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools {
+        display: flex !important;
+        flex: 0 0 auto !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 4px !important;
     }
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .search-bar {
-        width: 100% !important;
+        width: auto !important;
         min-width: 0 !important;
         margin: 0 !important;
         padding: 0 !important;
@@ -374,8 +478,13 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 
     .dco-form-presentation-shell .page-head.dco-responsive-head .search-bar[data-dco-mobile-slot="utility-search"] {
         display: flex !important;
-        align-items: stretch !important;
-        min-height: 38px !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        height: 36px !important;
+        min-height: 36px !important;
         box-sizing: border-box !important;
         overflow: hidden !important;
         background: var(--alm-surface-muted, #f4f6f8) !important;
@@ -408,49 +517,226 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
         stroke: var(--icon-stroke, var(--text-muted, #6b7280)) !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section > :where(.btn, .btn-group, .dropdown),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-actions > :where(.btn, .btn-group, .dropdown),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .custom-mobile-actions > :where(.btn, .btn-group, .dropdown),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .standard-actions > :where(.btn, .btn-group, .dropdown) {
-        width: 100% !important;
-        min-width: 0 !important;
-        max-width: 100% !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-title .page-back-button,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools :where(.btn, button),
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .menu-btn-group,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .primary-action-group,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="primary"] :where(.btn, button),
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="companion"] :where(.btn, button) {
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        min-height: 36px !important;
+        height: 36px !important;
         margin: 0 !important;
-    }
-
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section :where(.btn, button) {
-        width: 100% !important;
-        min-height: 38px !important;
-        padding: 6px 8px !important;
-        font-size: 12.5px !important;
-        line-height: 1.2 !important;
+        padding: 0 !important;
+        border-radius: 8px !important;
         justify-content: center !important;
+        align-items: center !important;
+        box-sizing: border-box !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-search"] :where(.btn, button),
-    .dco-form-presentation-shell .page-head.dco-responsive-head .standard-items-section [data-dco-mobile-slot="utility-menu"] :where(.btn, button) {
-        padding-inline: 6px !important;
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action {
+        font-size: 0 !important;
+        line-height: 0 !important;
     }
 
-    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group > .btn {
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action .dco-page-action-icon,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action .dco-mobile-fallback-icon,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action svg {
+        display: inline-flex !important;
+        width: 16px !important;
+        height: 16px !important;
+        font-size: 16px !important;
+        line-height: 1 !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-icon-action .dco-page-action-label,
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools [data-dco-mobile-slot="utility-notes"] .dco-page-action-label {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        overflow: hidden !important;
+        clip-path: inset(50%) !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-responsive-head .dco-mobile-identity-tools .btn-danger {
+        background: var(--btn-danger-bg, var(--red-500, #e24c4c)) !important;
+        border-color: transparent !important;
+        color: var(--btn-danger-color, #fff) !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-responsive-head .page-actions .menu-btn-group>.btn {
         min-width: 0 !important;
     }
 
     .dco-operator-form .form-tabs-list,
     .dco-operator-form .dco-sticky-tabs {
-        width: calc(100% - (2 * var(--dco-tab-content-gutter, 12px)));
-        max-width: calc(var(--dco-tab-shell-max, 1440px) - (2 * var(--dco-tab-content-gutter, 12px)));
+        width: 100%;
+        max-width: var(--dco-tab-shell-max, 1440px);
         margin: 0 auto var(--dco-section-stack-gap, 6px) !important;
-        padding-block: 6px !important;
+        padding-block: 8px !important;
         padding-inline: 10px !important;
     }
 
-    .dco-operator-form .dco-tab-edit-toolbar-slot {
-        padding-inline: 6px 2px !important;
+    .dco-operator-form .dco-sticky-tabs.dco-mobile-tab-strip {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 6px !important;
+        overflow: visible !important;
     }
 
-    .dco-operator-form .dco-tab-edit-toolbar {
-        padding: 2px 4px !important;
+    .dco-operator-form .dco-mobile-tab-scroller {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        max-width: calc(100%) !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        overscroll-behavior-x: contain !important;
+        touch-action: pan-x !important;
+        scrollbar-width: none !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller::-webkit-scrollbar {
+        display: none;
+        height: 0;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller > .form-tabs,
+    .dco-operator-form .dco-mobile-tab-scroller > .nav-tabs,
+    .dco-operator-form .form-tabs-list.dco-sticky-tabs > .dco-mobile-tab-scroller > .form-tabs {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        column-gap: 2px !important;
+        gap: 2px !important;
+        width: max-content !important;
+        max-width: none !important;
+        overflow: visible !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller .nav-item {
+        flex: 0 0 auto !important;
+        margin-inline: 0 !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-scroller .nav-link,
+    .dco-operator-form .dco-mobile-tab-scroller .form-tab {
+        flex: 0 0 auto !important;
+        margin-inline: 0 !important;
+        padding-inline: 6px !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions {
+        flex: 0 0 auto !important;
+        display: flex !important;
+        align-items: center !important;
+        min-width: 0 !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-toolbar-slot {
+        flex: 0 0 auto !important;
+        min-width: 0 !important;
+        width: auto !important;
+        margin: 0 !important;
+        padding-inline: 0 !important;
+        justify-content: flex-end !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-toolbar,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-toolbar__actions {
+        width: auto !important;
+        padding: 0 !important;
+        gap: 4px !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-start.btn,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-save.btn,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-cancel.btn {
+        position: relative !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        width: 40px !important;
+        min-width: 40px !important;
+        max-width: 40px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        flex: 0 0 40px !important;
+        padding: 0 !important;
+        border-radius: 8px !important;
+        justify-content: center !important;
+        overflow: hidden !important;
+        font-size: 0 !important;
+        line-height: 0 !important;
+    }
+
+    .dco-form-presentation-shell .dco-tab-local-edit-actions:has(.dco-tab-edit-save) .page-head .primary-action,
+    .dco-form-presentation-shell .dco-tab-local-edit-actions:has(.dco-tab-edit-save) .page-head .primary-action-group,
+    .dco-form-presentation-shell.dco-tab-local-edit-actions:has(.dco-tab-edit-save) .page-head .primary-action,
+    .dco-form-presentation-shell.dco-tab-local-edit-actions:has(.dco-tab-edit-save) .page-head .primary-action-group {
+        display: none !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-save {
+        background: var(--alm-primary, #172033) !important;
+        border-color: var(--alm-primary, #172033) !important;
+        color: var(--alm-on-primary, #fff) !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-cancel {
+        background: var(--alm-surface-muted, #f4f6f8) !important;
+        border: 1px solid var(--alm-card-border, #e4e8ee) !important;
+        color: var(--alm-text-strong, #101828) !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-save:disabled,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-cancel:disabled {
+        opacity: 0.45 !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-start__label,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-save > *,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-cancel > * {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        clip-path: inset(50%) !important;
+        white-space: nowrap !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-start__icon,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-start svg {
+        width: 16px !important;
+        height: 16px !important;
+        font-size: 16px !important;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-save::before,
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-cancel::before {
+        content: "";
+        width: 16px;
+        height: 16px;
+        display: block;
+        flex: 0 0 16px;
+        font-size: 16px !important;
+        line-height: 16px !important;
+        background: currentColor;
+        pointer-events: none;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-save::before {
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+    }
+
+    .dco-operator-form .dco-mobile-tab-actions .dco-tab-edit-cancel::before {
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M4.1 3 8 6.9 11.9 3l1.1 1.1L9.1 8l3.9 3.9-1.1 1.1L8 9.1 4.1 13 3 11.9 6.9 8 3 4.1z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M4.1 3 8 6.9 11.9 3l1.1 1.1L9.1 8l3.9 3.9-1.1 1.1L8 9.1 4.1 13 3 11.9 6.9 8 3 4.1z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
     }
 
     .dco-operator-form .dco-sticky-tabs .nav-link,
@@ -460,10 +746,15 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
         min-height: 34px !important;
         min-width: 0 !important;
         width: auto !important;
-        flex: 0 0 auto !important;
+        flex: 0 1 auto !important;
         padding-inline: 10px !important;
         font-size: 12.5px !important;
         font-weight: 750 !important;
+    }
+
+    .dco-operator-form .dco-tab-edit-start {
+        gap: 5px !important;
+        min-height: 34px !important;
     }
 }
 
@@ -472,206 +763,363 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
 .dco-form-presentation-shell .page-head.dco-stable-actions-head,
 .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-head-content,
 .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
-    height:auto!important;
-    max-height:none!important;
-    overflow:visible!important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
 }
+
 .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-head-content {
-    position:relative!important;
+    position: relative !important;
 }
-@media (min-width:721px){
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions,
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions,
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .standard-actions {
-    display:flex!important;
-    visibility:visible!important;
-    opacity:1!important;
-    flex-wrap:wrap!important;
-    align-items:center!important;
-    gap:6px!important;
-}
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
-    position:static!important;
-    inset:auto!important;
-    transform:none!important;
-    margin:0!important;
-    margin-inline-start:auto!important;
-    justify-content:flex-start!important;
-    flex:1 1 auto!important;
-    width:auto!important;
-    max-width:calc(100%)!important;
-}
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions > .btn,
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions > .btn-group,
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions > .dropdown {
-    display:inline-flex!important;
-    visibility:visible!important;
-    opacity:1!important;
-    flex:0 0 auto!important;
-    margin:0!important;
-}
-.dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions .btn {
-    display:inline-flex!important;
-    align-items:center!important;
-    white-space:nowrap!important;
-    visibility:visible!important;
-    opacity:1!important;
-}
+
+@media (min-width:721px) {
+
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions,
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions,
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .standard-actions,
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-icon-group,
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .menu-btn-group {
+        display: flex !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        gap: var(--dco-nav-cluster-gap, 6px) !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
+        position: static !important;
+        inset: auto !important;
+        transform: none !important;
+        margin: 0 !important;
+        margin-inline-start: auto !important;
+        padding-inline-end: var(--dco-nav-end-inset) !important;
+        justify-content: flex-start !important;
+        flex: 1 1 auto !important;
+        width: auto !important;
+        max-width: calc(100%) !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions>.btn,
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions>.btn-group,
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions>.dropdown {
+        display: inline-flex !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+        flex: 0 0 auto !important;
+        margin: 0 !important;
+    }
+
+    .dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions .btn {
+        display: inline-flex !important;
+        align-items: center !important;
+        white-space: nowrap !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
 }
 
 /* Measurement toolbar: one title plus print / expand / help icon actions in normal flow. */
 .dco-operator-form .dco-fast-entry-toolbar {
-    position:relative!important;
-    display:flex!important;
-    flex-wrap:wrap!important;
-    align-items:center!important;
-    justify-content:flex-start!important;
-    column-gap:9px!important;
-    row-gap:6px!important;
-    min-height:42px!important;
-    padding:5px 8px!important;
+    position: relative !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    column-gap: 9px !important;
+    row-gap: 6px !important;
+    min-height: 42px !important;
+    padding: 5px 8px !important;
 }
-.dco-operator-form .dco-fast-entry-toolbar > :not(.dco-fast-help):not(.dco-measurement-table-actions) {
-    display:none!important;
+
+.dco-operator-form .dco-fast-entry-toolbar> :not(.dco-fast-help):not(.dco-measurement-table-actions) {
+    display: none !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-fast-help {
-    flex:1 1 12rem!important;
-    width:auto!important;
-    min-width:0!important;
-    max-width:calc(100%)!important;
-    margin:0!important;
-    padding:0!important;
-    display:flex!important;
-    align-items:center!important;
-    justify-content:flex-start!important;
-    overflow:hidden!important;
-    text-align:start!important;
+    flex: 1 1 12rem !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: calc(100%) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    overflow: hidden !important;
+    text-align: start !important;
 }
-.dco-operator-form .dco-fast-entry-toolbar .dco-fast-help > :not(.dco-measurement-title) {
-    display:none!important;
+
+.dco-operator-form .dco-fast-entry-toolbar .dco-fast-help> :not(.dco-measurement-title) {
+    display: none !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-title {
-    display:block!important;
-    min-width:0!important;
-    max-width:100%!important;
-    font-size:14px!important;
-    font-weight:850!important;
-    line-height:1.25!important;
-    text-align:start!important;
-    white-space:nowrap!important;
-    overflow:hidden!important;
-    text-overflow:ellipsis!important;
+    display: block !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    font-size: 14px !important;
+    font-weight: 850 !important;
+    line-height: 1.25 !important;
+    text-align: start !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
 }
-.dco-operator-form .dco-fast-entry-toolbar > .dco-measurement-table-actions {
-    position:static!important;
-    inset:auto!important;
-    transform:none!important;
-    order:0!important;
-    direction:inherit!important;
-    display:flex!important;
-    flex-wrap:wrap!important;
-    align-items:center!important;
-    gap:5px!important;
-    width:auto!important;
-    max-width:calc(100%)!important;
-    margin:0!important;
-    margin-inline-start:auto!important;
-    flex:0 0 auto!important;
+
+.dco-operator-form .dco-fast-entry-toolbar>.dco-measurement-table-actions {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    order: 0 !important;
+    direction: inherit !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+    width: auto !important;
+    max-width: calc(100%) !important;
+    margin: 0 !important;
+    margin-inline-start: auto !important;
+    flex: 0 0 auto !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-table-actions .dco-toolbar-icon-button,
 .dco-operator-form .dco-fast-entry-toolbar .dco-input-help {
-    width:32px!important;
-    min-width:32px!important;
-    height:32px!important;
-    min-height:32px!important;
-    flex:0 0 32px!important;
-    display:inline-flex!important;
-    align-items:center!important;
-    justify-content:center!important;
-    padding:0!important;
-    overflow:hidden!important;
-    border:1px solid var(--alm-card-border,#e4e8ee)!important;
-    border-radius:8px!important;
-    background:var(--alm-card,#ffffff)!important;
-    color:var(--alm-text-strong,#101828)!important;
-    box-shadow:0 1px 2px rgba(15,23,42,.035)!important;
-    white-space:nowrap!important;
+    width: 32px !important;
+    min-width: 32px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    flex: 0 0 32px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    border: 1px solid var(--alm-card-border, #e4e8ee) !important;
+    border-radius: 8px !important;
+    background: var(--alm-card, #ffffff) !important;
+    color: var(--alm-text-strong, #101828) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .035) !important;
+    white-space: nowrap !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-table-actions .dco-toolbar-icon-button svg {
-    width:16px!important;
-    height:16px!important;
-    display:block!important;
-    fill:none!important;
-    stroke:currentColor!important;
-    stroke-width:1.8!important;
-    stroke-linecap:round!important;
-    stroke-linejoin:round!important;
-    pointer-events:none!important;
+    width: 16px !important;
+    height: 16px !important;
+    display: block !important;
+    fill: none !important;
+    stroke: currentColor !important;
+    stroke-width: 1.8 !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+    pointer-events: none !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-input-help {
-    font-family:Georgia,serif!important;
-    font-size:17px!important;
-    font-weight:700!important;
-    font-style:italic!important;
-    line-height:1!important;
+    font-family: Georgia, serif !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    font-style: italic !important;
+    line-height: 1 !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-table-actions .dco-toolbar-icon-button:hover,
 .dco-operator-form .dco-fast-entry-toolbar .dco-input-help:hover {
-    border-color:var(--alm-primary,#172033)!important;
-    background:color-mix(in srgb, var(--alm-primary, #172033) 6%, transparent)!important;
-    color:var(--alm-primary,#172033)!important;
+    border-color: var(--alm-primary, #172033) !important;
+    background: color-mix(in srgb, var(--alm-primary, #172033) 6%, transparent) !important;
+    color: var(--alm-brand-text, #172033) !important;
 }
+
 .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-table-actions .dco-toolbar-icon-button:focus-visible,
 .dco-operator-form .dco-fast-entry-toolbar .dco-input-help:focus-visible {
-    outline:2px solid var(--alm-primary,#172033)!important;
-    outline-offset:2px!important;
+    outline: 2px solid var(--alm-focus-color, #172033) !important;
+    outline-offset: 2px !important;
 }
 
 .dco-form-presentation-shell .page-head.dco-stable-actions-head .custom-actions {
-    min-height:34px!important;
+    min-height: 34px !important;
 }
 
-@media(max-width:1200px){
+@media(max-width:1200px) {
     .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
-        max-height:none!important;
-        overflow:visible!important;
-        padding-bottom:4px!important;
+        max-height: none !important;
+        overflow: visible !important;
+        padding-bottom: 4px !important;
     }
 }
-@media(min-width:992px){
+
+@media(min-width:992px) {
     .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
-        position:static!important;
-        inset:auto!important;
-        transform:none!important;
-        z-index:auto!important;
-        width:auto!important;
-        max-width:calc(100%)!important;
-        margin-inline-start:auto!important;
+        position: static !important;
+        inset: auto !important;
+        transform: none !important;
+        z-index: auto !important;
+        width: auto !important;
+        max-width: calc(100%) !important;
+        margin-inline-start: auto !important;
     }
 }
-@media(max-width:991px){
+
+@media(max-width:991px) {
     .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
-        position:static!important;
-        inset:auto!important;
-        transform:none!important;
-        margin-inline-start:auto!important;
+        position: static !important;
+        inset: auto !important;
+        transform: none !important;
+        margin-inline-start: auto !important;
     }
 }
-@media(max-width:720px){
+
+@media(max-width:720px) {
     .dco-form-presentation-shell .page-head.dco-stable-actions-head .page-actions {
-        margin-inline-start:0!important;
-        width:100%!important;
-        max-width:calc(100%)!important;
+        margin-inline-start: 0 !important;
+        width: 100% !important;
+        max-width: calc(100%) !important;
     }
 }
-@media(max-width:560px){
+
+@media(max-width:560px) {
     .dco-operator-form .dco-fast-entry-toolbar .dco-fast-help {
-        flex:1 1 100%!important;
+        flex: 1 1 100% !important;
     }
-    .dco-operator-form .dco-fast-entry-toolbar > .dco-measurement-table-actions {
-        margin-inline-start:0!important;
+
+    .dco-operator-form .dco-fast-entry-toolbar>.dco-measurement-table-actions {
+        margin-inline-start: 0 !important;
     }
+
     .dco-operator-form .dco-fast-entry-toolbar .dco-measurement-title {
-        font-size:12px!important;
+        font-size: 12px !important;
     }
 }
+
+[data-theme="dark"] .dco-operator-form,
+[data-theme="dark"] .dco-form-presentation-shell,
+[data-theme="dark"] .dco-fast-entry-shell,
+[data-theme="dark"] .dco-mobile-piece-read-table {
+    --dco-dispatch-fill: color-mix(in srgb, var(--alm-accent, #2563eb) 18%, var(--alm-nav-dock, #1c1c1c));
+}
+
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active,
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .form-tab.active,
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .nav-link,
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .form-tab,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-link.active,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tab.active,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .nav-link,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .form-tab {
+    background: var(--dco-dispatch-fill) !important;
+    border-color: var(--dco-dispatch-fill) !important;
+    color: var(--alm-on-primary, #fff) !important;
+}
+
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-link.active:hover,
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .form-tab.active:hover,
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .nav-link:hover,
+[data-theme="dark"] .dco-operator-form .dco-sticky-tabs .nav-item.active > .form-tab:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-link.active:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .form-tab.active:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .nav-link:hover,
+[data-theme="dark"] .dco-form-presentation-shell .page-head.dco-unified-desktop-header .dco-unified-desktop-tabs .nav-item.active > .form-tab:hover {
+    background: color-mix(in srgb, var(--dco-dispatch-fill) 82%, #000) !important;
+    border-color: color-mix(in srgb, var(--dco-dispatch-fill) 82%, #000) !important;
+    color: var(--alm-on-primary, #fff) !important;
+}
+
+.dco-fast-entry-shell .dco-rotate-toggle.is-checked,
+.dco-mobile-piece-read-table .dco-rotate-toggle.is-checked {
+    background: var(--alm-primary, #172033);
+    border-color: var(--alm-primary, #172033);
+    color: var(--alm-on-primary, #fff);
+    appearance: none;
+}
+
+.dco-fast-entry-shell .dco-rotate-toggle.is-checked:disabled,
+.dco-mobile-piece-read-table .dco-rotate-toggle.is-checked:disabled {
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-rotate-toggle.is-checked {
+    background: var(--dco-dispatch-fill);
+    border-color: var(--dco-dispatch-fill);
+    color: var(--alm-on-primary, #fff);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle) {
+    background: var(--dco-dispatch-fill);
+    border-color: var(--dco-dispatch-fill);
+    color: var(--alm-on-primary, #fff);
+}
+
+[data-theme="dark"] .dco-mobile-piece-read-table .dco-rotate-toggle.is-checked {
+    background: var(--dco-dispatch-fill) !important;
+    border-color: var(--dco-dispatch-fill) !important;
+    color: var(--alm-on-primary, #fff) !important;
+}
+
+[data-theme="dark"] .dco-mobile-piece-read-table .dco-col-edges .dco-check-toggle.is-checked:not(.dco-edge-break-toggle) {
+    background: var(--dco-dispatch-fill) !important;
+    border-color: var(--dco-dispatch-fill) !important;
+    color: var(--alm-on-primary, #fff) !important;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-special-row .dco-col-edges,
+[data-theme="dark"] .dco-fast-entry-shell .dco-clipped-corner-row .dco-col-edges {
+    background: var(--alm-card, #1c1c1c);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell tr.dco-clipped-corner-row:focus-within td {
+    background: transparent !important;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell tr.dco-clipped-corner-row:focus-within .dco-col-edges {
+    background: var(--alm-card, #1c1c1c) !important;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-special-edges-disabled,
+[data-theme="dark"] .dco-fast-entry-shell .dco-corner-edges-summary {
+    background: var(--alm-control-surface, #262626);
+    border-color: var(--alm-control-border, #303030);
+    color: var(--alm-list-header-ink, #e5e5e5);
+    opacity: 1;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-corner-edges-summary {
+    border-color: var(--alm-accent, #2563eb);
+    color: var(--alm-on-primary, #fff);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-corner-edges-summary:hover {
+    background: var(--alm-nav-hover, #2a2a2a);
+    border-color: var(--alm-accent, #2563eb);
+    color: var(--alm-on-primary, #fff);
+    opacity: 1;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-special-edges-disabled small {
+    color: var(--alm-text-subtle, #98a2b3);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-corner-edges-summary small {
+    color: var(--alm-on-primary, #fff);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-special-sketch-button:not(.is-glass):not(.is-documented):not(.is-clipped-corner) {
+    background: var(--alm-control-surface, #262626);
+    border-color: var(--alm-control-border, #303030);
+    color: var(--alm-list-header-ink, #e5e5e5);
+    box-shadow: none;
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-special-sketch-button.is-documented {
+    background: var(--alm-status-success-bg, rgba(34, 197, 94, 0.14));
+    border-color: var(--alm-status-success-border, rgba(74, 222, 128, 0.28));
+    color: var(--alm-status-success-fg, #4ade80);
+}
+
+[data-theme="dark"] .dco-fast-entry-shell .dco-special-sketch-button.is-clipped-corner {
+    background: var(--alm-control-surface, #262626) !important;
+    border-color: var(--alm-accent, #2563eb) !important;
+    color: var(--alm-on-primary, #fff) !important;
+}
+/* rtl:end:ignore */

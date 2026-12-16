@@ -136,7 +136,14 @@ def test_approved_plan_can_be_revised_at_planning_without_unlocking_later_stages
     assert "if (approved && isPlanningStage(frm))" in controls
     assert "if (approved) return false;" in controls
     assert "isDrawingStage(frm)" not in controls
-    assert "frm.doc.approved_plan" not in controls
+    # Authorization reads the workspace, never the compatibility field on DCO.
+    # The successful approval response may update that field for native UI.
+    approved_reader = controls.split("function approvedPlanName(frm)", 1)[1].split(
+        "function setTextIfChanged", 1
+    )[0]
+    assert "data.approved_plan" in approved_reader
+    assert "frm.doc.approved_plan" not in approved_reader
+    assert controls.count("frm.doc.approved_plan") == controls.count("frm.doc.approved_plan = approvedName;")
 
     # Recalculation is capability + assignment scoped at the canonical command.
     assert "drawing_recalculation_allowed = user_can_recalculate_drawing_system_plan(order)" in recalculation

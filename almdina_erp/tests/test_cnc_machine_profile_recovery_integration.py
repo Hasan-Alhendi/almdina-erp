@@ -6,7 +6,7 @@ import frappe
 import pytest
 from frappe.tests.utils import FrappeTestCase
 
-from almdina_erp.almdina_erp.domain.cnc.machine_profile import SAMPLE_MACHINE_PROFILE
+from almdina_erp.tests.cnc_legacy_profile_fixture import SAMPLE_MACHINE_PROFILE
 from almdina_erp.almdina_erp.infrastructure.frappe.cnc_operational_file_repository import (
     machine_profile_view,
 )
@@ -106,7 +106,7 @@ class TestCncMachineProfileRecovery(FrappeTestCase):
             self.assertFalse(workspace["machine_profile_production_approved"])
         self.assertEqual(frappe.db.count("CNC Operational File"), self.operational_files)
 
-    def test_repair_patch_fills_gaps_without_replacing_user_values_or_approval(self) -> None:
+    def test_retired_repair_patch_preserves_historical_values(self) -> None:
         self._replace_profile(
             {
                 "cnc_machine_tool_number": "T4",
@@ -119,25 +119,16 @@ class TestCncMachineProfileRecovery(FrappeTestCase):
         self.assertEqual(stored["cnc_machine_tool_number"], "T4")
         self.assertEqual(stored["cnc_machine_cutting_feed_mm_min"], "4000")
         self.assertEqual(stored["cnc_machine_profile_production_approved"], "1")
-        self.assertEqual(stored["cnc_machine_spindle_speed_rpm"], "15000")
-        self.assertEqual(stored["cnc_machine_distance_mode"], "G90")
-        self.assertEqual(stored["cnc_machine_work_offset"], "G54")
-        self.assertEqual(
-            stored["cnc_machine_profile_source"],
-            SAMPLE_MACHINE_PROFILE["cnc_machine_profile_source"],
-        )
-        self.assertEqual(float(stored["cnc_machine_plunge_feed_mm_min"]), 1800.0)
-        self.assertEqual(float(stored["cnc_machine_example_depth_b_mm"]), 18.5)
+        self.assertNotIn("cnc_machine_spindle_speed_rpm", stored)
 
         execute()
         self.assertEqual(self._stored(), stored)
         self.assertEqual(frappe.db.count("CNC Operational File"), self.operational_files)
 
-    def test_repair_patch_leaves_approval_unchecked_when_the_row_is_missing(self) -> None:
+    def test_retired_repair_patch_does_not_seed_missing_rows(self) -> None:
         self._replace_profile({})
         execute()
         stored = self._stored()
-        self.assertEqual(stored["cnc_machine_tool_number"], "T9")
-        self.assertEqual(stored["cnc_machine_profile_production_approved"], "0")
+        self.assertEqual(stored, {})
         execute()
         self.assertEqual(self._stored(), stored)

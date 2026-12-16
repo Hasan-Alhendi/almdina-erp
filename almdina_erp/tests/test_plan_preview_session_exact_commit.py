@@ -72,6 +72,8 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         self.assertNotIn(".insert(", preview)
 
         self.assertIn("apply_exact_system_preview", commit)
+        self.assertLess(commit.index("_trusted_committed_tool_diameters"), commit.index("consume(token)"))
+        self.assertLess(commit.index("_apply_committed_tool_diameters"), commit.index("apply_exact_system_preview"))
         self.assertIn("repository.save_document(plan)", commit)
         self.assertNotIn("calculate_system_plan", commit)
         self.assertNotIn("optimize_order_plan", commit)

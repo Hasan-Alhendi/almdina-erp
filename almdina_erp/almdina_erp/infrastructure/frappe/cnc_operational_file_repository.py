@@ -61,8 +61,8 @@ def placed_piece_views(order: Any) -> list[dict[str, Any]]:
         if not isinstance(parsed, dict):
             raise frappe.ValidationError("Approved plan snapshot is not an object.")
         snapshot = parsed
-    stored_by_identity: dict[tuple[int, int], Mapping[str, Any]] = {}
-    stored_by_instance: dict[str, Mapping[str, Any]] = {}
+    stored_by_identity: dict[tuple[int, int], Mapping[str, Any] | None] = {}
+    stored_by_instance: dict[tuple[int, str], Mapping[str, Any] | None] = {}
     for index, sheet in enumerate(snapshot.get("sheets") or [], start=1):
         if not isinstance(sheet, Mapping):
             continue
@@ -70,12 +70,18 @@ def placed_piece_views(order: Any) -> list[dict[str, Any]]:
         for piece in sheet.get("pieces") or []:
             if not isinstance(piece, Mapping):
                 continue
-            stored_by_identity[(sheet_no, cint(piece.get("id") or 0))] = piece
+            identity_key = (sheet_no, cint(piece.get("id") or 0))
+            stored_by_identity[identity_key] = (
+                piece if identity_key not in stored_by_identity else None
+            )
             instance = str(
                 piece.get("piece_instance_id") or piece.get("label") or ""
             ).strip()
-            if instance and instance not in stored_by_instance:
-                stored_by_instance[instance] = piece
+            if instance:
+                instance_key = (sheet_no, instance)
+                stored_by_instance[instance_key] = (
+                    piece if instance_key not in stored_by_instance else None
+                )
     views: list[dict[str, Any]] = []
     for piece in plan.placed_pieces or []:
         sheet_no = cint(piece.sheet_no)
@@ -84,7 +90,11 @@ def placed_piece_views(order: Any) -> list[dict[str, Any]]:
         if stored is None:
             instance = str(getattr(piece, "piece_instance_id", "") or "").strip()
             label = str(getattr(piece, "piece_label", "") or "").strip()
-            stored = stored_by_instance.get(instance) or stored_by_instance.get(label) or {}
+            stored = (
+                stored_by_instance.get((sheet_no, instance))
+                or stored_by_instance.get((sheet_no, label))
+                or {}
+            )
         overlays = stored.get("overlays") if isinstance(stored.get("overlays"), list) else []
         view = {
             "piece_instance_id": str(piece.piece_instance_id or ""),
@@ -220,6 +230,9 @@ def saved_operational_files(order_name: str) -> list[dict[str, Any]]:
                 ),
                 "cut_path_early_confirmed": bool(cint(document.cut_path_early_confirmed)),
                 "perimeter_join_mode": str(getattr(document, "perimeter_join_mode", None) or "separate"),
+                "operation_defaults_initialized": bool(
+                    cint(getattr(document, "operation_defaults_initialized", 0))
+                ),
                 "cut_path_sequence": _sequence_list(getattr(document, "cut_path_sequence", None)),
                 "perimeter_cut_early_confirmed": bool(cint(getattr(document, "perimeter_cut_early_confirmed", 0))),
                 "cnc_machine": str(getattr(document, "cnc_machine", None) or ""),
@@ -325,10 +338,16 @@ def _sheet_stops_dict(raw: Any) -> dict[str, Any] | None:
     }
 
 
-def _sheet_stops_json(raw: Any) -> str:
+def _sheet_stops_json(raw: Any) -> str | None:
+    """Encode sheet stops for a Frappe JSON column.
+
+    Unset stops stay SQL NULL. An empty string is not valid JSON and trips the
+    MariaDB/MySQL JSON constraint (errno 4025) on ``document.save()``.
+    """
+
     parsed = _sheet_stops_dict(raw)
     if not parsed:
-        return ""
+        return None
     return json.dumps(parsed, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
 
 
@@ -451,10 +470,95 @@ def machining_profile_catalog() -> list[dict[str, Any]]:
     ]
 
 
-def factory_operation_defaults() -> dict[str, str]:
+def factory_cnc_operation_default_rows() -> list[dict[str, Any]]:
+    """Stored operation defaults. Missing storage returns an empty list, not invented profiles.
+
+    Almdina ERP Settings is a Single DocType and has no table. Field presence
+    is read from DocType meta, then the value is read from tabSingles.
+    """
+
+    if not frappe.get_meta("Almdina ERP Settings").has_field("cnc_operation_defaults_json"):
+        return []
+    raw = frappe.db.get_single_value("Almdina ERP Settings", "cnc_operation_defaults_json")
+    if raw in (None, ""):
+        return []
+    parsed = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(parsed, list):
+        return []
+    return [row for row in parsed if isinstance(row, dict)]
+
+
+def factory_default_operational_machine() -> str:
+    """Stored factory machine. A missing Single field returns an empty choice."""
+
+    if not frappe.get_meta("Almdina ERP Settings").has_field("cnc_default_operational_machine"):
+        return ""
+    return str(
+        frappe.db.get_single_value("Almdina ERP Settings", "cnc_default_operational_machine") or ""
+    ).strip()
+
+
+_ORDER_SETTINGS = "CNC Order Operational Settings"
+
+
+def order_operational_settings_ready() -> bool:
+    return bool(frappe.db.exists("DocType", _ORDER_SETTINGS))
+
+
+def read_order_operational_settings(order_name: str) -> dict[str, Any] | None:
+    if not order_operational_settings_ready():
+        return None
+    name = frappe.db.get_value(_ORDER_SETTINGS, {"door_cutting_order": order_name}, "name")
+    if not name:
+        return None
+    document = _without_permission_check(lambda: frappe.get_doc(_ORDER_SETTINGS, name))
+    raw = document.sources_json
+    parsed = json.loads(raw) if isinstance(raw, str) and raw else raw
+    sources = parsed if isinstance(parsed, list) else []
+    return {
+        "name": document.name,
+        "cnc_machine": str(document.cnc_machine or "").strip(),
+        "perimeter_join_mode": str(document.perimeter_join_mode or "separate"),
+        "settings_revision": int(document.settings_revision or 0),
+        "initialized": bool(cint(document.initialized)),
+        "sources": [row for row in sources if isinstance(row, dict)],
+    }
+
+
+def write_order_operational_settings(order_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if not order_operational_settings_ready():
+        raise frappe.ValidationError("CNC order operational settings are not available until migrate has run.")
+    existing = frappe.db.get_value(_ORDER_SETTINGS, {"door_cutting_order": order_name}, "name")
+    document = (
+        _without_permission_check(lambda: frappe.get_doc(_ORDER_SETTINGS, existing))
+        if existing
+        else frappe.new_doc(_ORDER_SETTINGS)
+    )
+    document.door_cutting_order = order_name
+    document.cnc_machine = str(payload.get("cnc_machine") or "").strip() or None
+    document.perimeter_join_mode = str(payload.get("perimeter_join_mode") or "separate")
+    document.settings_revision = int(payload.get("settings_revision") or 0)
+    document.initialized = 1 if payload.get("initialized") else 0
+    document.sources_json = json.dumps(payload.get("sources") or [], ensure_ascii=True, separators=(",", ":"))
+    document.flags.ignore_permissions = True
+    document.flags.ignore_links = True
+    document.save()
+    return read_order_operational_settings(order_name) or payload
+
+
+def legacy_factory_operation_defaults() -> dict[str, str]:
     return {
         operation.key: str(
-            frappe.db.get_single_value("Almdina ERP Settings", operation.default_preset_field) or ""
+            frappe.db.get_single_value(
+                "Almdina ERP Settings",
+                {
+                    "cut_path": "cnc_default_preset_cut_path",
+                    "liner": "cnc_default_preset_liner",
+                    "back_groove": "cnc_default_preset_rear_groove",
+                    "recessed_handle_cutout": "cnc_default_preset_handle_recess",
+                    "sheet_perimeter": "cnc_default_preset_cut_path",
+                }.get(operation.key, "")
+            ) or ""
         ).strip()
         for operation in CNC_OPERATION_TYPES
     }
@@ -682,6 +786,7 @@ _SHEET_SCALAR_FIELDS = (
     "settings_fingerprint",
     "cut_path_early_confirmed",
     "perimeter_join_mode",
+    "operation_defaults_initialized",
     "perimeter_cut_early_confirmed",
     "cnc_machine",
     "offset_left_cm",
@@ -697,7 +802,11 @@ def _settings_payload(document: Any) -> str:
         value = document.get(field)
         if field in {"plan_revision", "sheet_no"}:
             return cint(value)
-        if field in {"cut_path_early_confirmed", "perimeter_cut_early_confirmed"}:
+        if field in {
+            "cut_path_early_confirmed",
+            "perimeter_cut_early_confirmed",
+            "operation_defaults_initialized",
+        }:
             return bool(cint(value))
         if field in {"offset_left_cm", "offset_bottom_cm"}:
             return float(value or 0)
@@ -804,7 +913,12 @@ def save_sheet(
 __all__ = [
     "approved_plan_ref",
     "approved_plan_snapshot",
-    "factory_operation_defaults",
+    "factory_cnc_operation_default_rows",
+    "factory_default_operational_machine",
+    "legacy_factory_operation_defaults",
+    "order_operational_settings_ready",
+    "read_order_operational_settings",
+    "write_order_operational_settings",
     "get_cnc_machine",
     "known_tool_presets",
     "list_cnc_machines",

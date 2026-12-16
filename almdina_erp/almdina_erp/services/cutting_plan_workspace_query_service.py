@@ -8,7 +8,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
-    sanitize_plan_snapshot_json,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.cutting.catalog import (
     machine_type_catalog,
@@ -19,7 +19,13 @@ from almdina_erp.almdina_erp.domain.cutting.manufacturing_requirements import (
     ManufacturingRequirementsError,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
+    decide_uploaded_manufacturing_tool_mismatch,
+    decide_uploaded_manufacturing_trim_mismatch,
+    manufacturing_trim_matches,
     select_uploaded_workspace_plan,
+)
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    compare_manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     APPROVED,
@@ -40,6 +46,8 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization im
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     factory_default_plan_settings,
+    manufacturing_plan_settings,
+    manufacturing_tool_diameters,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_workspace import (
     plan_fingerprint_compatibility,
@@ -243,7 +251,7 @@ def _plan_row(plan: Any, snapshot_json: str = "", order: Any | None = None) -> d
             "uploaded_by": plan.get("dxf_uploaded_by"),
             "uploaded_on": plan.get("dxf_uploaded_on"),
         },
-        "snapshot_json": sanitize_plan_snapshot_json(str(snapshot_json or "")),
+        "snapshot_json": sanitize_stored_plan_snapshot_json(str(snapshot_json or ""), plan),
         "modified": plan.get("modified"),
     }
 
@@ -420,6 +428,61 @@ def _board_editor_unapplied_draft_hint(order_name: str, plan_name: str) -> dict[
     }
 
 
+def _apply_uploaded_trim_alignment(order: Any, plan: Any, payload: dict[str, Any]) -> None:
+    """Expose manufacturing vs validated trim and stale-mark Draft mismatches.
+
+    Covers orders that never saved System settings after this gate existed: the
+    read model compares live manufacturing trim to the Uploaded plan's stored
+    trim without rewriting that stored value.
+    """
+
+    if str(plan.get("source_type") or "") != "Uploaded DXF":
+        return
+
+    manufacturing = manufacturing_plan_settings(order.name)
+    validated_trim = flt(plan.get("trim_margin_mm"))
+    manufacturing_trim = flt(manufacturing.preferred_trim_mm)
+    tool_mismatches = compare_manufacturing_tool_diameters(
+        plan,
+        manufacturing_tool_diameters(order.name),
+    )
+    payload["settings_alignment"] = {
+        "manufacturing_trim_margin_mm": manufacturing_trim,
+        "validated_trim_margin_mm": validated_trim,
+        "trim_matches": manufacturing_trim_matches(validated_trim, manufacturing_trim),
+        "tool_mismatches": [item.as_payload() for item in tool_mismatches],
+    }
+
+    decision = decide_uploaded_manufacturing_trim_mismatch(
+        source_type=str(plan.get("source_type") or ""),
+        status=str(plan.get("status") or ""),
+        uploaded_trim_mm=validated_trim,
+        manufacturing_trim_mm=manufacturing_trim,
+    )
+    tool_decision = decide_uploaded_manufacturing_tool_mismatch(
+        source_type=str(plan.get("source_type") or ""),
+        status=str(plan.get("status") or ""),
+        mismatches=tool_mismatches,
+    )
+    if not decision.should_invalidate and not tool_decision.should_invalidate:
+        return
+
+    validation = payload.setdefault("validation", {})
+    validation["needs_recalculation"] = True
+    state = str(validation.get("freshness_state") or "")
+    # Trim and tool reasons stay distinct. An existing order-input reason is
+    # kept. Trim is shown when it mismatches; otherwise the tool reason is.
+    reason = (
+        decision.reason
+        if decision.should_invalidate
+        else tool_decision.reason
+    )
+    if state in {"", "COMPATIBLE", "PERSISTED_STALE"}:
+        validation["freshness_reason"] = reason
+    if state in {"", "COMPATIBLE"}:
+        validation["freshness_state"] = "MISMATCH"
+
+
 def _plan_row_with_freshness(order: Any, plan: Any, snapshot_json: str) -> dict[str, Any]:
     payload = _plan_row(plan, snapshot_json, order=order)
     status = str(plan.get("status") or "")
@@ -441,6 +504,7 @@ def _plan_row_with_freshness(order: Any, plan: Any, snapshot_json: str) -> dict[
         )
     except (ManufacturingRequirementsError, frappe.ValidationError):
         payload["validation"].update(needs_recalculation=True, freshness_state="REVIEW_REQUIRED")
+        _apply_uploaded_trim_alignment(order, plan, payload)
         return payload
     persisted_stale = payload["validation"]["needs_recalculation"]
     payload["validation"].update(
@@ -449,6 +513,7 @@ def _plan_row_with_freshness(order: Any, plan: Any, snapshot_json: str) -> dict[
         freshness_reason=compatibility.reason,
         fingerprint_contract=compatibility.contract,
     )
+    _apply_uploaded_trim_alignment(order, plan, payload)
     return payload
 
 

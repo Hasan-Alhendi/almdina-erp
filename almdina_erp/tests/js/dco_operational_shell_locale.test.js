@@ -22,6 +22,7 @@ const files = [
     "public/js/door_cutting_order/core/door_cutting_order_workspace_store.js",
     "public/js/door_cutting_order/list_view/door_cutting_order_list.js",
     "public/js/door_cutting_order/recovery/presentation/door_cutting_order_local_checkpoint.js",
+    "public/js/door_cutting_order/recovery/presentation/door_cutting_order_cost_checkpoint.js",
 ];
 
 const compatibility = [

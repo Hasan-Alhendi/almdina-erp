@@ -27,4 +27,32 @@
     }
 
     root.ServerReconciliation = Object.freeze({ METHOD, reconcileNewCreation });
+
+    async function readEditContext(name) {
+        const response = await frappe.call({
+            method: "almdina_erp.almdina_erp.services.order_lifecycle_permission_service.get_order_lifecycle_context",
+            type: "GET",
+            args: { order_name: name, include_edit_recovery: true },
+            quiet: true,
+        });
+        const context = response && response.message;
+        if (context?.order_name !== name || !context.modified) throw new Error("Invalid order recovery context");
+        return context;
+    }
+
+    async function readOrder(name) {
+        const response = await frappe.call({
+            method: "frappe.client.get",
+            type: "GET",
+            args: { doctype: "Door Cutting Order", name },
+            quiet: true,
+        });
+        const doc = response && response.message;
+        if (doc?.doctype !== "Door Cutting Order" || doc.name !== name || !doc.modified) {
+            throw new Error("Invalid order recovery document");
+        }
+        return doc;
+    }
+
+    root.EditRecoveryApi = Object.freeze({ readEditContext, readOrder });
 })();

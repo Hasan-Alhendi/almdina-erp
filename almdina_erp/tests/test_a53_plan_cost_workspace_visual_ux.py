@@ -29,9 +29,15 @@ def source(path: Path) -> str:
 
 def dco_assets() -> str:
     manifest = source(MANIFEST)
-    return manifest.split('"Door Cutting Order": [', 1)[1].split(
+    # The synchronous DocType entry now awaits the content-hashed form bundle.
+    entry = manifest.split('"Door Cutting Order": [', 1)[1].split(
         '],\n    "Edge Banding Type"', 1
     )[0]
+    assert "door_cutting_order_form_asset_bootstrap.js" in entry
+    bundle = manifest.split("door_cutting_order_form_bundle_sources = [", 1)[1].split(
+        "\n]", 1
+    )[0]
+    return entry + "\n" + bundle
 
 
 def test_a53_visual_layer_loads_after_edit_coordinator_before_lazy_plan_field_owner() -> None:

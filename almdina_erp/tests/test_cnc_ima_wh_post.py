@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import math
 
 import pytest
 
@@ -12,9 +13,11 @@ from almdina_erp.almdina_erp.domain.cnc.operational_file import settings_fingerp
 from almdina_erp.almdina_erp.domain.cnc.placement import apply_placement_to_program, build_sheet_placement
 from almdina_erp.almdina_erp.domain.cnc.post_processor import PostProcessorError
 from almdina_erp.almdina_erp.domain.cnc.post_processors import (
+    IMA_WH_ARC_TOLERANCE_MM,
     IMA_WH_ID,
     emit_ima_wh,
     list_post_processors,
+    prepare_ima_wh_program,
     resolve_post_processor,
 )
 
@@ -168,6 +171,105 @@ def test_ima_wh_golden_file_matches_artcam_format_rules():
     assert package["machine_coordinate_transform_unverified"] is True
     assert package["post_processor"] == IMA_WH_ID
     assert original["operations"][0]["toolpaths"][0]["motions"][0]["x_mm"] == 300
+
+
+@pytest.mark.parametrize("clockwise,end", [(False, (0, 100)), (True, (0, -100))])
+def test_ima_arcs_are_modal_xy_cuts_at_constant_depth(clockwise, end):
+    motions = [
+        {"kind": "travel", "x_mm": 100, "y_mm": -200},
+        {"kind": "plunge", "x_mm": 100, "y_mm": -200, "depth_mm": 5},
+        {"kind": "cut", "x_mm": 100, "y_mm": 0, "depth_mm": 5},
+        {"kind": "arc", "x_mm": end[0], "y_mm": end[1], "depth_mm": 5,
+         "i_mm": -100, "j_mm": 0, "clockwise": clockwise},
+        {"kind": "cut", "x_mm": -40, "y_mm": end[1], "depth_mm": 5},
+        {"kind": "retract", "x_mm": -40, "y_mm": end[1]},
+    ]
+    program = _program(_path([(100, -200), (100, 0), end, (-40, end[1])], motions))
+    package = _export(program)
+    assert package["verification"]["ok"]
+    assert " G2 " not in package["text"] and " G3 " not in package["text"]
+    assert motions[3]["kind"] == "arc"
+    preview = prepare_ima_wh_program(program)["operations"][0]["toolpaths"][0]["motions"]
+    assert [m["kind"] for m in preview if m["kind"] != "cut"] == ["travel", "plunge", "retract"]
+    state = interpret_nc(package["text"])
+    [plunge] = [move for move in state.motions if move.kind == "plunge"]
+    assert plunge.z_mm == -5
+    cuts = [(move.x_mm, move.y_mm) for move in state.motions if move.kind == "cut"]
+    assert all(move.z_mm == -5 and move.feed == 10200 for move in state.motions if move.kind == "cut")
+    assert len(cuts) == len(preview) - 3
+    cx, cy = cuts[0][0] - 100, cuts[0][1]
+    assert cuts[-2] == (cx + end[0], cy + end[1])
+    assert cuts[-1] == (cx - 40, cy + end[1])
+    for a, b in zip(cuts[:-2], cuts[1:-1]):
+        midpoint = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        assert abs(100 - math.dist((cx, cy), midpoint)) <= IMA_WH_ARC_TOLERANCE_MM
+    assert len([m for m in state.motions if m.kind == "retract"]) == 1
+    assert sum(" G1 " in line for line in package["text"].splitlines()) == 2
+
+
+def test_ima_full_circle_and_disconnected_curved_hole_have_one_lift_per_pass():
+    from almdina_erp.almdina_erp.domain.cnc.artcam_machining import _motions_for_depths
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import circle_segment, sample_loop
+
+    paths = []
+    for center, radius, ccw, depths in [((200, 200), 100, True, [4, 8]), ((270, 200), 10, False, [6])]:
+        curve = [circle_segment(center, radius, ccw=ccw)]
+        points = sample_loop(curve, closed=True)
+        paths.append(_path(points, _motions_for_depths(points, True, depths, curves=curve)))
+    program = _program(*paths)
+    package = _export(program)
+    state = interpret_nc(package["text"])
+    assert package["pass_count"] == 3
+    assert [m.z_mm for m in state.motions if m.kind == "plunge"] == [-4, -8, -6]
+    assert len([m for m in state.motions if m.kind == "retract"]) == 3
+    assert state.unsafe_rapids == ()
+    groups = []
+    for motion in state.motions:
+        if motion.kind == "plunge":
+            groups.append([(motion.x_mm, motion.y_mm)])
+        elif motion.kind == "cut":
+            assert motion.feed == 10200
+            groups[-1].append((motion.x_mm, motion.y_mm))
+    assert len(groups) == 3 and groups[0] == groups[1]
+    assert len(groups[0]) > len(groups[2]) > 3
+    for points, radius, direction in zip(groups, (100, 100, 10), (1, 1, -1)):
+        assert points[0] == points[-1]
+        cx, cy = points[0][0] - radius, points[0][1]
+        for a, b in zip(points, points[1:]):
+            midpoint = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            assert abs(radius - math.dist((cx, cy), midpoint)) <= IMA_WH_ARC_TOLERANCE_MM
+            assert direction * ((a[0] - cx) * (b[1] - cy) - (a[1] - cy) * (b[0] - cx)) > 0
+
+
+def test_ima_artcam_style_contour_keeps_two_arcs_and_four_lines_in_one_pass():
+    from almdina_erp.almdina_erp.domain.cnc.artcam_machining import _motions_for_depths
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import arc_segment, line_segment, sample_loop
+
+    a, b, c, d, e, f = (400, 100), (400, 1470), (300, 1570), (0, 1570), (0, 0), (300, 0)
+    contour = [line_segment(a, b), arc_segment(b, c, (300, 1470), 100, ccw=True),
+               line_segment(c, d), line_segment(d, e), line_segment(e, f),
+               arc_segment(f, a, (300, 100), 100, ccw=True)]
+    points = sample_loop(contour, closed=True)
+    program = _program(_path(points, _motions_for_depths(points, True, [5], curves=contour)))
+    package = _export(program)
+    assert package["verification"]["ok"]
+    moves = interpret_nc(package["text"]).motions
+    assert [m.kind for m in moves if m.kind not in {"cut", "travel"}] == ["plunge", "retract"]
+    cuts = [(m.x_mm, m.y_mm) for m in moves if m.kind == "cut"]
+    plunge = next(m for m in moves if m.kind == "plunge")
+    assert (plunge.x_mm, plunge.y_mm) == cuts[-1]
+    assert len(cuts) == 86  # 4 straight moves plus 41 chords for each 100 mm quarter arc
+
+
+def test_curve_motion_builder_refuses_to_bridge_a_gap_inside_one_vector():
+    from almdina_erp.almdina_erp.domain.cnc.program import CurveMotionError, _motions_from_curves
+    from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import arc_segment, line_segment
+
+    with pytest.raises(CurveMotionError, match="geometry_invalid"):
+        _motions_from_curves([
+            line_segment((10, -5), (10, -1)),
+            arc_segment((10, 0), (0, 10), (0, 0), 10, ccw=True),
+        ], closed=False, depths=(5,))
 
 
 def test_tool_prefix_is_not_doubled_and_feed_is_converted_once():

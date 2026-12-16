@@ -45,11 +45,44 @@
     function shouldUseCardLayout(root, frm) {
         void frm;
         void root;
+        // Kept off since 69d52ac9. The card grid fought the fast-entry inputs.
         return false;
     }
 
+    function isPhoneSurface(root) {
+        const responsiveDevice = window.AlmdinaResponsiveDevice;
+        if (responsiveDevice && typeof responsiveDevice.isPhoneDevice === "function") {
+            return Boolean(responsiveDevice.isPhoneDevice(root));
+        }
+        try {
+            return Boolean(
+                window.matchMedia
+                && window.matchMedia("(max-width: 600px)").matches
+            );
+        } catch (error) {
+            return false;
+        }
+    }
+
+    function smartTableApi() {
+        const smart = window.AlmdinaMobileSmartTable;
+        return smart && typeof smart.reconcile === "function" ? smart : null;
+    }
+
+    function shouldUseSmartReadTable(root, frm) {
+        if (!root || !frm || !isPhoneSurface(root)) return false;
+        if (typeof root.closest === "function" && root.closest(".dco-measurement-entry-window")) {
+            return false;
+        }
+        return true;
+    }
+
     function shouldUseReadTableLayout(root, frm) {
-        return usesResponsiveScrollTable(root) && Boolean(frm);
+        if (!usesResponsiveScrollTable(root) || !frm) return false;
+        // Phones keep the smart table while reading and while editing measurements.
+        // Tablets and a missing renderer keep the existing scroll table.
+        if (smartTableApi() && shouldUseSmartReadTable(root, frm)) return false;
+        return true;
     }
 
     function measurementsSection(root) {
@@ -62,6 +95,7 @@
         if (!root) return;
         const shell = root.querySelector(".dco-fast-entry-shell");
         const section = measurementsSection(root);
+        const useSmartTable = Boolean(smartTableApi()) && shouldUseSmartReadTable(root, frm);
         const useScrollTable = shouldUseReadTableLayout(root, frm);
         const readonly = isReadOnly(frm);
         const targets = [root, shell].filter(Boolean);
@@ -69,12 +103,17 @@
         targets.forEach((node) => {
             node.classList.remove("dco-mobile-piece-cards");
             node.classList.toggle("dco-mobile-piece-read-table", useScrollTable);
+            node.classList.toggle("dco-mobile-piece-smart-table", useSmartTable);
             node.classList.toggle("dco-measurement-readonly-surface", useScrollTable && readonly);
         });
 
         if (section) {
             section.classList.toggle("dco-measurements-mobile-scroll", useScrollTable);
+            section.classList.toggle("dco-measurements-mobile-smart", useSmartTable);
         }
+
+        const smart = smartTableApi();
+        if (smart) smart.reconcile(frm);
     }
 
     function observe(frm) {
@@ -122,6 +161,7 @@
         refresh,
         shouldUseCardLayout,
         shouldUseReadTableLayout,
+        shouldUseSmartReadTable,
         isReadOnly,
         usesResponsiveScrollTable,
     });

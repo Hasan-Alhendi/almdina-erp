@@ -43,7 +43,7 @@ frappe.pages["factory-workforce"].on_page_load = function (wrapper) {
         "/assets/almdina_erp/js/factory_workforce/toolbar.js",
         "/assets/almdina_erp/js/factory_workforce/controller.js",
     ]);
-    const STYLESHEET = "/assets/almdina_erp/css/factory_workforce.css";
+    const STYLESHEET = "/assets/almdina_erp/css/factory_workforce.css?v=1";
 
     frappe.ui.make_app_page({
         parent: wrapper,

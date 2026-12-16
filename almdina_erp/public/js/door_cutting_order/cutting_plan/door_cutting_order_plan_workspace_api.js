@@ -73,6 +73,15 @@
         };
         const deduct = edgeDeductionArg(values);
         if (deduct !== undefined) args.deduct_edge_thickness = deduct;
+        [
+            "liner_tool_diameter_mm",
+            "handle_recess_tool_diameter_mm",
+            "rear_groove_tool_diameter_mm",
+        ].forEach((fieldname) => {
+            if (Object.prototype.hasOwnProperty.call(values, fieldname)) {
+                args[fieldname] = values[fieldname];
+            }
+        });
         return args;
     }
 
@@ -137,9 +146,8 @@
             preview_id: previewId,
             candidate_id: candidateId,
         };
-        // Layer diameters travel with the commit so one save writes the nesting
-        // snapshot and the bits. They are not optimizer settings and are omitted
-        // from preview fingerprints.
+        // The server compares any submitted values with the trusted preview
+        // session before consuming its token.
         const values = toolSettings || {};
         [
             "liner_tool_diameter_mm",

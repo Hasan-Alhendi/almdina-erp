@@ -346,6 +346,100 @@
         return token === "0" || token === "false" || token === "no" || token === "off";
     }
 
+    function deductEdgeThicknessEnabled(value) {
+        if (value === undefined || value === null || String(value).trim() === "") return true;
+        return !edgeDeductionDisabled(value);
+    }
+
+    function hasOwn(object, key) {
+        return Boolean(object) && Object.prototype.hasOwnProperty.call(object, key);
+    }
+
+    function workspaceState(frm) {
+        const owner = window.AlmdinaPlanWorkspaceState;
+        if (!owner) return null;
+        // The identity-scoped snapshot drops a plan that belongs to another order.
+        // Test doubles expose only the store snapshot.
+        if (typeof owner.snapshot === "function") return owner.snapshot(frm) || null;
+        const store = typeof owner.storeFor === "function" ? owner.storeFor(frm) : null;
+        return store && typeof store.snapshot === "function" ? store.snapshot() : null;
+    }
+
+    function activeDeductEdgeThickness(frm) {
+        const state = workspaceState(frm);
+        if (state && state.editing && hasOwn(state.draft, "deduct_edge_thickness")) {
+            return state.draft.deduct_edge_thickness;
+        }
+        const owner = window.AlmdinaPlanWorkspaceState;
+        const active = owner && typeof owner.activePlan === "function"
+            ? owner.activePlan(frm, "System")
+            : null;
+        if (hasOwn(active && active.settings, "deduct_edge_thickness")) {
+            return active.settings.deduct_edge_thickness;
+        }
+        // No manufacturing plan yet: the workspace calculation settings are the
+        // factory default the first plan will use. A plan merely shown on
+        // another tab is not this order's policy.
+        const calculation = state && state.data && state.data.calculation_settings;
+        if (hasOwn(calculation, "deduct_edge_thickness")) {
+            return calculation.deduct_edge_thickness;
+        }
+        if (hasOwn(frm, "_almdina_factory_deduct_edge_thickness")) {
+            return frm._almdina_factory_deduct_edge_thickness;
+        }
+        return undefined;
+    }
+
+    function factoryDeductUnresolved(frm) {
+        const status = frm && frm._almdina_factory_deduct_status;
+        return status === "loading" || status === "failed";
+    }
+
+    function resolvedDeductEdgeThickness(frm) {
+        const active = activeDeductEdgeThickness(frm);
+        if (active !== undefined) return deductEdgeThicknessEnabled(active);
+        // A load that has not finished is not the historical on default.
+        if (factoryDeductUnresolved(frm)) return null;
+        return deductEdgeThicknessEnabled(undefined);
+    }
+
+    function whenDeductEdgeThickness(frm) {
+        const current = resolvedDeductEdgeThickness(frm);
+        if (current !== null) return Promise.resolve(current);
+        const defaults = window.AlmdinaOrderDefaults;
+        const wait = defaults && typeof defaults.whenFactoryDeductReady === "function"
+            ? defaults.whenFactoryDeductReady(frm)
+            : Promise.resolve();
+        return Promise.resolve(wait).then(
+            () => resolvedDeductEdgeThickness(frm),
+            () => resolvedDeductEdgeThickness(frm),
+        );
+    }
+
+    function reportDeductEdgeThicknessUnavailable() {
+        const message = __("The factory edge-thickness deduction setting is not available yet. Open the add-ons again after it loads.");
+        if (typeof frappe !== "undefined" && frappe && typeof frappe.msgprint === "function") {
+            frappe.msgprint({
+                title: __("Door piece add-ons"),
+                message,
+                indicator: "orange",
+            });
+        }
+        return message;
+    }
+
+    function openWhenDeductEdgeThickness(frm, openNow) {
+        if (typeof openNow !== "function") return false;
+        if (resolvedDeductEdgeThickness(frm) !== null) return openNow();
+        return whenDeductEdgeThickness(frm).then((resolved) => {
+            if (resolved === null) {
+                reportDeductEdgeThicknessUnavailable();
+                return false;
+            }
+            return openNow();
+        });
+    }
+
     function contourNotchCm(input) {
         const source = input || {};
         const finished = {
@@ -436,13 +530,19 @@
         return regionPolygonMm(piece, side, offsetCm, widthCm, 0, null);
     }
 
-    function cutterCenterOffsetsMm(widthMm, diameterMm) {
+    function cutterCenterOffsetsMm(widthMm, diameterMm, options) {
         if (!Number.isFinite(widthMm) || !Number.isFinite(diameterMm) || diameterMm <= TOLERANCE_MM || widthMm <= TOLERANCE_MM) {
             const error = new Error("cutter_diameter_invalid");
             error.code = "cutter_diameter_invalid";
             throw error;
         }
+        const kind = options && options.kind;
+        const offsetMm = options && Number(options.offsetMm);
+        const atEdge = Number.isFinite(offsetMm) && Math.abs(offsetMm) <= TOLERANCE_MM;
         if (widthMm + TOLERANCE_MM < diameterMm) {
+            if (kind === "back_groove" && atEdge && !(options && options.stepoverMm)) {
+                return [widthMm - (diameterMm / 2)];
+            }
             const error = new Error("liner_narrower_than_cutter");
             error.code = "liner_narrower_than_cutter";
             throw error;
@@ -970,22 +1070,27 @@
     function toolpathMm(piece, side, offsetCm, widthCm, cutterDiameterMm, startCm, lengthCm, ends) {
         const error = validationCode(piece, side, offsetCm, widthCm);
         if (error) fail(error);
-        const centers = cutterCenterOffsetsMm(num(widthCm) * 10, num(cutterDiameterMm));
+        const widthMm = num(widthCm) * 10;
+        const diameterMm = num(cutterDiameterMm);
+        const offsetMm = num(offsetCm) * 10;
+        const kind = ends && ends.addonKind;
+        const centers = cutterCenterOffsetsMm(widthMm, diameterMm, { kind, offsetMm });
+        const edgeOversize = kind === "back_groove" && Math.abs(offsetMm) <= TOLERANCE_MM && widthMm + TOLERANCE_MM < diameterMm;
         const polygon = piecePolygonMm(piece);
         const prepared = preparedReference(piece, side, startCm, lengthCm);
         const sign = inwardSign(prepared.reference, polygon);
-        const radius = num(cutterDiameterMm) / 2;
+        const radius = diameterMm / 2;
         const startSawn = resolveSawn(ends && ends.startSawn, prepared.boundaryStart);
         const endSawn = resolveSawn(ends && ends.endSawn, prepared.boundaryEnd);
         const extendStart = prepared.boundaryStart;
         const extendEnd = prepared.boundaryEnd;
         const needsFlat = !startSawn || !endSawn;
-        if (needsFlat && centers.length < 2) fail("liner_flat_end_unmachinable");
+        if (needsFlat && centers.length < 2 && !edgeOversize) fail("liner_flat_end_unmachinable");
         const lines = spanCutterLines(prepared.clipped, {
             sign,
             polygon,
             centers,
-            offsetMm: num(offsetCm) * 10,
+            offsetMm,
             radius,
             extendStart,
             extendEnd,
@@ -999,7 +1104,42 @@
         });
         if (!startSawn) path = prependClosure(path, lines.map(line => line[0]));
         if (!endSawn) path = appendClosure(path, lines.map(line => line[line.length - 1]), lines[lines.length - 1]);
+        if (edgeOversize && !rearGrooveOversizeSafe(lines, prepared.clipped, sign, polygon, offsetMm, widthMm, radius)) {
+            fail("rear_groove_oversize_unsafe");
+        }
         return path;
+    }
+
+    function nearestLineDistance(point, lines) {
+        const distances = (lines || []).filter(line => line && line.length >= 2).map(line => {
+            let best = Infinity;
+            for (let index = 1; index < line.length; index += 1) {
+                best = Math.min(best, pointSegDist(point, line[index - 1], line[index]));
+            }
+            return best;
+        });
+        return distances.length ? Math.min(...distances) : Infinity;
+    }
+
+    function rearGrooveOversizeSafe(lines, clipped, sign, polygon, offsetMm, widthMm, radius) {
+        const near = offsetPolyline(clipped, offsetMm, sign);
+        const far = offsetPolyline(clipped, offsetMm + widthMm, sign);
+        const band = near.concat(far.slice().reverse());
+        const samples = band.slice();
+        for (let index = 1; index < band.length; index += 1) {
+            samples.push([
+                (band[index - 1][0] + band[index][0]) / 2,
+                (band[index - 1][1] + band[index][1]) / 2,
+            ]);
+        }
+        if (samples.some(point => nearestLineDistance(point, lines) > radius + TOLERANCE_MM)) return false;
+        const gap = Math.max(1, TOLERANCE_MM * 4);
+        return offsetPolyline(clipped, offsetMm + widthMm + gap, sign).every(point => {
+            if (pointInPolygon(point, polygon)) {
+                return nearestLineDistance(point, lines) > radius - TOLERANCE_MM;
+            }
+            return true;
+        });
     }
 
     function segmentsCross(a, b, c, d) {
@@ -1273,6 +1413,9 @@
 
     function generateToolpath(options) {
         const spec = options || {};
+        const ends = Object.assign({}, spec.ends || {}, {
+            addonKind: spec.type || spec.kind || (spec.ends && spec.ends.addonKind) || "",
+        });
         return toolpathMm(
             spec.piece,
             spec.referenceSide,
@@ -1281,7 +1424,7 @@
             spec.cutterDiameterMm,
             spec.startCm,
             spec.lengthCm,
-            spec.ends || null
+            ends
         );
     }
 
@@ -1411,9 +1554,12 @@
 
     function contourNotchFromOrder(frm, row, deductEdgeThickness) {
         const source = row || {};
+        const deduct = arguments.length >= 3
+            ? deductEdgeThickness
+            : resolvedDeductEdgeThickness(frm);
         const banding = window.AlmdinaMultiEdgeBanding;
         const calculated = banding && typeof banding.calculate === "function"
-            ? banding.calculate(frm, source)
+            ? banding.calculate(frm, source, { deductEdgeThickness: deduct })
             : null;
         const sides = (calculated && calculated.sides) || {};
         const thickness = {};
@@ -1434,7 +1580,7 @@
             sideThicknessMm: thickness,
             edgeBreak: Boolean(Number(source.edge_break)),
             innerMm: inner,
-            deductEdgeThickness,
+            deductEdgeThickness: deduct,
         });
     }
 
@@ -2201,6 +2347,11 @@
         sheetObstaclesMm,
         contourNotchCm,
         contourNotchFromOrder,
+        deductEdgeThicknessEnabled,
+        resolvedDeductEdgeThickness,
+        whenDeductEdgeThickness,
+        openWhenDeductEdgeThickness,
+        reportDeductEdgeThicknessUnavailable,
         transformPoint,
         centerlineOverlay,
         visualCenterline,

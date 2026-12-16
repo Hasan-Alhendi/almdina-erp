@@ -99,17 +99,34 @@ class TestPlanContextualActionsUI(unittest.TestCase):
         self.assertIn("preferOriginalUpload: preferOriginalUpload(frm, row)", context)
         self.assertIn("upload_production_dxf(frm)", context)
         self.assertIn("dco-plan-context-chip is-boards", context)
-        self.assertIn("margin-inline-start: auto", context)
+        self.assertIn("dco-plan-workspace-title-meta", context)
+        self.assertIn("dco-plan-workspace-settings-slot", context)
+        self.assertIn("dco-plan-workspace-meta-end", context)
+        self.assertIn('data-role="coverage-meta"', context)
+        self.assertIn('data-role="boards-meta"', context)
+        self.assertIn("margin-inline-start:auto", context)
         self.assertIn("--alm-accent-soft", context)
-        self.assertIn("dco-plan-context-actions-css-v3", context)
+        self.assertIn('const STYLE_ID = "dco-plan-context-actions-css-v7"', context)
+        self.assertIn("dco-plan-context-actions-css-v6", context)
+        self.assertIn('[data-theme="dark"] .dco-plan-context-chip.is-approved', context)
+        self.assertIn("var(--alm-status-success-bg, rgba(34, 197, 94, 0.14))", context)
+        self.assertIn('[data-theme="dark"] .dco-plan-context-chip.is-blocked', context)
+        self.assertIn("var(--alm-warning-bg, rgba(245, 158, 11, 0.14))", context)
+        self.assertIn("background:var(--alm-success-soft, #ecfdf3)", context)
         self.assertNotIn("min-width:190px", context)
         self.assertNotIn('${esc(__("هدر"))}', context)
         self.assertNotIn("metrics.method", context)
         self.assertIn("justify-content:center", context)
         self.assertIn("dco-plan-context-approve", context)
-        self.assertIn("${inlineTools}${boardsChip}", context)
+        self.assertIn("dco-plan-tool-btn", context)
+        self.assertIn("syncWorkspaceMeta(frm, boardsChip, statusChip)", context)
+        self.assertIn('<div class="dco-plan-context-tools">${inlineTools}</div>', context)
         self.assertNotIn("وضع تجربة الإعدادات", context)
-        self.assertIn('if (editing) {\n            target.empty();', context)
+        # Edit mode keeps eligible actions mounted; do not wipe the host.
+        self.assertNotIn("if (editing) {\n            target.empty();", context)
+        self.assertIn("printEligible", context)
+        self.assertIn("boardEditorEligible", context)
+        self.assertIn('data-almdina-plan-edit-suspended="1"', context)
         self.assertIn('data-almdina-context-tools="1"', context)
         self.assertIn('"almdina:plan-workspace-updated"', context)
         self.assertIn('"almdina:plan-selection-changed"', context)
@@ -190,9 +207,17 @@ class TestPlanContextualActionsUI(unittest.TestCase):
         self.assertIn("_clear_order_approved_plan(order)", service)
         self.assertIn("cancelled_plan", service)
         self.assertIn('"approved_plan"', service)
+        self.assertIn("create_geometry_preserving_draft", service)
+        self.assertIn("draft_plan", service)
+        self.assertIn("prefer_plan_tab", service)
         self.assertIn("repository.save_document(plan, allow_status_transition=True)", service)
         self.assertNotIn("الخطة المعتمدة لا تتبع هذا الطلب.", service)
         self.assertNotIn("frappe.db.set_value", context)
+        self.assertIn(
+            "A matching draft copy will be prepared for re-approval without recalculation",
+            context,
+        )
+        self.assertIn("prefer_plan_tab", context)
 
     def test_domain_cancel_transition_preserves_immutable_history(self) -> None:
         self.assertEqual(cancel_approval_transition(APPROVED), (APPROVED, CANCELLED))
@@ -208,9 +233,13 @@ class TestPlanContextualActionsUI(unittest.TestCase):
         )[0]
 
         self.assertIn("IMMUTABLE_STATUSES = {APPROVED, SUPERSEDED, CANCELLED}", doctype)
-        # Approved-revision cycle stays gated; Board Editor lineage is exempt.
+        # Approved-revision cycle stays gated; Cancelled recovery and Board Editor
+        # lineage are the only additional new-parent cases.
         self.assertIn("board_editor_copy = is_board_editor_source(self.source_type)", parent_guard)
-        self.assertIn("if self.is_new() and parent.status != APPROVED:", parent_guard)
+        self.assertIn(
+            "if self.is_new() and parent.status not in {APPROVED, CANCELLED}:",
+            parent_guard,
+        )
         self.assertIn(
             "if not self.is_new() and parent.status not in IMMUTABLE_STATUSES:",
             parent_guard,

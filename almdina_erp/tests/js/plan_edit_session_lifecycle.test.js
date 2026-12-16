@@ -91,6 +91,7 @@ function environment() {
     const context = vm.createContext({ window: fakeWindow, frappe, __: value => String(value), console, Object, String, Number, Boolean, Promise, Set, WeakMap });
     fakeWindow.window = fakeWindow;
     vm.runInContext(source("public/js/door_cutting_order/core/door_cutting_order_edit_session_coordinator.js"), context);
+    vm.runInContext(source("public/js/door_cutting_order/drawing/door_cutting_order_machining_overlay.js"), context);
     vm.runInContext(source("public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_edit_session_ux.js"), context);
     return {
         frm, window: fakeWindow, state, events, alerts, pendingLoad, pendingSave,
@@ -107,6 +108,40 @@ async function run() {
         "physical and cut-dimension policy settings render, with no empty algorithm slot");
     assert.ok(editor.PLAN_SETTING_FIELDS.includes("packing_mode"),
         "the internal mode remains in preview/settings contracts");
+
+    startEnv.frm.doc.pieces = [{
+        extra_back_groove: 1,
+        back_groove_reference_side: "edge_long_left",
+        back_groove_width_cm: 0.4,
+    }];
+    assert.ok(
+        editor.planSettingSpecs(startEnv.frm).some(spec => spec.fieldname === "rear_groove_tool_diameter_mm"),
+        "a first uncalculated plan must expose the tool required by the order",
+    );
+    startEnv.frm.doc.pieces.push({
+        extra_recessed_handle_cutout: 1,
+        recessed_handle_reference_side: "edge_width_top",
+        recessed_handle_width_cm: 2,
+    }, {
+        extra_liner: 1,
+        liner_reference_side: "edge_long_right",
+        liner_width_cm: 1.8,
+        liner_specs_json: JSON.stringify({
+            width_cm: 1.8,
+            liners: [{ id: "liner_1", side: "edge_long_right", offset_cm: 2 }],
+        }),
+    });
+    assert.deepEqual(
+        Array.from(editor.planSettingSpecs(startEnv.frm)
+            .filter(spec => spec.layerKind)
+            .map(spec => spec.fieldname)),
+        [
+            "liner_tool_diameter_mm",
+            "handle_recess_tool_diameter_mm",
+            "rear_groove_tool_diameter_mm",
+        ],
+        "all active order machining layers expose their independent tools",
+    );
     startEnv.state.status = "idle";
     startEnv.setLoadMode("pending");
     const start = startEnv.window.AlmdinaPlanEditSessionUX.startEditing(startEnv.frm);
