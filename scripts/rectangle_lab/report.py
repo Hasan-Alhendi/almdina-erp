@@ -224,6 +224,9 @@ def dashboard(summary, rows):
         ("فوز · تعادل · خسارة", f'{counts.get("win",0)} · {counts.get("tie",0)} · {counts.get("loss",0)}'),
         ("الألواح للطلبات المقارنة · MASAR / Cutting", f'{summary["masar_boards"]} / {summary["matched_cutting_boards"]}'),
         ("ألواح موفّرة · ألواح إضافية", f'{summary["saved"]} · {summary["extra"]}'),
+        ("الاستغلال الإجمالي الموزون · MASAR / Cutting", " / ".join(
+            f'{summary["utilization"][engine]["gross"]:.2%}' if summary["utilization"][engine]["gross"] is not None
+            else "—" for engine in ("masar", "cutting"))),
         ("مثالية مثبتة · الفجوة المجمّعة", f'{summary["optimal"]} · {summary["gap"]}'),
         ("زمن البحث الوسيط (ث) · الذاكرة الوسيطة (MiB)",
          f'{summary["median_seconds"]:.2f} · {summary["median_rss_kib"]/1024:.1f}')))
@@ -280,7 +283,7 @@ for(const button of document.querySelectorAll("th button")) button.addEventListe
                f'<div class="scroll"><table><thead><tr>{headers}</tr></thead><tbody>{rows_html}</tbody></table></div>'
                f'</section><section><h2>أثر مراحل البحث</h2>{stage_table}'
                f'{details("توزيع النتائج وحالة اكتمال التشغيل", summary["counts"])}'
-               f'{details("الفائز وفق الترتيب الهرمي", summary["ranking_winners"])}'
+               f'{details("الفائز والمعيار الحاسم وفق الترتيب الهرمي", {"winners": summary["ranking_winners"], "decisive": summary["decisive_criteria"]})}'
                f'{details("قابلية التوسع وثبات التكرار", summary["scaling"])}'
                f'{details("التوفير الاقتصادي للألواح", summary["economics"])}'
                f'{details("تغطية التجارب بحسب الميزانية والاستراتيجية", summary["experimental_coverage"])}</section>')
@@ -427,6 +430,25 @@ def experiments_index(paths):
     return groups
 
 
+def area_totals(order):
+    fields = ("part_area", "gross_area", "usable_area")
+    if order["delta"] is None:
+        return None
+    return {engine: {key: metrics[key] for key in fields} for engine, metrics in (
+        ("cutting", order["cutting"]["metrics"]), ("masar", order["masar"]["selected"]["metrics"]))}
+
+
+def weighted_utilization(ranked):
+    result = {}
+    for engine in ("cutting", "masar"):
+        area_sets = [row["areas"][engine] for row in ranked]
+        part = sum(area["part_area"] for area in area_sets)
+        gross = sum(area["gross_area"] for area in area_sets)
+        usable = sum(area["usable_area"] for area in area_sets)
+        result[engine] = dict(gross=part / gross if gross else None, usable=part / usable if usable else None)
+    return result
+
+
 def experimental_summary(results):
     groups = defaultdict(list)
     for result in results:
@@ -501,7 +523,8 @@ def build(args):
                             stages={"coverage": result["stages"]["coverage"]} if result["stages"] else None,
                             root_cause_matrix=result["root_cause_matrix"], delta=result["delta"],
                             masar_boards=result["masar_boards"], cutting_boards=result["cutting_boards"],
-                            lower_bound=result["lower_bound"], ranking={"economics": result["ranking"]["economics"]},
+                            lower_bound=result["lower_bound"], areas=area_totals(result),
+                            ranking={"economics": result["ranking"]["economics"]},
                             experiment_summary=[dict(order=key, arm=e["arm"], budget_seconds=e["budget_seconds"],
                                                      status=e["status"], timeout_seconds=e["timeout_seconds"]) for e in result["experiments"]]))
         trace_link = None
@@ -561,6 +584,8 @@ def build(args):
                    median_rss_kib=median([r["masar"]["search_peak_rss_kib"] for r in valid]) if valid else 0,
                    stages=dict(stage_stats), rows=rows, scaling=scaling_rows(rows),
                    ranking_winners=dict(Counter(r["rank_winner"] for r in rows)),
+                   decisive_criteria=dict(Counter(r["rank_decisive"] or "tie" for r in rows)),
+                   utilization=weighted_utilization(valid),
                    experimental_coverage=experimental_summary(results),
                    economics=dict(currency=currency, priced_orders=len(priced),
                                   saving=str(sum(Decimal(e["saved"]) for e in priced)) if priced else None))
