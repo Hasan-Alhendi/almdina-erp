@@ -49,15 +49,10 @@ def page(title, subtitle, content, nav="", script=""):
             f'<h1>{escape(title)}</h1><p>{escape(subtitle)}</p></header>{content}</main>{script}</html>')
 
 
-def record(root, mode, order, repeat):
+def record(root, mode, order, repeat, build, input_hash):
     path = root / mode / f"{order}-{repeat}.json"
-    if not path.is_file():
-        return None
-    data = checked(path)
-    identity = data["identity"]
-    if (identity["order"] != order or identity["trace"] != (mode == "on") or identity["repeat"] != repeat):
-        raise ValueError(f"checkpoint at unexpected location: {path}")
-    return read_checkpoint(path, identity)
+    identity = dict(build, order=order, trace=mode == "on", repeat=repeat, input=input_hash)
+    return read_checkpoint(path, identity) if path.is_file() else None
 
 
 def txt(value):
@@ -273,7 +268,7 @@ def engineering_report(summary, orders):
     reference = summary["reference"]
     total = len(orders)
     complete_off = sum(r["masar"] is not None for r in orders)
-    complete_on = sum(r["diagnostic"] is not None for r in orders)
+    complete_on = sum(r["diagnostic"] for r in orders)
     paired = [r for r in orders if r["agreement"] is not None]
     coverage = Counter(r["stages"]["coverage"]["status"] for r in orders if r["stages"])
     confirmed = sorted(r["order"] for r in orders if any(e["category"] == "feasible_reduction"
@@ -434,20 +429,17 @@ def build(args):
         key = case.order
         if args.order and key not in args.order:
             continue
-        off = record(args.off, "off", key, args.repeat)
-        on = record(on_root, "on", key, args.repeat)
         input_hash = sha256(raw).hexdigest()
-        for result, manifest in ((off, off_manifest), (on, on_manifest)):
-            if result and (result["identity"]["input"] != input_hash or
-                           any(result["identity"][k] != v for k, v in manifest["build"].items())):
-                raise ValueError(f"incompatible input or manifest for {key}")
+        off = record(args.off, "off", key, args.repeat, off_manifest["build"], input_hash)
+        on = record(on_root, "on", key, args.repeat, on_manifest["build"], input_hash)
         size_key = f"{case.length/1000:g}x{case.width/1000:g}"
         result = compare(case, audit["records"][key], off, on, by_witness.get(key),
                          price=prices.get(size_key, prices.get("default")), currency=currency)
         result["ranking"]["timing"].update(cutting_reported_ready_seconds=cutting_timing.get(key),
                                             masar_application_seconds=off.get("search_seconds") if off else None,
                                             masar_process_seconds=off.get("process_seconds") if off else None)
-        existing_repeats = [record(args.off, "off", key, n) if n != args.repeat else off for n in repeats[key]]
+        existing_repeats = [record(args.off, "off", key, n, off_manifest["build"], input_hash) if n != args.repeat else off
+                            for n in repeats[key]]
         valid_repeats = [entry for entry in existing_repeats if entry and entry["status"] == "valid"]
         repeat_keys = [entry["selected"]["fingerprint"] for entry in valid_repeats]
         repeat_boards = [entry["selected"]["metrics"]["boards"] for entry in valid_repeats]
@@ -464,7 +456,14 @@ def build(args):
                 entry["research_comparison"] = {k: arm_rank[k] for k in ("winner", "deciding_criterion", "criteria")}
             result["experiments"].append(entry)
         result["root_cause_matrix"] = root_cause_entries(result)
-        results.append(result)
+        # Retain only aggregate fields between orders. Trace geometries can reach 16 MiB per run.
+        results.append(dict(order=key, masar=None if off is None else {
+            k: off.get(k) for k in ("search_seconds", "search_peak_rss_kib")},
+                            diagnostic=on is not None, agreement=result["agreement"],
+                            stages={"coverage": result["stages"]["coverage"]} if result["stages"] else None,
+                            root_cause_matrix=result["root_cause_matrix"], delta=result["delta"],
+                            masar_boards=result["masar_boards"], cutting_boards=result["cutting_boards"],
+                            lower_bound=result["lower_bound"], ranking={"economics": result["ranking"]["economics"]}))
         trace_link = None
         if on and on.get("trace"):
             trace_link = f"{key}.trace.html"
