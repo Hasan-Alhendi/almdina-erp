@@ -435,11 +435,16 @@
 
         const identity = contextApi.capture(frm);
         frm.__almdinaLifecycleContextPending = true;
+        const orderName = frm.doc.name;
+        const network = () => frappe.call({
+            method: "almdina_erp.almdina_erp.services.order_lifecycle_permission_service.get_order_lifecycle_context",
+            args: { order_name: orderName },
+        });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
         const request = Promise.resolve(
-            frappe.call({
-                method: "almdina_erp.almdina_erp.services.order_lifecycle_permission_service.get_order_lifecycle_context",
-                args: { order_name: frm.doc.name },
-            })
+            reader && typeof reader.readResource === "function"
+                ? reader.readResource({ key: "lifecycle", orderName, formView: true, load: network })
+                : network()
         ).then(response => {
             if (!contextApi.isCurrent(frm, identity)) return frm.__almdina_lifecycle_context;
             const context = response.message || null;
@@ -451,6 +456,9 @@
             installButtons(frm, context);
             return context;
         }).catch(error => {
+            if (error && (error.almdina_stale || error.almdina_local_missing)) {
+                return frm.__almdina_lifecycle_context;
+            }
             if (!contextApi.isCurrent(frm, identity)) return frm.__almdina_lifecycle_context;
             console.error("Failed to load order lifecycle permissions", error);
             if (cached && cached.order_name === frm.doc.name) installButtons(frm, cached);

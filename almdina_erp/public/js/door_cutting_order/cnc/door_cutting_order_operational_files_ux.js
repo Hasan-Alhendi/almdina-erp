@@ -16,6 +16,40 @@
     });
     let cutPreviewScopeSeq = 0;
 
+    function readOperationalWorkspace(orderName, callback, error) {
+        const deliver = (response) => {
+            if (typeof callback === "function") callback(response);
+        };
+        const fail = (failure) => {
+            if (failure && failure.almdina_stale) return;
+            if (typeof error === "function") error(failure);
+        };
+        const network = () => new Promise((resolve, reject) => {
+            frappe.call({
+                method: `${METHOD}.get_cnc_operational_workspace`,
+                args: { order_name: orderName },
+                callback: resolve,
+                error: reject,
+            });
+        });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        if (!reader || typeof reader.readResource !== "function") {
+            frappe.call({
+                method: `${METHOD}.get_cnc_operational_workspace`,
+                args: { order_name: orderName },
+                callback: deliver,
+                error: fail,
+            });
+            return;
+        }
+        Promise.resolve(reader.readResource({
+            key: "operational_files",
+            orderName,
+            formView: true,
+            load: network,
+        })).then(deliver).catch(fail);
+    }
+
     function nextCutPreviewScope() {
         cutPreviewScopeSeq += 1;
         return `cnc-cut-${Date.now().toString(36)}-${cutPreviewScopeSeq}`;
@@ -2339,10 +2373,7 @@
     function syncWorkspacePresets(frm, dialog, workspace, sheet, state, board, selectedName, applySelected, options = {}) {
         const request = (dialog._cncPresetRequest || 0) + 1;
         dialog._cncPresetRequest = request;
-        frappe.call({
-            method: `${METHOD}.get_cnc_operational_workspace`,
-            args: { order_name: frm.doc.name },
-            callback(response) {
+        readOperationalWorkspace(frm.doc.name, function (response) {
                 if (dialog._cncPresetRequest !== request) return;
                 const message = (response && response.message) || {};
                 workspace.presets = message.presets || workspace.presets;
@@ -2364,16 +2395,15 @@
                     skipApply: true,
                     forceRemountLinks: true,
                 });
-            },
-            error() {
+            }, function (error) {
+                if (error && error.almdina_stale) return;
                 if (dialog._cncPresetRequest !== request) return;
                 if (typeof applySelected === "function") applySelected(selectedName || "");
                 onPresetChosen(frm, dialog, workspace, sheet, state, board, () => {}, selectedName || "", {
                     layers: options.layers,
                     skipApply: true,
                 });
-            },
-        });
+            });
     }
 
     function onPresetChosen(frm, dialog, workspace, sheet, state, board, applySelected, name, options = {}) {
@@ -2950,10 +2980,7 @@
             main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(translate("Sheet settings could not be loaded."))}</p></div>`;
             return null;
         }
-        frappe.call({
-            method: `${METHOD}.get_cnc_operational_workspace`,
-            args: { order_name: orderName },
-            callback(response) {
+        readOperationalWorkspace(orderName, function (response) {
                 if (main.__cncSheetPageRequest !== request) return;
                 const workspace = (response && response.message) || {};
                 workspace.order_name = workspace.order_name || orderName;
@@ -3048,12 +3075,11 @@
                     return;
                 }
                 openLoadedSheet(workspace, sheet);
-            },
-            error() {
+            }, function (error) {
+                if (error && error.almdina_stale) return;
                 if (main.__cncSheetPageRequest !== request) return;
-                main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(translate("Sheet settings could not be loaded."))}</p></div>`;
-            },
-        });
+                main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(error && error.almdina_local_missing ? translate("This view is not available in the local copy") : translate("Sheet settings could not be loaded."))}</p></div>`;
+            });
         return main;
     }
 
@@ -3069,23 +3095,19 @@
         frm.__almdinaOperationalFilesRequest = requestId;
         const identity = capture(frm);
         root.innerHTML = `<div class="dco-operational-files" role="status"><p>${escapeHtml(translate("Loading operational files..."))}</p></div>`;
-        frappe.call({
-            method: `${METHOD}.get_cnc_operational_workspace`,
-            args: { order_name: frm.doc.name },
-            callback(response) {
+        readOperationalWorkspace(frm.doc.name, function (response) {
                 if (frm.__almdinaOperationalFilesRequest !== requestId) return;
                 if (!stillCurrent(frm, identity)) return;
                 const current = host(frm);
                 if (!current) return;
                 paint(frm, current, (response && response.message) || {});
-            },
-            error() {
+            }, function (error) {
+                if (error && error.almdina_stale) return;
                 if (frm.__almdinaOperationalFilesRequest !== requestId) return;
                 const current = host(frm);
                 if (!current) return;
-                current.innerHTML = `<div class="dco-operational-files" role="alert"><p>${escapeHtml(translate("Operational files could not be loaded."))}</p></div>`;
-            },
-        });
+                current.innerHTML = `<div class="dco-operational-files" role="alert"><p>${escapeHtml(error && error.almdina_local_missing ? translate("This view is not available in the local copy") : translate("Operational files could not be loaded."))}</p></div>`;
+            });
     }
 
     const PATH_COLOR = "#C62828";

@@ -13,16 +13,25 @@ const source = fs.readFileSync(
 
 function boot(options = {}) {
     const calls = [];
+    const multi = [];
     const networkGets = [];
+    const withDoc = [];
+    const rendered = [];
+    const reads = [];
+    const router = [];
+    const cacheConfigure = [];
     const locals = {};
     const docinfo = {};
+    const state = { calls, multi, networkGets, withDoc, rendered, reads, router, cacheConfigure, stopped: false, releaseRead: null };
     let releaseValidation = null;
     const frappe = {
         boot: { sitename: "site1.local" },
         session: { user: "user@example.com" },
         _link_titles: {},
+        pages: {},
         get_route: () => ["List", "Door Cutting Order"],
-        router: { on() {} },
+        get_route_str() { return this.get_route().join("/"); },
+        router: { on(_event, handler) { router.push(handler); } },
         ui: { form: { on() {} } },
         model: {
             sync(response) {
@@ -39,9 +48,10 @@ function boot(options = {}) {
             get_docinfo(doctype, name) {
                 return docinfo[doctype] && docinfo[doctype][name];
             },
-            with_doc(doctype, name, callback) {
+            with_doc(doctype, name, callback, errorCallback) {
+                withDoc.push({ doctype, name, hasErrorCallback: typeof errorCallback === "function" });
                 const cached = locals[doctype] && locals[doctype][name] && docinfo[doctype] && docinfo[doctype][name];
-                if (cached) {
+                if (cached && typeof errorCallback !== "function") {
                     if (callback) callback(name);
                     return Promise.resolve(locals[doctype][name]);
                 }
@@ -49,17 +59,26 @@ function boot(options = {}) {
                 return new Promise((resolve) => {
                     setTimeout(() => {
                         locals[doctype] = locals[doctype] || {};
-                        locals[doctype][name] = { doctype, name, from: "network" };
+                        locals[doctype][name] = { doctype, name, from: "network", customer: "Server Customer" };
                         docinfo[doctype] = docinfo[doctype] || {};
                         docinfo[doctype][name] = { doctype, name, permissions: { read: 1, write: 1 } };
                         if (callback) callback(name);
                         resolve(locals[doctype][name]);
-                    }, 25);
+                    }, 0);
                 });
             },
             with_doctype() {},
         },
-        call(callOptions) {
+        call(method, args, callback) {
+            if (typeof method === "string") {
+                multi.push({ method, args, callback: typeof callback });
+                if (method === "frappe.desk.listview.get_list_settings" && (!args || !args.doctype)) {
+                    throw new TypeError("get_list_settings() missing 1 required positional argument: 'doctype'");
+                }
+                if (typeof callback === "function") callback({ message: { ok: true } });
+                return;
+            }
+            const callOptions = method || {};
             calls.push(callOptions.method);
             if (String(callOptions.method).includes("validate_order_cache_open")) {
                 releaseValidation = () => {
@@ -83,10 +102,21 @@ function boot(options = {}) {
         config: { projectionVersion: 5 },
         runtimeContext() { return { epoch: 1, generation: 0, permissionDenied: false }; },
         registerFormOpen(adapter) { cache.formOpen = Object.freeze(adapter); return cache.formOpen; },
-        async readOfficial() { return options.local === undefined ? localSnapshot() : options.local; },
+        async configure(value) { cacheConfigure.push(value); return { enabled: true }; },
+        async readOfficial(name) {
+            reads.push(name);
+            if (options.deferRead) {
+                return new Promise((resolve) => {
+                    state.releaseRead = () => resolve(options.local === undefined ? localSnapshot(name) : options.local);
+                });
+            }
+            if (typeof options.local === "function") return options.local(name);
+            return options.local === undefined ? localSnapshot(name) : options.local;
+        },
         async commitSnapshot(payload) { cache.committed = payload; return { stored: true }; },
         async mergeSnapshotResources() { return { stored: true }; },
         async forgetOfficial() { cache.forgotten = true; return true; },
+        stop() { state.stopped = true; },
     };
     const windowObject = {
         frappe,
@@ -102,6 +132,7 @@ function boot(options = {}) {
         window: windowObject,
         frappe,
         locals,
+        state,
         navigator: windowObject.navigator,
         document: windowObject.document,
         performance: { now: () => 5, mark() {} },
@@ -109,11 +140,57 @@ function boot(options = {}) {
         Date, Promise, Object, String, Boolean, Number, JSON, Math, Set, Map, console,
         setTimeout, clearTimeout,
     });
+    vm.runInContext(`
+        frappe.views = {
+            FormFactory: class FormFactory {
+                show() {
+                    const route = frappe.get_route();
+                    const pageName = frappe.get_route_str();
+                    if (frappe.pages && frappe.pages[pageName]) return;
+                    return this.show_doc(route);
+                }
+                show_doc(route) {
+                    const doctype = route[1];
+                    const name = route.slice(2).join("/");
+                    const doc = locals[doctype] && locals[doctype][name];
+                    const info = frappe.model.get_docinfo(doctype, name);
+                    const fresh = doc && doc.__last_sync_on && (Date.now() - new Date(doc.__last_sync_on).getTime()) < 5000;
+                    if (doc && info && (doc.__islocal || fresh)) {
+                        this.render(doctype, name);
+                        return;
+                    }
+                    return this.fetch_and_render(doctype, name, doctype);
+                }
+                fetch_and_render(doctype, name) {
+                    return frappe.model.with_doc(doctype, name, () => this.render(doctype, name), () => {});
+                }
+                render(doctype, name) {
+                    state.rendered.push(name);
+                    const doc = locals[doctype] && locals[doctype][name];
+                    window.cur_frm = { doctype, doc, refresh() {}, disable_save() {} };
+                }
+                clear_attachment_preview_state() {}
+            }
+        };
+    `, context);
+    const originalCall = frappe.call;
+    const originalWithDoc = frappe.model.with_doc;
     vm.runInContext(source, context, { filename: "door_cutting_order_form_open_adapter.js" });
-    return { api: cache.formOpen, frappe, locals, docinfo, calls, networkGets, cache, release: () => releaseValidation && releaseValidation() };
+    return {
+        api: cache.formOpen,
+        frappe,
+        locals,
+        docinfo,
+        state,
+        cache,
+        originalCall,
+        originalWithDoc,
+        release: () => releaseValidation && releaseValidation(),
+        factory() { return new frappe.views.FormFactory(); },
+    };
 }
 
-function localSnapshot() {
+function localSnapshot(name = "DCO-1") {
     return {
         metadata: {
             payload_present: true,
@@ -125,66 +202,208 @@ function localSnapshot() {
             invalidation_generation: 0,
         },
         payload: {
-            name: "DCO-1",
+            name,
             modified: "m",
             cache_revision: 3,
             snapshot_schema_version: 1,
-            document: { name: "DCO-1", doctype: "Door Cutting Order", customer: "Local Customer", pieces: [{ width_cm: 12 }] },
+            document: { name, doctype: "Door Cutting Order", customer: "Local Customer", pieces: [{ width_cm: 12 }] },
             form_context: { docinfo: { comments: [{ content: "saved" }], permissions: { read: 1, write: 1 } }, link_titles: { "Customer::C": "Customer" } },
-            resources: { notes: { order: "DCO-1", counts: { order: 2 } }, plan_workspace: { order_name: "DCO-1", plans: { system_draft: { name: "PLAN" } } } },
-            completeness: { document: true, notes: true, plan_workspace: true, activities: true, costs: "not_permitted" },
+            resources: {
+                notes: { order: name, counts: { order: 2 } },
+                plan_workspace: { order_name: name, plans: { system_draft: { name: "PLAN" } } },
+                lifecycle: { order_name: name, status: "Draft" },
+                stage_context: { order_name: name, active_stage_type: "cutting" },
+                operational_files: { order_name: name, eligible: true, sheets: [] },
+            },
+            completeness: { document: true, notes: true, plan_workspace: true, lifecycle: true, stage_context: true, operational_files: true, activities: true, costs: "not_permitted" },
         },
         tombstone: null,
     };
 }
 
-test("disabled form open does not read the local snapshot or call the server", async () => {
+function leave(harness, route) {
+    harness.frappe.get_route = () => route;
+    harness.state.router.forEach((handler) => handler());
+}
+
+test("the adapter does not replace Frappe call or with_doc", () => {
+    assert.equal(source.includes("installCallGuard"), false);
+    assert.equal(source.includes("model.with_doc ="), false);
+    assert.equal(source.includes("api.call ="), false);
     const harness = boot();
-    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    const doc = await harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
-    assert.equal(doc.from, "network");
-    assert.equal(harness.calls.length, 0);
-    assert.equal(harness.networkGets.length, 1);
+    assert.equal(harness.frappe.call, harness.originalCall);
+    assert.equal(harness.frappe.model.with_doc, harness.originalWithDoc);
+    return harness.api.configure({ enabled: true }).then(() => harness.api.configure({ enabled: false })).then(() => {
+        assert.equal(harness.frappe.call, harness.originalCall);
+        assert.equal(harness.frappe.model.with_doc, harness.originalWithDoc);
+        assert.equal(harness.frappe.call.__almdinaLocalFirst, undefined);
+        assert.equal(harness.frappe.model.with_doc.__almdinaLocalFirst, undefined);
+        assert.equal(harness.state.stopped, false);
+        assert.equal(harness.state.cacheConfigure.some((value) => value && value.enabled === true), true);
+    });
 });
 
-test("a stored order is shown before server validation finishes", async () => {
+test("list settings keep Frappe's multi-argument call, including while local-first is enabled", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["List", "Door Cutting Order"];
+    harness.frappe.call("frappe.desk.listview.get_list_settings", { doctype: "Door Cutting Order" }, () => {});
+    harness.frappe.call({ method: "frappe.client.get_list", args: { doctype: "Customer" }, callback() {} });
+    assert.equal(harness.state.multi[0].method, "frappe.desk.listview.get_list_settings");
+    assert.equal(harness.state.multi[0].args.doctype, "Door Cutting Order");
+    assert.equal(harness.state.calls.includes("frappe.client.get_list"), true);
+    assert.equal(harness.state.reads.length, 0);
+    assert.equal(harness.state.rendered.length, 0);
+});
+
+test("a cached order renders before validation and does not call with_doc", async () => {
     const harness = boot();
     await harness.api.configure({ enabled: true });
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    const opened = harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
-    const doc = await opened;
-    assert.equal(doc.customer, "Local Customer");
-    assert.equal(doc.pieces[0].width_cm, 12);
-    assert.equal(harness.networkGets.length, 0);
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await Promise.resolve();
+    assert.equal(harness.state.networkGets.length, 0);
+    assert.equal(harness.state.withDoc.length, 0);
+    await opened;
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].pieces[0].width_cm, 12);
     assert.equal(harness.docinfo["Door Cutting Order"]["DCO-1"].permissions.write, 0);
-    assert.equal(harness.calls.some((method) => method.includes("validate_order_cache_open")), true);
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
     const before = await harness.api.diagnostics();
     assert.equal(before.last_source, "local_snapshot");
-    assert.ok(before.metrics.local_visible_ms >= 0);
     harness.release();
     await new Promise((resolve) => setImmediate(resolve));
     const after = await harness.api.diagnostics();
     assert.equal(after.last_source, "local_then_revalidated");
     assert.equal(harness.docinfo["Door Cutting Order"]["DCO-1"].permissions.write, 1);
-    assert.equal(after.completeness.plan_workspace, true);
     assert.equal(JSON.stringify(after).includes("Local Customer"), false);
 });
 
-test("offline validation keeps the local order and reports the saved-copy state", async () => {
-    const harness = boot({ online: false, validationError: Object.assign(new Error("Failed to fetch"), { status: 0 }) });
+test("FormFactory still forces a server getdoc when the error callback is present", async () => {
+    const harness = boot();
     await harness.api.configure({ enabled: true });
-    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    const doc = await harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
-    assert.equal(doc.customer, "Local Customer");
-    harness.release();
-    await new Promise((resolve) => setImmediate(resolve));
-    const diagnostics = await harness.api.diagnostics();
-    assert.equal(diagnostics.last_source, "offline_snapshot");
-    assert.equal(diagnostics.last_reason, "offline");
-    assert.equal(harness.networkGets.length, 0);
+    harness.locals.Customer = { "CUST-1": { doctype: "Customer", name: "CUST-1", customer_name: "Cached" } };
+    harness.docinfo.Customer = { "CUST-1": { doctype: "Customer", name: "CUST-1", permissions: { read: 1 } } };
+    harness.frappe.model.docinfo.Customer = harness.docinfo.Customer;
+    harness.frappe.get_route = () => ["Form", "Customer", "CUST-1"];
+    await harness.factory().show_doc(["Form", "Customer", "CUST-1"]);
+    assert.equal(harness.state.withDoc[0].doctype, "Customer");
+    assert.equal(harness.state.withDoc[0].hasErrorCallback, true);
+    assert.deepEqual(harness.state.networkGets, ["CUST-1"]);
+    assert.equal(harness.state.reads.length, 0);
 });
 
-test("a changed server copy replaces the visible snapshot only after it arrives", async () => {
+test("an uncached order opens through the original form fetch", async () => {
+    const harness = boot({ local: null });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-9"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-9"]);
+    assert.deepEqual(harness.state.networkGets, ["DCO-9"]);
+    assert.equal(harness.state.withDoc[0].hasErrorCallback, true);
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-9"].from, "network");
+});
+
+test("disabled local-first uses the original form fetch", async () => {
+    const harness = boot();
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.deepEqual(harness.state.networkGets, ["DCO-1"]);
+    assert.equal(harness.state.calls.length, 0);
+    assert.equal(harness.state.reads.length, 0);
+});
+
+test("stored form resources are served without a network read, and a missing offline resource is not an empty payload", async () => {
+    const harness = boot({ online: false });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    let loaded = 0;
+    const notes = await harness.api.readResource({
+        key: "notes",
+        orderName: "DCO-1",
+        formView: true,
+        load: () => { loaded += 1; return Promise.resolve({ message: { counts: { order: 0 } } }); },
+    });
+    assert.equal(notes.message.counts.order, 2);
+    assert.equal(loaded, 0);
+    await assert.rejects(
+        harness.api.readResource({
+            key: "costs",
+            orderName: "DCO-1",
+            formView: true,
+            load: () => { loaded += 1; return Promise.resolve({ message: { total_cost_usd: 0 } }); },
+        }),
+        (error) => error.almdina_local_missing === "costs"
+    );
+    assert.equal(loaded, 0);
+    const plan = await harness.api.readResource({
+        key: "plan_workspace",
+        orderName: "DCO-1",
+        formView: true,
+        present: (data) => data,
+        load: () => { loaded += 1; return Promise.resolve(null); },
+    });
+    assert.equal(plan.plans.system_draft.name, "PLAN");
+});
+
+test("a late local read is ignored after leaving the order", async () => {
+    const harness = boot({ deferRead: true });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    leave(harness, ["List", "Door Cutting Order"]);
+    harness.state.releaseRead();
+    await opened;
+    assert.equal(harness.state.rendered.includes("DCO-1"), false);
+    assert.equal(harness.locals["Door Cutting Order"], undefined);
+    assert.equal(harness.state.networkGets.length, 0);
+});
+
+test("rapid navigation does not paint the first order over the second", async () => {
+    const pending = [];
+    const harness = boot({
+        local: (name) => new Promise((resolve) => pending.push({ name, resolve })),
+    });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const first = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-2"];
+    const second = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-2"]);
+    pending.find((item) => item.name === "DCO-1").resolve(localSnapshot("DCO-1"));
+    await first;
+    assert.equal(harness.state.rendered.includes("DCO-1"), false);
+    pending.find((item) => item.name === "DCO-2").resolve(localSnapshot("DCO-2"));
+    await second;
+    assert.equal(harness.state.rendered.at(-1), "DCO-2");
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"], undefined);
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-2"].customer, "Local Customer");
+});
+
+test("a dirty order and a lost read permission keep the previous safety behavior", async () => {
+    const dirty = boot({
+        frm: { doctype: "Door Cutting Order", doc: { name: "DCO-1", __unsaved: 1 }, is_dirty: () => true },
+    });
+    await dirty.api.configure({ enabled: true });
+    dirty.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await dirty.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.deepEqual(dirty.state.networkGets, ["DCO-1"]);
+    assert.equal((await dirty.api.diagnostics()).metrics.dirty_document_bypasses, 1);
+
+    const revoked = boot({ validation: { status: "unavailable" } });
+    let routed = null;
+    revoked.frappe.set_route = (...args) => { routed = args; };
+    revoked.frappe.model.remove_from_locals = (doctype, name) => { delete revoked.locals[doctype][name]; };
+    await revoked.api.configure({ enabled: true });
+    revoked.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await revoked.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    revoked.release();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(revoked.cache.forgotten, true);
+    assert.equal(revoked.locals["Door Cutting Order"]["DCO-1"], undefined);
+    assert.deepEqual(routed, ["List", "Door Cutting Order"]);
+});
+
+test("a changed server copy still replaces the visible snapshot only after it arrives", async () => {
     const replacement = {
         name: "DCO-1",
         modified: "newer",
@@ -202,61 +421,35 @@ test("a changed server copy replaces the visible snapshot only after it arrives"
     });
     await harness.api.configure({ enabled: true });
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    const doc = await harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
-    assert.equal(doc.customer, "Local Customer");
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
     harness.release();
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Updated Customer");
-    assert.equal(harness.cache.committed.customer, undefined);
     assert.equal(harness.cache.committed.document.customer, "Updated Customer");
-    const diagnostics = await harness.api.diagnostics();
-    assert.equal(diagnostics.last_source, "local_then_updated");
+    assert.equal((await harness.api.diagnostics()).last_source, "local_then_updated");
 });
 
-test("a dirty order keeps the normal server open", async () => {
-    const harness = boot({
-        frm: { doctype: "Door Cutting Order", doc: { name: "DCO-1" }, is_dirty: () => true },
-    });
+test("offline validation keeps the local order", async () => {
+    const harness = boot({ online: false, validationError: Object.assign(new Error("Failed to fetch"), { status: 0 }) });
     await harness.api.configure({ enabled: true });
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    const doc = await harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
-    assert.equal(doc.from, "network");
-    assert.equal(harness.calls.length, 0);
-    const diagnostics = await harness.api.diagnostics();
-    assert.equal(diagnostics.metrics.dirty_document_bypasses, 1);
-});
-
-test("missing local view data is not returned as an empty successful payload", async () => {
-    const harness = boot({ online: false });
-    await harness.api.configure({ enabled: true });
-    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    await harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
-    const cached = await harness.frappe.call({
-        method: "almdina_erp.almdina_erp.services.notes_service.get_order_notes_context",
-        args: { order_name: "DCO-1" },
-    });
-    assert.equal(cached.message.counts.order, 2);
-    await assert.rejects(
-        harness.frappe.call({
-            method: "almdina_erp.almdina_erp.services.cost_permission_service.get_order_cost_snapshot",
-            args: { order_name: "DCO-1" },
-        }),
-        (error) => error.almdina_local_missing === "costs"
-    );
-});
-
-test("lost read access removes the protected local copy", async () => {
-    const harness = boot({ validation: { status: "unavailable" } });
-    let routed = null;
-    harness.frappe.set_route = (...args) => { routed = args; };
-    harness.frappe.model.remove_from_locals = (doctype, name) => { delete harness.locals[doctype][name]; };
-    await harness.api.configure({ enabled: true });
-    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
-    await harness.frappe.model.with_doc("Door Cutting Order", "DCO-1");
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
     harness.release();
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(harness.cache.forgotten, true);
-    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"], undefined);
-    assert.deepEqual(routed, ["List", "Door Cutting Order"]);
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.last_source, "offline_snapshot");
+    assert.equal(diagnostics.last_reason, "offline");
+    assert.equal(harness.state.networkGets.length, 0);
+});
+
+test("prefetch is not stopped when the user is on the list", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: true });
+    leave(harness, ["List", "Customer"]);
+    assert.equal(harness.state.stopped, false);
+    assert.equal(typeof harness.cache.readOfficial, "function");
+    assert.equal(typeof harness.cache.configure, "function");
+    assert.equal(harness.state.reads.length, 0);
 });

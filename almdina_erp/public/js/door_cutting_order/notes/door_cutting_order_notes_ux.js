@@ -237,15 +237,22 @@
         const generation = Number(frm._almdinaNotesSummaryGeneration || 0) + 1;
         frm._almdinaNotesSummaryGeneration = generation;
 
-        const request = Promise.resolve(frappe.call({
+        const network = () => frappe.call({
             method: CONTEXT_METHOD,
             args: { order_name: identity },
             freeze: false,
-        })).then(response => {
+        });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        const request = Promise.resolve(
+            reader && typeof reader.readResource === "function"
+                ? reader.readResource({ key: "notes", orderName: identity, formView: true, load: network })
+                : network()
+        ).then(response => {
             const context = response && response.message;
             applyContextSnapshot(frm, context, identity, generation);
             return context || null;
         }).catch(error => {
+            if (error && error.almdina_stale) return null;
             // A missing local snapshot is not an empty note list. Leave the count
             // unset so the toolbar does not present a zero as confirmed data.
             if (isCurrentSummaryRequest(frm, identity, generation) && error && error.almdina_local_missing) {

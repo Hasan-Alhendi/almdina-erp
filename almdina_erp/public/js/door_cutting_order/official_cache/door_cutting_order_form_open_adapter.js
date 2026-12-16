@@ -9,14 +9,6 @@
     const VALIDATE = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.validate_order_cache_open";
     const BATCH = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.get_order_cache_batch";
     const SNAPSHOT_SCHEMA = 1;
-    const READS = Object.freeze({
-        "almdina_erp.almdina_erp.services.notes_service.get_order_notes_context": "notes",
-        "almdina_erp.almdina_erp.services.order_lifecycle_permission_service.get_order_lifecycle_context": "lifecycle",
-        "almdina_erp.almdina_erp.services.cutting_plan_workspace_query_service.get_plan_workspace_snapshot": "plan_workspace",
-        "almdina_erp.almdina_erp.services.shop_floor_query_service.get_current_stage_context": "stage_context",
-        "almdina_erp.almdina_erp.services.cnc_operational_file_service.get_cnc_operational_workspace": "operational_files",
-        "almdina_erp.almdina_erp.services.cost_permission_service.get_order_cost_snapshot": "costs",
-    });
     const FINANCIAL_FIELDS = new Set([
         "board_rate_usd", "cutting_cost_per_board_usd", "mdf_cost_usd", "cutting_cost_usd",
         "edge_cost_usd", "total_cost_usd", "special_shapes_baseline_cost_usd",
@@ -65,6 +57,8 @@
     let lastCompleteness = null;
     let indicatorState = null;
     let indicatorTimer = null;
+    let indicatorNode = null;
+    let viewedName = "";
     const activeSnapshots = new Map();
     const resourceSync = new Map();
     const readFlights = new Map();
@@ -102,7 +96,8 @@
     function route() { return current()?.get_route?.() || []; }
     function orderName() {
         const value = route();
-        return value[0] === "Form" && value[1] === DOCTYPE ? String(value[2] || "").trim() : "";
+        if (value[0] !== "Form" || value[1] !== DOCTYPE) return "";
+        return String(value.slice(2).join("/") || "").trim();
     }
     function enabledFromStorage() {
         try { return window.localStorage?.getItem(flagKey()) === "1"; } catch (_error) { return false; }
@@ -241,6 +236,10 @@
             stored.__almdina_snapshot_verified = verified ? 1 : 0;
             stored.__unsaved = 0;
             delete stored.__islocal;
+            // Frappe treats a document synced in the last two minutes as fresh and
+            // may discard it before a background reload. A local snapshot is not
+            // that server sync, so the form must not be wiped while offline.
+            delete stored.__last_sync_on;
         }
         activeSnapshots.set(doc.name, snapshot);
         lastCompleteness = completenessOf(snapshot);
@@ -317,7 +316,9 @@
         ensureStyle();
         let node = host.querySelector(":scope > .almdina-dco-local-indicator, .almdina-dco-local-indicator");
         if (!state) {
-            if (node) node.remove();
+            if (indicatorNode) indicatorNode.remove();
+            if (node && node !== indicatorNode) node.remove();
+            indicatorNode = null;
             return;
         }
         if (!node) {
@@ -326,6 +327,7 @@
             node.setAttribute("role", "status");
             host.insertBefore(node, host.firstChild);
         }
+        indicatorNode = node;
         node.dataset.state = state;
         node.textContent = phrase(state);
         if (indicatorTimer) window.clearTimeout(indicatorTimer);
@@ -371,60 +373,145 @@
         if (completeness[key] === false || completeness[key] === "not_permitted") return null;
         return resources[key];
     }
-    function orderArg(args) {
-        if (!args) return "";
-        return String(args.order_name || args.name || "").trim();
-    }
-    function installCallGuard(api) {
-        if (!api || typeof api.call !== "function" || api.call.__almdinaLocalFirst) return;
-        const original = api.call.bind(api);
-        function wrapped(options) {
-            const opts = options || {};
-            const key = READS[opts.method];
-            const name = orderArg(opts.args);
-            if (!enabled || !key || !name || opts.almdina_background || name !== orderName()) {
-                return original(opts);
-            }
-            const cached = resourceData(name, key);
-            if (cached != null) {
-                metrics.served_local_reads += 1;
-                const response = { message: clone(cached) };
-                const syncKey = `${name}::${key}`;
-                if (online() && resourceSync.get(syncKey) !== "fresh" && !readFlights.has(syncKey)) {
-                    readFlights.set(syncKey, true);
-                    const background = { ...opts, almdina_background: true };
-                    delete background.callback;
-                    delete background.error;
-                    Promise.resolve(original(background)).then((server) => {
-                        const data = server && server.message !== undefined ? server.message : null;
-                        if (data && orderName() === name) {
-                            rememberResource(name, key, data);
-                            refreshResourceView(name, key);
-                        }
-                    }).catch((error) => {
-                        if (sessionFailure(error) && orderName() === name) conceal(name);
-                    }).finally(() => readFlights.delete(syncKey));
-                }
-                if (typeof opts.callback === "function") opts.callback(response);
-                return Promise.resolve(response);
-            }
-            if (!online()) {
-                metrics.missing_local_resource += 1;
-                lastSource = "missing_local_resource";
-                const error = Object.assign(new Error(phrase("missing")), { almdina_local_missing: key });
-                renderIndicator(window.cur_frm, "offline");
-                if (typeof opts.error === "function") opts.error(error);
-                return Promise.reject(error);
-            }
-            const pending = original(opts);
-            Promise.resolve(pending).then((server) => {
-                const data = server && server.message !== undefined ? server.message : null;
-                if (data && orderName() === name) rememberResource(name, key, data);
-            }).catch(() => {});
-            return pending;
+    function storedResource(server, store) {
+        if (typeof store === "function") return store(server);
+        if (server && typeof server === "object" && Object.prototype.hasOwnProperty.call(server, "message")) {
+            return server.message;
         }
-        wrapped.__almdinaLocalFirst = true;
-        api.call = wrapped;
+        return server;
+    }
+    function readResource(request) {
+        const spec = request || {};
+        const key = String(spec.key || "");
+        const name = String(spec.orderName || "").trim();
+        const load = spec.load;
+        const present = typeof spec.present === "function" ? spec.present : (data) => ({ message: clone(data) });
+        if (typeof load !== "function") {
+            return Promise.reject(Object.assign(new Error("resource_loader_missing"), { almdina_local_missing: key }));
+        }
+        if (!enabled || !key || !name || guestUser(scope().user)) {
+            return Promise.resolve().then(() => load());
+        }
+        if (name !== orderName()) {
+            if (spec.formView) {
+                return Promise.reject(Object.assign(new Error("stale_view"), { almdina_stale: true }));
+            }
+            return Promise.resolve().then(() => load());
+        }
+        const cached = resourceData(name, key);
+        if (cached != null) {
+            metrics.served_local_reads += 1;
+            refreshResourceInBackground(name, key, load, spec.store);
+            return Promise.resolve(present(clone(cached)));
+        }
+        if (!online()) {
+            metrics.missing_local_resource += 1;
+            return Promise.reject(Object.assign(new Error("local_resource_missing"), { almdina_local_missing: key }));
+        }
+        const token = { epoch, sequence, name };
+        return Promise.resolve().then(() => load()).then((server) => {
+            if (token.epoch !== epoch || token.sequence !== sequence || orderName() !== name) {
+                metrics.stale_response_rejections += 1;
+                throw Object.assign(new Error("stale_view"), { almdina_stale: true });
+            }
+            const data = storedResource(server, spec.store);
+            if (data !== undefined && data !== null) rememberResource(name, key, data);
+            return server;
+        });
+    }
+    function refreshResourceInBackground(name, key, load, store) {
+        const syncKey = `${name}::${key}`;
+        if (!online() || resourceSync.get(syncKey) === "fresh" || readFlights.has(syncKey)) return;
+        readFlights.set(syncKey, true);
+        const token = { epoch, sequence, name };
+        Promise.resolve().then(() => load()).then((server) => {
+            if (token.epoch !== epoch || token.sequence !== sequence || orderName() !== name) {
+                metrics.stale_response_rejections += 1;
+                return;
+            }
+            const data = storedResource(server, store);
+            if (data === undefined || data === null) return;
+            resourceSync.set(syncKey, "fresh");
+            rememberResource(name, key, data);
+            refreshResourceView(name, key);
+        }).catch(() => {}).finally(() => {
+            readFlights.delete(syncKey);
+        });
+    }
+    function canLocalOpen(name) {
+        return Boolean(enabled && name && name.indexOf("new-") !== 0 && !guestUser(scope().user));
+    }
+    function installFormFactory(api) {
+        const views = api && api.views;
+        const Base = views && views.FormFactory;
+        if (!Base || Base.__almdinaDcoLocalForm) return;
+        class LocalFormFactory extends Base {
+            show() {
+                const runtime = current();
+                const activeRoute = (runtime && runtime.get_route && runtime.get_route()) || [];
+                const pageName = runtime && runtime.get_route_str ? runtime.get_route_str() : "";
+                const existed = Boolean(pageName && runtime.pages && runtime.pages[pageName]);
+                const result = super.show();
+                if (existed) this.revisitSavedOrder(activeRoute);
+                return result;
+            }
+            revisitSavedOrder(activeRoute) {
+                const name = (activeRoute || []).slice(2).join("/");
+                if ((activeRoute || [])[1] !== DOCTYPE || !canLocalOpen(name) || dirtyDocument(name)) return;
+                viewedName = name;
+                const token = beginToken(name);
+                revalidateOpenPage(name, token);
+            }
+            show_doc(route) {
+                const activeRoute = route || [];
+                const name = activeRoute.slice(2).join("/");
+                const renamed = current()?.model?.new_names;
+                if (activeRoute[1] !== DOCTYPE || !canLocalOpen(name) || (renamed && renamed[name])) {
+                    return super.show_doc(activeRoute);
+                }
+                if (dirtyDocument(name)) {
+                    metrics.dirty_document_bypasses += 1;
+                    lastSource = "network";
+                    lastReason = "dirty_document";
+                    return super.show_doc(activeRoute);
+                }
+                viewedName = name;
+                const token = beginToken(name);
+                metrics.open_attempts += 1;
+                return openFromLocal(name, token).then((outcome) => {
+                    if (outcome === "stale" || !currentAttempt(name, token)) return null;
+                    if (outcome !== "hit") {
+                        lastSource = "network";
+                        const loaded = super.show_doc(activeRoute);
+                        persistServerSnapshot(name, token).catch(() => {});
+                        return loaded;
+                    }
+                    if (typeof this.clear_attachment_preview_state === "function") {
+                        this.clear_attachment_preview_state();
+                    }
+                    if (typeof this.render === "function") this.render(activeRoute[1], name);
+                    return true;
+                });
+            }
+        }
+        LocalFormFactory.__almdinaDcoLocalForm = true;
+        views.FormFactory = LocalFormFactory;
+        const existing = api.view_factory && api.view_factory.Form;
+        if (existing && existing instanceof Base && !(existing instanceof LocalFormFactory)) {
+            Object.setPrototypeOf(existing, LocalFormFactory.prototype);
+        }
+    }
+    function revalidateOpenPage(name, token) {
+        const cache = namespace.dcoCache;
+        if (!cache || typeof cache.readOfficial !== "function") return;
+        cache.readOfficial(name).then((local) => {
+            if (!currentAttempt(name, token)) return;
+            const snapshot = usableSnapshot(local);
+            if (!snapshot) return;
+            activeSnapshots.set(name, snapshot);
+            lastCompleteness = completenessOf(snapshot);
+            revalidate(name, token, local.metadata).catch(() => {});
+        }).catch(() => {});
     }
     async function applySnapshot(name, token, payload, extras, verified, source) {
         if (!currentAttempt(name, token) || dirtyDocument(name)) {
@@ -555,7 +642,7 @@
         const cache = namespace.dcoCache;
         if (!cache || typeof cache.readOfficial !== "function") {
             lastReason = "official_cache_unavailable";
-            return false;
+            return "miss";
         }
         const readStart = clock();
         let local;
@@ -563,21 +650,21 @@
         catch (_error) {
             metrics.fallback_count += 1;
             lastReason = "indexeddb_failure";
-            return false;
+            return "miss";
         }
         metrics.indexeddb_read_ms += clock() - readStart;
         if (!currentAttempt(name, token)) {
             metrics.stale_response_rejections += 1;
-            return false;
+            return "stale";
         }
         const snapshot = usableSnapshot(local);
         if (!snapshot) {
             metrics.cache_misses += 1;
             metrics.fallback_count += 1;
             lastReason = local && local.tombstone ? "tombstone" : "no_local_snapshot";
-            return false;
+            return "miss";
         }
-        if (!hydrate(snapshot, false)) return false;
+        if (!hydrate(snapshot, false)) return "miss";
         metrics.local_visible_ms += clock() - token.started;
         metrics.reused_payload_bytes += JSON.stringify(snapshot).length;
         lastSource = online() ? "local_snapshot" : "offline_snapshot";
@@ -585,41 +672,7 @@
         renderIndicator(window.cur_frm, online() ? "checking" : "offline");
         if (window.performance?.mark) window.performance.mark("dco-local-snapshot-visible");
         revalidate(name, token, local.metadata).catch(() => {});
-        return true;
-    }
-    function installWithDoc(api) {
-        const model = api && api.model;
-        if (!model || typeof model.with_doc !== "function" || model.with_doc.__almdinaLocalFirst) return;
-        const original = model.with_doc.bind(model);
-        function wrapped(doctype, name, callback, errorCallback) {
-            if (doctype !== DOCTYPE || !enabled || !name || name === DOCTYPE || guestUser(scope().user)) {
-                return original(doctype, name, callback, errorCallback);
-            }
-            const token = beginToken(name);
-            metrics.open_attempts += 1;
-            if (dirtyDocument(name)) {
-                metrics.dirty_document_bypasses += 1;
-                lastSource = "network";
-                lastReason = "dirty_document";
-                return original(doctype, name, callback, errorCallback);
-            }
-            return openFromLocal(name, token).then((used) => {
-                if (!currentAttempt(name, token)) {
-                    metrics.stale_response_rejections += 1;
-                    return original(doctype, name, callback, errorCallback);
-                }
-                if (!used) {
-                    lastSource = "network";
-                    return Promise.resolve(original(doctype, name, callback, errorCallback)).then((doc) => {
-                        persistServerSnapshot(name, token).catch(() => {});
-                        return doc;
-                    });
-                }
-                return original(doctype, name, callback, errorCallback);
-            });
-        }
-        wrapped.__almdinaLocalFirst = true;
-        model.with_doc = wrapped;
+        return "hit";
     }
     async function persistServerSnapshot(name, token) {
         if (!currentAttempt(name, token)) return;
@@ -646,8 +699,7 @@
     function installHooks() {
         const api = current();
         if (!api) return;
-        installWithDoc(api);
-        installCallGuard(api);
+        installFormFactory(api);
         if (api.ui?.form?.on && !api.ui.form.__almdinaDcoLocalForm) {
             api.ui.form.__almdinaDcoLocalForm = true;
             api.ui.form.on(DOCTYPE, {
@@ -660,10 +712,14 @@
         if (api.router?.on && !api.router.__almdinaDcoFormOpenAdapter) {
             api.router.__almdinaDcoFormOpenAdapter = true;
             api.router.on("change", () => {
+                installFormFactory(current());
+                const name = orderName();
+                if (name && name === viewedName) return;
                 epoch += 1;
                 sequence += 1;
-                indicatorState = null;
-                if (indicatorTimer) window.clearTimeout(indicatorTimer);
+                viewedName = "";
+                activeSnapshots.clear();
+                renderIndicator(null);
             });
         }
         if (!window.__almdinaDcoLocalOnline) {
@@ -727,5 +783,5 @@
     installHooks();
     if (enabled) warmDoctype();
     if (!namespace.dcoCache || typeof namespace.dcoCache.registerFormOpen !== "function") return;
-    namespace.dcoCache.registerFormOpen({ configure, status, diagnostics });
+    namespace.dcoCache.registerFormOpen({ configure, status, diagnostics, readResource });
 })();
