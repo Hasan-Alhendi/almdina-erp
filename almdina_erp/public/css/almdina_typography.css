@@ -4,10 +4,9 @@
  * Owns web @font-face rules and --alm-font-family-* tokens only.
  * Size, line-height, and weight scales stay in almdina_design_tokens.css.
  *
- * Phase 1 does not assign these families to html, body, or any other
- * element, and it does not rewrite Frappe's --font-stack. A custom
- * property does not download a font. The browser fetches a face only
- * after a rendered element uses its family and weight.
+ * This file does not assign Frappe's --font-stack and does not set
+ * font-family on elements. Desk and auth bridges do that. A face is
+ * downloaded only after a rendered element uses its family and weight.
  *
  * Mixed Arabic and Latin text uses font-stack order, not unicode-range.
  * Frappe InterVariable / Inter cover Latin, digits, and common
@@ -17,13 +16,11 @@
  * stay after IBM Plex; putting them earlier would let an installed
  * Arabic font win.
  *
- * Phase 2 activation, on the surface that should change:
- *   font-family: var(--alm-font-family-ui);
- *   font-synthesis: none;
- * IBM Plex Sans Arabic has no 800 or 900. font-synthesis: none lets
- * those requests use Bold 700 instead of a faux bold. Do not declare a
- * fake 800 face. Monospace and icon families stay on their own tokens
- * and are not retargeted here.
+ * Activation lives in almdina_desk_theme.css and masar_auth.bundle.css:
+ *   --font-stack: var(--alm-font-family-ui);
+ *   font-synthesis: style;
+ * style keeps italic synthesis. Weight synthesis stays off so 800/900
+ * Arabic uses the real Bold face. Do not declare a fake 800 face.
  */
 
 @font-face {

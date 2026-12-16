@@ -1,7 +1,7 @@
-"""Phase 1 typography foundation.
+"""Typography foundation and global UI activation.
 
-The Arabic web faces exist, and the family tokens exist, but no rendered
-surface uses them yet. Frappe keeps ownership of Inter and --font-stack.
+Family tokens and Arabic faces stay in one file. Desk and auth pages
+point Frappe's --font-stack at that stack. Print faces stay on TTF.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
 TYPOGRAPHY = PUBLIC / "css" / "almdina_typography.css"
+DESK_THEME = PUBLIC / "css" / "almdina_desk_theme.css"
 TOKENS = PUBLIC / "css" / "almdina_design_tokens.css"
 BUNDLE = PUBLIC / "css" / "almdina_global.bundle.css"
 AUTH_BUNDLE = PUBLIC / "css" / "masar_auth.bundle.css"
@@ -173,7 +174,7 @@ class TypographyFoundationContractTest(unittest.TestCase):
         for host in CDN_HOSTS:
             self.assertNotIn(host, self.css)
 
-    def test_bundle_includes_the_foundation_without_loading_it_on_auth_pages(self) -> None:
+    def test_desk_and_auth_share_one_font_stack_bridge(self) -> None:
         manifest = MANIFEST.read_text(encoding="utf-8")
         bundle = BUNDLE.read_text(encoding="utf-8")
         tokens = '"/assets/almdina_erp/css/almdina_design_tokens.css'
@@ -185,11 +186,33 @@ class TypographyFoundationContractTest(unittest.TestCase):
             '@import "../almdina_erp/almdina_erp/public/css/almdina_typography.css";',
             bundle,
         )
-        auth = AUTH_BUNDLE.read_text(encoding="utf-8")
-        self.assertNotIn("almdina_typography", auth)
-        self.assertNotIn("IBM Plex", auth)
-        self.assertNotIn("woff2", auth)
         self.assertNotIn("ibm-plex-sans-arabic", manifest.replace("almdina_typography.css?v=1", ""))
+
+        bridge = "--font-stack: var(--alm-font-family-ui);"
+        desk = DESK_THEME.read_text(encoding="utf-8")
+        auth = AUTH_BUNDLE.read_text(encoding="utf-8")
+        self.assertEqual(desk.count(bridge), 1)
+        self.assertEqual(auth.count(bridge), 1)
+        self.assertIn('html:root {\n    --font-stack: var(--alm-font-family-ui);\n    font-synthesis: style;\n}', desk)
+        self.assertIn('html:root {\n    --font-stack: var(--alm-font-family-ui);\n    font-synthesis: style;\n}', auth)
+        self.assertIn(
+            '@import "../almdina_erp/almdina_erp/public/css/almdina_typography.css";',
+            auth,
+        )
+        self.assertNotIn("@font-face", _without_comments(auth))
+        self.assertNotIn("woff2", _without_comments(auth))
+        desk_rules = _without_comments(desk)
+        auth_rules = _without_comments(auth)
+        self.assertNotRegex(desk_rules, r"\*\s*\{[^}]*font-family")
+        self.assertNotRegex(auth_rules, r"\*\s*\{[^}]*font-family")
+        self.assertNotIn("font-family:", desk_rules)
+        self.assertNotIn("!important", desk_rules[desk_rules.index("html:root"):desk_rules.index("html:root") + 160])
+        for host in CDN_HOSTS:
+            self.assertNotIn(host, desk)
+            self.assertNotIn(host, auth)
+        self.assertNotIn("FontAwesome", desk)
+        self.assertNotIn("--alm-font-family-ui: var(--font-stack)", desk)
+        self.assertNotIn("--alm-font-family-ui: var(--font-stack)", auth)
 
     def test_print_fonts_and_weight_scale_stay_untouched(self) -> None:
         for filename in (
