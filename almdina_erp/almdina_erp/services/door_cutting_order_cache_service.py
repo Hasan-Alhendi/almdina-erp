@@ -246,7 +246,11 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
     entries = [item for item in local_versions[:MAX_VERSION_CHECK] if isinstance(item, Mapping)]
     names = _names([item.get("name") for item in entries], MAX_VERSION_CHECK)
     local_by_name = {
-        str(item.get("name")): (str(item.get("modified") or ""), int(item.get("cache_revision") or 0))
+        str(item.get("name")): (
+            str(item.get("modified") or ""),
+            int(item.get("cache_revision") or 0),
+            str(item.get("permission_fingerprint") or ""),
+        )
         for item in entries
     }
     rows = frappe.get_list(
@@ -259,15 +263,26 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
         str(row.name): (str(row.modified), int(getattr(row, "cache_revision", 0) or 0))
         for row in rows
     }
+    permission_fingerprints: dict[str, str] = {}
+    for row in rows:
+        order = _authorized(str(row.name))
+        if order is not None:
+            permission_fingerprints[str(row.name)] = _permission_fingerprint(order)
     unchanged: list[str] = []
     changed: list[dict[str, str]] = []
+    permission_changed: list[dict[str, str]] = []
     unavailable: list[str] = []
     for name in names:
         current = server.get(name)
         if current is None:
             unavailable.append(name)
-        elif local_by_name.get(name) == current:
-            unchanged.append(name)
+        elif local_by_name.get(name, (None, None, ""))[:2] == current:
+            local_fingerprint = local_by_name[name][2]
+            server_fingerprint = permission_fingerprints.get(name)
+            if not server_fingerprint or str(local_fingerprint or "") != server_fingerprint:
+                permission_changed.append({"name": name, "permission_fingerprint": server_fingerprint or ""})
+            else:
+                unchanged.append(name)
         else:
             changed.append({"name": name, "modified": current[0], "cache_revision": current[1]})
     return {
@@ -275,8 +290,10 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
         "scope_denied": False,
         "unchanged": unchanged,
         "changed": changed,
+        "permission_changed": permission_changed,
         "unavailable": unavailable,
         "permission_fingerprint": _permission_fingerprint(),
+        "permission_fingerprints": permission_fingerprints,
         "projection_version": PROJECTION_VERSION,
     }
 

@@ -180,6 +180,10 @@ test("app_ready after boot restores the saved site/user activation exactly once"
     assert.equal((await cache.inspect("DCO-1")).payload_present, true);
     await triggerAppReady();
     assert.equal(versionCalls, 1);
+    await cache.syncNow();
+    await cache.syncNow();
+    assert.equal(versionCalls, 3);
+    assert.equal((await cache.status()).metrics.fetched_orders, 0);
 });
 
 test("saved activation is isolated from another site or user", async () => {
@@ -344,6 +348,29 @@ test("a valid V3 payload rejects an older modified response", async () => {
     assert.equal(row.payload_present, true);
     assert.equal(status.metrics.rejected_old_responses, 1);
     assert.equal(status.metrics.storage_rejections.older_response, 1);
+});
+
+test("successful manual refresh clears the pending generation", async () => {
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [{ cache_key: "site1.local::user%40example.com::DCO-1", scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: true, projection_version: 4, server_modified: "2026-12-15 10:00:00", cache_revision: 1, payload_size_bytes: 2, invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" }],
+        official_order_payloads: [{ cache_key: "site1.local::user%40example.com::DCO-1", scope_key: "site1.local::user%40example.com", payload: { name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 } }],
+        official_order_invalidations: [],
+    });
+    const { cache } = load({
+        indexedDB,
+        calls: {
+            check_order_cache_versions: ({ local_versions }) => ({ unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", permission_fingerprints: { "DCO-1": "fp" }, projection_version: 4 }),
+            get_order_cache_candidates: () => [],
+            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 2 }], unavailable: [], permission_fingerprint: "fp", permission_fingerprints: { "DCO-1": "fp" }, projection_version: 4 }),
+        },
+    });
+    await cache.configure({ enabled: true });
+    const status = await cache.refreshOrder("DCO-1");
+    const row = await cache.inspect("DCO-1");
+    assert.equal(row.cache_revision, 2);
+    assert.equal(row.pending_refresh, false);
+    assert.equal(row.freshness_state, "fresh");
+    assert.equal(status.metrics.storage_rejections.newer_invalidation || 0, 0);
 });
 
 test("explicit global read denial atomically removes only the official scope", async () => {

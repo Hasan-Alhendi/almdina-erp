@@ -530,12 +530,15 @@
                 else recordStorageRejection(result && result.reason);
             }
             if (!contextValid(context)) return false;
-            // A realtime invalidation can race the final payload write. Reapply
-            // every in-memory pending marker after the HTTP response so the
-            // durable metadata cannot end the batch as fresh.
+            // A realtime invalidation can arrive after the pre-write fence,
+            // while putOfficial is yielding to IndexedDB. Apply only that
+            // newer marker; a pending entry that was already covered by this
+            // operation must be cleared after a successful write.
             for (const name of names) {
-                const entry = pending.get(name);
-                if (entry) await markPending(name, entry.reason || "realtime", operationContext);
+                if (earlyRealtime.has(name)) {
+                    earlyRealtime.delete(name);
+                    await markPending(name, "realtime", operationContext);
+                }
             }
             for (const unavailable of (response && response.unavailable) || []) await removeUnavailable(unavailable, context);
             const resolvedNames = new Set([...storedNames, ...((response && response.unavailable) || [])]);
@@ -544,7 +547,11 @@
                 if (!pending.has(name)) pending.set(name, { generation: generationFor(name), reason: "storage_rejected" });
             });
             storedNames.forEach((name) => {
-                if (generationFor(name) === context.generations[name]) pending.delete(name);
+                const processedGeneration = Number(context.generations[name] || 0);
+                const currentGeneration = generationFor(name);
+                const entry = pending.get(name);
+                if (entry && Number(entry.generation || 0) > processedGeneration) return;
+                if (currentGeneration === processedGeneration) pending.delete(name);
             });
             if (!unresolvedNames.length && (storedNames.size || (response && response.unavailable && response.unavailable.length))) {
                 retryCount = 0; nextRetryAt = null; lastErrorCode = null;
@@ -615,11 +622,24 @@
                 ...result.unchanged,
                 ...result.unavailable,
                 ...result.changed.map((item) => item && item.name),
+                ...((result.permission_changed || []).map((item) => item && item.name)),
             ];
             if (responseNames.some((name) => !requestedNames.has(name))) throw Object.assign(new Error("Version response scope mismatch"), { code: "invalid_response" });
             if (!contextValid(context)) return;
-            const permissionChanged = rows.filter((row) => row.payload_present && (row.permission_fingerprint !== result.permission_fingerprint || Number(row.projection_version) !== Number(result.projection_version)));
+            const hasPerOrderFingerprints = result.permission_fingerprints && typeof result.permission_fingerprints === "object";
+            const permissionChanged = rows.filter((row) => {
+                if (!row.payload_present) return false;
+                const serverFingerprint = hasPerOrderFingerprints
+                    ? result.permission_fingerprints[row.name]
+                    : result.permission_fingerprint;
+                return !serverFingerprint || row.permission_fingerprint !== serverFingerprint
+                    || Number(row.projection_version) !== Number(result.projection_version);
+            });
             for (const row of permissionChanged) await invalidatePermission(row, context);
+            for (const item of (result.permission_changed || [])) {
+                const row = rows.find((candidate) => candidate.name === item.name);
+                if (row && !permissionChanged.some((candidate) => candidate.name === row.name)) await invalidatePermission(row, context);
+            }
             for (const item of (result && result.changed) || []) await markPending(item.name, "version_check", context);
             for (const name of (result && result.unavailable) || []) await removeUnavailable(name, context);
             const unchangedNames = new Set(result.unchanged);
@@ -636,7 +656,9 @@
                     current.pending_refresh = false;
                     current.permission_invalidated = false;
                     current.freshness_state = "fresh";
-                    current.permission_fingerprint = result.permission_fingerprint;
+                    const serverFingerprint = hasPerOrderFingerprints ? result.permission_fingerprints[row.name] : result.permission_fingerprint;
+                    if (!serverFingerprint) continue;
+                    current.permission_fingerprint = serverFingerprint;
                     current.projection_version = result.projection_version;
                     stores[META_STORE].put(current);
                     pending.delete(row.name);

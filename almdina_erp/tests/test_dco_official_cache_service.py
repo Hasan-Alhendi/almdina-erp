@@ -48,12 +48,14 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         ]
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache.frappe, "get_list", return_value=rows
-        ), patch.object(cache, "_permission_fingerprint", return_value="fp"):
+        ), patch.object(cache, "_authorized", side_effect=lambda name: SimpleNamespace(name=name)), patch.object(
+            cache, "_permission_fingerprint", return_value="fp"
+        ):
             result = cache.check_order_cache_versions(
                 [
-                    {"name": "DCO-1", "modified": "2026-12-14 10:00:00.000001"},
-                    {"name": "DCO-2", "modified": "2026-12-14 10:00:00.000002"},
-                    {"name": "DCO-3", "modified": "2026-12-14 10:00:00.000001"},
+                    {"name": "DCO-1", "modified": "2026-12-14 10:00:00.000001", "permission_fingerprint": "fp"},
+                    {"name": "DCO-2", "modified": "2026-12-14 10:00:00.000002", "permission_fingerprint": "fp"},
+                    {"name": "DCO-3", "modified": "2026-12-14 10:00:00.000001", "permission_fingerprint": "fp"},
                 ]
             )
 
@@ -65,13 +67,38 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         rows = [SimpleNamespace(name="DCO-1", modified="same", cache_revision=8)]
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache.frappe, "get_list", return_value=rows
-        ), patch.object(cache, "_permission_fingerprint", return_value="fp"):
+        ), patch.object(cache, "_authorized", side_effect=lambda name: SimpleNamespace(name=name)), patch.object(
+            cache, "_permission_fingerprint", return_value="fp"
+        ):
             result = cache.check_order_cache_versions([
                 {"name": "DCO-1", "modified": "same", "cache_revision": 7}
             ])
 
         self.assertEqual(result["unchanged"], [])
         self.assertEqual(result["changed"], [{"name": "DCO-1", "modified": "same", "cache_revision": 8}])
+
+    def test_version_check_invalidates_only_order_with_changed_permission_fingerprint(self):
+        rows = [
+            SimpleNamespace(name="DCO-1", modified="same", cache_revision=1),
+            SimpleNamespace(name="DCO-2", modified="same", cache_revision=1),
+        ]
+
+        def fingerprint(order=None):
+            return "fp-2-new" if order is not None and order.name == "DCO-2" else "global-fp"
+
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache.frappe, "get_list", return_value=rows
+        ), patch.object(cache, "_authorized", side_effect=lambda name: SimpleNamespace(name=name)), patch.object(
+            cache, "_permission_fingerprint", side_effect=fingerprint
+        ):
+            result = cache.check_order_cache_versions([
+                {"name": "DCO-1", "modified": "same", "cache_revision": 1, "permission_fingerprint": "global-fp"},
+                {"name": "DCO-2", "modified": "same", "cache_revision": 1, "permission_fingerprint": "fp-2-old"},
+            ])
+
+        self.assertEqual(result["unchanged"], ["DCO-1"])
+        self.assertEqual(result["permission_changed"], [{"name": "DCO-2", "permission_fingerprint": "fp-2-new"}])
+        self.assertEqual(result["changed"], [])
 
 
     def test_candidates_are_permission_filtered_by_native_get_list(self):
