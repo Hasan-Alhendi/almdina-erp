@@ -36,6 +36,7 @@
     let lastVersionCheck = null;
     let activeFetches = 0;
     let pending = new Map();
+    const earlyRealtime = new Set();
     let retryCount = 0;
     let nextRetryAt = null;
     let lastErrorCode = null;
@@ -220,6 +221,21 @@
     async function records(context = contextSnapshot()) {
         if (!contextValid(context)) return [];
         return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)));
+    }
+    async function readOfficial(name) {
+        const orderName = String(name || "").trim();
+        const context = contextSnapshot(false);
+        if (!orderName || !contextValid(context)) return null;
+        const key = `${context.scopeKey}::${encodeURIComponent(orderName)}`;
+        return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readonly", async (stores) => {
+            const metadata = await request(stores[META_STORE].get(key));
+            if (!metadata) return null;
+            const tombstone = await request(stores[INVALIDATION_STORE].get(key));
+            const payload = metadata.payload_present
+                ? await request(stores[PAYLOAD_STORE].get(key))
+                : null;
+            return { metadata, payload: payload && payload.payload, tombstone };
+        });
     }
     async function beginInflight(names, context) {
         if (!contextValid(context)) return false;
@@ -479,6 +495,11 @@
             context.tombstones = {};
             names.forEach((name) => inflight.set(name, { epoch: context.epoch, generation: generationFor(name) }));
             await beginInflight(names, context);
+            for (const name of names) {
+                if (!earlyRealtime.has(name)) continue;
+                earlyRealtime.delete(name);
+                await markPending(name, "realtime", context);
+            }
             if (!contextValid(context)) return false;
             const response = await apiCall("get_order_cache_batch", { order_names: names });
             if (!contextValid(context)) return false;
@@ -497,6 +518,13 @@
                 else recordStorageRejection(result && result.reason);
             }
             if (!contextValid(context)) return false;
+            // A realtime invalidation can race the final payload write. Reapply
+            // every in-memory pending marker after the HTTP response so the
+            // durable metadata cannot end the batch as fresh.
+            for (const name of names) {
+                const entry = pending.get(name);
+                if (entry) await markPending(name, entry.reason || "realtime", operationContext);
+            }
             for (const unavailable of (response && response.unavailable) || []) await removeUnavailable(unavailable, context);
             const resolvedNames = new Set([...storedNames, ...((response && response.unavailable) || [])]);
             const unresolvedNames = names.filter((name) => !resolvedNames.has(name));
@@ -669,7 +697,10 @@
     function realtimeEvent(message) {
         if (!enabled || !message || message.doctype !== DOCTYPE) return;
         metrics.realtime_events += 1;
-        if (message.name) markPending(message.name, "realtime");
+        if (message.name) {
+            if (enableInFlight) earlyRealtime.add(String(message.name));
+            else markPending(message.name, "realtime");
+        }
         else checkVersions().catch(() => {});
     }
     function installListeners() {
@@ -732,17 +763,20 @@
             if (enabled && activeScopeKey && activeScopeKey !== scopeKey()) await disable();
             enabled = true; runtimeEpoch += 1; activeScopeKey = scopeKey();
             restorePermissionDenied();
+            // Install invalidation listeners before asynchronous IDB restore;
+            // events during initial fetch must fence the response.
+            claimLeadership();
+            installListeners();
             try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) { /* local flag is best effort */ }
             const context = contextSnapshot();
             try {
                 await openDb();
                 await restorePending(context);
                 if (!contextValid(context)) return status();
-                claimLeadership();
-                installListeners();
                 await checkVersions();
                 await prefetch();
             } finally {
+                earlyRealtime.clear();
                 if (enabled && contextValid(context)) { schedule(); startLeadershipHeartbeat(); }
             }
             return status();
@@ -824,6 +858,7 @@
         config: CONFIG, enable, disable, status,
         async list() { return records(); },
         async inspect(name) { return (await records()).find((row) => row.name === String(name || "").trim()) || null; },
+        async readOfficial(name) { return readOfficial(name); },
         async syncNow() { await checkVersions(); return status(); },
         async prefetchNow() { await prefetch(); return status(); },
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },

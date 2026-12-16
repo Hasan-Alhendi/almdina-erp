@@ -67,6 +67,7 @@ app_include_js_sources = [
     # Shadow-only official DCO cache. It is disabled by default and never owns
     # form state, locals, Recovery drafts, or the native save/open lifecycle.
     "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=1",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js",
     "/assets/almdina_erp/js/almdina_ui.js?v=2",
     "/assets/almdina_erp/js/notes/notes_panel.js",
     "/assets/almdina_erp/js/notes/notes_dco_list_integration.js?v=14",

@@ -105,3 +105,27 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         with patch.object(cache.frappe, "get_doc", side_effect=cache.frappe.PermissionError):
             order = cache._authorized("DCO-1")
         self.assertIsNone(order)
+
+    def test_form_open_validation_refuses_incomplete_projection_even_when_versions_match(self):
+        order = SimpleNamespace(modified="m", cache_revision=4)
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache, "_authorized", return_value=order
+        ), patch.object(cache, "_permission_fingerprint", return_value="fp"):
+            result = cache.validate_order_cache_open(
+                "DCO-1", "m", 4, "fp", 4
+            )
+
+        self.assertEqual(result["status"], "cache_miss")
+        self.assertEqual(result["reason"], "projection_incomplete_for_form_sync")
+        self.assertFalse(result["reuse_allowed"])
+
+    def test_form_open_validation_reports_version_and_permission_changes(self):
+        order = SimpleNamespace(modified="new", cache_revision=9)
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache, "_authorized", return_value=order
+        ), patch.object(cache, "_permission_fingerprint", return_value="new-fp"):
+            version = cache.validate_order_cache_open("DCO-1", "old", 8, "old-fp", 4)
+            permission = cache.validate_order_cache_open("DCO-1", "new", 9, "old-fp", 4)
+
+        self.assertEqual(version["status"], "version_mismatch")
+        self.assertEqual(permission["status"], "permission_changed")

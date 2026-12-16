@@ -276,8 +276,64 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
     }
 
 
+@frappe.whitelist()
+def validate_order_cache_open(
+    order_name: str,
+    modified: str | None = None,
+    cache_revision: int | str | None = None,
+    permission_fingerprint: str | None = None,
+    projection_version: int | str | None = None,
+) -> dict[str, Any]:
+    """Validate one candidate before any future form-cache reuse.
+
+    The current official projection intentionally is not a complete Form
+    document. Therefore an exact version/permission match is reported as a
+    safe miss until a form-complete projection or server completion contract
+    exists. The browser never treats a fresh IndexedDB row as authorization.
+    """
+
+    if _read_availability() == "denied":
+        return {"status": "scope_denied", "projection_version": PROJECTION_VERSION}
+    name = str(order_name or "").strip()
+    order = _authorized(name) if name else None
+    if order is None:
+        return {"status": "unavailable", "projection_version": PROJECTION_VERSION}
+    try:
+        requested_projection = int(projection_version)
+    except (TypeError, ValueError):
+        requested_projection = 0
+    if requested_projection != PROJECTION_VERSION:
+        return {"status": "projection_mismatch", "projection_version": PROJECTION_VERSION}
+    if str(modified or "") != str(order.modified or "") or int(cache_revision or 0) != int(
+        getattr(order, "cache_revision", 0) or 0
+    ):
+        return {
+            "status": "version_mismatch",
+            "modified": str(order.modified),
+            "cache_revision": int(getattr(order, "cache_revision", 0) or 0),
+            "projection_version": PROJECTION_VERSION,
+        }
+    current_fingerprint = _permission_fingerprint()
+    if str(permission_fingerprint or "") != current_fingerprint:
+        return {
+            "status": "permission_changed",
+            "permission_fingerprint": current_fingerprint,
+            "projection_version": PROJECTION_VERSION,
+        }
+    return {
+        "status": "cache_miss",
+        "reason": "projection_incomplete_for_form_sync",
+        "permission_fingerprint": current_fingerprint,
+        "modified": str(order.modified),
+        "cache_revision": int(getattr(order, "cache_revision", 0) or 0),
+        "projection_version": PROJECTION_VERSION,
+        "reuse_allowed": False,
+    }
+
+
 __all__ = [
     "check_order_cache_versions",
     "get_order_cache_batch",
     "get_order_cache_candidates",
+    "validate_order_cache_open",
 ]

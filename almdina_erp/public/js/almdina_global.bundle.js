@@ -9,6 +9,7 @@ import "./permission_context.js";
 import "./frontend_foundation.js";
 import "./door_cutting_order/core/door_cutting_order_form_asset_preloader.js";
 import "./door_cutting_order/official_cache/door_cutting_order_cache.js";
+import "./door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js";
 import "./almdina_ui.js";
 import "./notes/notes_panel.js";
 import "./notes/notes_dco_list_integration.js";
