@@ -193,7 +193,8 @@ assert.equal(delivery.fakeWindow.AlmdinaDcoEditSessionCoordinator.kind, "order")
 assert.equal(delivery.ux.CONFIRM_MESSAGE, "Send the measurements file to the customer?");
 assert.equal(delivery.ux.AMENDMENT_CONFIRM_MESSAGE, "Send the measurement changes to the customer?");
 assert.equal(delivery.ux.BUTTON_ACTION_LABEL, "Send measurements via WhatsApp");
-assert.equal(delivery.ux.BUTTON_LABEL_AMENDMENT, "Send measurement changes via WhatsApp");
+assert.equal(delivery.ux.BUTTON_LABEL_AMENDMENT, "Share Changes");
+assert.equal(delivery.ux.BUTTON_LABEL_VISIBLE, "Share Changes");
 
 const invoiceToolbarSource = fs.readFileSync(
     path.resolve(
@@ -202,7 +203,9 @@ const invoiceToolbarSource = fs.readFileSync(
     ),
     "utf8"
 );
-assert.match(invoiceToolbarSource, /Send the invoice on WhatsApp/);
+assert.match(invoiceToolbarSource, /Share the invoice/);
+assert.match(invoiceToolbarSource, /presentAction\(button, "printer", PRINT_LABEL\)/);
+assert.match(invoiceToolbarSource, /presentAction\(button, "whatsapp", SHARE_LABEL\)/);
 assert.match(invoiceToolbarSource, /Send the invoice to the customer\?/);
 assert.match(invoiceToolbarSource, /dco-whatsapp-send-invoice/);
 assert.match(invoiceToolbarSource, /send_order_invoice/);
@@ -229,12 +232,12 @@ function savedDraft(overrides = {}) {
 const firstSaveFrm = savedDraft({ __almdina_whatsapp_just_created: true });
 assert.equal(delivery.ux.isAmendmentContext(firstSaveFrm), false);
 assert.equal(delivery.ux.confirmMessage(firstSaveFrm), delivery.ux.CONFIRM_MESSAGE);
-assert.equal(delivery.ux.buttonLabel(firstSaveFrm), delivery.ux.BUTTON_ACTION_LABEL);
+assert.equal(delivery.ux.buttonLabel(firstSaveFrm), delivery.ux.BUTTON_LABEL_VISIBLE);
 
 const editedFrm = savedDraft({ __almdina_whatsapp_amendment: true });
 assert.equal(delivery.ux.isAmendmentContext(editedFrm), true);
 assert.equal(delivery.ux.confirmMessage(editedFrm), delivery.ux.AMENDMENT_CONFIRM_MESSAGE);
-assert.equal(delivery.ux.buttonLabel(editedFrm), delivery.ux.BUTTON_LABEL_AMENDMENT);
+assert.equal(delivery.ux.buttonLabel(editedFrm), delivery.ux.BUTTON_LABEL_VISIBLE);
 
 assert.equal(delivery.ux.canShowSendButton({
     doctype: "Door Cutting Order",

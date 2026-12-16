@@ -275,7 +275,7 @@ assert.ok(Math.abs(material.y - selection.y) < 1.5, `material.y=${material.y} se
 assert.ok(Math.abs(material.w - selection.w) < 1.5);
 assert.ok(Math.abs(material.h - selection.h) < 1.5);
 assert.ok(material.x > 2000, "material must stay in the outside/world seat, not the old board frame");
-assert.match(html, /fill="#e4f5ff"/, "regular piece uses the cutting-plan fill, not the old blue wash");
+assert.match(html, /fill="var\(--dco-door-fill-regular, #e4f5ff\)"/, "regular piece uses the cutting-plan fill, not the old blue wash");
 assert.equal((html.match(/data-piece-key="instance:pi-3-1"/g) || []).length, 1);
 
 // Rotate 37° then move again: selection and material remain aligned.
@@ -394,7 +394,7 @@ const lHost = makeHost();
 CanvasRenderer.render(lHost, lStore.snapshot(), {});
 const lHtml = lHost.innerHTML;
 assert.match(lHtml, /data-fill-role="l_shaped"/);
-assert.match(lHtml, /fill="#fff0c7"/);
+assert.match(lHtml, /fill="var\(--dco-door-fill-shaped, #fff0c7\)"/);
 assert.match(lHtml, /stroke="#8a5700"/);
 assert.match(lHtml, /stroke="#1d6fbf"/);
 assert.match(lHtml, /class="abe-piece-size"/);

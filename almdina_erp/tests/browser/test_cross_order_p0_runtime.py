@@ -25,6 +25,18 @@ def _login(page, fixture):
                            timeout=45000)
 
 
+def _wait_dco_form_ready(page, name):
+    # A matched route/document is not sufficient after the form asset bundle
+    # became lazy. Wait for the production bootstrap's existing readiness
+    # signal before accessing form-owned globals or exercising native inputs.
+    page.wait_for_function("""name => window.cur_frm?.doctype === 'Door Cutting Order'
+        && window.cur_frm.doc?.name === name
+        && window.AlmdinaDcoFormAssetBootstrap?.isReady() === true
+        && window.cur_frm._almdinaDocumentContextIdentity === window.AlmdinaDocumentContext?.formIdentity(window.cur_frm)
+        && !window.cur_frm._almdinaDocumentVisitDeparted""",
+        arg=name, timeout=45000)
+
+
 def test_desk_route_preflight():
     fixture = json.loads(Path(os.environ["P0_FIXTURE_PATH"]).read_text())
     evidence_dir = Path(os.environ["P0_EVIDENCE_DIR"])
@@ -79,8 +91,9 @@ def test_phase2a_isolated_desk_boundary():
             for order in (a, b):
                 page.evaluate("name => { frappe.set_route('Form','Door Cutting Order',name); }",
                               order["name"])
-                page.wait_for_function("name => cur_frm?.doc?.name === name",
-                                       arg=order["name"], timeout=45000)
+                _wait_dco_form_ready(page, order["name"])
+                page.wait_for_function("() => !!cur_frm.fields_dict?.board_description?.$input?.length",
+                                       timeout=45000)
                 if order is a:
                     evidence["a_token"] = page.evaluate("AlmdinaDocumentContext.capture(cur_frm)")
                     page.evaluate("""() => cur_frm.fields_dict.board_description.$input
@@ -523,9 +536,9 @@ def test_saved_server_plan_print_runtime():
                     operator_html = page.evaluate('__p0PrintWrites.at(-1)')
                     # Plan identifiers can contain another order's numeric suffix.
                     # Check the printed order field, rather than an unrelated plan name.
-                    assert (f'<div><b>Order number</b><span>{order["name"]}</span></div>'
+                    assert (f'<div class="dco-unified-print-reference">{order["name"]}</div>'
                             in operator_html)
-                    assert (f'<div><b>Order number</b><span>{other["name"]}</span></div>'
+                    assert (f'<div class="dco-unified-print-reference">{other["name"]}</div>'
                             not in operator_html)
                     assert order["board"] in operator_html
                     piece = saved_plan[label]["first_piece"]
@@ -564,9 +577,9 @@ def test_saved_server_plan_print_runtime():
                     key: value for key, value in result.items() if key != "html"}
                 assert result["result"] is True and result["row"] == saved_plan[label]["name"], result
                 html = result.pop("html")
-                assert (f'<div><b>Order number</b><span>{order["name"]}</span></div>'
+                assert (f'<div class="dco-unified-print-reference">{order["name"]}</div>'
                         in html), result
-                assert (f'<div><b>Order number</b><span>{other["name"]}</span></div>'
+                assert (f'<div class="dco-unified-print-reference">{other["name"]}</div>'
                         not in html), result
                 assert order["board"] in html and other["board"] not in html, result
                 # The printed document deliberately omits internal plan names
@@ -687,7 +700,7 @@ def test_recovery_saved_form_compatibility():
             for label in ("A", "B", "A"):
                 name = fixture["orders"][label]["name"]
                 page.evaluate("name => frappe.set_route('Form','Door Cutting Order',name)", name)
-                page.wait_for_function("name => cur_frm?.doc?.name === name", arg=name, timeout=45000)
+                _wait_dco_form_ready(page, name)
                 entry = page.evaluate("""() => ({name:cur_frm.doc.name,
                     token:AlmdinaDocumentContext.capture(cur_frm),
                     edit:AlmdinaDcoEditSessionCoordinator?.snapshot(cur_frm) || null,
@@ -727,8 +740,7 @@ def test_new_form_clean_preflight():
             _login(page, fixture)
             page.evaluate("name => { frappe.set_route('Form','Door Cutting Order',name); }",
                           fixture["orders"]["A"]["name"])
-            page.wait_for_function("name => cur_frm?.doc?.name === name",
-                                   arg=fixture["orders"]["A"]["name"], timeout=45000)
+            _wait_dco_form_ready(page, fixture["orders"]["A"]["name"])
             record("saved_form", page.evaluate("""() => ({name:cur_frm.doc.name,
                 route:frappe.get_route(),formFactory:!!frappe.views?.FormFactory,
                 newDocApi:typeof frappe.new_doc})"""))
@@ -932,8 +944,7 @@ def test_recovery_new_saved_intersection():
             _login(page, fixture)
             page.evaluate("name => { frappe.set_route('Form','Door Cutting Order',name); }",
                           fixture["orders"]["A"]["name"])
-            page.wait_for_function("name => cur_frm?.doc?.name === name",
-                                   arg=fixture["orders"]["A"]["name"], timeout=45000)
+            _wait_dco_form_ready(page, fixture["orders"]["A"]["name"])
             evidence["saved_a"] = page.evaluate("""() => ({name:cur_frm.doc.name,
                 isNew:!!cur_frm.is_new(),
                 edit:AlmdinaDcoEditSessionCoordinator?.snapshot(cur_frm) || null,
@@ -1556,8 +1567,7 @@ def test_recovery_extra_fields_new_saved_in_desk():
             _login(page, fixture)
             page.evaluate("name => frappe.set_route('Form','Door Cutting Order',name)",
                           fixture["orders"]["A"]["name"])
-            page.wait_for_function("name => cur_frm?.doc?.name === name",
-                                   arg=fixture["orders"]["A"]["name"], timeout=45000)
+            _wait_dco_form_ready(page, fixture["orders"]["A"]["name"])
 
             def open_new(discovery=False):
                 page.evaluate("""() => {

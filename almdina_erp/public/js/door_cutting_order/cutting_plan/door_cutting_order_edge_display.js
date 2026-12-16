@@ -8,11 +8,17 @@
     if (window.AlmdinaEdgeDisplay) return;
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
-    const EDGE_BAND_CUSTOM_COLOR = "#1d4ed8";
-    const EDGE_BAND_CUSTOM_DASHARRAY = "5px 2.5px 1.5px 2.5px";
-    const EDGE_BAND_CUSTOM_DASH = "5 2.5 1.5 2.5";
+    const DOUBLE_EDGE_MARK_COLOR = "#FF8000";
+    // Adopted accent blue (--alm-accent). Default bands stay red.
+    const EDGE_BAND_CUSTOM_COLOR = "#2563eb";
+    // Non-default bands stay solid like the default band; color alone distinguishes them.
+    const EDGE_BAND_CUSTOM_DASHARRAY = "";
+    const EDGE_BAND_CUSTOM_DASH = "";
     const EDGE_STROKE_PX = 3;
     const EDGE_INSET_PX = 3;
+    // Screen/plan viewBox inset for non-default bands (farther from the piece border).
+    const EDGE_CUSTOM_INSET_PX = 6;
+    const EDGE_BAND_CUSTOM_VIEWBOX_INSET = 4;
     const EDGE_SPAN = 66.666;
     const BOARD_TITLE_PX = 11.5;
     const BOARD_STATS_PX = 9;
@@ -53,11 +59,15 @@
         return override || String(defaultType || "").trim();
     }
 
+    function sideHasExplicitSource(piece, side) {
+        if (!piece || !EDGE_SIDE_OVERRIDE[side]) return false;
+        return String(piece[EDGE_SIDE_OVERRIDE[side]] || "").trim() !== "";
+    }
+
     function sideIsCustom(piece, side, defaultType) {
-        return edgeTypeIsNonDefault(
-            effectiveSideEdgeType(piece, side, defaultType),
-            defaultType
-        );
+        // Visual custom/default styling is source-based, not value-based:
+        // any non-empty override means the side was explicitly assigned.
+        return sideHasExplicitSource(piece, side);
     }
 
     function breakIsCustom(piece, defaultType) {
@@ -162,7 +172,8 @@
                 dash: EDGE_BAND_CUSTOM_DASH,
                 dashCss: EDGE_BAND_CUSTOM_DASHARRAY,
                 widthPx: EDGE_STROKE_PX,
-                insetPx: EDGE_INSET_PX,
+                insetPx: EDGE_CUSTOM_INSET_PX,
+                viewBoxInset: EDGE_BAND_CUSTOM_VIEWBOX_INSET,
                 span: EDGE_SPAN,
             };
         }
@@ -173,6 +184,7 @@
             dashCss: "",
             widthPx: EDGE_STROKE_PX,
             insetPx: EDGE_INSET_PX,
+            viewBoxInset: 1,
             span: EDGE_SPAN,
         };
     }
@@ -229,11 +241,14 @@
 
     window.AlmdinaEdgeDisplay = Object.freeze({
         EDGE_BAND_DEFAULT_COLOR,
+        DOUBLE_EDGE_MARK_COLOR,
         EDGE_BAND_CUSTOM_COLOR,
         EDGE_BAND_CUSTOM_DASHARRAY,
         EDGE_BAND_CUSTOM_DASH,
         EDGE_STROKE_PX,
         EDGE_INSET_PX,
+        EDGE_CUSTOM_INSET_PX,
+        EDGE_BAND_CUSTOM_VIEWBOX_INSET,
         EDGE_SPAN,
         BOARD_TITLE_PX,
         BOARD_STATS_PX,
@@ -241,6 +256,7 @@
         edgeTypeIsNonDefault,
         effectiveSideEdgeType,
         sideIsCustom,
+        sideHasExplicitSource,
         breakIsCustom,
         mapSemanticSidesToDisplay,
         pieceEdgeFlags,

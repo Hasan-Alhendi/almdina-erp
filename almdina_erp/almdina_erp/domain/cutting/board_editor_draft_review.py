@@ -12,9 +12,11 @@ from typing import Any, Mapping
 
 from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import (
     EDITOR_ORIGIN_FULL_BOARD,
+    SYSTEM_PLAN_KERF_TOLERANCE_MM,
     DraftLayoutError,
     distribution_fingerprint,
     normalize_layout,
+    quantize_draft_mm,
 )
 from almdina_erp.almdina_erp.domain.cutting.board_editor_rotation import (
     angles_equivalent,
@@ -134,6 +136,7 @@ def trusted_model_from_projection(
     """Trusted geometry for a review. Display settings are not included."""
 
     outlines: dict[str, list] = {}
+    manufacturing_by_instance: dict[str, Any] = {}
     outline_holes: dict[str, list] = {}
     for element in projection.get("elements") or []:
         if not isinstance(element, Mapping) or element.get("kind") != "finished_outline":
@@ -143,6 +146,8 @@ def trusted_model_from_projection(
         outer = geometry.get("outer") if isinstance(geometry, Mapping) else None
         if instance and isinstance(outer, list) and len(outer) >= 3:
             outlines[instance] = outer
+        if instance and isinstance(geometry, Mapping) and geometry.get("manufacturing"):
+            manufacturing_by_instance[instance] = deepcopy(geometry.get("manufacturing"))
         holes = geometry.get("holes") if isinstance(geometry, Mapping) else None
         if instance and isinstance(holes, list) and holes and instance not in outline_holes:
             outline_holes[instance] = holes
@@ -199,6 +204,9 @@ def trusted_model_from_projection(
             "width_mm": width,
             "length_mm": length,
             "outline_mm": outline,
+            "manufacturing": deepcopy(manufacturing_by_instance.get(instance))
+            if manufacturing_by_instance.get(instance)
+            else None,
             "glass_hole_local_mm": session_hole,
             "opening_rings_mm": deepcopy(opening_rings),
             "glass_host_piece_id": piece.get("glass_host_piece_id"),
@@ -501,8 +509,7 @@ def _posed_pieces(
         paths, path_issues = _entry_machining_paths(
             info,
             diameters=diameters,
-            board_width_mm=num(board.get("usable_width_mm")),
-            board_length_mm=num(board.get("usable_length_mm")),
+            sheet=board,
         )
         issues.extend(path_issues)
         piece["machining_paths"] = paths
@@ -538,8 +545,18 @@ def _posed_pieces(
         target = row.get("sheet_no")
         origin_from = _origin(sheets, piece.get("sheet_no"))
         origin_to = _origin(sheets, target)
-        world_dx = (num(row.get("local_x_mm")) + origin_to[0]) - (num(piece.get("local_x_mm")) + origin_from[0])
-        world_dy = (num(row.get("local_y_mm")) + origin_to[1]) - (num(piece.get("local_y_mm")) + origin_from[1])
+        draft_x = num(row.get("local_x_mm"))
+        draft_y = num(row.get("local_y_mm"))
+        source_x = num(piece.get("local_x_mm"))
+        source_y = num(piece.get("local_y_mm"))
+        # Move by the stored quantum only. A draft that is round(source, 4)
+        # therefore shifts by zero and keeps an exact kerf gap. A real edit
+        # shifts every piece by the same quantum when the translation was shared,
+        # instead of snapping each absolute coordinate onto the grid.
+        shift_x = quantize_draft_mm(draft_x) - quantize_draft_mm(source_x)
+        shift_y = quantize_draft_mm(draft_y) - quantize_draft_mm(source_y)
+        world_dx = shift_x + origin_to[0] - origin_from[0]
+        world_dy = shift_y + origin_to[1] - origin_from[1]
         from_sheet = piece.get("sheet_no")
         _reframe_piece_geometry(
             piece,
@@ -565,8 +582,8 @@ def _posed_pieces(
             for item in (piece.get("machining_paths") or [])
         ]
         piece["sheet_no"] = target
-        piece["local_x_mm"] = num(row.get("local_x_mm"))
-        piece["local_y_mm"] = num(row.get("local_y_mm"))
+        piece["local_x_mm"] = source_x + shift_x
+        piece["local_y_mm"] = source_y + shift_y
         piece["rotation_deg"] = angle
         piece["distribution"] = row.get("distribution")
         piece["glass_host_piece_id"] = row.get("glass_host_piece_id")
@@ -662,6 +679,12 @@ def _entry_piece(instance: str, info: Mapping[str, Any]) -> dict[str, Any]:
         "allow_rotation": info.get("allow_rotation") is True,
         "allow_rotation_proven": info.get("allow_rotation_proven") is True,
         "outline_mm": deepcopy(outline) if isinstance(outline, list) else None,
+        "manufacturing": deepcopy(info.get("manufacturing"))
+        if isinstance(info.get("manufacturing"), Mapping)
+        else None,
+        "base_manufacturing": deepcopy(info.get("manufacturing"))
+        if isinstance(info.get("manufacturing"), Mapping)
+        else None,
         "glass_hole_local_mm": deepcopy(hole) if isinstance(hole, list) else None,
         "opening_rings_mm": deepcopy(info.get("opening_rings_mm"))
         if isinstance(info.get("opening_rings_mm"), list)
@@ -740,18 +763,39 @@ def _place_local_toolpath(
     return placed
 
 
+def _physical_board_mm(sheet: Mapping[str, Any]) -> tuple[float, float, float, float]:
+    """Physical sheet in the usable-sheet frame.
+
+    Piece coordinates start at the usable origin. Trim sits outside that
+    origin, so a door flush with the usable edge is still inside the sheet
+    and its contour end is opened by the trim saw.
+    """
+
+    trim_x = num(sheet.get("trim_x_mm"))
+    trim_y = num(sheet.get("trim_y_mm"))
+    usable_w = num(sheet.get("usable_width_mm"))
+    usable_h = num(sheet.get("usable_length_mm"))
+    full_w = num(sheet.get("width_mm"))
+    full_h = num(sheet.get("height_mm"))
+    if full_w <= 0:
+        full_w = usable_w + (trim_x * 2.0)
+    if full_h <= 0:
+        full_h = usable_h + (trim_y * 2.0)
+    return (-trim_x, -trim_y, full_w - trim_x, full_h - trim_y)
+
+
 def _entry_machining_paths(
     info: Mapping[str, Any],
     *,
     diameters: Mapping[str, Any],
-    board_width_mm: float,
-    board_length_mm: float,
+    sheet: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Build cutter-center paths once in the entry usable-sheet frame.
 
-    Each add-on uses the diameter resolved for its layer. A liner whose bit is
-    wider than the strip does not block plan-copy readiness and does not receive
-    a center path. Other unproven geometry still blocks.
+    Each add-on uses the diameter resolved for its layer. A cutter wider than
+    its add-on has no center path and blocks readiness. A rear groove that
+    starts on the door edge is the only wider-cutter path, and only after the
+    outward center shift stays inside the requested width.
     """
 
     issues: list[dict[str, Any]] = []
@@ -787,12 +831,7 @@ def _entry_machining_paths(
         return [], issues
 
     origin = (num(info.get("local_x_mm")), num(info.get("local_y_mm")))
-    board = (
-        0.0,
-        0.0,
-        max(0.0, board_width_mm),
-        max(0.0, board_length_mm),
-    )
+    board = _physical_board_mm(sheet)
     paths: list[dict[str, Any]] = []
     for addon in enabled:
         kind = addon.kind
@@ -936,21 +975,6 @@ def _entry_machining_paths(
                 ]
         except (LinerGeometryError, DoorLinerError, TypeError, ValueError) as exc:
             reason = getattr(exc, "code", "") or "addon_toolpath_unproven"
-            # Saving a plan copy is separate from storing a machinable center.
-            # A liner bit wider than the strip keeps the liner definition and
-            # records the refusal, but it must not invent a center path.
-            if kind == "liner" and reason == "liner_narrower_than_cutter":
-                issues.append(
-                    _issue(
-                        "machining_path_unproven",
-                        severity=WARNING,
-                        piece_instance_ids=[str(info.get("piece_instance_id") or "")],
-                        piece_ids=_ids(info),
-                        reason=str(reason),
-                        addon_kind=kind,
-                    )
-                )
-                continue
             issues.append(
                 _issue(
                     "geometry_unproven",
@@ -1260,7 +1284,11 @@ def _material_rules(
                     ),
                 )
             )
-        for found in material_layout_issues(parts, required_clearance=max(0.0, kerf_mm)):
+        for found in material_layout_issues(
+            parts,
+            required_clearance=max(0.0, kerf_mm),
+            numeric_tolerance=SYSTEM_PLAN_KERF_TOLERANCE_MM,
+        ):
             code = {
                 "MATERIAL_FOOTPRINT_OVERLAP": "piece_overlap",
                 "PART_CLEARANCE_VIOLATION": "kerf_clearance",

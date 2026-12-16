@@ -27,6 +27,7 @@ PLAN_CONTENT_UX = (
     / "cutting_plan"
     / "door_cutting_order_plan_content_ux.js"
 )
+PLAN_BOARD_PRESENTER = PLAN_CONTENT_UX.with_name("door_cutting_order_plan_board_presenter.js")
 PLAN_CONTENT_STYLES = (
     ROOT
     / "public"
@@ -275,24 +276,26 @@ def test_operator_warning_is_visible_idempotent_and_mobile_friendly():
 def test_zero_margin_edges_are_visually_marked_without_touching_cut_geometry():
     source = PLAN_CONTENT_UX.read_text(encoding="utf-8")
     styles = PLAN_CONTENT_STYLES.read_text(encoding="utf-8")
+    presenter = PLAN_BOARD_PRESENTER.read_text(encoding="utf-8")
 
     assert "function zeroMarginEdges" in source
-    assert "function ensureOriginalBoardEdges" in source
-    assert "function buildOriginalEdgeCaption" in source
-    assert "dco-board-original-edges" in source
-    assert "card.insertBefore(buildOriginalEdgeCaption(edges), board)" in source
-    assert "board.appendChild(buildOriginalEdgeMarker" not in source
+    assert "function ensureOriginalBoardEdges" in presenter
+    assert "function buildOriginalEdgeCaption" in presenter
+    assert "dco-board-original-edges" in presenter
+    assert "card.insertBefore(buildOriginalEdgeCaption(edges), board)" in presenter
+    assert "board.appendChild(buildOriginalEdgeMarker" not in presenter
     assert "dco-board-original-edge--top" in styles
     assert "dco-board-original-edge--bottom" in styles
     assert "dco-board-original-edge--left" in styles
     assert "dco-board-original-edge--right" in styles
     assert "dco-board-original-edges" in styles
     assert "position:static" in styles
-    assert '"Original edge · top"' in source
-    assert '"Original edge · bottom"' in source
-    assert "originalEdgeSignature" in source
+    assert '"Original edge · top"' in presenter
+    assert '"Original edge · bottom"' in presenter
+    assert "originalEdgeSignature" in presenter
     assert "ZERO_MARGIN_EPSILON_MM" in source
-    assert "ensureOriginalBoardEdges(planRoot, plan)" in source
+    assert "presenter.ensureOriginalBoardEdges(planRoot, plan, originalEdgesForSheet)" in source
+    assert "function buildOriginalEdgeCaption" not in source
 
 
 def test_margin_warning_is_compact_except_when_original_edge_is_used():

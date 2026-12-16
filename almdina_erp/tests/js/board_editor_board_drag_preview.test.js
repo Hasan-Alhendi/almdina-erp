@@ -289,7 +289,7 @@ const { CanvasRenderer, SessionDocument, createStore, History } = editor;
     assert.doesNotMatch(html, /class="abe-sheet[^"]*"[^>]*data-sheet-group=/);
 
     const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/board_editor.js"), "utf8");
-    assert.match(page, /canvas_renderer\.js\?v=58/);
+    assert.match(page, /canvas_renderer\.js\?v=60/);
     assert.match(page, /move_interaction\.js\?v=21/);
 }
 

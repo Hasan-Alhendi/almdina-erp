@@ -59,6 +59,7 @@
             !presenter
             || typeof presenter.layoutBoardGallery !== "function"
             || typeof presenter.installInteractions !== "function"
+            || typeof presenter.ensureOriginalBoardEdges !== "function"
         ) {
             throw new Error("AlmdinaPlanBoardPresenter must load before AlmdinaPlanContentUX");
         }
@@ -342,58 +343,12 @@
         }
     }
 
-    function originalEdgeLabel(edge) {
-        const labels = {
-            right: "Original edge · right",
-            left: "Original edge · left",
-            top: "Original edge · top",
-            bottom: "Original edge · bottom",
-        };
-        return translate(labels[edge] || "Original edge");
-    }
-
-    function orderedOriginalEdges(edges) {
-        const present = new Set(edges || []);
-        return ["top", "bottom", "right", "left"].filter(edge => present.has(edge));
-    }
-
-    function buildOriginalEdgeCaption(edges) {
-        const ordered = orderedOriginalEdges(edges);
-        const caption = document.createElement("div");
-        caption.className = "dco-board-original-edges";
-        caption.setAttribute("aria-hidden", "true");
-        ordered.forEach(edge => {
-            const marker = document.createElement("span");
-            marker.className = `dco-board-original-edge dco-board-original-edge--${edge}`;
-            marker.textContent = originalEdgeLabel(edge);
-            caption.appendChild(marker);
-        });
-        return caption;
-    }
-
     function originalEdgesForSheet(plan, sheet) {
         const render = renderApi();
         if (sheet && render && typeof render.originalEdges === "function") {
             return render.originalEdges(plan, sheet);
         }
         return zeroMarginEdges((plan && plan.margin_policy) || {});
-    }
-
-    function ensureOriginalBoardEdges(planRoot, plan) {
-        const sheets = (plan && plan.sheets) || [];
-        const cards = [...planRoot.querySelectorAll(".dco-sheet-card")];
-        cards.forEach((card, index) => {
-            const board = card.querySelector(":scope > .dco-sheet-board");
-            if (!board) return;
-            const edges = originalEdgesForSheet(plan, sheets[index]);
-            const signature = edges.join("|");
-            const caption = card.querySelector(":scope > .dco-board-original-edges");
-            if (board.dataset.originalEdgeSignature === signature && (!edges.length || caption)) return;
-            if (caption) caption.remove();
-            board.querySelectorAll(":scope > .dco-board-original-edge").forEach(marker => marker.remove());
-            if (edges.length) card.insertBefore(buildOriginalEdgeCaption(edges), board);
-            board.dataset.originalEdgeSignature = signature;
-        });
     }
 
     function cleanRenderedPlan(frm) {
@@ -420,9 +375,12 @@
                 if (child.classList.contains("dco-sheet-card")) return;
                 if (child.classList.contains("dco-board-gallery")) return;
                 if (child.classList.contains("dco-plan-meta-strip")) return;
+                if (child.classList.contains("dco-drawing-guide")) return;
+                if (child.classList.contains("dco-plan-workspace-status-slot")) return;
                 if (child.classList.contains("dco-special-raw-coverage")) return;
                 if (child.classList.contains("dco-margin-policy-alert")) return;
                 if (child.classList.contains("dco-unplaced-pieces-warning")) return;
+                if (child.classList.contains("dco-addon-cutter-warning")) return;
                 const text = (child.textContent || "").replace(/\s+/g, " ").trim();
                 const isDuplicatedHeader =
                     (text.includes(LEGACY_HEADER_ORDER) && (text.includes(LEGACY_HEADER_CUSTOMER) || text.includes(LEGACY_HEADER_BOARD) || text.includes(LEGACY_HEADER_ITEM))) ||
@@ -435,13 +393,40 @@
 
             ensureMarginPolicyAlert(planRoot, plan);
             presenter.layoutBoardGallery(planRoot);
-            ensureOriginalBoardEdges(planRoot, plan);
+            presenter.ensureOriginalBoardEdges(planRoot, plan, originalEdgesForSheet);
         });
 
         root.querySelectorAll(
             ".dco-drawing-plan-panel-host, .dco-drawing-plan-panel"
         ).forEach(el => el.remove());
+        relocateSpecialCoverage(frm);
         presenter.installInteractions(root);
+        return true;
+    }
+
+    function relocateSpecialCoverage(frm) {
+        const field = frm && frm.fields_dict && frm.fields_dict.cutting_plan_html;
+        const root = field && field.$wrapper && field.$wrapper.get(0);
+        if (!root || typeof root.querySelector !== "function") return false;
+        const slot = root.querySelector(".dco-plan-workspace-coverage-slot")
+            || root.querySelector('[data-role="coverage-meta"]');
+        if (!slot) return false;
+
+        const coverage = root.querySelector(".dco-cutting-plan .dco-special-raw-coverage")
+            || root.querySelector(".dco-plan-tab-content .dco-special-raw-coverage")
+            || root.querySelector(".dco-plan-workspace-status-slot .dco-special-raw-coverage");
+        if (!coverage) {
+            if (!slot.querySelector(".dco-special-raw-coverage")) slot.innerHTML = "";
+            return false;
+        }
+        if (coverage.parentNode === slot) return true;
+        slot.innerHTML = "";
+        slot.appendChild(coverage);
+        root.querySelectorAll(".dco-plan-workspace-status-slot").forEach((wrapper) => {
+            if (!wrapper.querySelector(".dco-special-raw-coverage") && !wrapper.childElementCount) {
+                wrapper.remove();
+            }
+        });
         return true;
     }
 
@@ -570,6 +555,7 @@
         cleanRenderedPlan,
         isReady,
         parsePlanSnapshot,
+        relocateSpecialCoverage,
     });
 
     frappe.ui.form.on("Door Cutting Order", {

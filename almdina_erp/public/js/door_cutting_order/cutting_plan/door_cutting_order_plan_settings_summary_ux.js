@@ -5,12 +5,20 @@
 
     const SUMMARY_CLASS = "dco-plan-settings-readonly";
     const OWNER_ATTR = "data-almdina-plan-settings-summary-owner";
-    const STYLE_ID = "dco-plan-settings-summary-owner-css-v4";
+    const STYLE_ID = "dco-plan-settings-summary-owner-css-v7";
     const LEGACY_STYLE_IDS = [
         "dco-plan-settings-summary-owner-css",
         "dco-plan-settings-summary-owner-css-v2",
         "dco-plan-settings-summary-owner-css-v3",
+        "dco-plan-settings-summary-owner-css-v4",
+        "dco-plan-settings-summary-owner-css-v5",
+        "dco-plan-settings-summary-owner-css-v6",
     ];
+    const PRIMARY_SUMMARY_FIELDS = Object.freeze([
+        "kerf_mm",
+        "trim_margin_mm",
+        "cutting_machine_type",
+    ]);
     const TOOL_SETTING_FIELDS = Object.freeze([
         "kerf_mm",
         "liner_tool_diameter_mm",
@@ -109,6 +117,18 @@
         if (operational && Object.prototype.hasOwnProperty.call(operational, "deduct_edge_thickness")) {
             settings.deduct_edge_thickness = operational.deduct_edge_thickness;
         }
+        // Cutting settings show the current manufacturing trim. Uploaded rows keep
+        // their validated trim separately for the alignment note.
+        const alignment = row && row.settings_alignment;
+        if (
+            alignment
+            && Object.prototype.hasOwnProperty.call(alignment, "manufacturing_trim_margin_mm")
+        ) {
+            settings.trim_margin_mm = alignment.manufacturing_trim_margin_mm;
+            settings.validated_trim_margin_mm = alignment.validated_trim_margin_mm;
+            settings.trim_matches = alignment.trim_matches;
+            settings.tool_mismatches = alignment.tool_mismatches || [];
+        }
         return settings;
     }
 
@@ -182,25 +202,83 @@
                 vertical-align:middle;
             }
             .${SUMMARY_CLASS}[${OWNER_ATTR}="stable"] {
-                display:block !important;
-                width:100% !important;
-                max-width:none !important;
-                box-sizing:border-box !important;
-                margin:0 0 var(--dco-section-stack-gap, 8px) !important;
-                margin-inline:0 !important;
-                padding:6px 12px !important;
-                border:1px solid var(--alm-card-border,#e4e8ee) !important;
-                border-radius:var(--alm-radius-sm,10px) !important;
-                background:var(--alm-card,#fff) !important;
-                box-shadow:none !important;
+                display:none !important;
             }
-            .${SUMMARY_CLASS} .dco-plan-settings-readonly__groups {
-                display:flex !important;
-                flex-direction:column !important;
-                align-items:stretch !important;
+            .dco-plan-workspace-settings-slot > .${SUMMARY_CLASS}[${OWNER_ATTR}="stable"] {
+                display:inline-flex !important;
+                flex-wrap:wrap !important;
+                align-items:center !important;
                 gap:6px !important;
-                width:100% !important;
-                min-width:0 !important;
+                width:auto !important;
+                max-width:100% !important;
+                box-sizing:border-box !important;
+                margin:0 !important;
+                padding:0 !important;
+                border:0 !important;
+                border-radius:0 !important;
+                background:transparent !important;
+                box-shadow:none !important;
+                overflow:visible !important;
+            }
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__chips,
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__extra {
+                display:inline-flex !important;
+                flex-wrap:wrap !important;
+                align-items:center !important;
+                gap:6px !important;
+                margin:0 !important;
+                padding:0 !important;
+                border:0 !important;
+                background:transparent !important;
+                pointer-events:none !important;
+                cursor:default !important;
+            }
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__more {
+                display:none;
+            }
+            @media (max-width:720px) {
+                .${SUMMARY_CLASS} .dco-plan-settings-readonly__extra {
+                    display:none !important;
+                }
+                .${SUMMARY_CLASS}.is-details-open .dco-plan-settings-readonly__extra {
+                    display:inline-flex !important;
+                }
+                .${SUMMARY_CLASS} .dco-plan-settings-readonly__more {
+                    display:inline-flex;
+                    align-items:center;
+                    min-height:32px;
+                    margin:0;
+                    padding:0 2px;
+                    border:0;
+                    background:transparent;
+                    color:var(--alm-accent, #2563eb);
+                    font-size:12px;
+                    font-weight:750;
+                    cursor:pointer;
+                    pointer-events:auto;
+                }
+            }
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__chip {
+                display:inline-flex !important;
+                align-items:center !important;
+                gap:5px !important;
+                min-height:26px !important;
+                padding:3px 9px !important;
+                border:1px solid var(--alm-card-border, var(--border-color,#e2e8f0)) !important;
+                border-radius:999px !important;
+                background:var(--alm-surface-muted,#f4f6f8) !important;
+                color:var(--alm-text-muted, var(--text-muted,#5f6b78)) !important;
+                font-size:11px !important;
+                font-weight:750 !important;
+                white-space:nowrap !important;
+                pointer-events:none !important;
+                cursor:default !important;
+                user-select:none !important;
+            }
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__chip b {
+                color:var(--alm-text-strong,#101828) !important;
+                font-weight:850 !important;
+                direction:ltr !important;
             }
             .${SUMMARY_CLASS} .dco-plan-settings-readonly__strip {
                 display:flex !important;
@@ -218,6 +296,14 @@
                 display:flex !important;
                 flex-wrap:wrap !important;
                 width:100% !important;
+            }
+            .${SUMMARY_CLASS} .dco-plan-settings-readonly__trim-note {
+                width:100% !important;
+                margin:0 !important;
+                padding:0 2px !important;
+                font-size:11px !important;
+                line-height:1.35 !important;
+                color:var(--text-muted,#667085) !important;
             }
             .${SUMMARY_CLASS} .dco-plan-settings-readonly__lead {
                 display:none !important;
@@ -309,6 +395,13 @@
             : null;
     }
 
+    function settingsSlot(frm) {
+        const root = formRoot(frm);
+        return root && root.querySelector
+            ? root.querySelector(".dco-plan-workspace-settings-slot")
+            : null;
+    }
+
     function restorePlanToolbar(frm) {
         return true;
     }
@@ -321,6 +414,14 @@
         restorePlanToolbar(frm);
         const summary = ownedSummary(frm);
         if (summary) summary.remove();
+    }
+
+    function hasVisibleSettingValue(spec, settings) {
+        if (!spec) return false;
+        if (spec.fieldtype === "Check") return true;
+        const raw = settings ? settings[spec.fieldname] : null;
+        if (raw === null || raw === undefined) return false;
+        return String(raw).trim() !== "";
     }
 
     function groupSettingSpecs(specs) {
@@ -373,17 +474,121 @@
         }).join("");
     }
 
-    function summaryMarkup(frm, settings) {
-        const groups = groupSettingSpecs(settingSpecs(frm, settings));
+    function compactChip(spec, settings) {
+        const label = frappe.utils.escape_html(translate(spec.shortLabel || spec.label));
+        const value = frappe.utils.escape_html(displayValue(spec, settings));
+        const suffix = spec.suffix ? ` ${frappe.utils.escape_html(translate(spec.suffix))}` : "";
+        return `<span class="dco-plan-settings-readonly__chip"><span>${label}</span><b>${value}${suffix}</b></span>`;
+    }
+
+    function validatedToolNote(settings) {
+        const rows = settings && settings.tool_mismatches;
+        if (!Array.isArray(rows) || !rows.length) return "";
+        const lines = rows.map((row) => frappe.utils.escape_html(translate(
+            "{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.",
+            [
+                translate(row.tool_label || row.kind || "tool"),
+                row.validated_mm == null ? translate("not set") : String(row.validated_mm),
+                row.current_mm == null ? translate("not set") : String(row.current_mm),
+            ]
+        )));
         return `
-            <div class="dco-plan-settings-readonly__groups">
-                <div class="dco-plan-settings-readonly__strip" data-settings-group="plan" role="group" aria-label="${frappe.utils.escape_html(translate("Plan settings"))}">
-                    ${summaryFields(groups.plan, settings)}
-                </div>
-                <div class="dco-plan-settings-readonly__strip dco-plan-settings-readonly__tool-row" data-settings-group="tools" role="group" aria-label="${frappe.utils.escape_html(translate("Tool diameters"))}">
-                    ${summaryFields(groups.tools, settings)}
-                </div>
+            <div class="dco-plan-settings-readonly__trim-note" role="alert">
+                ${frappe.utils.escape_html(translate(
+                    "The cutting plan cannot be approved because machining tool settings changed after the DXF was validated."
+                ))}
+                <div>${lines.join("<br>")}</div>
             </div>
+        `;
+    }
+
+    function validatedTrimNote(settings) {
+        if (!settings || settings.trim_matches !== false) return "";
+        if (
+            settings.validated_trim_margin_mm == null
+            || settings.validated_trim_margin_mm === ""
+        ) {
+            return "";
+        }
+        return `
+            <div class="dco-plan-settings-readonly__trim-note" role="status">
+                ${frappe.utils.escape_html(translate(
+                    "Uploaded plan was validated with {0} mm trim margin.",
+                    [String(settings.validated_trim_margin_mm)]
+                ))}
+            </div>
+        `;
+    }
+
+    function visibleSummaryFields(frm, settings) {
+        const groups = groupSettingSpecs(settingSpecs(frm, settings));
+        const allSpecs = [...(groups.plan || []), ...(groups.tools || [])];
+        const compactFields = [];
+        const preferred = [
+            "kerf_mm",
+            "trim_margin_mm",
+            "cutting_machine_type",
+            "deduct_edge_thickness",
+            "liner_tool_diameter_mm",
+            "rear_groove_tool_diameter_mm",
+            "handle_recess_tool_diameter_mm",
+        ];
+        preferred.forEach((fieldname) => {
+            const match = allSpecs.find((spec) => spec.fieldname === fieldname);
+            if (match && hasVisibleSettingValue(match, settings) && !compactFields.includes(match)) {
+                compactFields.push(match);
+            }
+        });
+        allSpecs.forEach((spec) => {
+            if (!compactFields.includes(spec) && hasVisibleSettingValue(spec, settings)) {
+                compactFields.push(spec);
+            }
+        });
+        if (!compactFields.length) {
+            compactFields.push(...(groups.plan || []).slice(0, 3));
+        }
+        const primary = PRIMARY_SUMMARY_FIELDS
+            .map((fieldname) => compactFields.find((spec) => spec.fieldname === fieldname))
+            .filter(Boolean);
+        const extra = compactFields.filter((spec) => !primary.includes(spec));
+        return {
+            primary: primary.length ? primary : compactFields.slice(0, 3),
+            extra: primary.length ? extra : compactFields.slice(3),
+        };
+    }
+
+    function bindDetailsToggle(summary) {
+        if (!summary || summary._dcoMoreBound || typeof summary.addEventListener !== "function") return;
+        summary._dcoMoreBound = true;
+        summary.addEventListener("click", (event) => {
+            const button = event.target && event.target.closest
+                ? event.target.closest(".dco-plan-settings-readonly__more")
+                : null;
+            if (!button || !summary.contains(button) || !summary.classList) return;
+            const open = summary.classList.toggle("is-details-open");
+            button.setAttribute("aria-expanded", open ? "true" : "false");
+            button.textContent = translate(open
+                ? "Cutting settings — hide details"
+                : "Cutting settings — show details");
+        });
+    }
+
+    function summaryMarkup(frm, settings) {
+        const fields = visibleSummaryFields(frm, settings);
+        const more = fields.extra.length
+            ? `<button type="button" class="dco-plan-settings-readonly__more" aria-expanded="false">${frappe.utils.escape_html(translate("Cutting settings — show details"))}</button>`
+            : "";
+        const extra = fields.extra.length
+            ? `<div class="dco-plan-settings-readonly__extra">${fields.extra.map((spec) => compactChip(spec, settings)).join("")}</div>`
+            : "";
+        return `
+            <div class="dco-plan-settings-readonly__chips" role="group" aria-label="${frappe.utils.escape_html(translate("Cutting settings"))}">
+                ${fields.primary.map((spec) => compactChip(spec, settings)).join("")}
+            </div>
+            ${more}
+            ${extra}
+            ${validatedTrimNote(settings)}
+            ${validatedToolNote(settings)}
         `;
     }
 
@@ -396,8 +601,8 @@
         }
 
         const settings = displayedSettings(frm);
-        const anchor = anchorNode(frm);
-        if (!settings || !anchor || !anchor.parentNode) {
+        const slot = settingsSlot(frm);
+        if (!settings || !slot) {
             removeOwnedSummary(frm);
             return false;
         }
@@ -407,12 +612,42 @@
             summary = document.createElement("section");
             summary.className = SUMMARY_CLASS;
             summary.setAttribute(OWNER_ATTR, "stable");
-            anchor.parentNode.insertBefore(summary, anchor);
+            slot.appendChild(summary);
+        } else if (summary.parentNode !== slot) {
+            slot.appendChild(summary);
         }
         summary.setAttribute("data-almdina-order", String(frm.doc.name || ""));
         summary.setAttribute("dir", uiDirection());
         summary.innerHTML = summaryMarkup(frm, settings);
+        const more = summary.querySelector && summary.querySelector(".dco-plan-settings-readonly__more");
+        if (more && summary.classList && summary.classList.contains("is-details-open")) {
+            more.setAttribute("aria-expanded", "true");
+            more.textContent = translate("Cutting settings — hide details");
+        }
+        bindDetailsToggle(summary);
+        const dialog = window.AlmdinaPlanSettingsDialogUX;
+        if (dialog && typeof dialog.sync === "function") dialog.sync(frm);
         return true;
+    }
+
+    function readPresentation(frm) {
+        const settings = displayedSettings(frm);
+        if (!settings) return null;
+        const fields = visibleSummaryFields(frm, settings);
+        const rows = [...fields.primary, ...fields.extra].map((spec) => ({
+            fieldname: spec.fieldname,
+            label: translate(spec.shortLabel || spec.label),
+            value: displayValue(spec, settings),
+            suffix: spec.suffix ? translate(spec.suffix) : "",
+        }));
+        const note = settings.trim_matches === false
+            && settings.validated_trim_margin_mm != null
+            && settings.validated_trim_margin_mm !== ""
+            ? translate("Uploaded plan was validated with {0} mm trim margin.", [
+                String(settings.validated_trim_margin_mm),
+            ])
+            : "";
+        return { rows, note };
     }
 
     function schedule(frm) {
@@ -454,5 +689,6 @@
         restorePlanToolbar,
         render,
         schedule,
+        readPresentation,
     });
 })();

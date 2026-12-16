@@ -252,7 +252,8 @@ class TestPieceMirroringPlanBinding(unittest.TestCase):
              patch.object(frappe.db, "exists", return_value=True, create=True), \
              patch.object(frappe.db, "set_value", side_effect=lambda *args, **kwargs: writes.append(args), create=True), \
              patch.object(frappe, "clear_document_cache", create=True), \
-             patch.object(service, "_sync_drawing_dxf_status"):
+             patch.object(service, "_sync_drawing_dxf_status"), \
+             patch.object(service, "_insert_auto_invalidate_plan_version", return_value="ver-auto"):
             self.assertEqual(plan.name, service.apply_stale_approved_plan_cancellation(order))
         self.assertIsNone(order.approved_plan)
         self.assertTrue(any(len(call) >= 4 and call[2] == "status" for call in writes))

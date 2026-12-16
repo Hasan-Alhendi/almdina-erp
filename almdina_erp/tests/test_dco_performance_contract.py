@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import runpy
 import unittest
 from pathlib import Path
 
@@ -51,12 +52,10 @@ class TestDcoPerformanceContract(unittest.TestCase):
         )
         self.assertIn("activationStillCurrent", lifecycle)
 
-    def test_heavy_plan_and_cost_ui_are_not_in_dco_critical_manifest(self) -> None:
-        source = ASSETS.read_text(encoding="utf-8")
-        app_include, doctype_section = source.split("doctype_js =", 1)
-        dco = doctype_section.split('"Door Cutting Order": [', 1)[1].split(
-            '],\n    "Edge Banding Type"', 1
-        )[0]
+    def test_heavy_plan_and_cost_ui_are_not_in_dco_form_bundle(self) -> None:
+        manifest = runpy.run_path(str(ASSETS))
+        app_include = manifest["app_include_js"]
+        dco = manifest["door_cutting_order_form_bundle_sources"]
 
         # Lightweight application state remains deterministic and eager. The fast
         # save owner is also eager because it must observe Order measurements before
@@ -73,7 +72,7 @@ class TestDcoPerformanceContract(unittest.TestCase):
             "door_cutting_order_plan_recalculation_job.js",
             "door_cutting_order_fast_save_ux.js",
         ):
-            self.assertIn(asset, dco)
+            self.assertTrue(any(path.endswith(asset) for path in dco), asset)
 
         # Heavy presentation/actions must not regress into first-open execution.
         for asset in (
@@ -92,10 +91,10 @@ class TestDcoPerformanceContract(unittest.TestCase):
             "door_cutting_order_customer_invoice_toolbar_ux.js",
             "door_cutting_order_cost_edit_session_ux.js",
         ):
-            self.assertNotIn(asset, dco)
+            self.assertFalse(any(path.endswith(asset) for path in dco), asset)
 
-        self.assertNotIn("secure_dxf_export.js", app_include)
-        self.assertNotIn("door_cutting_order_drawing_plan_ux.js", app_include)
+        self.assertFalse(any("secure_dxf_export.js" in path for path in app_include))
+        self.assertFalse(any("door_cutting_order_drawing_plan_ux.js" in path for path in app_include))
 
     def test_workspace_asset_registry_owns_batched_feature_loading(self) -> None:
         source = (

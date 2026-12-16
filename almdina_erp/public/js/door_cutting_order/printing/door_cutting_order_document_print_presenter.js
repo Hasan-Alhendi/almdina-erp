@@ -2,6 +2,9 @@
     "use strict";
 
     const FRAME_ID = "dco-unified-document-print-frame";
+    const PRINT_READY_TIMEOUT_MS = 8000;
+    const PRINT_CLEANUP_TIMEOUT_MS = 120000;
+    let activePrintCleanup = null;
     // Invariant: customer invoice = the exact measurement document + authorized quote details at the end.
     let activeFrm = null;
     let activeIdentity = "";
@@ -80,7 +83,7 @@
     async function resolvePrintIdentity() {
         const api = printIdentityApi();
         if (api && typeof api.get === "function") {
-            return Promise.resolve(api.get());
+            return Promise.resolve(api.get({ force: true }));
         }
         return api && typeof api.fallback === "function" ? api.fallback() : {};
     }
@@ -232,30 +235,45 @@
             </div>`).join("")}</div>`;
     }
 
-    function dimensionMark(value, count) {
-        const safeCount = Math.max(0, Math.min(2, Number(count || 0)));
-        const lines = Array.from(
-            { length: safeCount },
-            () => '<span class="dimension-edge-line"></span>'
-        ).join("");
-        return `<span class="dimension"><b>${quantity(value)}</b><span class="dimension-lines dimension-lines-${safeCount}">${lines}</span></span>`;
+    const WIDTH_EDGE_FIELDS = Object.freeze([
+        ["edge_width_top", "edge_width_top_type_override"],
+        ["edge_width_bottom", "edge_width_bottom_type_override"],
+    ]);
+    const LENGTH_EDGE_FIELDS = Object.freeze([
+        ["edge_long_right", "edge_long_right_type_override"],
+        ["edge_long_left", "edge_long_left_type_override"],
+    ]);
+
+    function edgeLineStates(source, fields) {
+        return fields
+            .filter(([selectedField]) => Boolean(source && source[selectedField]))
+            .map(([, overrideField]) => (
+                String(source && source[overrideField] || "").trim() ? "custom" : "default"
+            ))
+            .slice(0, 2);
+    }
+
+    function dimensionMark(value, states) {
+        const marks = Array.isArray(states) ? states.slice(0, 2) : [];
+        const lines = marks.map(state => (
+            state === "custom"
+                ? '<span class="dimension-edge-line is-custom-edge"></span>'
+                : '<span class="dimension-edge-line"></span>'
+        )).join("");
+        return `<span class="dimension"><b>${quantity(value)}</b><span class="dimension-lines dimension-lines-${marks.length}">${lines}</span></span>`;
     }
 
     function measurementRowsHtmlWithPayload(frm, payload) {
         return rows(frm, payload).map(row => {
-            const longCount = Number(Boolean(row.source.edge_long_right))
-                + Number(Boolean(row.source.edge_long_left));
-            const widthCount = Number(Boolean(row.source.edge_width_top))
-                + Number(Boolean(row.source.edge_width_bottom));
             const drawing = rowHasDrawing(row);
             return `<tr class="${drawing ? "row-with-drawing" : ""}">
                 <td><b>${row.index}</b></td>
                 <td>${esc(pieceTypeLabel(row.pieceType))}</td>
-                <td>${dimensionMark(row.width, widthCount)}</td>
-                <td>${dimensionMark(row.length, longCount)}</td>
+                <td>${dimensionMark(row.width, edgeLineStates(row.source, WIDTH_EDGE_FIELDS))}</td>
+                <td>${dimensionMark(row.length, edgeLineStates(row.source, LENGTH_EDGE_FIELDS))}</td>
                 <td>${row.qty}</td>
-                <td class="right custom-edge-cell">${customEdgeDetailsHtml(row.details)}</td>
                 <td class="right notes-cell ${drawing ? "notes-with-drawing" : ""}">${notesCellHtml(row)}</td>
+                <td class="right custom-edge-cell">${customEdgeDetailsHtml(row.details)}</td>
             </tr>`;
         }).join("");
     }
@@ -264,18 +282,25 @@
         return measurementRowsHtmlWithPayload(frm, null);
     }
 
-    function sharedHeader(frm, printIdentity) {
+    function sharedHeader(frm, printIdentity, mode) {
         const theme = printThemeApi();
         if (!theme || typeof theme.headerHtml !== "function") {
             throw new Error("Unified factory print header is unavailable");
         }
         const reference = frm.doc.name || __("Draft");
         const date = String(frm.doc.order_date || "").trim();
+        const title = mode === "invoice"
+            ? __("Customer invoice document")
+            : __("Order measurements table");
         return theme.headerHtml(printIdentity, {
-            title: __("Order measurements table"),
+            title,
             reference,
             date,
         });
+    }
+
+    function productionLine(label, value) {
+        return `<span class="shared-info-line"><span class="shared-info-detail-label">${esc(label)}</span>: <span class="shared-info-detail-value">${esc(value)}</span></span>`;
     }
 
     function sharedInfo(frm, customerPhone = "") {
@@ -289,20 +314,27 @@
         const defaultEdgeType = String(frm.doc.default_edge_type || "").trim();
         return `<div class="info shared-info">
             <div class="shared-info-customer">
-                <b>${esc(__("Customer"))}</b>
-                <span class="shared-info-primary">${esc(frm.doc.customer || "—")}</span>
-                <span class="shared-info-phone"><span class="shared-info-phone-label">${esc(__("Phone"))}</span><span class="shared-info-phone-value">${esc(phone || "—")}</span></span>
+                ${productionLine(__("Customer name"), frm.doc.customer || "—")}
+                <span class="shared-info-phone"><span class="shared-info-phone-label">${esc(__("Phone"))}</span>: <span class="shared-info-phone-value" dir="ltr">${esc(phone || "—")}</span></span>
             </div>
-            <div><b>${esc(__("Board"))}</b>${esc(frm.doc.board_description || "—")}<span class="shared-info-detail"><span class="shared-info-detail-label">${esc(__("Length"))}:</span> <span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">—</span> <span class="shared-info-detail-label">${esc(__("Width"))}:</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span></div>
-            <div><b>${esc(__("Edge color"))}</b>${esc(frm.doc.edge_color || __("Not specified"))}<span class="shared-info-detail"><span class="shared-info-detail-label">${esc(__("Default type"))}:</span> <span class="shared-info-detail-value">${esc(defaultEdgeType || "—")}</span></span></div>
-            <div><b>${esc(__("Cutting machine"))}</b>${esc(frm.doc.order_cutting_machine || "—")}</div>
-            <div><b>${esc(__("Door count"))}</b>${quantity(doorCount)}</div>
+            <div class="shared-info-board">
+                ${productionLine(__("Board specifications"), frm.doc.board_description || "—")}
+                <span class="shared-info-detail"><span class="shared-info-detail-label">${esc(__("Board size"))}</span>: <span class="shared-info-size-values" dir="ltr"><span class="shared-info-metric" dir="ltr">${esc(boardLength)}</span> <span class="shared-info-detail-sep">×</span> <span class="shared-info-metric" dir="ltr">${esc(boardWidth)}</span> <span class="shared-info-detail-unit">${esc(__("cm"))}</span></span></span>
+            </div>
+            <div class="shared-info-production">
+                ${productionLine(__("Edge type"), defaultEdgeType || "—")}
+                ${productionLine(__("Edge color"), frm.doc.edge_color || __("Not specified"))}
+            </div>
+            <div class="shared-info-production">
+                ${productionLine(__("Cutting machine"), frm.doc.order_cutting_machine || "—")}
+                ${productionLine(__("Door count"), quantity(doorCount))}
+            </div>
         </div>`;
     }
 
     function measurementTableWithPayload(frm, payload) {
         return `<table class="table measurements">
-            <thead><tr><th>#</th><th>${esc(__("Type"))}</th><th>${esc(__("Width"))}</th><th>${esc(__("Length"))}</th><th>${esc(__("Qty"))}</th><th>${esc(__("Custom edge banding"))}</th><th>${esc(__("Notes"))}</th></tr></thead>
+            <thead><tr><th>#</th><th>${esc(__("Type"))}</th><th>${esc(__("Width"))}</th><th>${esc(__("Length"))}</th><th>${esc(__("Qty"))}</th><th>${esc(__("Notes"))}</th><th>${esc(__("Custom edge banding"))}</th></tr></thead>
             <tbody>${measurementRowsHtmlWithPayload(frm, payload)}</tbody>
         </table>`;
     }
@@ -320,7 +352,7 @@
     function measurementDocumentBodyWithPayload(frm, payload, customerPhone = "") {
         return `
             ${sharedInfo(frm, customerPhone)}
-            <div class="title">${esc(__("Measurements table"))}</div>
+            <div class="title">${esc(__("Measurement details"))}</div>
             ${measurementTableWithPayload(frm, payload)}
             ${orderNotesHtml(frm)}`;
     }
@@ -365,9 +397,17 @@
         return lines.reduce((sum, line) => sum + number(line.amount_usd), 0);
     }
 
+    function factoryTermsHtml(identity) {
+        const api = printIdentityApi();
+        if (!api || typeof api.sanitize !== "function") return "";
+        const html = api.sanitize(identity && identity.print_factory_terms_html);
+        if (!html) return "";
+        return `<section class="factory-print-terms"><div class="factory-print-terms-body">${html}</div></section>`;
+    }
+
     function quoteDetailsHtml(payload) {
         return `<section class="quote-details">
-            <div class="title quote-title">${esc(__("Quotation details"))}</div>
+            <div class="title quote-title">${esc(__("Cost details"))}</div>
             <table class="table invoice"><thead><tr><th>#</th><th class="right">${esc(__("Description"))}</th><th>${esc(__("Quantity"))}</th><th>${esc(__("Unit"))}</th><th>${esc(__("Unit price $"))}</th><th>${esc(__("Total $"))}</th></tr></thead><tbody>${quoteRowsHtml(payload)}</tbody></table>
             <div class="total"><span>${esc(__("Final total"))}</span><span>$ ${money(quoteTotal(payload))}</span></div>
         </section>`;
@@ -376,7 +416,7 @@
     function printCss() {
         const theme = printThemeApi();
         return theme && typeof theme.css === "function"
-            ? theme.css("measurements", shapePrintCss())
+            ? theme.css("measurements", shapePrintCss(), __)
             : shapePrintCss();
     }
 
@@ -390,49 +430,79 @@
         const api = printIdentityApi();
         const identity = printIdentity || (api && typeof api.fallback === "function" ? api.fallback() : {});
         const invoice = mode === "invoice";
-        const generated = frappe.datetime ? frappe.datetime.now_datetime() : new Date().toISOString();
         const locale = window.AlmdinaLocale;
         const language = locale ? locale.currentLanguage() : "ar";
         const direction = locale ? locale.direction() : "rtl";
         const documentTitle = invoice ? __("Customer invoice") : __("Measurements");
         const css = printCss();
         return `<!doctype html><html dir="${esc(direction)}" lang="${esc(language)}"><head><meta charset="utf-8"><title>${esc(documentTitle)} ${esc(frm.doc.name || "")}</title><style>${css}</style></head><body>
-            ${sharedHeader(frm, identity)}
+            ${sharedHeader(frm, identity, mode)}
             ${invoice
                 ? measurementDocumentBodyWithPayload(frm, quotePayload, customerPhone)
                 : measurementDocumentBody(frm, customerPhone)}
             ${invoice ? quoteDetailsHtml(quotePayload || {}) : ""}
-            <div class="footer"><span>${esc(__("Order number:"))} ${esc(frm.doc.name || __("Draft"))}</span><span>${esc(__("Printed on:"))} ${esc(generated)}</span></div>
+            ${factoryTermsHtml(identity)}
+            ${developerSignatureHtml()}
         </body></html>`;
     }
 
+    function developerSignatureHtml() {
+        return printThemeApi().footerHtml(__);
+    }
+
     function printHtml(html) {
+        activePrintCleanup?.();
         document.getElementById(FRAME_ID)?.remove();
         const frame = document.createElement("iframe");
         frame.id = FRAME_ID;
         frame.setAttribute("aria-hidden", "true");
         frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;z-index:-1";
         let cleaned = false;
+        let readyTimer;
+        let cleanupTimer;
         const cleanup = () => {
             if (cleaned) return;
             cleaned = true;
+            clearTimeout(readyTimer);
+            clearTimeout(cleanupTimer);
+            frame.onload = null;
             frame.remove();
+            if (activePrintCleanup === cleanup) activePrintCleanup = null;
         };
-        frame.onload = () => {
+        activePrintCleanup = cleanup;
+        const fail = error => {
+            if (cleaned) return;
+            console.error("Unified order print failed", error);
+            cleanup();
+            frappe.msgprint(__("The print window could not be opened. Reload the page and try again."));
+        };
+        frame.onload = async () => {
+            frame.onload = null;
             try {
                 const win = frame.contentWindow;
                 if (!win) throw new Error("Print window unavailable");
+                const logo = win.document.querySelector(".footer .developer-signature__logo");
+                if (!logo || !logo.complete || !logo.naturalWidth) {
+                    throw new Error("Embedded print logo unavailable");
+                }
+                const ready = Promise.all([
+                    typeof logo.decode === "function" ? logo.decode() : Promise.resolve(),
+                    win.document.fonts?.ready || Promise.resolve(),
+                ]);
+                await ready;
+                if (cleaned || !frame.isConnected) return;
+                clearTimeout(readyTimer);
                 win.addEventListener("afterprint", cleanup, { once: true });
-                setTimeout(() => { win.focus(); win.print(); }, 100);
+                cleanupTimer = setTimeout(cleanup, PRINT_CLEANUP_TIMEOUT_MS);
+                win.focus();
+                win.print();
             } catch (error) {
-                console.error("Unified order print failed", error);
-                cleanup();
-                frappe.msgprint(__("The print window could not be opened. Reload the page and try again."));
+                fail(error);
             }
         };
         frame.srcdoc = html;
+        readyTimer = setTimeout(() => fail(new Error("Print resources not ready")), PRINT_READY_TIMEOUT_MS);
         document.body.appendChild(frame);
-        setTimeout(cleanup, 120000);
     }
 
     async function printMeasurements(frm) {

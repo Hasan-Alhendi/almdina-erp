@@ -29,6 +29,12 @@ jobs:
           almdina_erp/tests/test_simple_final_placement.py
           almdina_erp/tests/test_simple_placement_settings.py
           almdina_erp/tests/test_final_cut_line_alignment.py
+          almdina_erp/tests/test_manufacturing_curves.py
+          almdina_erp/tests/test_cnc_toolpath_coverage.py
+          almdina_erp/tests/test_approved_cut_paths.py
+          almdina_erp/tests/test_connected_perimeter_curves.py
+          almdina_erp/tests/test_cnc_ima_wh_post.py
+          almdina_erp/tests/test_artcam_machining.py
           almdina_erp/tests/test_sheet_edge_trim.py
           almdina_erp/tests/test_alns_recalculation.py
           almdina_erp/tests/test_compound_layout_refinement.py
@@ -43,6 +49,7 @@ jobs:
           almdina_erp/tests/test_cutting_plan_architecture.py
           almdina_erp/tests/test_locale_text_branch_gate.py
           almdina_erp/tests/test_translation_catalog_gate.py
+          almdina_erp/tests/test_masar_branding.py
       - name: Verify settings, gallery and Board Editor contracts
         run: |
           node almdina_erp/tests/js/factory_edge_protection.test.js
@@ -278,6 +285,7 @@ jobs:
             almdina_erp/tests/test_*ux.py \
             almdina_erp/tests/test_dxf_autocad_compatibility.py \
             almdina_erp/tests/test_dxf_import_service.py \
+            almdina_erp/tests/test_dxf_geometry_excluded_contours.py \
             almdina_erp/tests/test_dxf_lwpolyline_ascii_fallback.py \
             almdina_erp/tests/test_dxf_cut_size_diagnostics.py \
             almdina_erp/tests/test_special_door_addon_dxf_matching.py \
@@ -342,16 +350,30 @@ jobs:
           node almdina_erp/tests/js/almdina_locale.test.js
           node almdina_erp/tests/js/factory_workforce_languages.test.js
           node almdina_erp/tests/js/dco_form_sidebar_controller.test.js
+          node almdina_erp/tests/js/dco_form_hang_behavioral.test.js
+          node almdina_erp/tests/js/dco_toolbar_observer_frame.test.js
+          node almdina_erp/tests/js/dco_mobile_header_layout.test.js
+          node almdina_erp/tests/js/dco_mobile_tab_strip.test.js
+          node almdina_erp/tests/js/dco_mobile_plan_workspace.test.js
+          node almdina_erp/tests/js/dco_plan_settings_dialog.test.js
+          node almdina_erp/tests/js/desk_sidebar_token_bridge.test.js
           node almdina_erp/tests/js/dco_form_presentation_owner.test.js
+          node almdina_erp/tests/js/dco_version_timeline_adapter.test.js
           node almdina_erp/tests/js/almdina_ui.test.js
           node almdina_erp/tests/js/workspace_store.test.js
           node almdina_erp/tests/js/workspace_sync_coordinator.test.js
           node almdina_erp/tests/js/dco_recovery_projection.test.js
           node almdina_erp/tests/js/dco_local_recovery_repository.test.js
           node almdina_erp/tests/js/dco_local_checkpoint.test.js
+          node almdina_erp/tests/js/dco_edit_recovery.test.js
+          node almdina_erp/tests/js/dco_edit_recovery_ui.test.js
           node almdina_erp/tests/js/dco_new_recovery.test.js
           node almdina_erp/tests/js/dco_new_recovery_save.test.js
+          node almdina_erp/tests/js/dco_new_recovery_offline_save.test.js
           node almdina_erp/tests/js/dco_workspace_mutation_impact.test.js
+          node almdina_erp/tests/js/dco_edit_recovery_restored_inputs.test.js
+          node almdina_erp/tests/js/dco_cost_recovery.test.js
+          node almdina_erp/tests/js/dco_cost_recovery_lifecycle.test.js
           node almdina_erp/tests/js/plan_recalculation_job.test.js
           node almdina_erp/tests/js/cost_workspace_document_version.test.js
           node almdina_erp/tests/js/offcut_cost_preview_projection.test.js
@@ -379,6 +401,7 @@ jobs:
           node almdina_erp/tests/js/dxf_physical_edge_rotation.test.js
           node almdina_erp/tests/js/dxf_extra_region_rotation.test.js
           node almdina_erp/tests/js/document_context.test.js
+          node almdina_erp/tests/js/dco_same_order_revisit.test.js
           node almdina_erp/tests/js/document_context_async.test.js
           node almdina_erp/tests/js/approved_plan_navigation.test.js
           node almdina_erp/tests/js/offcut_visible_plan_binding.test.js
@@ -387,6 +410,8 @@ jobs:
           node almdina_erp/tests/js/input_stability.test.js
           node almdina_erp/tests/js/shape_output_contract.test.js
           node almdina_erp/tests/js/mobile_piece_cards.test.js
+          node almdina_erp/tests/js/mobile_smart_piece_table.test.js
+          node almdina_erp/tests/js/mobile_smart_piece_edit.test.js
           node almdina_erp/tests/js/order_list_cards.test.js
           node almdina_erp/tests/js/shop_floor_quick_actions.test.js
           node almdina_erp/tests/js/shop_floor_worker_display.test.js

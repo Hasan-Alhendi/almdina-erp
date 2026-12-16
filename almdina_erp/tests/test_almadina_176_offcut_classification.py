@@ -458,6 +458,12 @@ def test_unassigned_offcut_does_not_block_existing_approval_rules(monkeypatch):
         "freshness_expected_fingerprint",
         lambda *_args: "same-fingerprint",
     )
+    # This contract covers OFFCUT classification, not the separate add-on cutter gate.
+    monkeypatch.setattr(
+        cutting_plan_command_service,
+        "_assert_addon_cutter_approval",
+        lambda _plan: None,
+    )
 
     cutting_plan_command_service._assert_plan_ready_for_approval(order, plan)
 
@@ -494,6 +500,18 @@ def test_dxf_replacement_preserves_classification_only_by_exact_identity(monkeyp
     monkeypatch.setattr(cutting_plan_command_service, "require_cutting_plan_capability", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(cutting_plan_command_service, "FrappeCuttingPlanCommandRepository", Repository)
     monkeypatch.setattr(cutting_plan_command_service, "initialize_draft_plan_cost_snapshot", lambda *_args: False)
+    monkeypatch.setattr(
+        cutting_plan_command_service,
+        "manufacturing_plan_settings",
+        lambda _order: SimpleNamespace(
+            optimization_mode="smart",
+            machine_type="Auto",
+            optimization_time_limit_sec=10,
+            kerf_mm=5.0,
+            preferred_trim_mm=0.0,
+            deduct_edge_thickness=False,
+        ),
+    )
     monkeypatch.setattr(
         cutting_plan_command_service,
         "apply_validated_dxf_snapshot",

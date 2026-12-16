@@ -9,9 +9,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from almdina_erp.almdina_erp.domain.cnc.machine_profile import (
-    MachineProfileError,
-    normalize_machine_profile,
+from almdina_erp.almdina_erp.domain.cnc.operation_defaults import (
+    OperationDefaultsError,
+    display_operation_defaults,
+    normalize_operation_defaults,
 )
 from almdina_erp.almdina_erp.domain.cnc.artcam_machining import (
     MachiningSetupError,
@@ -31,9 +32,12 @@ from almdina_erp.almdina_erp.domain.cnc.tool_preset import (
     mm_per_min_from_sec,
     mm_per_sec_from_min,
     normalize_tool_preset,
-    resolve_selected_presets,
     tool_delete_blockers,
     tool_delete_reason,
+)
+from almdina_erp.almdina_erp.domain.printing.factory_print_terms import (
+    PRINT_TERMS_MAX_LENGTH,
+    sanitize_factory_print_terms,
 )
 from almdina_erp.almdina_erp.domain.cutting.catalog import (
     DEFAULT_OPTIMIZATION_MODE_ID,
@@ -83,11 +87,13 @@ from almdina_erp.almdina_erp.infrastructure.frappe.optimization_mode_validation 
 
 
 MACHINE_OPTIONS = tuple(machine.id for machine in CANONICAL_MACHINE_TYPES)
+PRINT_FACTORY_TERMS_FIELD = "print_factory_terms_html"
 PRINT_IDENTITY_DEFAULTS = {
     "print_factory_name": "مجمع المدينة المنورة التجاري",
     "print_factory_description": "الواح هايغلوس - فورميكا - cnc - ليزر - قشر",
     "print_factory_address": "دمشق - ببيلا - طريق السيدة زينب",
     "print_factory_contacts": "",
+    PRINT_FACTORY_TERMS_FIELD: "",
 }
 _PRINT_IDENTITY_FIELDS = tuple(PRINT_IDENTITY_DEFAULTS)
 WHATSAPP_MESSAGE_DEFAULTS = {
@@ -135,45 +141,12 @@ _PRINT_IDENTITY_READ_CAPABILITIES = frozenset(
         Capability.PRINT_CUTTING_PLAN,
     }
 )
-_CNC_PRESET_FIELDS = (
-    "cnc_default_preset_cut_path",
-    "cnc_default_preset_liner",
-    "cnc_default_preset_rear_groove",
-    "cnc_default_preset_handle_recess",
-)
-_CNC_MACHINE_FIELDS = (
-    "cnc_machine_tool_number",
-    "cnc_machine_spindle_speed_rpm",
-    "cnc_machine_cutting_feed_mm_min",
-    "cnc_machine_plunge_feed_mm_min",
-    "cnc_machine_retract_z_mm",
-    "cnc_machine_distance_mode",
-    "cnc_machine_work_offset",
-    "cnc_machine_example_depth_a_mm",
-    "cnc_machine_example_depth_b_mm",
-    "cnc_machine_profile_production_approved",
-    "cnc_machine_profile_source",
-)
-_CNC_TEXT_FIELDS = frozenset(
-    {
-        *_CNC_PRESET_FIELDS,
-        "cnc_machine_tool_number",
-        "cnc_machine_distance_mode",
-        "cnc_machine_work_offset",
-        "cnc_machine_profile_source",
-    }
-)
-_CNC_INTEGER_FIELDS = frozenset(
-    {
-        "cnc_machine_spindle_speed_rpm",
-        "cnc_machine_profile_production_approved",
-    }
-)
-_CNC_PRESET_MESSAGES = {
-    "preset_not_found": "The selected CNC tool preset does not exist.",
-    "preset_disabled": "The selected CNC tool preset is disabled.",
-    "tool_identity_conflict": "One board file must keep the same physical tool number.",
-    "mill_group_diameter_conflict": "The same milling group cannot use different tool diameters.",
+_OPERATION_DEFAULT_MESSAGES = {
+    "operation_default_source_duplicate": "Each vector source can appear only once in the operational file defaults.",
+    "operation_default_source_invalid": "The operational file defaults must include each supported vector source once.",
+    "operation_default_order_invalid": "The operational file default order is not valid.",
+    "operation_default_profile_invalid": "The selected default profile does not exist.",
+    "operation_default_name_invalid": "The default operation name is too long.",
 }
 _SETTINGS_FIELDS = (
     "default_kerf_mm",
@@ -202,8 +175,8 @@ _SETTINGS_FIELDS = (
     "default_production_routing",
     "allow_stage_override",
     "allow_unplaced_approval",
-    *_CNC_PRESET_FIELDS,
-    *_CNC_MACHINE_FIELDS,
+    "cnc_operation_defaults_json",
+    "cnc_default_operational_machine",
     *_PRINT_IDENTITY_FIELDS,
     *_WHATSAPP_MESSAGE_FIELDS,
     _WHATSAPP_STAGE_MESSAGES_FIELD,
@@ -400,7 +373,71 @@ def _apply_tool_diameter_defaults(settings: Any, payload: dict[str, Any]) -> Non
         settings.set(fieldname, None if resolved == 0 else flt(resolved))
 
 
+def _operation_default_profile_ids() -> set[str]:
+    return {
+        str(row.get("profile_id") or "")
+        for row in machining_profile_catalog()
+        if row.get("enabled", True) and str(row.get("profile_id") or "").strip()
+    }
+
+
+def _stored_operation_defaults(settings: Any) -> list[dict[str, Any]]:
+    raw = settings.get("cnc_operation_defaults_json") if settings is not None else None
+    if raw in (None, ""):
+        parsed: list[Any] = []
+    elif isinstance(raw, str):
+        try:
+            loaded = json.loads(raw)
+        except json.JSONDecodeError:
+            loaded = []
+        parsed = loaded if isinstance(loaded, list) else []
+    elif isinstance(raw, list):
+        parsed = raw
+    else:
+        parsed = []
+    return display_operation_defaults(parsed)
+
+
+def _validated_operation_defaults_json(raw: Any) -> str:
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw) if raw.strip() else []
+        except json.JSONDecodeError as exc:
+            raise OperationDefaultsError("operation_default_order_invalid") from exc
+    else:
+        parsed = raw
+    try:
+        normalized = normalize_operation_defaults(parsed, _operation_default_profile_ids())
+    except OperationDefaultsError:
+        raise
+    return json.dumps(normalized, ensure_ascii=True, separators=(",", ":"))
+
+
 def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
+    if "cnc_default_operational_machine" in payload:
+        if not frappe.get_meta("Almdina ERP Settings").has_field("cnc_default_operational_machine"):
+            frappe.throw(
+                _("The default operational machine is not available until migrate has run."),
+                frappe.ValidationError,
+            )
+        machine = str(payload.get("cnc_default_operational_machine") or "").strip()
+        if machine:
+            row = frappe.db.get_value("CNC Machine", machine, ["name", "enabled"], as_dict=True)
+            if not row or not cint(row.enabled):
+                frappe.throw(
+                    _("Choose an enabled CNC machine, or leave the default machine empty."),
+                    frappe.ValidationError,
+                )
+            machine = row.name
+        settings.set("cnc_default_operational_machine", machine or None)
+    if "cnc_operation_defaults_json" in payload:
+        try:
+            settings.set(
+                "cnc_operation_defaults_json",
+                _validated_operation_defaults_json(payload["cnc_operation_defaults_json"]),
+            )
+        except OperationDefaultsError as exc:
+            frappe.throw(_(_OPERATION_DEFAULT_MESSAGES.get(exc.code, exc.code)), frappe.ValidationError)
     if set(EDGE_PROTECTION_FIELDS).intersection(payload):
         try:
             current = EdgeProtectionPolicy.from_settings(settings).field_values()
@@ -487,7 +524,7 @@ def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
         "print_factory_contacts": 1000,
     }
     for fieldname in _PRINT_IDENTITY_FIELDS:
-        if fieldname not in payload:
+        if fieldname == PRINT_FACTORY_TERMS_FIELD or fieldname not in payload:
             continue
         settings.set(
             fieldname,
@@ -497,6 +534,11 @@ def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
                 print_limits[fieldname],
                 required=fieldname != "print_factory_contacts",
             ),
+        )
+    if PRINT_FACTORY_TERMS_FIELD in payload:
+        settings.set(
+            PRINT_FACTORY_TERMS_FIELD,
+            _normalized_print_terms(payload[PRINT_FACTORY_TERMS_FIELD]),
         )
 
     whatsapp_labels = {
@@ -563,98 +605,6 @@ def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
     ):
         _validate_backup_settings(settings)
 
-    _apply_cnc_values(settings, payload)
-
-
-def _apply_cnc_values(settings: Any, payload: dict[str, Any]) -> None:
-    """Validate factory CNC defaults without rewriting saved operational files."""
-
-    if set(payload).intersection(_CNC_PRESET_FIELDS):
-        selected = {
-            fieldname: str(
-                payload[fieldname] if fieldname in payload else settings.get(fieldname) or ""
-            ).strip()
-            for fieldname in _CNC_PRESET_FIELDS
-        }
-        known = _known_cnc_presets([name for name in selected.values() if name])
-        try:
-            resolve_selected_presets(list(selected.values()), known)
-        except ToolPresetError as exc:
-            frappe.throw(
-                _(_CNC_PRESET_MESSAGES.get(exc.code, "The CNC tool preset is not valid.")),
-                frappe.ValidationError,
-            )
-        for fieldname in _CNC_PRESET_FIELDS:
-            if fieldname in payload:
-                settings.set(fieldname, selected[fieldname])
-
-    if set(payload).intersection(_CNC_MACHINE_FIELDS):
-        merged = {
-            fieldname: payload[fieldname] if fieldname in payload else settings.get(fieldname)
-            for fieldname in _CNC_MACHINE_FIELDS
-        }
-        try:
-            profile = normalize_machine_profile(merged)
-        except MachineProfileError:
-            frappe.throw(_("The CNC machine profile sample is not valid."), frappe.ValidationError)
-        stored = {
-            "cnc_machine_tool_number": profile.tool_number,
-            "cnc_machine_spindle_speed_rpm": profile.spindle_speed_rpm,
-            "cnc_machine_cutting_feed_mm_min": profile.cutting_feed_mm_min,
-            "cnc_machine_plunge_feed_mm_min": profile.plunge_feed_mm_min,
-            "cnc_machine_retract_z_mm": profile.retract_z_mm,
-            "cnc_machine_distance_mode": profile.distance_mode,
-            "cnc_machine_work_offset": profile.work_offset,
-            "cnc_machine_example_depth_a_mm": profile.example_depth_a_mm,
-            "cnc_machine_example_depth_b_mm": profile.example_depth_b_mm,
-            "cnc_machine_profile_production_approved": 1 if profile.production_approved else 0,
-            "cnc_machine_profile_source": profile.source_note,
-        }
-        for fieldname in _CNC_MACHINE_FIELDS:
-            if fieldname in payload:
-                settings.set(fieldname, stored[fieldname])
-
-
-def _known_cnc_presets(names: list[str]) -> dict[str, dict[str, Any]]:
-    wanted = [name for name in names if name]
-    if not wanted:
-        return {}
-    rows = frappe.get_all(
-        "CNC Tool Preset",
-        filters={"name": ["in", wanted]},
-        fields=[
-            "name",
-            "tool_name",
-            "tool_number",
-            "tool_diameter_mm",
-            "spindle_speed_rpm",
-            "feed_rate_mm_sec",
-            "plunge_rate_mm_sec",
-            "stepdown_mm",
-            "enabled",
-        ],
-        limit_page_length=0,
-        ignore_permissions=True,
-    )
-    return {
-        str(row.name): {
-            "preset_name": row.tool_name,
-            "tool_name": row.tool_name,
-            "tool_number": row.tool_number,
-            "tool_diameter_mm": row.tool_diameter_mm,
-            "spindle_speed_rpm": row.spindle_speed_rpm,
-            "feed_rate_mm_sec": row.feed_rate_mm_sec,
-            "plunge_rate_mm_sec": row.plunge_rate_mm_sec,
-            "feed_rate_mm_min": mm_per_min_from_sec(row.feed_rate_mm_sec or 0),
-            "plunge_rate_mm_min": mm_per_min_from_sec(row.plunge_rate_mm_sec or 0),
-            "stepdown_mm": row.stepdown_mm,
-            "pass_depth_mm": row.stepdown_mm,
-            "enabled": bool(cint(row.enabled)),
-        }
-        for row in rows
-    }
-
-
 def _backup_time(value: Any, default: str) -> str:
     if hasattr(value, "total_seconds"):
         seconds = int(value.total_seconds()) % (24 * 60 * 60)
@@ -703,10 +653,26 @@ def _validate_backup_settings(settings: Any) -> None:
         frappe.throw(_("The selected SSH credential is required before enabling External Backup."), frappe.ValidationError)
 
 
+def _normalized_print_terms(value: Any) -> str:
+    cleaned = sanitize_factory_print_terms(value)
+    if len(cleaned) > PRINT_TERMS_MAX_LENGTH:
+        frappe.throw(
+            _("{0} is too long (maximum {1} characters).").format(
+                _("Factory Print Terms and Instructions"),
+                PRINT_TERMS_MAX_LENGTH,
+            ),
+            frappe.ValidationError,
+        )
+    return cleaned
+
+
 def _print_identity_values(settings: Any) -> dict[str, str]:
     values: dict[str, str] = {}
     for fieldname in _PRINT_IDENTITY_FIELDS:
         stored = str(settings.get(fieldname) or "").strip()
+        if fieldname == PRINT_FACTORY_TERMS_FIELD:
+            values[fieldname] = sanitize_factory_print_terms(stored or _single_text(fieldname))
+            continue
         values[fieldname] = stored or PRINT_IDENTITY_DEFAULTS[fieldname]
     return values
 
@@ -738,6 +704,16 @@ def _write_single_text(fieldname: str, value: str) -> None:
         "insert into `tabSingles` (doctype, field, value) values (%s, %s, %s)",
         ("Almdina ERP Settings", fieldname, value),
     )
+
+
+def _persist_print_terms_single(value: str) -> None:
+    """Keep terms in tabSingles when a Single save runs before DocType meta refreshes."""
+
+    _write_single_text(PRINT_FACTORY_TERMS_FIELD, value)
+    frappe.clear_document_cache("Almdina ERP Settings", "Almdina ERP Settings")
+    cache = getattr(frappe.db, "value_cache", None)
+    if isinstance(cache, dict):
+        cache.pop("Almdina ERP Settings", None)
 
 
 def _persist_whatsapp_message_singles(settings: Any, payload: dict[str, Any]) -> None:
@@ -877,6 +853,17 @@ def _settings_values(settings: Any, *, include_backups: bool = True) -> dict[str
         if fieldname == _WHATSAPP_STAGE_MESSAGES_FIELD:
             values[fieldname] = _stage_messages_dict(settings)
             continue
+        if fieldname == "cnc_operation_defaults_json":
+            values[fieldname] = _stored_operation_defaults(settings)
+            continue
+        if fieldname == "cnc_default_operational_machine":
+            meta = frappe.get_meta("Almdina ERP Settings")
+            values[fieldname] = (
+                ""
+                if not meta.has_field(fieldname)
+                else str(settings.get(fieldname) or "").strip()
+            )
+            continue
         value = settings.get(fieldname)
         if fieldname == "default_deduct_edge_thickness":
             from almdina_erp.almdina_erp.domain.cutting.piece_cut_dimensions import (
@@ -894,10 +881,6 @@ def _settings_values(settings: Any, *, include_backups: bool = True) -> dict[str
             value = str(value or "")
         elif fieldname == "default_packing_mode":
             value = public_mode_value(value)
-        elif fieldname in _CNC_TEXT_FIELDS:
-            value = str(value or "")
-        elif fieldname in _CNC_INTEGER_FIELDS:
-            value = cint(value)
         elif fieldname not in {"default_cutting_machine_type", "default_production_routing"}:
             value = flt(value)
             if fieldname == "optimal_search_piece_limit":
@@ -971,6 +954,7 @@ def get_production_settings() -> dict[str, Any]:
         "cnc_tool_presets": _cnc_tool_preset_catalog(),
         "cnc_machines": _cnc_machine_catalog(),
         "cnc_machining_profiles": machining_profile_catalog(),
+        "cnc_operation_defaults": values.get("cnc_operation_defaults_json") or display_operation_defaults([]),
     }
 
 
@@ -989,12 +973,21 @@ def update_production_settings(values: str | dict[str, Any]) -> dict[str, Any]:
     )
     settings = frappe.get_single("Almdina ERP Settings")
     before = document_snapshot(settings)
+    preserved_terms = str(settings.get(PRINT_FACTORY_TERMS_FIELD) or "").strip() or _single_text(
+        PRINT_FACTORY_TERMS_FIELD
+    )
     _apply_values(settings, payload)
     # Section-scoped updates must not fail because unrelated Single-DocType
     # mandatory fields (print identity) are empty. Payload fields are already
     # validated in _apply_values; this service is the only allowed writer.
     settings.flags.ignore_mandatory = True
+    submitted_terms = (
+        str(settings.get(PRINT_FACTORY_TERMS_FIELD) or "")
+        if PRINT_FACTORY_TERMS_FIELD in payload
+        else None
+    )
     settings.save(ignore_permissions=True)
+    _persist_print_terms_single(preserved_terms if submitted_terms is None else submitted_terms)
     _persist_whatsapp_message_singles(settings, payload)
     after = document_snapshot(settings)
     record_master_data_audit(
@@ -1208,11 +1201,6 @@ def _tool_reference_index() -> dict[str, dict[str, int]]:
     _add_link_counts(index, "CNC Operational Operation", "operations")
     _add_link_counts(index, "CNC Operational Path", "paths")
     _add_link_counts(index, "CNC Machining Profile", "profiles")
-    settings = frappe.get_single("Almdina ERP Settings")
-    for fieldname in _CNC_PRESET_FIELDS:
-        found = _count_bucket(index, settings.get(fieldname))
-        if found is not None:
-            found["factory"] += 1
     if frappe.db.exists("DocType", "CNC Operational File"):
         for row in frappe.get_all(
             "CNC Operational File",

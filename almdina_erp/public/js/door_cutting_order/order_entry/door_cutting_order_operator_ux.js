@@ -1475,23 +1475,7 @@
             if (row) {
                 triggerChildField(currentFrm, row, control.dataset.field, 0);
                 if (control.dataset.field === "piece_type") {
-                    const extraAddons = window.AlmdinaExtraDoorAddonsUX;
-                    if (extraAddons && typeof extraAddons.reconcilePieceType === "function") {
-                        extraAddons.reconcilePieceType(currentFrm, row);
-                    }
-                    if ((row.piece_type || "Regular") === "Special") {
-                        clearSpecialMeasurementEdges(row);
-                    } else if (
-                        window.AlmdinaClippedCornerGeometry
-                        && typeof window.AlmdinaClippedCornerGeometry.isCornerCut === "function"
-                        && window.AlmdinaClippedCornerGeometry.isCornerCut(row)
-                        && typeof window.AlmdinaClippedCornerGeometry.applyEdgeBreakPolicy === "function"
-                    ) {
-                        window.AlmdinaClippedCornerGeometry.applyEdgeBreakPolicy(row);
-                    } else {
-                        row.edge_break = 0;
-                        row.edge_break_only = 0;
-                    }
+                    applyPieceTypeSideEffects(currentFrm, row);
                     renderFastMeasurements(currentFrm);
                 }
             }
@@ -1609,21 +1593,7 @@
             if (sketch && root.contains(sketch)) {
                 event.preventDefault();
                 event.stopPropagation();
-                const tr = sketch.closest("tr[data-row-name]");
-                const row = rowByName(currentFrm, tr && tr.dataset.rowName);
-                if (!row || !requirePieceDimensions(currentFrm, row, tr)) return;
-                if (tr && tr.dataset.rowName !== row.name) tr.dataset.rowName = row.name;
-                const editable = isEditable(currentFrm);
-                if (window.AlmdinaClippedCornerGeometry && window.AlmdinaClippedCornerGeometry.isCornerCut(row) && window.AlmdinaClippedCornerEditor) {
-                    if (editable) window.AlmdinaClippedCornerEditor.open(currentFrm, row);
-                    else window.AlmdinaClippedCornerEditor.view(currentFrm, row);
-                } else if (window.AlmdinaGlassShape && window.AlmdinaGlassShape.isGlass(row)) {
-                    if (editable) window.AlmdinaGlassShape.open(currentFrm, row);
-                    else window.AlmdinaGlassShape.view(currentFrm, row);
-                } else if (window.AlmdinaSpecialShapeEditor) {
-                    if (editable) window.AlmdinaSpecialShapeEditor.open(currentFrm, row);
-                    else window.AlmdinaSpecialShapeEditor.view(currentFrm, row);
-                }
+                openPieceShape(currentFrm, sketch.closest("tr[data-row-name]"));
             }
         });
     }
@@ -1752,6 +1722,280 @@
         },
     });
 
+    const MOBILE_MEASUREMENT_FIELDS = new Set(["width_cm", "length_cm", "qty"]);
+
+    function measurementControl(frm, rowName, fieldname) {
+        if (!MOBILE_MEASUREMENT_FIELDS.has(fieldname)) return null;
+        const field = frm && frm.fields_dict && frm.fields_dict.pieces_fast_entry;
+        const root = field && field.$wrapper && field.$wrapper.get ? field.$wrapper.get(0) : null;
+        const tr = rowElement(root, rowName);
+        if (!tr) return null;
+        const input = tr.querySelector(`[data-field='${fieldname}']`);
+        if (!input) return null;
+        return { root, tr, input };
+    }
+
+    function measurementEditResult(found, row, fieldname, extra = {}) {
+        const error = found && found.tr
+            ? found.tr.querySelector(`[data-field-error='${fieldname}']`)
+            : null;
+        return Object.assign({
+            ok: Boolean(row),
+            rowName: row && row.name || (found && found.tr && found.tr.dataset.rowName) || "",
+            fieldname,
+            value: found && found.input ? found.input.value : "",
+            modelValue: row ? row[fieldname] : null,
+            message: error ? error.textContent || "" : "",
+        }, extra);
+    }
+
+    function beginMeasurementEdit(frm, rowName, fieldname) {
+        const found = measurementControl(frm, rowName, fieldname);
+        if (!found || !isEditable(frm) || found.input.disabled || !measurementInputOwned(frm, found.input)) {
+            return { ok: false, reason: "unavailable", fieldname, rowName };
+        }
+        if (fieldname !== "qty") {
+            const row = rowByName(frm, rowName);
+            if (row) captureCornerResizeSnapshot(found.tr, row);
+            found.input._dcoLastAcceptedValue = found.input.value;
+            noteDimensionRowFocus(frm, found.root, found.tr);
+        }
+        return {
+            ok: true,
+            reason: "",
+            fieldname,
+            rowName,
+            value: found.input.value,
+            modelValue: null,
+            message: "",
+        };
+    }
+
+    function guardMeasurementEdit(frm, rowName, fieldname) {
+        const found = measurementControl(frm, rowName, fieldname);
+        if (!found || fieldname === "qty") return { ok: Boolean(found), blocked: false, message: "", value: found ? found.input.value : "" };
+        const blocked = guardDimensionInput(frm, found.input, { cancelable: true, preventDefault() {} });
+        return {
+            ok: true,
+            blocked,
+            value: found.input.value,
+            message: blocked ? __("Please enter board length and width first.") : "",
+        };
+    }
+
+    function previewMeasurementEdit(frm, rowName, fieldname, rawValue) {
+        const found = measurementControl(frm, rowName, fieldname);
+        if (!found || !isEditable(frm) || found.input.disabled || !measurementInputOwned(frm, found.input)) {
+            return { ok: false, reason: "unavailable", fieldname, rowName, value: "", message: "" };
+        }
+        found.input.value = rawValue == null ? "" : String(rawValue);
+        const row = syncInputToModel(frm, found.input, false);
+        if (!row) {
+            const blocked = fieldname !== "qty" && boardDimensions(frm).valid === false;
+            return measurementEditResult(found, null, fieldname, {
+                ok: false,
+                reason: blocked ? "board" : "rejected",
+                message: blocked ? __("Please enter board length and width first.") : "",
+            });
+        }
+        if (fieldname !== "qty") {
+            paintEditedDimensionField(frm, found.tr, row, fieldname, liveRowDimensionValues(found.tr, row));
+        }
+        return measurementEditResult(found, row, fieldname, { reason: "" });
+    }
+
+    function commitMeasurementEdit(frm, rowName, fieldname) {
+        const found = measurementControl(frm, rowName, fieldname);
+        if (!found || !isEditable(frm) || found.input.disabled || !measurementInputOwned(frm, found.input)) {
+            return { ok: false, reason: "unavailable", fieldname, rowName, value: "", message: "" };
+        }
+        const typed = found.input.value;
+        const row = syncInputToModel(frm, found.input, false);
+        if (!row) {
+            const blocked = fieldname !== "qty" && boardDimensions(frm).valid === false;
+            return measurementEditResult(found, null, fieldname, {
+                ok: false,
+                reason: blocked ? "board" : "rejected",
+                message: blocked ? __("Please enter board length and width first.") : "",
+            });
+        }
+        let message = "";
+        if (fieldname === "qty") {
+            const typedText = String(typed == null ? "" : typed).trim();
+            const accepted = String(row.qty);
+            if (!/^[1-9]\d*$/.test(typedText) || typedText !== accepted) {
+                found.input.value = accepted;
+                message = __("Row {0}: Quantity must be a positive integer.", [row.idx || row.piece_no || ""]);
+            }
+            triggerChildField(frm, row, fieldname, 0);
+        } else {
+            paintEditedDimensionField(frm, found.tr, row, fieldname, liveRowDimensionValues(found.tr, row));
+            commitCornerResizeIfNeeded(frm, found.tr, row);
+            triggerChildField(frm, row, fieldname, 180);
+        }
+        const result = measurementEditResult(found, row, fieldname, { reason: "" });
+        if (message) result.message = message;
+        return result;
+    }
+
+    function cancelMeasurementEdit(frm, rowName, fieldname, originalValue) {
+        const found = measurementControl(frm, rowName, fieldname);
+        if (!found || !measurementInputOwned(frm, found.input)) {
+            return { ok: false, reason: "unavailable", fieldname, rowName, value: "", message: "" };
+        }
+        if (found.tr) delete found.tr._dcoCornerResizeBase;
+        const original = originalValue == null ? "" : String(originalValue);
+        if (found.input.value !== original) {
+            found.input.value = original;
+            const row = syncInputToModel(frm, found.input, false);
+            if (row && fieldname !== "qty") {
+                paintEditedDimensionField(frm, found.tr, row, fieldname, liveRowDimensionValues(found.tr, row));
+            }
+            return measurementEditResult(found, row, fieldname, { reason: "cancelled" });
+        }
+        const row = rowByName(frm, rowName);
+        return measurementEditResult(found, row, fieldname, { reason: "cancelled" });
+    }
+
+    function applyPieceTypeSideEffects(frm, row) {
+        const extraAddons = window.AlmdinaExtraDoorAddonsUX;
+        if (extraAddons && typeof extraAddons.reconcilePieceType === "function") {
+            extraAddons.reconcilePieceType(frm, row);
+        }
+        if ((row.piece_type || "Regular") === "Special") {
+            clearSpecialMeasurementEdges(row);
+        } else if (
+            window.AlmdinaClippedCornerGeometry
+            && typeof window.AlmdinaClippedCornerGeometry.isCornerCut === "function"
+            && window.AlmdinaClippedCornerGeometry.isCornerCut(row)
+            && typeof window.AlmdinaClippedCornerGeometry.applyEdgeBreakPolicy === "function"
+        ) {
+            window.AlmdinaClippedCornerGeometry.applyEdgeBreakPolicy(row);
+        } else {
+            row.edge_break = 0;
+            row.edge_break_only = 0;
+        }
+    }
+
+    function pieceSourceRow(frm, rowName) {
+        const field = frm && frm.fields_dict && frm.fields_dict.pieces_fast_entry;
+        const root = field && field.$wrapper && field.$wrapper.get ? field.$wrapper.get(0) : null;
+        return rowElement(root, rowName);
+    }
+
+    function allowedPieceTypes() {
+        const extra = window.AlmdinaExtraDoorAddonsUX;
+        if (extra && Array.isArray(extra.PIECE_TYPES) && extra.PIECE_TYPES.length) {
+            return extra.PIECE_TYPES.map(item => item.value);
+        }
+        return ["Regular", "Special", "Clipped Corner", "L-Shaped Corner", "Glass"];
+    }
+
+    function changePieceType(frm, rowName, pieceType) {
+        if (!isEditable(frm)) return { ok: false, reason: "permission" };
+        const nextType = String(pieceType || "");
+        if (!allowedPieceTypes().includes(nextType)) return { ok: false, reason: "invalid" };
+        const tr = pieceSourceRow(frm, rowName);
+        const control = tr && tr.querySelector("[data-field='piece_type']");
+        if (!tr || !control || control.disabled) return { ok: false, reason: "unavailable" };
+        control.value = nextType;
+        const row = syncInputToModel(frm, control, false);
+        if (!row) return { ok: false, reason: "rejected" };
+        triggerChildField(frm, row, "piece_type", 0);
+        applyPieceTypeSideEffects(frm, row);
+        renderFastMeasurements(frm);
+        return { ok: true, pieceType: row.piece_type, rowName: row.name };
+    }
+
+    function togglePieceCheck(frm, rowName, fieldname) {
+        if (!isEditable(frm)) return { ok: false, reason: "permission" };
+        const tr = pieceSourceRow(frm, rowName);
+        const button = tr && tr.querySelector(`.dco-check-toggle[data-check-field='${fieldname}']`);
+        if (!tr || !button) return { ok: false, reason: "unavailable" };
+        toggleCheck(frm, button);
+        const row = rowByName(frm, tr.dataset.rowName || rowName);
+        return { ok: true, value: row ? row[fieldname] : null, rowName: row && row.name || rowName };
+    }
+
+    function openPieceAddonsFor(frm, rowName) {
+        const tr = pieceSourceRow(frm, rowName);
+        if (!tr) return { ok: false, reason: "unavailable" };
+        openPieceAddons(frm, tr);
+        return { ok: true };
+    }
+
+    function openPieceShape(frm, tr) {
+        const row = rowByName(frm, tr && tr.dataset.rowName);
+        if (!row || !requirePieceDimensions(frm, row, tr)) return { ok: false, reason: "dimensions" };
+        if (tr && tr.dataset.rowName !== row.name) tr.dataset.rowName = row.name;
+        const editable = isEditable(frm);
+        const corner = window.AlmdinaClippedCornerGeometry;
+        if (corner && typeof corner.isCornerCut === "function" && corner.isCornerCut(row) && window.AlmdinaClippedCornerEditor) {
+            if (editable && typeof window.AlmdinaClippedCornerEditor.open === "function") window.AlmdinaClippedCornerEditor.open(frm, row);
+            else if (typeof window.AlmdinaClippedCornerEditor.view === "function") window.AlmdinaClippedCornerEditor.view(frm, row);
+            return { ok: true, kind: "corner" };
+        }
+        const glass = window.AlmdinaGlassShape;
+        if (glass && typeof glass.isGlass === "function" && glass.isGlass(row)) {
+            if (editable && typeof glass.open === "function") glass.open(frm, row);
+            else if (typeof glass.view === "function") glass.view(frm, row);
+            return { ok: true, kind: "glass" };
+        }
+        const special = window.AlmdinaSpecialShapeEditor;
+        if (special) {
+            if (editable && typeof special.open === "function") special.open(frm, row);
+            else if (typeof special.view === "function") special.view(frm, row);
+            return { ok: true, kind: "special" };
+        }
+        return { ok: false, reason: "unavailable" };
+    }
+
+    function openPieceShapeFor(frm, rowName) {
+        const tr = pieceSourceRow(frm, rowName);
+        if (!tr) return { ok: false, reason: "unavailable" };
+        return openPieceShape(frm, tr);
+    }
+
+    function deletePiece(frm, rowName, after) {
+        if (!isEditable(frm)) return { ok: false, reason: "permission" };
+        const tr = pieceSourceRow(frm, rowName);
+        const row = rowByName(frm, rowName);
+        if (!tr || !row) return { ok: false, reason: "unavailable" };
+        if (!frappe || typeof frappe.confirm !== "function") return { ok: false, reason: "unavailable" };
+        frappe.confirm(__("The selected row will be deleted. Continue?"), () => {
+            deleteRow(frm, tr);
+            if (typeof after === "function") after();
+        });
+        return { ok: true, pending: true };
+    }
+
+    function prepareNewPiece(frm) {
+        if (!isEditable(frm)) return { ok: false, reason: "permission" };
+        ensureSingleVirtualRow(frm);
+        const field = frm && frm.fields_dict && frm.fields_dict.pieces_fast_entry;
+        const root = field && field.$wrapper && field.$wrapper.get ? field.$wrapper.get(0) : null;
+        const tr = root && root.querySelector ? root.querySelector("tr.dco-virtual-row") : null;
+        return { ok: Boolean(tr), rowName: tr && tr.dataset.rowName || "" };
+    }
+
+    function showMeasurementIssues(frm, rowName) {
+        const width = measurementControl(frm, rowName, "width_cm");
+        const found = width || measurementControl(frm, rowName, "length_cm");
+        if (!found) return { ok: false, messages: {} };
+        revealLeftPieceDimensions(frm, found.tr);
+        const messageFor = fieldname => {
+            const node = found.tr.querySelector(`[data-field-error='${fieldname}']`);
+            return node ? node.textContent || "" : "";
+        };
+        return {
+            ok: true,
+            messages: {
+                width_cm: messageFor("width_cm"),
+                length_cm: messageFor("length_cm"),
+            },
+        };
+    }
+
     window.AlmdinaDoorCuttingFastEntry = Object.assign(
         window.AlmdinaDoorCuttingFastEntry || {},
         {
@@ -1772,6 +2016,19 @@
             validateDimensionsBeforeSave,
             syncDeleteCell,
             deleteRowButtonHtml,
+            beginMeasurementEdit,
+            guardMeasurementEdit,
+            previewMeasurementEdit,
+            commitMeasurementEdit,
+            cancelMeasurementEdit,
+            showMeasurementIssues,
+            pieceSourceRow,
+            changePieceType,
+            togglePieceCheck,
+            openPieceAddonsFor,
+            openPieceShapeFor,
+            deletePiece,
+            prepareNewPiece,
         }
     );
 })();

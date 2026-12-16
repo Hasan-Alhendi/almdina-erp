@@ -14,7 +14,7 @@
     ]);
     const KANBAN_VIEW_PATCH_KEY = "__almdinaDcoCardPresentationInstalled";
     const MOBILE_CARD_STYLESHEET_ID = "almdina-dco-mobile-list-css";
-    const MOBILE_CARD_STYLESHEET_HREF = "/assets/almdina_erp/css/door_cutting_order_mobile_list.css?v=11";
+    const MOBILE_CARD_STYLESHEET_HREF = "/assets/almdina_erp/css/door_cutting_order_mobile_list.css?v=13";
     function translate(message, replacements) {
         const locale = window.AlmdinaLocale;
         if (locale && typeof locale.translate === "function") {
@@ -754,28 +754,118 @@
         });
     }
 
+    function eachElement(node, visit) {
+        if (!node || !node.children) return;
+        Array.from(node.children).forEach(child => {
+            if (!child || child.nodeType !== 1) return;
+            visit(child);
+            eachElement(child, visit);
+        });
+    }
+
+    function findElement(root, predicate) {
+        let found = null;
+        eachElement(root, node => {
+            if (!found && predicate(node)) found = node;
+        });
+        return found;
+    }
+
+    function elementFieldname(node) {
+        if (!node) return "";
+        if (node.dataset && node.dataset.fieldname) return String(node.dataset.fieldname);
+        if (typeof node.getAttribute === "function") {
+            return String(node.getAttribute("data-fieldname") || "");
+        }
+        return "";
+    }
+
+    function hasClassName(node, name) {
+        return Boolean(node && node.classList && node.classList.contains(name));
+    }
+
+    function tagToolbarSlot(node, slot) {
+        if (node && typeof node.setAttribute === "function") {
+            node.setAttribute("data-dco-list-toolbar-slot", slot);
+        }
+    }
+
+    function clearToolbarSlots(root) {
+        const pageForm = findElement(root, node => hasClassName(node, "page-form"));
+        eachElement(pageForm || root, node => {
+            if (
+                typeof node.hasAttribute === "function"
+                && node.hasAttribute("data-dco-list-toolbar-slot")
+                && typeof node.removeAttribute === "function"
+            ) {
+                node.removeAttribute("data-dco-list-toolbar-slot");
+            }
+        });
+    }
+
     function searchToolbarHost(listview) {
         const root = rootNode(listview);
-        if (!root) return null;
-        return root.querySelector(".mobile-id-filter .frappe-control[data-fieldname='name']")
-            || root.querySelector(".standard-filter-section .frappe-control[data-fieldname='name']")
-            || root.querySelector(".standard-filter-section .frappe-control[data-fieldname='customer']")
-            || root.querySelector(".standard-filter-section [data-dco-order-search='1']")?.closest(".frappe-control")
-            || root.querySelector(".mobile-id-filter [data-dco-order-search='1']")?.closest(".frappe-control");
+        const pageForm = root && findElement(root, node => hasClassName(node, "page-form"));
+        if (!pageForm) return null;
+        return findElement(pageForm, node =>
+            hasClassName(node, "frappe-control") && elementFieldname(node) === "name"
+        ) || findElement(pageForm, node =>
+            hasClassName(node, "frappe-control") && elementFieldname(node) === "customer"
+        ) || findElement(pageForm, node =>
+            hasClassName(node, "frappe-control")
+            && typeof node.querySelector === "function"
+            && node.querySelector("[data-dco-order-search='1']")
+        );
+    }
+
+    function directChild(parent, predicate) {
+        if (!parent || !parent.children) return null;
+        return Array.from(parent.children).find(child => child && child.nodeType === 1 && predicate(child)) || null;
     }
 
     function reconcileMobileListToolbarLayout(listview) {
         const root = rootNode(listview);
         if (!root) return false;
 
-        root.querySelectorAll("[data-dco-list-toolbar-slot]").forEach(node => {
-            node.removeAttribute("data-dco-list-toolbar-slot");
-        });
-
+        clearToolbarSlots(root);
         if (!isPhoneLayout(root)) return false;
 
+        const pageForm = findElement(root, node => hasClassName(node, "page-form"));
+        if (!pageForm) return false;
+
         const searchHost = searchToolbarHost(listview);
-        if (searchHost) searchHost.setAttribute("data-dco-list-toolbar-slot", "search");
+        const statusWrapper = controlWrapper(statusFilterField(listview));
+        const assigneeWrapper = controlWrapper(assigneeFilterField(listview));
+        const filterSelector = findElement(pageForm, node => hasClassName(node, "filter-selector"));
+        const sortSelector = findElement(pageForm, node => hasClassName(node, "sort-selector"));
+        const refresh = filterSelector && (
+            directChild(filterSelector, node => hasClassName(node, "hidden-lg"))
+            || findElement(filterSelector, node => hasClassName(node, "hidden-lg"))
+        );
+        const filterButton = filterSelector && findElement(
+            filterSelector,
+            node => hasClassName(node, "filter-button")
+        );
+        const filterGroup = filterButton && filterButton.parentNode && filterButton.parentNode !== filterSelector
+            ? filterButton.parentNode
+            : filterButton;
+        const sortButton = sortSelector && (
+            directChild(sortSelector, node => hasClassName(node, "hidden-lg"))
+            || findElement(sortSelector, node => hasClassName(node, "hidden-lg"))
+        );
+
+        tagToolbarSlot(searchHost, "search");
+        tagToolbarSlot(refresh, "refresh");
+        tagToolbarSlot(assigneeWrapper, "assignee");
+        tagToolbarSlot(statusWrapper, "status");
+        tagToolbarSlot(filterGroup, "filter");
+        tagToolbarSlot(sortButton, "sort");
+        eachElement(pageForm, node => {
+            if (!hasClassName(node, "frappe-control")) return;
+            if (node === searchHost || node === statusWrapper || node === assigneeWrapper) return;
+            if (typeof node.getAttribute === "function" && node.getAttribute("data-dco-list-toolbar-slot")) return;
+            tagToolbarSlot(node, "secondary");
+        });
         return true;
     }
 

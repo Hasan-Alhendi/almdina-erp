@@ -673,6 +673,31 @@ class BoardEditorDraftReviewTests(unittest.TestCase):
         self.assertNotIn("outside_usable_sheet", codes(edge_result))
         self.assertNotIn("partial_board_overlap", codes(edge_result))
 
+    def test_full_groove_flush_with_trimmed_usable_edge_stays_ready(self):
+        machining = groove_fields(
+            side="edge_width_top", offset=2, width=0.5, start=0, length=0
+        )
+        trusted = model(
+            [piece("pi-a", 1, 0, 2380, 800, 400, machining=machining)],
+            sheets={
+                1: {
+                    "resource_kind": "FULL_BOARD",
+                    "usable_width_mm": 2050,
+                    "usable_length_mm": 2780,
+                    "full_width_mm": 2070,
+                    "full_length_mm": 2800,
+                    "trim_x_mm": 10,
+                    "trim_y_mm": 10,
+                }
+            },
+            kerf=5,
+        )
+        trusted["rear_groove_tool_diameter_mm"] = 5
+        layout = {"schema": 1, "pieces": [row("pi-a", 0, 2380)], "boards": boards(1)}
+        result = review_saved_draft(draft(layout), trusted)
+        self.assertTrue(result["ready"], result["issues"])
+        self.assertNotIn("geometry_unproven", codes(result))
+
     def test_changed_source_is_not_merged_and_review_does_not_write(self):
         trusted = model([piece("pi-a", 1, 20, 20, 100, 80)])
         layout = {"schema": 1, "pieces": [row("pi-a", 20, 20)], "boards": boards(1)}

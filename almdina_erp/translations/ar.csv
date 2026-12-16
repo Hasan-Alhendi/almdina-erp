@@ -1,4 +1,5 @@
 Almdina ERP,إدارة المعمل
+MASAR,مسار
 Factory Management,إدارة المعمل
 Factory Operations,التشغيل اليومي للمعمل
 Door Cutting Orders,طلبات قص الدرف
@@ -637,6 +638,179 @@ None,لا يوجد
 تقشيط,تقشيط
 تسليم,تسليم
 Piece Type,نوع الدرفة
+Finished Length (CM),الطول النهائي للدرفة (سم)
+Finished Width (CM),العرض النهائي للدرفة (سم)
+Cut Length (CM),طول القص (سم)
+Cut Width (CM),عرض القص (سم)
+Cut Size (CM),مقاس القص (سم)
+Board Length (CM),طول اللوح (سم)
+Board Width (CM),عرض اللوح (سم)
+door piece no. {0},الدرفة رقم {0}
+"the piece in table row {0} (row order, not the original piece number)",القطعة في الصف {0} (ترتيب الصف وليس رقم الدرفة الأصلي)
+a door piece,درفة
+Updated dimensions for {0},تم تعديل مقاسات {0}
+Updated data for {0},تم تعديل بيانات {0}
+You updated dimensions for {0},عدّلت مقاسات {0}
+You updated data for {0},عدّلت بيانات {0}
+{0} updated dimensions for {1},{0} عدّل مقاسات {1}
+{0} updated data for {1},{0} عدّل بيانات {1}
+Related calculated updates for {0},تحديثات حساب مرتبطة لـ {0}
+You saved related calculated updates for {0},حفظت تحديثات حساب مرتبطة لـ {0}
+{0} saved related calculated updates for {1},{0} حفظ تحديثات حساب مرتبطة لـ {1}
+Related calculated results,نتائج مرتبطة
+{0}: {1} ← {2} cm,{0}: {1} ← {2} سم
+{0}: {1} ← {2},{0}: {1} ← {2}
+{0} × {1} cm,{0} × {1} سم
+Size,المقاس
+Previous size,المقاس السابق
+Added {0},تمت إضافة {0}
+Removed {0},تم حذف {0}
+You updated data for {0} door pieces,عدّلت بيانات {0} درف
+{0} updated data for {1} door pieces,{0} عدّل بيانات {1} درف
+Added door pieces,تمت إضافة درف
+Removed door pieces,تم حذف درف
+Updated door pieces,تم تحديث الدرف
+Updated data for {0} door pieces,تم تعديل بيانات {0} درف
+L-Shaped Corner,زاوية على شكل L
+Order calculation results were updated,تم تحديث نتائج حساب الطلب
+Order cost results were updated,تم تحديث نتائج تكلفة الطلب
+Total door area,إجمالي مساحة الدرف
+Total edge meters,إجمالي أمتار القشاط
+Required boards,عدد الألواح المطلوبة
+Board material cost,تكلفة الألواح
+Cutting cost,تكلفة القص
+Edge banding cost,تكلفة القشاط
+Total planned cost,التكلفة الإجمالية
+from {0} to {1}{2},من {0} إلى {1}{2}
+Cutting plan settings were updated,تم تعديل إعدادات خطة القص
+Cutting plan was approved,تم اعتماد خطة القص
+Cutting plan approval was cancelled,تم إلغاء اعتماد خطة القص
+Cutting plan approval ended,انتهى اعتماد خطة القص
+Approved cutting plan was superseded,تم استبدال الخطة المعتمدة
+Cutting plan approval was invalidated,تم إبطال اعتماد خطة القص
+Cancelled by,ألغى الاعتماد
+This plan is no longer the approved production plan.,لم تعد هذه الخطة هي خطة الإنتاج المعتمدة.
+Approval was cleared automatically because order inputs no longer match this plan.,أُبطل الاعتماد تلقائياً لأن بيانات الطلب لم تعد تطابق هذه الخطة.
+All activity,الكل
+Doors,الدرف
+Edge banding and add-ons,القشاط والإضافات
+Calculation and cost,الحساب والتكلفة
+Cutting plans,خطط القص
+Comments and messages,التعليقات والمراسلات
+Activity filters,تصفية سجل النشاط
+Show more events,عرض المزيد من الأحداث
+Loading…,جارٍ التحميل…
+Retry loading older events,إعادة محاولة تحميل الأحداث الأقدم
+"Older door, edge banding, and calculation history can be loaded with Show more events.",يمكن تحميل سجل أقدم للدرف والقشاط والحساب عبر «عرض المزيد من الأحداث».
+Looking for older matching events…,جارٍ البحث عن أحداث أقدم مطابقة…
+No records for this category.,لا توجد سجلات لهذا التصنيف.
+No matching events in the loaded history yet. Older pages may still contain results.,لا توجد أحداث مطابقة في السجل المحمّل بعد. قد تحتوي الصفحات الأقدم على نتائج.
+Show {0} more details,عرض {0} تفاصيل إضافية
+Show less details,عرض تفاصيل أقل
+Unknown user,مستخدم غير معروف
+System,النظام
+Version author,مؤلف الإصدار
+"Comments and messages use Frappe's own timeline loading, including Load More Communications.",تعتمد التعليقات والمراسلات على تحميل Timeline الخاص بـFrappe، بما في ذلك «تحميل المزيد من المراسلات».
+Order was sent to production,تم إرسال الطلب إلى الإنتاج
+Production route,مسار الإنتاج
+First stage,أول مرحلة
+Assigned worker,العامل المسؤول
+Work started on stage {0},بدأ العمل على مرحلة {0}
+Responsible worker,العامل المسؤول
+Stage {0} was completed,اكتملت مرحلة {0}
+Completed quantity,الكمية المنجزة
+Next stage,المرحلة التالية
+Completed by,أنهاها
+Order became ready for delivery,أصبح الطلب جاهزاً للتسليم
+Completed stage,المرحلة المكتملة
+Work was handed to the next stage,تم تسليم العمل إلى المرحلة التالية
+Receiving stage,المرحلة المستلمة
+Receiving worker,العامل المستلم
+Responsible worker was changed,تم تغيير العامل المسؤول
+Work was returned to an earlier stage,تمت إعادة العمل إلى مرحلة سابقة
+Production stage was cancelled,تم إلغاء مرحلة الإنتاج
+Stage {0} was paused,تم إيقاف مرحلة {0} مؤقتاً
+Stage {0} was resumed,تم استئناف مرحلة {0}
+Production stage {0} was created,تم إنشاء مرحلة الإنتاج {0}
+Production stage,مرحلة الإنتاج
+Order submitted for review by {0} on {1}.,أُرسل الطلب للمراجعة بواسطة {0} في {1}.
+Order cancelled by {0} on {1}. Reason: {2},أُلغي الطلب بواسطة {0} في {1}. السبب: {2}
+Order resumed by {0} on {1}.,استُؤنف الطلب بواسطة {0} في {1}.
+Order returned to draft by {0} on {1}. Reason: {2},أُعيد الطلب إلى المسودة بواسطة {0} في {1}. السبب: {2}
+Order marked as delivered by {0} on {1}.,سُجّل تسليم الطلب بواسطة {0} في {1}.
+System cutting plan,خطة النظام
+Uploaded cutting plan,الخطة المرفوعة
+Board editor cutting plan,خطة محرر الألواح
+Saw blade thickness,سماكة الشفرة
+Cutting margin,هامش القص
+Liner tool diameter,قطر ريشة اللاينر
+Handle recess tool diameter,قطر ريشة فرزة المقبض
+Rear groove tool diameter,قطر ريشة فرزة الظهر
+Deduct edge banding thickness,خصم سماكة القشاط
+Cutting machine type,نوع آلة القص
+Packing algorithm,خوارزمية التعشيق
+Board packing algorithm,خوارزمية توزيع الألواح
+Not enabled,غير مفعّل
+empty,فارغ
+sec,ث
+Updated edge banding for {0},تم تعديل قشاط {0}
+Order default edge banding was changed,تم تغيير القشاط الافتراضي للطلب
+default edge banding,قشاط افتراضي
+selected edge banding {0},قشاط محدد {0}
+from default edge banding to {0},من قشاط افتراضي إلى {0}
+from selected edge banding {0} to default edge banding,من قشاط محدد {0} إلى قشاط افتراضي
+Edge banding enabled,تم تفعيل القشاط
+Edge banding disabled,تم إلغاء القشاط
+Right side,الجهة اليمنى
+Left side,الجهة اليسرى
+Top side,الجهة العلوية
+Bottom side,الجهة السفلية
+Edge banding,القشاط
+Add-ons,الإضافات
+Dimensions and piece data,المقاسات وبيانات الدرفة
+Updated add-ons for {0},تم تعديل إضافات {0}
+Added Double Edge to {0},تمت إضافة دبل ضلع لـ {0}
+Removed Double Edge from {0},تمت إزالة دبل ضلع من {0}
+Updated Double Edge sides for {0},تم تعديل جهات دبل ضلع لـ {0}
+Added Full Door Double to {0},تمت إضافة دبل كامل الدرفة لـ {0}
+Removed Full Door Double from {0},تمت إزالة دبل كامل الدرفة من {0}
+Updated Full Door Double for {0},تم تعديل دبل كامل الدرفة لـ {0}
+Added Liner to {0},تمت إضافة لاينر لـ {0}
+Removed Liner from {0},تمت إزالة اللاينر من {0}
+Updated Liner for {0},تم تعديل اللاينر لـ {0}
+Added Back Groove to {0},تمت إضافة فرزة الظهر لـ {0}
+Removed Back Groove from {0},تمت إزالة فرزة الظهر من {0}
+Updated Back Groove for {0},تم تعديل فرزة الظهر لـ {0}
+Added Recessed Handle Cutout to {0},تمت إضافة فرزة المقبض لـ {0}
+Removed Recessed Handle Cutout from {0},تمت إزالة فرزة المقبض من {0}
+Updated Recessed Handle Cutout for {0},تم تعديل فرزة المقبض لـ {0}
+Full Door Double,دبل كامل الدرفة
+Previous sides,الجهات السابقة
+Offset,الإزاحة
+Face,الوجه
+front face,الوجه الأمامي
+back face,الوجه الخلفي
+face not specified,الوجه غير محدد
+all available sides,جميع الجهات المتاحة
+no sides listed,لا توجد جهات مدرجة
+sides could not be interpreted,تعذر تفسير الجهات
+Liner details could not be interpreted from the saved history,تعذر تفسير تفاصيل اللاينر من السجل المحفوظ
+Liner settings were updated,تم تحديث إعدادات اللاينر
+added on {0},أُضيف على {0}
+removed from {0},أُزيل من {0}
+side from {0} to {1}{2},الجهة من {0} إلى {1}{2}
+{0} liner path(s),{0} مسار/مسارات لاينر
+enabled,مفعّل
+disabled,ملغى
+Break side,جهة الكسر
+Break-only side,جهة الكسر فقط
+Width,العرض
+Length,الطول
+m²,م²
+m,م
+board(s),لوح
+cm,سم
+USD,دولار
 Regular,عادية
 Glass,درفة بلور
 Glass door,درفة بلور
@@ -708,7 +882,6 @@ Left,طول يسار
 Break only,قشاط الكسر فقط
 Piece preview on the board,معاينة الدرفة داخل اللوح
 Outer size,المقاس الخارجي
-cm,سم
 Real cut path,مسار قص حقيقي
 1. Choose the corner,1. اختر مكان الزاوية
 2. Enter the remaining length of each side,2. أدخل الجزء المتبقي من كل ضلع
@@ -741,6 +914,7 @@ No banding,بدون قشاط
 Choose banding on shape,اختيار القشاط من الشكل
 Edge banding is disabled for special doors in the measurements table,القشاط غير متاح للدرفة الخاصة من جدول القياسات
 Unavailable,غير متاح
+Unavailable while editing cutting settings,غير متاح أثناء تعديل إعدادات القص
 Banding via special price,القشاط عبر السعر الخاص
 Long R,طول يمين
 Long L,طول يسار
@@ -757,8 +931,6 @@ Non-default edge banding,قشاط غير افتراضي
 Mixed edge banding,قشاطات متعددة
 Delete row,حذف السطر
 Fast entry:,إدخال سريع:
-Width,العرض
-Length,الطول
 next width immediately,العرض التالي فورًا
 Edges and rotation toggle in one click without activating a row.,القشاط والتدوير: نقرة واحدة مباشرة دون تفعيل السطر.
 "For a special door, edge sides are disabled in the table; banding is handled via the special price.",في الدرفة الخاصة: جهات القشاط معطّلة من الجدول؛ يُدار القشاط عبر السعر الخاص.
@@ -823,6 +995,7 @@ Unavailable profile,نوع غير متاح
 Choose this side edge profile,اختيار نوع القشاط لهذا الضلع
 Saving edge profile...,جارٍ حفظ نوع القشاط...
 Edge profile saved.,تم حفظ نوع القشاط.
+Edge profile unchanged.,نوع القشاط لم يتغير.
 No default edge profile selected.,لم يتم اختيار قشاط افتراضي للطلب.
 Loading or unavailable,جاري تحميل البيانات أو النوع غير متاح
 Default profile,القشاط الافتراضي
@@ -855,7 +1028,6 @@ selected sides,الأضلاع المحددة
 Select at least one side for Double Edge.,اختر ضلعًا واحدًا على الأقل لدبل الضلع.
 Choose one or more sides.,اختر ضلعًا واحدًا أو أكثر.
 Double Edge is shown as two purple lines on each selected side.,يظهر دبل الضلع بخطين بنفسجيين على كل ضلع محدد.
-Full Door Double,دبل كامل الدرفة
 Full Double,دبل كامل
 Liner,لاينر
 Liner Settings,إعدادات اللاينر
@@ -935,7 +1107,6 @@ Top left,أعلى اليسار
 Bottom right,أسفل اليمين
 Bottom left,أسفل اليسار
 Order details,بيانات الطلب
-Cutting machine type,نوع آلة القص
 Material and edge banding,المادة والقشاط
 Board length (cm),طول اللوح (سم)
 Board width (cm),عرض اللوح (سم)
@@ -1056,11 +1227,17 @@ Skyline - Bottom Left,ترتيب خط الأفق - من أسفل اليسار
 Skyline - Best Fit,ترتيب خط الأفق - أفضل موضع
 Order measurements table,جدول قياسات الطلب
 Measurements table,جدول القياسات
+Measurement details,تفاصيل القياسات
+Cost details,تفاصيل التكلفة
+Board specifications,مواصفات اللوح
+Manufacturing information,معلومات التصنيع
 Order measurements,قياسات الطلب
 Customer invoice for order,فاتورة الزبون الطلب
 Customer invoice,فاتورة الزبون
+Customer invoice document,فاتورة العميل
 Measurements,قياسات
 Phone,الهاتف
+Contact,للتواصل
 Edge color,لون القشاط
 Cutting machine,آلة القص
 Door count,عدد الدرف
@@ -1068,13 +1245,11 @@ Default type,النوع الافتراضي
 Not specified,غير محدد
 Type,النوع
 Custom edge banding,القشاط المخصص
-Add-ons,الإضافات
 Door piece add-ons,إضافات الدرفة
 Add-on enabled,مفعّلة
 Piece preview,معاينة الدرفة
 Apply,تطبيق
 Saving,جارٍ الحفظ
-Size,المقاس
 Remove {0},إزالة {0}
 {0}: {1},{0}: {1}
 This removal is saved when you press Apply.,تُحفظ الإزالة عند الضغط على تطبيق.
@@ -1082,6 +1257,7 @@ Could not save the add-ons.,تعذر حفظ الإضافات.
 This door piece is no longer in the order.,هذه الدرفة لم تعد ضمن الطلب.
 Turn this add-on on to include it.,فعّل الإضافة لتظهر على الدرفة.
 Enter the piece width and length before editing add-ons.,أدخل عرض الدرفة وطولها قبل تعديل الإضافات.
+The factory edge-thickness deduction setting is not available yet. Open the add-ons again after it loads.,إعداد خصم سماكة القشاط غير متاح بعد. أعد فتح الإضافات بعد اكتمال تحميله.
 Order notes:,ملاحظات الطلب:
 Order number:,رقم الطلب:
 Printed on:,تاريخ الطباعة:
@@ -1227,7 +1403,6 @@ Inner opening,فتحة داخلية
 Slanted edge,حافة مائلة
 Special door documentation,توثيق الدرفة الخاصة
 Door {0},الدرفة {0}
-{0} × {1} cm,{0} × {1} سم
 Saved,محفوظ
 Save documentation,حفظ التوثيق
 Start here,ابدأ من هنا
@@ -1424,6 +1599,7 @@ A WhatsApp message will not be sent because the session is disconnected.,لن ي
 "Save the order first, then send the measurements table.",احفظ الطلب أولاً ثم أرسل جدول القياسات.
 Send measurements via WhatsApp,إرسال القياسات عبر واتساب
 Send measurement changes via WhatsApp,إرسال تعديلات القياسات عبر واتساب
+Share Changes,مشاركة التعديلات
 Sending WhatsApp…,جاري إرسال واتساب...
 Could not reach the server.,تعذر الاتصال بالخادم.
 Could not identify the order for sending measurements.,تعذر تحديد الطلب لإرسال القياسات.
@@ -1497,6 +1673,10 @@ You can keep working on the order. The cutting plan and cost will update automat
 {0} — {1},{0} — {1}
 ⚡ Recalculation needed,⚡ تحتاج إعادة حساب
 The cutting plan needs recalculation — press “Recalculate with the current settings” when you finish.,خطة القص تحتاج إعادة حساب — اضغط «إعادة الحساب بالإعدادات الحالية» بعد الانتهاء.
+The cutting plan has not been calculated yet,لم تُحسب خطة القص بعد
+Start with “Calculate the cutting plan” using the current settings.,ابدأ بـ«حساب خطة القص» باستخدام الإعدادات الحالية.
+The cutting plan needs recalculation,خطة القص تحتاج إعادة حساب
+"Finish your changes, then recalculate with the current settings.",أنهِ تعديلاتك ثم أعد الحساب بالإعدادات الحالية.
 Saving cutting plan settings...,جاري حفظ إعدادات خطة القص...
 Recalculating the cutting plan...,جاري إعادة حساب خطة القص...
 Creating the first cutting plan...,جاري إنشاء خطة القص الأولى...
@@ -1595,7 +1775,7 @@ Upload a new DXF that matches the current order data before approval,ارفع DX
 Recalculate the plan before approving it,أعد حساب الخطة قبل اعتمادها
 "Approval is unavailable in the current order state, or you do not have permission",الاعتماد غير متاح في حالة الطلب الحالية أو لا توجد صلاحية
 Calculate the cutting plan,حساب خطة القص
-Recalculate with the current settings,إعادة الحساب بالإعدادات الحالية
+Recalculate with the current settings,إعادة الحساب
 Create and save the first cutting plan and update the cost automatically,إنشاء وحفظ أول خطة قص وتحديث التكلفة تلقائيًا
 Create a temporary preview with these settings before saving the change,إنشاء معاينة مؤقتة بهذه الإعدادات قبل حفظ التعديل
 Start with “Calculate the cutting plan”. You can edit the settings first or use the current factory settings. The plan will be saved and the cost updated automatically.,ابدأ بـ«حساب خطة القص». يمكنك تعديل الإعدادات أولًا أو استخدام إعدادات المصنع الحالية. سيتم حفظ الخطة وتحديث التكلفة تلقائيًا.
@@ -1645,6 +1825,7 @@ Cutting plan,خطة القص
 Cutting plan - {0},خطة قص - {0}
 Plan name,اسم الخطة
 Cutting plan approval was cancelled and its history was kept.,تم إلغاء اعتماد خطة القص مع الاحتفاظ بسجلها.
+Cutting plan approval was cancelled. A matching draft is ready for review and re-approval.,تم إلغاء اعتماد خطة القص. أصبحت مسودة مطابقة جاهزة للمراجعة وإعادة الاعتماد.
 Cutting plan commands,أوامر خطة القص
 Cutting plan engine,محرك خطة القص
 Cutting plan source,مصدر خطة القص
@@ -1702,6 +1883,7 @@ The DXF file was replaced and validated.,تم استبدال ملف DXF والت
 The DXF file was uploaded and validated.,تم رفع ملف DXF والتحقق منه.
 The browser blocked the print window. Allow pop-ups and try again.,المتصفح منع فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم جرّب مرة أخرى.
 The current production plan approval will be cancelled and kept in the revision history. The old plan will not become an editable draft. Do you want to continue?,سيتم إلغاء اعتماد خطة الإنتاج الحالية مع الاحتفاظ بها في سجل المراجعات، ولن تتحول الخطة القديمة إلى مسودة قابلة للتعديل. هل تريد المتابعة؟
+The current production plan approval will be cancelled and kept in the revision history. A matching draft copy will be prepared for re-approval without recalculation. Do you want to continue?,سيتم إلغاء اعتماد خطة الإنتاج الحالية مع الاحتفاظ بها في سجل المراجعات، وسيتم تجهيز نسخة مسودة مطابقة لإعادة الاعتماد دون إعادة الحساب. هل تريد المتابعة؟
 The direct result after applying the current cutting plan settings.,النتيجة المباشرة بعد تطبيق إعدادات خطة القص الحالية.
 The drawing approval was updated and replaced the previous approved plan.,تم تحديث اعتماد الرسم واستبدال الخطة المعتمدة السابقة.
 The drawing was approved for production.,تم اعتماد الرسم للإنتاج.
@@ -1763,7 +1945,7 @@ Base prices and special door pricing,الأسعار الأساسية وتسعي�
 Sending WhatsApp...,جاري إرسال واتساب...
 Could not identify the order for sending the invoice.,تعذر تحديد الطلب لإرسال الفاتورة.
 Print customer invoice,طباعة فاتورة الزبون
-Send the invoice on WhatsApp,إرسال الفاتورة عبر واتساب
+Share the invoice,مشاركة الفاتورة
 Could not load the customer invoice print service. Reload the page and try again.,تعذر تحميل خدمة طباعة فاتورة الزبون. أعد تحميل الصفحة ثم حاول مرة أخرى.
 Could not prepare the customer invoice. Reload the page and try again.,تعذر تجهيز فاتورة الزبون. أعد تحميل الصفحة ثم حاول مرة أخرى.
 Required fields,حقول مطلوبة
@@ -1784,7 +1966,6 @@ MDF boards,ألواح MDF
 Board cutting and preparation,أجور قص وتجهيز الألواح
 Edge banding — {0},قشاط — {0}
 Edge banding — unspecified,قشاط — غير محدد
-Edge banding,القشاط
 Special door number {0},درفة خاصة رقم {0}
 Door,درفة
 Waiting for the inclusive special price,بانتظار إدخال السعر الخاص الشامل
@@ -1995,6 +2176,9 @@ Saving a local recovery copy…,جارٍ حفظ نسخة الاسترداد مح
 A local recovery copy is saved; the order has not been officially saved on the server.,تم تأكيد حفظ نسخة محلية؛ لم يُحفظ الطلب رسميًا على الخادم.
 Saving the order officially on the server…,جارٍ حفظ الطلب رسميًا على الخادم…
 The official save was sent. Its result is being verified before recovery can continue.,أُرسل الحفظ الرسمي، ويجري التحقق من نتيجته قبل متابعة الاسترداد.
+"Order data was saved locally. Please check your internet connection and try again.",تم حفظ بيانات الطلب محلياً. يرجى التحقق من الاتصال بالإنترنت والمحاولة مجدداً.
+"The order was not saved, and not all current changes could be confirmed locally. Please keep this page open and try again.",لم يكتمل حفظ الطلب، وتعذر تأكيد حفظ جميع التعديلات محلياً. يرجى إبقاء الصفحة مفتوحة والمحاولة مجدداً.
+Official save did not complete,لم يكتمل الحفظ الرسمي
 Restoring the local draft…,جارٍ استعادة المسودة المحلية…
 The order was officially saved.,اكتمل الحفظ الرسمي للطلب.
 Could not save the local recovery copy. Keep this page open until the draft is resolved.,تعذر حفظ نسخة الاسترداد محليًا. تابع العمل مع إبقاء الصفحة مفتوحة حتى تعالج المسودة.
@@ -2089,7 +2273,6 @@ Order status summary,ملخص حالات الطلبات
 Orders that enter your operational role will appear here.,ستظهر هنا الطلبات التي أصبحت ضمن دورك التشغيلي.
 Preparing the shop floor...,جاري تجهيز صالة الإنتاج...
 Production board,لوحة الإنتاج
-Production route,مسار الإنتاج
 Qualified departments,الأقسام المؤهل لها
 Quick search,بحث سريع
 Re-approve the drawing,إعادة اعتماد الرسم
@@ -2465,6 +2648,9 @@ Preparing the restore request...,جاري تجهيز طلب الاستعادة..
 Preview,معاينة
 Preview updates immediately without auto-save.,تُحدَّث المعاينة فورًا دون حفظ تلقائي.
 Print sheet identity,هوية أوراق الطباعة
+Factory Print Terms and Instructions,تعليمات وشروط المعمل
+This system was developed by Horizon Tech,تم تطوير هذا النظام بواسطة Horizon Tech
+These instructions appear below the measurements table and the customer invoice when printed.,تظهر هذه التعليمات أسفل جداول القياسات وفاتورة العميل عند الطباعة.
 Processing fee added per original door leaf when full door leaf double is selected.,أجرة معالجة تُضاف لكل درفة أصلية عند اختيار دبل كامل الدرفة.
 Production controls,ضوابط الإنتاج
 Production flow story,قصة سير الإنتاج
@@ -3055,10 +3241,6 @@ Monotonic revision of persisted sheet settings used for optimistic concurrency c
 CNC Operational Operation,عملية تشغيل
 CNC Operational Path,مسار تشغيل
 CNC Operational Defaults,إعدادات التشغيل الافتراضية
-Cut Between Pieces Preset,إعداد القص بين الدرفات
-Liner Preset,إعداد اللاينر
-Rear Groove Preset,إعداد فرزة الظهر
-Handle Recess Preset,إعداد مسكة الغطس
 Sample Tool Number,رقم الريشة في العينة
 Sample Spindle Speed RPM,سرعة دوران العينة
 Sample Cutting Feed MM/Min,سرعة القطع في العينة
@@ -3068,13 +3250,10 @@ Sample Distance Mode,نمط الإحداثيات في العينة
 Sample Work Offset,إزاحة العمل في العينة
 Sample Example Depth A MM,عمق المثال الأول
 Sample Example Depth B MM,عمق المثال الثاني
-Machine Profile Approved For Production,اعتماد ملف الماكينة للإنتاج
-Machine Profile Source Note,ملاحظة مصدر ملف الماكينة
 View operational files,عرض الملفات التشغيلية
-Prepare operational files,إعداد الملفات التشغيلية
-Edit CNC defaults,إعدادات التشغيل الافتراضية
+Prepare operational files,تجهيز الملفات التشغيلية
+Edit CNC defaults,تعديل إعدادات CNC الافتراضية
 CNC operational defaults,إعدادات التشغيل الافتراضية
-"Default tool presets for the operational DXF layers, plus the sample machine profile. A sheet that still uses the factory preset inherits a new default. A sheet or path with its own choice keeps that choice. Saved machine files and generation snapshots stay as they were, and a generated file is marked when its effective preset changes. This sample is not approved for production and does not generate an NC file.",إعدادات الريش الافتراضية لطبقات التشغيل، مع عينة ملف الماكينة. اللوح الذي ما زال يستخدم إعداد المصنع يرث الإعداد الجديد. اللوح أو المسار الذي له اختيار خاص يحتفظ به. ملفات الماكينة المحفوظة ولقطات التوليد تبقى كما هي، ويُعلَّم الملف المولَّد عندما يتغير الإعداد الفعلي. هذه العينة غير معتمدة للإنتاج ولا تولّد ملف NC.
 Cut between pieces,القص بين الدرفات
 Liner operation,اللاينر
 Sample tool number,رقم الريشة في العينة
@@ -3086,7 +3265,6 @@ Sample distance mode,نمط الإحداثيات في العينة
 Sample work offset,إزاحة العمل في العينة
 Sample example depth A (mm),عمق المثال الأول (مم)
 Sample example depth B (mm),عمق المثال الثاني (مم)
-Machine profile,ملف الماكينة
 Approved for production,معتمد للإنتاج
 Sample only — not approved for production,عينة فقط — غير معتمدة للإنتاج
 Profile note,ملاحظة الملف
@@ -3116,13 +3294,11 @@ Earlier operational files,ملفات تشغيلية سابقة
 These files stay linked to the plan revision they were prepared for.,تبقى هذه الملفات مرتبطة بإصدار الخطة الذي جُهّزت له.
 Plan revision,إصدار الخطة
 Approved plan,الخطة المعتمدة
-The stored machine profile is marked approved for production.,ملف الماكينة المحفوظ معلّم بأنه معتمد للإنتاج.
-The stored machine profile is a sample and is not approved for production.,ملف الماكينة المحفوظ عينة وغير معتمد للإنتاج.
 This step saves machining settings only. It does not create a machine file.,هذه الخطوة تحفظ إعدادات التشغيل فقط. لا تنشئ ملف ماكينة.
 Save the order before preparing operational files.,احفظ الطلب قبل تجهيز الملفات التشغيلية.
 Loading operational files...,جارٍ تحميل الملفات التشغيلية...
 Operational files could not be loaded.,تعذر تحميل الملفات التشغيلية.
-"This order has no approved cutting plan. Operational files can be prepared only from the current approved plan, whether the system calculated it or it was uploaded and then approved.",لا توجد خطة قص معتمدة لهذا الطلب. لا يمكن تجهيز الملفات التشغيلية إلا من الخطة المعتمدة الحالية، سواء حُسبت في النظام أو رُفعت ثم اعتُمدت.
+"This order has no approved cutting plan. Operational files can be prepared only from the current approved plan, whether the system calculated it, it was uploaded, or it was prepared in the Board Editor and then approved.",لا توجد خطة قص معتمدة لهذا الطلب. لا يمكن تجهيز الملفات التشغيلية إلا من الخطة المعتمدة الحالية، سواء حُسبت في النظام أو رُفعت أو أُعدّت في محرر الألواح ثم اعتُمدت.
 This approved plan source cannot be used for operational files.,لا يمكن استخدام مصدر هذه الخطة المعتمدة للملفات التشغيلية.
 The approved plan is missing a stable piece identity.,الخطة المعتمدة تفتقد هوية ثابتة للدرفة.
 The approved plan liner setup cannot be read.,تعذر قراءة إعداد اللاينر في الخطة المعتمدة.
@@ -3144,7 +3320,6 @@ Pass depth cannot be deeper than the final depth.,لا يجوز أن يتجاو�
 You do not have permission to use operational files for this order.,ليست لديك صلاحية استخدام الملفات التشغيلية لهذا الطلب.
 Operational file settings are not valid.,إعدادات الملف التشغيلي غير صالحة.
 The approved plan snapshot cannot be read.,تعذر قراءة لقطة الخطة المعتمدة.
-The CNC machine profile sample is not valid.,عينة ملف الماكينة غير صالحة.
 Preset name is required.,اسم الإعداد مطلوب.
 Tool name is required.,اسم الريشة مطلوب.
 Operational file status is not valid.,حالة الملف التشغيلي غير صالحة.
@@ -3246,7 +3421,14 @@ The cut side of this closed path is not known.,جهة القص لهذا المس
 This path has no tool preset.,هذا المسار بلا إعداد ريشة.
 A shared cut cannot use a different preset for each piece.,القص المشترك لا يقبل إعدادًا مختلفًا لكل درفة.
 The approved drawing does not contain this machining path.,الرسم المعتمد لا يحتوي مسار التشغيل هذا.
+"The uploaded milling path could not be assigned to exactly one door, so it was not used.",تعذر ربط مسار التفريز المرفوع بدرفة واحدة بشكل مؤكد، لذلك لم يُستخدم.
 The uploaded cut does not match the approved cutter centers.,القص المرفوع لا يطابق مراكز الريشة المعتمدة.
+"The saved cut paths do not match this approved plan, so machining was stopped.",مسارات القص المحفوظة لا تطابق هذه الخطة المعتمدة، لذلك توقف التشغيل.
+"This sheet has no approved cut paths, so machining was stopped.",هذا اللوح لا يحتوي مسارات قص معتمدة، لذلك توقف التشغيل.
+"The approved cut paths are incomplete, so machining was stopped.",مسارات القص المعتمدة ناقصة، لذلك توقف التشغيل.
+"These cut paths are not verified cutter centers, so machining was stopped.",هذه المسارات ليست مراكز ريشة موثوقة، لذلك توقف التشغيل.
+"Saved machining no longer matches the approved cut paths, so the NC file was not created.",التشغيل المحفوظ لم يعد يطابق مسارات القص المعتمدة، لذلك لم يُنشأ ملف NC.
+"Approved cut paths are missing for this sheet, so the manufacturing DXF was not created.",مسارات القص المعتمدة غير موجودة لهذا اللوح، لذلك لم يُنشأ ملف DXF التصنيع.
 The operational drawing could not be read.,تعذر قراءة رسم التشغيل.
 "{0} RPM",{0} دورة/دقيقة
 "Feed {0} mm/min",تغذية {0} مم/دقيقة
@@ -3354,6 +3536,7 @@ simulation_dialect_only,لهجة المحاكاة فقط
 machine_origin_not_established,أصل الماكينة غير محدد
 Generate simulation NC,توليد NC تجريبي
 Generate NC file,توليد ملف NC
+Download cutting file,تحميل ملف القص
 Download NC file,تنزيل ملف NC
 Download previous simulation NC,تنزيل النسخة السابقة من NC التجريبي
 Move the operation earlier,تقديم العملية
@@ -3405,6 +3588,7 @@ Sheet Perimeter Cut,قص محيط اللوح
 Inherited from Cut between pieces,موروث من القص بين الدرفات
 Cutting the sheet perimeter first may let the pieces move after they separate from the board.,قص محيط اللوح أولاً قد يجعل القطع تتحرك بعد انفصالها عن اللوح.
 Cutting the sheet perimeter before milling may let pieces move after they separate from the board.,قص محيط اللوح قبل التفريز قد يجعل القطع تتحرك بعد انفصالها عن اللوح.
+Cutting IN before the internal operations may let pieces move after they separate from the board.,تنفيذ قص IN قبل عمليات التشغيل الداخلية قد يجعل القطع تتحرك بعد انفصالها عن اللوح.
 I understand and want to cut the sheet perimeter before the other CUT_PATH paths.,أفهم وأريد قص محيط اللوح قبل مسارات CUT_PATH الأخرى.
 "I understand and want to cut the sheet perimeter before liner, recessed handle, or rear groove.",أفهم وأريد قص محيط اللوح قبل البطانة أو اليد الغاطسة أو الأخدود الخلفي.
 Move the path earlier,تقديم المسار
@@ -3797,6 +3981,8 @@ Press “Edit” to try other settings. The saved plan will not change while you
 Smart Search,بحث ذكي
 "Default geometry, cutting machine, and search limits.",إعدادات الأبعاد الافتراضية ومكنة القص وحدود البحث.
 The cutting plan preview expired. Create a new preview.,انتهت صلاحية معاينة خطة القص. أنشئ معاينة جديدة.
+Could not save cutting plan settings,تعذر حفظ إعدادات خطة القص
+The cutter diameters changed after this preview. Recalculate before saving.,تغيّرت أقطار الريش بعد إنشاء هذه المعاينة. أعد الحساب قبل الحفظ.
 Invalid cutting plan candidate.,الخطة البديلة المحددة غير صالحة.
 No manufacturing-valid cutting plan was found.,لم يُعثر على خطة قص تجتاز فحوص التصنيع.
 "The corner door orientation could not be proven, so no manufacturing-valid cutting plan was found.",تعذر إثبات اتجاه درفة الزاوية، لذلك لم يُعثر على خطة قص تجتاز فحوص التصنيع.
@@ -3811,10 +3997,14 @@ The search batch limit was reached. Create a new preview.,وصلت إلى الح
 Plan {0},الخطة {0}
 {0} boards,{0} ألواح
 Reusable offcut: {0} m²,أكبر فضلة قابلة للاستعمال: {0} م²
+Offcut: {0} m²,الفضلة: {0} م²
+Boards: {0},الألواح: {0}
 Manufacturing checks passed,اجتازت فحوص التصنيع
 Alternative layout,توزيع بديل
 Show plan gallery,إظهار معرض الخطط
 Collapse plan gallery,طي معرض الخطط
+Collapse gallery,طي المعرض
+Expand gallery,توسيع المعرض
 Continue search (+{0} seconds),متابعة البحث (+{0} ثانية)
 Plan alternatives,بدائل خطة القص
 Only one manufacturing-valid plan was found.,توفرت خطة واحدة فقط تجتاز فحوص التصنيع.
@@ -3919,6 +4109,7 @@ No profiles yet.,لا توجد بروفايلات بعد.
 Profile name,اسم البروفايل
 Tool,الريشة
 Choose,اختر
+Choose vectors,اختر
 Vector Association,ربط المتجهات
 Vectors,المتجهات
 Selected Vectors,المتجهات المحددة
@@ -3926,9 +4117,6 @@ Profile,البروفايل
 Toolpath name,اسم مسار التشغيل
 Calculate Now,احسب الآن
 Toolpaths,مسارات التشغيل
-Sample machine profile,عينة تعريف الماكينة
-"Stored sample used by the NC post processor. It is not a per-sheet profile, and it is not approved for production.",عينة مخزنة يستخدمها مولد ملف NC. ليست بروفايل لوح، وليست معتمدة للإنتاج.
-Edit sample machine profile,تعديل عينة تعريف الماكينة
 Operational file management,إدارة الملفات التشغيلية
 Ball Nose tools and operational file settings,ريش Ball Nose وإعدادات الملفات التشغيلية
 Loading operational file settings,جارٍ تحميل إعدادات الملفات التشغيلية
@@ -4555,3 +4743,244 @@ No time budget was available,لم تتوفر ميزانية زمنية
 Industrial ranking before nesting coverage reservation,الترتيب الصناعي قبل حجز تنوع التعشيق
 "Machine, industrial rank or kerf evidence is unavailable",لم تثبت بيانات الماكينة أو الترتيب الصناعي أو القاطع
 The first candidate has no incumbent competitor,المرشح الأول دون خطة حالية منافسة
+Machine placement,تموضع اللوح على الماكينة
+Vector Associations,ربط المتجهات
+Associations appear here after they are saved.,يظهر الربط هنا بعد حفظه.
+Editing,تعديل
+New association,ربط جديد
+{0} Vectors Selected,{0} متجهات محددة
+rear groove,فرزة الظهر
+plunge handle,مسكة الغطس
+"Door {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.","الدرفة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم. قطر الريشة أكبر من عرض الإضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها."
+"Affected doors {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.","الدرف المتأثرة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم. قطر الريشة أكبر من عرض الإضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها."
+"Choose a cutter whose diameter is less than or equal to the add-on width, or increase the add-on width, then calculate again. Values are not changed automatically.",اختر ريشة قطرها أصغر من عرض الإضافة أو يساويه، أو زِد عرض الإضافة، ثم أعد الحساب. لا تُغيَّر القيم تلقائيًا.
+"Door {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.","الدرفة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. تُقبل الريشة الأعرض فقط عندما تبدأ الفرزة من طرف الدرفة ويغطي القص هذا العرض دون قص بقية الدرفة."
+"Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.","الدرف المتأثرة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. تُقبل الريشة الأعرض فقط عندما تبدأ الفرزة من طرف الدرفة ويغطي القص هذا العرض دون قص بقية الدرفة."
+"Run the rear groove along the open door edge, or choose a cutter whose diameter is less than or equal to the groove width, then calculate again.",اجعل فرزة الظهر على طرف الدرفة المفتوح، أو اختر ريشة قطرها لا يتجاوز عرض الفرزة، ثم أعد الحساب.
+"Door {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.","الدرفة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. جسم الريشة يدخل الدرفة {3}. لا يمكن حساب خطة القص ولا اعتمادها."
+"Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.","الدرف المتأثرة {0}: عرض فرزة الظهر {1} مم وقطر ريشتها {2} مم. جسم الريشة يدخل الدرفة {3}. لا يمكن حساب خطة القص ولا اعتمادها."
+"Separate the two doors along that edge, or turn the grooved door so the groove faces an open edge, then calculate again. The groove width and the cutter are not changed automatically.",أبعد الدرفتين عن تلك الحافة، أو أدر الدرفة ذات الفرزة بحيث تواجه الفرزة حافة فارغة، ثم أعد الحساب. لا يُغيَّر عرض الفرزة ولا قطر الريشة تلقائيًا.
+"The cutter is wider than this add-on, so the NC file was not created. Choose a cutter whose diameter is less than or equal to the add-on width.",قطر الريشة أكبر من عرض الإضافة، لذلك لم يُنشأ ملف NC. اختر ريشة قطرها لا يتجاوز عرض الإضافة.
+"This rear-groove cutter is wider than the groove and would cut the door outside the requested groove. Run the groove along the open door edge, or choose a narrower cutter.",ريشة فرزة الظهر أكبر من عرض الفرزة وستقص الدرفة خارج الفرزة المطلوبة. اجعل الفرزة على طرف الدرفة المفتوح، أو اختر ريشة أضيق.
+"The rear-groove cutter body enters a neighbouring door, so the NC file was not created. Separate those doors or turn the groove toward an open edge.",جسم ريشة فرزة الظهر يدخل درفة مجاورة، لذلك لم يُنشأ ملف NC. أبعد الدرفتين أو وجّه الفرزة نحو حافة فارغة.
+The rear groove cutter would cut {0} outside the requested width,ريشة فرزة الظهر ستقص {0} خارج العرض المطلوب
+"The rear groove cutter would cut {0} outside the requested width.",ريشة فرزة الظهر ستقص {0} خارج العرض المطلوب.
+"Run the rear groove along the open door edge, or choose a cutter that is not wider than the groove.",اجعل فرزة الظهر على طرف الدرفة المفتوح، أو اختر ريشة لا يتجاوز قطرها عرض الفرزة.
+"Separate the neighbouring door from the rear groove, or turn the groove toward an open edge.",أبعد الدرفة المجاورة عن فرزة الظهر، أو وجّه الفرزة نحو حافة فارغة.
+"The {0} cutter is wider than the add-on, so this distribution cannot be saved. Choose a cutter whose diameter is less than or equal to the add-on width.","ريشة {0} أكبر من عرض الإضافة، لذلك لا يمكن حفظ هذا التوزيع. اختر ريشة قطرها لا يتجاوز عرض الإضافة."
+"The cutting plan was not calculated. Correct the cutter and the add-on, then calculate again.",لم تُحسب خطة القص. صحّح الريشة والإضافة ثم أعد الحساب.
+"Door {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.","الدرفة {0}: امتداد ريشة {1} يتداخل مع قطعة أخرى. لا يمكن حساب خطة القص ولا اعتمادها."
+"Affected doors {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.","الدرف المتأثرة {0}: امتداد ريشة {1} يتداخل مع قطعة أخرى. لا يمكن حساب خطة القص ولا اعتمادها."
+"Move the doors apart along that edge, or change the add-on so its cutter stays clear of the neighboring piece, then calculate again.","أبعد الدرفتين عن هذه الحافة، أو غيّر الإضافة بحيث تبقى الريشة بعيدة عن القطعة المجاورة، ثم أعد الحساب."
+"The rear-groove cutter body enters a neighbouring door, so this distribution cannot be saved. Separate those doors or turn the groove toward an open edge.",جسم ريشة فرزة الظهر يدخل درفة مجاورة، لذلك لا يمكن حفظ هذا التوزيع. أبعد الدرفتين أو وجّه الفرزة نحو حافة فارغة.
+تعذر حساب خطة القص,تعذر حساب خطة القص
+تعذر اعتماد خطة القص,تعذر اعتماد خطة القص
+Replace,استبدال
+Drawing guide,دليل الرسم
+Door add-ons,إضافات الدرف
+Manufacturing error,خطأ تصنيع
+"A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.",ريشة القص أعرض من مسار إضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها.
+No new cutting plan was saved.,لم تُحفظ خطة قص جديدة.
+"View and prepare CNC operational files, download NC cutting files, and edit factory CNC defaults.",عرض وتجهيز الملفات التشغيلية لـ CNC، وتحميل ملفات القص NC، وتعديل إعدادات CNC الافتراضية للمعمل.
+"Open operational files for an order with a current approved cutting plan, and download the NC cutting file from the saved sheet settings.",فتح الملفات التشغيلية لطلب بخطّة قص معتمدة حالية، وتحميل ملف القص NC من إعدادات اللوح المحفوظة.
+"Edit sheet settings, associations, toolpaths, and path direction, then save them. Downloading NC still uses the view permission and the saved settings.",تعديل إعدادات اللوح والارتباطات ومسارات الأدوات واتجاه المسارات ثم حفظها. يبقى تحميل NC بصلاحية العرض والإعدادات المحفوظة.
+Save the sheet settings before generating the NC file.,احفظ إعدادات اللوح قبل توليد ملف NC.
+"The trim margin changed. Current margin is {0} mm; this uploaded plan was validated with {1} mm. Upload a new DXF that matches the current margin before approval.","تغير هامش التشذيب. الهامش الحالي {0} مم؛ تم التحقق من هذه الخطة المرفوعة بهامش {1} مم. ارفع DXF جديدًا يطابق الهامش الحالي قبل الاعتماد."
+"Uploaded plan was validated with {0} mm trim margin.","تم التحقق من الخطة المرفوعة بهامش تشذيب {0} مم."
+"The uploaded plan trim margin ({0} mm) does not match the current manufacturing trim ({1} mm). Upload a new DXF that matches the current margin before approval.","هامش التشذيب في الخطة المرفوعة ({0} مم) لا يطابق هامش التصنيع الحالي ({1} مم). ارفع DXF جديدًا يطابق الهامش الحالي قبل الاعتماد."
+A special door cannot be approved on the system plan because its outline is rectangular and has no valid internal through-cut opening.,لا يمكن اعتماد درفة خاصة في خطة النظام لأن محيطها مستطيل ولا يحتوي على فتحة قص نافذة داخلية صحيحة.
+"Provide a non-rectangular cut outline, or add at least one internal through-cut opening. Liners, handles, rear grooves, and guide lines are not openings.",وفّر محيط قص غير مستطيل، أو أضف فتحة قص نافذة داخلية واحدة على الأقل. اللاينر ومسكة اليد والمجرى الخلفي والخطوط الإرشادية ليست فتحات.
+Could not approve the cutting plan,تعذر اعتماد خطة القص
+"A local edit draft is retained, but it cannot be restored after production starts. Use Return to draft with the required permission.",توجد مسودة تعديل محلية محفوظة، لكن لا يمكن استعادتها بعد بدء الإنتاج. استخدم إعادة الطلب إلى المسودة مع الصلاحية المطلوبة.
+Copy draft data,نسخ بيانات المسودة
+Could not confirm local draft deletion. The draft was retained for later verification.,تعذر تأكيد حذف المسودة المحلية. احتُفظ بها للتحقق لاحقًا.
+Delete draft,حذف المسودة
+Delete this local edit draft permanently?,هل تريد حذف مسودة التعديل المحلية نهائيًا؟
+Draft piece count,عدد الدرف في المسودة
+Last local save,آخر حفظ محلي
+Local edit draft,مسودة تعديل محلية
+Not now,تجاهل مؤقتًا
+Official piece count,عدد الدرف المحفوظة رسميًا
+Restore edits,استعادة التعديلات
+Restore order edits,استعادة تعديلات الطلب
+Save or cancel the current form changes before restoring the draft.,احفظ تغييرات النموذج الحالية أو ألغها قبل استعادة المسودة.
+Server version conflict,تعارض مع نسخة الخادم
+The draft was restored to edit mode. Press Save to persist it officially.,استُعيدت المسودة إلى وضع التعديل. اضغط حفظ لتخزينها رسميًا.
+The local draft changed or could not be deleted. It was retained for later verification.,تغيرت المسودة المحلية أو تعذر حذفها. احتُفظ بها للتحقق لاحقًا.
+The server order changed. The local draft was retained and was not applied.,تغير الطلب على الخادم. احتُفظ بالمسودة المحلية ولم تُطبّق.
+"This local draft is not saved officially. Its allowed inputs will be restored after the server version is verified, and you must press Save to persist them officially.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد مدخلاتها المسموح بها بعد التحقق من نسخة الخادم، ويجب الضغط على حفظ لتخزينها رسميًا.
+The selected local edit draft is invalid.,مسودة التعديل المحلية المحددة غير صالحة.
+Local recovery is unavailable.,الاستعادة المحلية غير متاحة.
+The local draft contains conflicting piece identities.,تحتوي المسودة المحلية على هويات درف متعارضة.
+The current order rows are unavailable for recovery.,صفوف الطلب الحالية غير متاحة للاستعادة.
+The current server order version could not be verified.,تعذر التحقق من نسخة الطلب الحالية على الخادم.
+The selected local draft could not be verified.,تعذر التحقق من المسودة المحلية المحددة.
+The order changed before the local draft could be restored.,تغير الطلب قبل استعادة المسودة المحلية.
+The local draft changed in another tab. Reopen the order before restoring it.,تغيرت المسودة المحلية في تبويب آخر. أعد فتح الطلب قبل استعادتها.
+The order edit session changed before the local draft could be restored.,تغيرت جلسة تعديل الطلب قبل استعادة المسودة المحلية.
+Current order edit permission is required to restore this draft.,تلزم صلاحية تعديل الطلب الحالية لاستعادة هذه المسودة.
+The current order edit session could not be started.,تعذر بدء جلسة تعديل الطلب الحالية.
+Local edit recovery is unavailable.,استعادة التعديلات المحلية غير متاحة.
+Could not restore the local edit draft.,تعذر استعادة مسودة التعديل المحلية.
+Wait for local recovery to finish before saving.,انتظر انتهاء الاستعادة المحلية قبل الحفظ.
+The order changed after it was opened. Reload it before saving the edge profile.,تغير الطلب بعد فتحه. أعد تحميله قبل حفظ نوع القشاط.
+Official save could not be confirmed. The latest changes are saved locally.,تعذر تأكيد الحفظ الرسمي. أحدث التغييرات محفوظة محليًا.
+Official save could not be confirmed. Keep the order open because local protection is incomplete.,تعذر تأكيد الحفظ الرسمي. أبقِ الطلب مفتوحًا لأن الحفظ المحلي غير مكتمل.
+A recovery copy is saved on this device.,نُسخة الاستعادة محفوظة على هذا الجهاز.
+This order is no longer an editable draft. Its local draft was kept.,لم يعد الطلب مسودة قابلة للتعديل. احتُفظ بمسودته المحلية.
+The latest changes could not be saved locally. Discard the current form changes and keep any previous local draft?,تعذر حفظ أحدث التغييرات محليًا. هل تريد تجاهل تغييرات النموذج الحالية والإبقاء على أي مسودة محلية سابقة؟
+Restore cost edits,استعادة تعديلات التكلفة
+Local cost draft,مسودة تكلفة محلية
+Doors with edited prices,الدرف التي عُدّلت أسعارها
+Edited special prices,الأسعار الخاصة المعدلة
+Some inputs are no longer supported and will remain in the local draft.,بعض المدخلات لم تعد مدعومة وستبقى في المسودة المحلية.
+Edited offcut inputs,مدخلات الفضلة المعدلة
+The server cost changed after this draft was saved. It will not be applied automatically.,تغيرت التكلفة الرسمية بعد حفظ هذه المسودة. لن تُطبَّق تلقائيًا.
+"This local cost draft is not saved officially. Allowed inputs will be restored after the current cost is verified, and you must press Save to persist them.",هذه المسودة المحلية غير محفوظة رسميًا. ستُستعاد المدخلات المسموحة بعد التحقق من التكلفة الحالية، ويجب الضغط على حفظ لتثبيتها.
+Delete this local cost draft permanently?,هل تريد حذف مسودة التكلفة المحلية نهائيًا؟
+Cost inputs were saved on this device. Check the connection and press Save again.,حُفظت مدخلات التكلفة على هذا الجهاز. تحقق من الاتصال ثم اضغط حفظ مرة أخرى.
+"The cost was not saved, and the latest inputs could not be confirmed on this device. Keep this page open and try again.",لم تُحفظ التكلفة، ولم يُؤكَّد حفظ أحدث المدخلات على هذا الجهاز. أبقِ هذه الصفحة مفتوحة ثم أعد المحاولة.
+Restore or delete the local cost draft before editing the cost.,استعد مسودة التكلفة أو احذفها قبل بدء تعديل جديد.
+A priced door is no longer on the order.,درفة مرتبطة بسعر محلي لم تعد موجودة في الطلب.
+The pricing basis of door {0} changed.,تغير أساس تسعير الدرفة {0}.
+The cutting plan used by this cost changed.,تغيرت خطة القص المرتبطة بهذه التكلفة.
+The offcut pieces changed.,تغيرت قطع الفضلة.
+The official cost settings changed.,تغيرت إعدادات التكلفة الرسمية.
+The official order version changed.,تغير إصدار الطلب الرسمي.
+Copied the local cost inputs.,تم نسخ مدخلات التكلفة المحلية.
+Could not copy the local cost inputs.,تعذر نسخ مدخلات التكلفة المحلية.
+Review cost differences,مراجعة فروقات التكلفة
+"{0}: reference side length is {1} cm, start is {2} cm, entered length is {3} cm; maximum allowed length is {4} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","{0}: طول الجهة المرجعية {1} سم، البداية {2} سم، الطول المدخل {3} سم؛ الحد الأقصى المسموح {4} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
+"Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm after deducting edge thickness. Shorten this add-on or turn deduction off.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم بعد خصم سماكة القشاط. قصّر الإضافة أو ألغِ الخصم."
+"Door {0} — {1}: the entered length {2} cm exceeds the available length {3} cm for the current cutting size. Shorten this add-on so it fits.","الدرفة رقم {0} — {1}: الطول المحدد {2} سم يتجاوز الطول المتاح {3} سم حسب مقاس القص الحالي. قصّر الإضافة حتى تتسع."
+"Door {0} — {1}: this add-on does not fit the cutting size ({2}). Correct its position or size.","الدرفة رقم {0} — {1}: هذه الإضافة لا تتسع ضمن مقاس القص ({2}). صحّح موضعها أو مقاسها."
+Show details for door piece {0},إظهار تفاصيل الدرفة {0}
+Hide details for door piece {0},إخفاء تفاصيل الدرفة {0}
+No door pieces,لا توجد درفات
+{0} edge sides,{0} جهات قشاط
+Edit width,تعديل العرض
+Edit length,تعديل الطول
+Edit quantity,تعديل العدد
+Add door piece,إضافة درفة
+Select door pieces,تحديد الدرفات
+Delete selected door pieces,حذف الدرفات المحددة
+Delete door piece,حذف الدرفة
+Add-ons and grooves,الإضافات والفرزات
+Edit piece notes,تعديل الملاحظات
+Save the edits,حفظ التعديلات
+Cancel the edit,إلغاء التعديل
+Cutting settings — show details,إعدادات القص — عرض التفاصيل
+Cutting settings — hide details,إعدادات القص — إخفاء التفاصيل
+Line and add-on guide,دليل الخطوط والإضافات
+The cutting plan was not updated.,لم تُحدَّث خطة القص.
+Can be rotated,قابلة للتدوير
+Edit edge sides,تعديل جهات القشاط
+Choose edge type,اختيار نوع القشاط
+special door,درفة خاصة
+regular door,درفة عادية
+glass door,درفة بلور
+"Order: {0}",الطلب: {0}
+"Door: {0}",الدرفة: {0}
+"Door: {0} — {1} × {2}",الدرفة: {0} — {1} × {2}
+"Door: {0} — {1}, {2} × {3}","الدرفة: {0} — {1}، {2} × {3}"
+"Add-on: {0}",الإضافة: {0}
+"Tool diameter: {0}",قطر الريشة: {0}
+"Tool radius: {0}",نصف قطر الريشة: {0}
+"Allowed extension: {0}",الامتداد المسموح: {0}
+"Actual extension: {0}",الامتداد الفعلي: {0}
+"Excess: {0}",مقدار التجاوز: {0}
+"Neighboring door: {0}",الدرفة المجاورة: {0}
+"Overlap: {0}",مقدار التداخل: {0}
+"The cutting plan was rejected because the {0} machining path extends past the allowed boundary.",تعذر اعتماد خطة القص لأن مسار تشغيل {0} يتجاوز الحدود المسموح بها.
+"Review the drawing and the tool diameter in the add-on settings, then upload the cutting plan again.",راجع الرسم وقطر الريشة في إعدادات الإضافة، ثم أعد رفع خطة القص.
+"Reason: the machining path extends past the boundary allowed for this door.",السبب: يتجاوز مسار التشغيل الحدود المسموح بها لهذه الدرفة.
+"The cutting plan was rejected because the {0} machining path cuts into a neighboring door.",تعذر اعتماد خطة القص لأن مسار تشغيل {0} يتداخل مع درفة مجاورة.
+"Review the door spacing and the machining path, then upload the cutting plan again.",راجع توزيع الدرف والمسافات بينها ومسار التشغيل، ثم أعد رفع خطة القص.
+"Reason: the cutter body enters a neighboring door.",السبب: يدخل جسم الريشة في درفة مجاورة.
+"The {0} mark is not tied to this door.",علامة {0} غير مرتبطة بهذه الدرفة.
+"Place the mark on its own door, then upload the cutting plan again.",ضع العلامة على درفتها، ثم أعد رفع خطة القص.
+"The {0} tool diameter is not set.",لم يتم تحديد قطر ريشة {0}.
+"The {0} tool diameter is not valid.",قطر ريشة {0} غير صالح.
+Set the tool diameter in the add-on settings before uploading the cutting plan.,حدد قطر الريشة في إعدادات الإضافة قبل رفع خطة القص.
+"The {0} geometry cannot be manufactured.",هندسة {0} غير صالحة للتصنيع.
+Affected door,الدرفة المعنية
+Affected item,العنصر المعني
+the rear groove,فرزة الظهر
+the plunge handle,مسكة الغطس
+the add-on,الإضافة
+Affected piece,القطعة المعنية
+Problem location,موضع المشكلة
+cutting tool,ريشة القص
+liner tool,ريشة اللاينر
+plunge handle tool,ريشة مسكة الغطس
+rear groove tool,ريشة الحز الخلفي
+tool,ريشة
+not set,غير محدد
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF.
+"{0}: the diameter at upload was {1} mm and the current diameter is {2} mm.","{0}: القطر عند رفع الخطة {1} مم، والقطر الحالي {2} مم."
+"Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"Cutting plan {0} on order {1}.",خطة القص {0} في الطلب {1}.
+"Cutting plan {0}.",خطة القص {0}.
+"The cutting plan could not be approved",تعذر اعتماد خطة القص
+"The cutting plan cannot be approved because machining tool settings changed after the DXF was validated. {0} Upload and validate the DXF again with the current tool settings, or restore the tool settings this plan was validated with.",تعذر اعتماد خطة القص بسبب تغيير إعدادات ريش التشغيل بعد التحقق من ملف DXF. {0} أعد رفع خطة DXF والتحقق منها باستخدام إعدادات الريش الحالية، أو استعد إعدادات الريش التي تم التحقق من الخطة باستخدامها.
+"The {0} path does not match the current {1} mm tool. The cutter center for this tool extends {2} mm past the piece edge, and the drawing extends {3} mm.","مسار {0} لا يطابق الريشة الحالية بقطر {1} مم. مركز الريشة لهذا القطر يمتد {2} مم خارج طرف القطعة، والمسار المرسوم يمتد {3} مم."
+"Export the DXF again with the current tool diameter, or set the tool diameter this drawing was produced for. The file does not record that diameter.","أعد تصدير DXF بقطر الريشة الحالي، أو اضبط قطر الريشة الذي أُنتج به هذا الرسم. الملف لا يسجّل ذلك القطر."
+"Redraw the mark as one continuous path inside its door, then upload the cutting plan again.",أعد رسم العلامة كمسار متصل داخل درفتها، ثم أعد رفع خطة القص.
+Unable to load the order form,تعذر تحميل نموذج الطلب
+The order form resources could not be loaded. Check the connection and open the order again to retry.,تعذر تحميل موارد نموذج الطلب. تحقق من الاتصال وافتح الطلب مرة أخرى لإعادة المحاولة.
+Default operational file settings,الإعدادات الافتراضية للملفات التشغيلية
+Default operation name,اسم العملية الافتراضي
+Default machining profile,البروفايل الافتراضي
+No default profile,بدون بروفايل افتراضي
+Save default operational file settings,حفظ الإعدادات الافتراضية للملفات التشغيلية
+Save settings,حفظ الإعدادات
+"Choose a default name and machining profile for each vector source, and set the order used when a sheet is prepared for the first time. Profile settings stay on the profile.",اختر اسمًا وبروفايلًا افتراضيين لكل مصدر متجهات، ورتّب التنفيذ المستخدم عند تجهيز اللوح للمرة الأولى. تبقى إعدادات البروفايل على البروفايل نفسه.
+You can use these defaults when preparing a sheet. Editing them needs the operational-file defaults permission.,يمكنك استخدام هذه الإعدادات عند تجهيز اللوح. تعديلها يحتاج صلاحية الإعدادات الافتراضية للملفات التشغيلية.
+Edit default operational file settings,تعديل الإعدادات الافتراضية للملفات التشغيلية
+"Edit the default operation name, machining profile, execution order, and default machine for operational vector sources. Does not change sheets that were already prepared.",عدّل اسم العملية الافتراضي وبروفايل التشغيل وترتيب مصادر المتجهات والماكينة الافتراضية. لا يغيّر الألواح التي جُهّزت سابقًا.
+"Manage CNC tool presets, machines, and machining profiles used by operational files. Does not edit default operational-file operations.",أدِر إعدادات ريش CNC والماكينات وبروفايلات التشغيل المستخدمة في الملفات التشغيلية. لا يعدّل العمليات الافتراضية للملفات التشغيلية.
+"View and prepare CNC operational files, download NC cutting files, manage CNC tools, machines, and profiles, and edit the default operational-file operations.",اعرض وجهّز الملفات التشغيلية، ونزّل ملفات القص، وأدر ريش CNC والماكينات والبروفايلات، وعدّل العمليات الافتراضية للملفات التشغيلية.
+Preparing default operations...,جارٍ تجهيز العمليات الافتراضية...
+Default operations could not be prepared. You can still add them manually.,تعذر تجهيز العمليات الافتراضية. يمكنك إضافتها يدويًا.
+"These operations were not calculated. Fix the cause, then retry. Successful operations are kept.",لم تُحسب هذه العمليات. عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
+"Fix the cause, then retry. Successful operations are kept.",عالج السبب ثم أعد المحاولة. العمليات الناجحة تبقى كما هي.
+Retry calculation,إعادة الحساب
+Not calculated,غير محسوبة
+"Deleting OUT disconnects the perimeter and returns its vectors to the CUT operation.",حذف OUT يفصل المحيط ويعيد متجهاته إلى عملية القص.
+"Disconnecting the perimeter removes the OUT operation because there is no CUT operation to receive the perimeter vectors.",فصل المحيط يحذف عملية OUT لأنه لا توجد عملية قص تستقبل متجهات المحيط.
+The sheet perimeter was not changed.,لم تتغير حالة المحيط.
+"Set the default OUT profile in Factory settings before connecting the sheet perimeter while a CUT operation exists.",حدد البروفايل الافتراضي لـ OUT في إعدادات المعمل قبل وصل محيط اللوح عندما توجد عملية قص.
+"Selected vectors no longer match this sheet after the perimeter change: {0}. Edit those assignments before connecting or disconnecting the perimeter.","المتجهات المحددة لم تعد تطابق هذا اللوح بعد تغيير المحيط: {0}. عدّل هذا الإسناد قبل وصل المحيط أو فصله."
+"These operations are not calculated, so the NC file was not created: {0}.","هذه العمليات غير محسوبة، لذلك لم يُنشأ ملف NC: {0}."
+"Each vector source can appear only once in the operational file defaults.",كل مصدر متجهات يظهر مرة واحدة فقط في الإعدادات الافتراضية.
+The operational file defaults must include each supported vector source once.,يجب أن تتضمن الإعدادات الافتراضية كل مصدر متجهات مدعوم مرة واحدة.
+The operational file default order is not valid.,ترتيب الإعدادات الافتراضية غير صالح.
+The selected default profile does not exist.,البروفايل الافتراضي المحدد غير موجود.
+The default operation name is too long.,اسم العملية الافتراضي أطول من المسموح.
+Default machine,الماكينة الافتراضية
+No default machine,بدون ماكينة افتراضية
+Machine size,أبعاد الماكينة
+Order operational settings,إعدادات تشغيل الطلب
+Restore factory settings,استعادة إعدادات المعمل
+Restore order settings,استعادة إعدادات الطلب
+Perimeter cut,طريقة قص المحيط
+Separate,غير متصل
+Connected,متصل
+Loading order operational settings...,جارٍ تحميل إعدادات تشغيل الطلب...
+Order operational settings could not be loaded.,تعذر تحميل إعدادات تشغيل الطلب.
+Order settings interface could not be loaded. Reload the page and try again.,تعذر تحميل واجهة إعدادات تشغيل الطلب. أعد تحميل الصفحة ثم حاول مرة أخرى.
+Order operational settings could not be saved.,تعذر حفظ إعدادات تشغيل الطلب.
+The order settings link is incomplete.,رابط إعدادات تشغيل الطلب غير مكتمل.
+No vector sources are available for this order.,لا توجد مصادر متجهات متاحة لهذا الطلب.
+The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.,سيتم استبدال الإعدادات المخصصة لهذا الطلب بالإعدادات الافتراضية الحالية للمعمل. لن تتغير الألواح المجهزة إلا بعد الحفظ ثم استعادة لوح بعينه.
+"This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.",سيتم استبدال إعدادات هذا اللوح بإعدادات تشغيل الطلب الحالية وإعادة حساب المسارات التشغيلية. ستفقد التعديلات الخاصة بهذا اللوح، ولن تتأثر الألواح الأخرى. ستزال أيضاً العمليات اليدوية التي لا يمكن إنشاؤها من إعدادات الطلب، ومنها العمليات المبنية على المتجهات المحددة.
+The sheet could not be restored from the order settings.,تعذر استعادة إعدادات الطلب داخل هذا اللوح.
+The default CNC machine is disabled or no longer available. Choose another machine. A different machine was not selected automatically.,الماكينة الافتراضية معطلة أو لم تعد متاحة. اختر ماكينة أخرى. لم يتم اختيار ماكينة بديلة تلقائياً.
+The default CNC machine does not fit this sheet. Choose a machine that can hold the sheet. A different machine was not selected automatically.,الماكينة الافتراضية لا تتسع لهذا اللوح. اختر ماكينة مناسبة. لم يتم اختيار ماكينة بديلة تلقائياً.
+Order operational settings were saved by someone else. Reload them before saving again.,تم حفظ إعدادات تشغيل الطلب من جهة أخرى. أعد تحميلها قبل الحفظ مرة أخرى.
+"Choose an enabled CNC machine, or leave the default machine empty.",اختر ماكينة CNC مفعلة، أو اترك الماكينة الافتراضية فارغة.
+The default operational machine is not available until migrate has run.,حقل الماكينة الافتراضية غير متاح قبل تنفيذ الترحيل.
+Edit order operational settings,تعديل إعدادات تشغيل الطلب
+"Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",تعديل ماكينة الطلب وطريقة المحيط وأسماء العمليات والبروفايلات والقيم التشغيلية المحلية وترتيب المصادر. لا يغير إعدادات المعمل ولا الألواح التي تم تجهيزها.
+Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
+Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech

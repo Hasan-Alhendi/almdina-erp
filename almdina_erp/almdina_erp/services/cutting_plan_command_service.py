@@ -12,7 +12,7 @@ from almdina_erp.almdina_erp.application.cutting.plan_revisions import (
     update_settings,
 )
 from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import (
-    sanitize_plan_snapshot_json,
+    sanitize_stored_plan_snapshot_json,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_lifecycle import (
     APPROVED,
@@ -40,6 +40,20 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization im
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_command_repository import (
     FrappeCuttingPlanCommandRepository,
+)
+from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
+    decide_uploaded_manufacturing_trim_mismatch,
+)
+from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+    compare_manufacturing_tool_diameters,
+)
+from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+    manufacturing_plan_document,
+    manufacturing_plan_settings,
+    manufacturing_tool_diameters,
+)
+from almdina_erp.almdina_erp.services.cutting_plan_invalidation_service import (
+    sync_uploaded_draft_manufacturing_trim,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspace import (
     COST_SNAPSHOT_VERSION,
@@ -329,6 +343,99 @@ def _assert_board_editor_manufacturing_ready(plan: Any) -> None:
         )
 
 
+def _assert_addon_cutter_approval(plan: Any, *, title: str | None = None) -> None:
+    from almdina_erp.almdina_erp.domain.cutting.dxf_issue import ADDON_CUTTER_REJECTED
+    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
+        render_error_cards_html,
+    )
+    from almdina_erp.almdina_erp.services.export_validation_service import (
+        validate_cutting_plan_issues,
+    )
+
+    issues = [
+        item
+        for item in validate_cutting_plan_issues(plan)
+        if item.code == ADDON_CUTTER_REJECTED
+    ]
+    if issues:
+        frappe.throw(
+            render_error_cards_html(issues, context="save"),
+            title=title or _("تعذر اعتماد خطة القص"),
+        )
+
+
+def _assert_system_plan_special_outline_approval(plan: Any) -> None:
+    """Reject System plan approval when Special doors are rectangular without openings.
+
+    Uploaded DXF and Board Editor plans keep their existing approval gates.
+    """
+
+    if str(getattr(plan, "source_type", None) or SYSTEM) != SYSTEM:
+        return
+    from almdina_erp.almdina_erp.domain.cutting.system_plan_special_outline import (
+        collect_system_plan_special_outline_issues,
+    )
+    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
+        render_error_cards_html,
+    )
+
+    snapshot = frappe.parse_json(plan.snapshot_json or "{}") or {}
+    issues = collect_system_plan_special_outline_issues(snapshot)
+    if issues:
+        frappe.throw(
+            render_error_cards_html(issues, context="save"),
+            title=_("Could not approve the cutting plan"),
+        )
+
+
+def _assert_manufacturing_tool_compatibility(order: Any, plan: Any) -> None:
+    """Reject approval when the uploaded DXF was validated with other tools.
+
+    Current diameters are read again here. A saved compatibility flag is not
+    the authority, and the uploaded plan's stored diameters are not replaced.
+    """
+
+    mismatches = compare_manufacturing_tool_diameters(
+        plan,
+        manufacturing_tool_diameters(order.name),
+    )
+    if not mismatches:
+        return
+    from almdina_erp.almdina_erp.domain.cutting.dxf_issue import (
+        CATEGORY_WORKFLOW,
+        MANUFACTURING_TOOL_DIAMETERS_MISMATCH,
+        issue,
+    )
+    from almdina_erp.almdina_erp.infrastructure.frappe.error_response import (
+        attach_error_response,
+    )
+    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
+        public_dxf_issues,
+        render_error_cards_html,
+    )
+
+    found = issue(
+        MANUFACTURING_TOOL_DIAMETERS_MISMATCH,
+        CATEGORY_WORKFLOW,
+        params={
+            "order_name": str(getattr(order, "name", "") or ""),
+            "cutting_plan": str(getattr(plan, "name", "") or ""),
+            "mismatches": [item.as_payload() for item in mismatches],
+        },
+    )
+    attach_error_response(
+        operation="plan_approval",
+        title=_("The cutting plan could not be approved"),
+        issues=public_dxf_issues([found]),
+        outcome="rejected",
+        validation_coverage="complete",
+    )
+    frappe.throw(
+        render_error_cards_html([found], context="save"),
+        title=_("The cutting plan could not be approved"),
+    )
+
+
 def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
     if str(plan.status or "") != DRAFT:
         frappe.throw(_("يمكن اعتماد خطة قص في حالة المسودة فقط."), frappe.ValidationError)
@@ -342,14 +449,38 @@ def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
             _("خطة القص غير موجودة أو لم تنجح في التحقق الهندسي."),
             frappe.ValidationError,
         )
-    if cint(plan.plan_needs_recalculation):
-        frappe.throw(
-            _("خطة القص قديمة. أعد حسابها أو ارفع DXF جديدًا ثم راجع النتيجة قبل الاعتماد."),
-            frappe.ValidationError,
-        )
     if cint(getattr(plan, "cost_snapshot_version", 0)) < COST_SNAPSHOT_VERSION:
         frappe.throw(
             _("تكلفة خطة القص قديمة. حدّث الخطة أو احفظ إعدادات التكلفة ثم راجع النتيجة قبل الاعتماد."),
+            frappe.ValidationError,
+        )
+
+    # Uploaded geometry was checked against specific trim and tool diameters.
+    # Those comparisons identify the stale setting. The shared recalculation
+    # flag is only a fallback for a packing or order-data change.
+    if str(plan.source_type or SYSTEM) == UPLOADED_DXF:
+        manufacturing = manufacturing_plan_settings(order.name)
+        trim_decision = decide_uploaded_manufacturing_trim_mismatch(
+            source_type=str(plan.source_type or ""),
+            status=str(plan.status or ""),
+            uploaded_trim_mm=getattr(plan, "trim_margin_mm", None),
+            manufacturing_trim_mm=manufacturing.preferred_trim_mm,
+        )
+        if trim_decision.should_invalidate:
+            frappe.throw(
+                _(
+                    "The uploaded plan trim margin ({0} mm) does not match the current manufacturing trim ({1} mm). Upload a new DXF that matches the current margin before approval."
+                ).format(
+                    flt(getattr(plan, "trim_margin_mm", 0)),
+                    flt(manufacturing.preferred_trim_mm),
+                ),
+                frappe.ValidationError,
+            )
+        _assert_manufacturing_tool_compatibility(order, plan)
+
+    if cint(plan.plan_needs_recalculation):
+        frappe.throw(
+            _("خطة القص قديمة. أعد حسابها أو ارفع DXF جديدًا ثم راجع النتيجة قبل الاعتماد."),
             frappe.ValidationError,
         )
 
@@ -393,6 +524,9 @@ def _assert_plan_ready_for_approval(order: Any, plan: Any) -> None:
                 frappe.ValidationError,
             )
 
+    _assert_addon_cutter_approval(plan)
+    _assert_system_plan_special_outline_approval(plan)
+
     if str(plan.source_type or "") == BOARD_EDITOR:
         # Re-validate posed geometry on the server. Browser review is not authority.
         _assert_board_editor_manufacturing_ready(plan)
@@ -423,9 +557,12 @@ def plan_payload(plan: Any, order: Any | None = None) -> dict[str, Any]:
         "deduct_edge_thickness": 1 if coerce_deduct_edge_thickness(
             getattr(plan, "deduct_edge_thickness", None)
         ) else 0,
+        "liner_tool_diameter_mm": getattr(plan, "liner_tool_diameter_mm", None),
+        "handle_recess_tool_diameter_mm": getattr(plan, "handle_recess_tool_diameter_mm", None),
+        "rear_groove_tool_diameter_mm": getattr(plan, "rear_groove_tool_diameter_mm", None),
         "plan_needs_recalculation": int(plan.plan_needs_recalculation or 0),
-        "cutting_plan_json": sanitize_plan_snapshot_json(snapshot_json),
-        "system_plan_json": sanitize_plan_snapshot_json(snapshot_json),
+        "cutting_plan_json": sanitize_stored_plan_snapshot_json(snapshot_json, plan),
+        "system_plan_json": sanitize_stored_plan_snapshot_json(snapshot_json, plan),
     }
     if order is not None:
         payload["total_area_m2"] = getattr(order, "total_area_m2", 0)
@@ -450,6 +587,48 @@ def current_uploaded_dxf_file(order_name: str) -> str:
     return str(getattr(plan, "dxf_file", None) or "") if plan else ""
 
 
+def _apply_manufacturing_tool_diameters(order: Any, plan: Any) -> None:
+    """Store the manufacturing plan's layer bits on the uploaded draft.
+
+    An explicit liner, handle, or rear-groove diameter is copied as itself.
+    A blank layer is stored as zero so validation inherits ``kerf_mm`` instead
+    of keeping a stale diameter from an older uploaded copy.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import TOOL_DIAMETER_FIELDS
+
+    source = manufacturing_plan_document(order.name)
+    for fieldname in TOOL_DIAMETER_FIELDS:
+        raw = getattr(source, fieldname, None) if source is not None else None
+        try:
+            number = float(raw)
+        except (TypeError, ValueError):
+            number = 0.0
+        if number != number or number in {float("inf"), float("-inf")} or number <= 0:
+            number = 0.0
+        setattr(plan, fieldname, number)
+
+
+def _apply_manufacturing_settings_to_uploaded_draft(order: Any, plan: Any) -> None:
+    """Align a successful Uploaded DXF Draft with System manufacturing settings.
+
+    Applied only on the validated save path so a failed upload never mutates an
+    existing Uploaded Draft. Does not mark the plan for System recalculation and
+    does not rewrite Approved/historical revisions.
+    """
+
+    settings = manufacturing_plan_settings(order.name)
+    plan.optimization_mode = settings.optimization_mode
+    plan.machine_type = settings.machine_type
+    plan.optimization_time_limit_sec = settings.optimization_time_limit_sec
+    plan.kerf_mm = settings.kerf_mm
+    plan.trim_margin_mm = settings.preferred_trim_mm
+    plan.deduct_edge_thickness = 1 if settings.deduct_edge_thickness else 0
+    # Snapshot validation reads this draft. Copy the manufacturing plan's layer
+    # bits first, or a stale uploaded copy keeps the saw diameter.
+    _apply_manufacturing_tool_diameters(order, plan)
+
+
 def save_uploaded_dxf_plan(
     order: Any,
     snapshot: dict[str, Any],
@@ -471,6 +650,9 @@ def save_uploaded_dxf_plan(
 
     repository = FrappeCuttingPlanCommandRepository(capability)
     plan = repository.ensure_uploaded_dxf_draft(order)
+    # Settings sync happens only after geometry already validated against the
+    # same manufacturing settings, and only on this Draft before persist.
+    _apply_manufacturing_settings_to_uploaded_draft(order, plan)
     initialize_draft_plan_cost_snapshot(order, plan)
     previous_classification = [
         {
@@ -507,6 +689,96 @@ def finalize_uploaded_dxf_order_state(order: Any, plan: Any) -> None:
         only_if_basis_changed=True,
         order=order,
     )
+
+
+def _approval_cut_message(code: str) -> str:
+    messages = {
+        "kerf_unknown": _("لا يمكن اعتماد الخطة لأن سماكة شفرة القص غير معروفة."),
+        "cut_path_does_not_match_approved_centers": _(
+            "مسارات القص في ملف DXF لا تطابق هندسة الخطة، لذلك لم تُعتمد الخطة."
+        ),
+        "approved_cut_paths_missing": _("تعذر حفظ مسارات القص المعتمدة، لذلك لم تُعتمد الخطة."),
+        "approved_cut_paths_incomplete": _("مسارات القص المعتمدة ناقصة، لذلك لم تُعتمد الخطة."),
+        "approved_cut_paths_mismatch": _("مسارات القص المحفوظة لا تطابق إصدار الخطة، لذلك لم تُعتمد الخطة."),
+        "dxf_unreadable": _("تعذر قراءة ملف DXF، لذلك لم تُعتمد الخطة."),
+        "geometry_invalid": _("هندسة القص غير صالحة، لذلك لم تُعتمد الخطة."),
+        "finished_geometry_missing": _("هندسة الدرف غير مكتملة، لذلك لم تُعتمد الخطة."),
+    }
+    return messages.get(code, _("تعذر حفظ مسارات القص المعتمدة، لذلك لم تُعتمد الخطة."))
+
+
+def _snapshot_pieces_for_cut_paths(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    pieces: list[dict[str, Any]] = []
+    for index, sheet in enumerate(snapshot.get("sheets") or []):
+        if not isinstance(sheet, dict):
+            continue
+        sheet_no = int(sheet.get("sheet_no") or index + 1)
+        for piece in sheet.get("pieces") or []:
+            if not isinstance(piece, dict):
+                continue
+            row = dict(piece)
+            row["sheet_no"] = sheet_no
+            pieces.append(row)
+    return pieces
+
+
+def _manufacturing_mode_for_approval(plan: Any) -> str:
+    if str(getattr(plan, "source_type", "") or "") != UPLOADED_DXF:
+        return "generated"
+    status = str(getattr(plan, "saw_center_status", None) or "").strip()
+    return {
+        "Present": "uploaded_present",
+        "Legacy": "uploaded_legacy",
+        "Absent": "generated",
+    }.get(status, "uploaded_unknown")
+
+
+def _sealed_snapshot_json(plan: Any) -> str:
+    """Build approved cut paths before any approval pointer changes."""
+
+    from copy import deepcopy
+
+    from almdina_erp.almdina_erp.application.cnc.program import build_approved_cut_paths_document
+    from almdina_erp.almdina_erp.domain.cutting.approved_cut_paths import ApprovedCutPathsError
+    from almdina_erp.almdina_erp.infrastructure.cutting.cnc_dxf_source import read_operational_dxf
+    from almdina_erp.almdina_erp.infrastructure.frappe.cnc_operational_file_repository import (
+        _dxf_disk_path,
+    )
+
+    snapshot = deepcopy(frappe.parse_json(plan.snapshot_json or "{}") or {})
+    if not isinstance(snapshot, dict):
+        frappe.throw(_approval_cut_message("geometry_invalid"), frappe.ValidationError)
+    pieces = _snapshot_pieces_for_cut_paths(snapshot)
+    mode = _manufacturing_mode_for_approval(plan)
+    uploaded: dict[int, dict[str, Any]] = {}
+    if mode == "uploaded_present":
+        path = _dxf_disk_path(str(getattr(plan, "dxf_file", "") or ""))
+        if not path:
+            frappe.throw(_approval_cut_message("dxf_unreadable"), frappe.ValidationError)
+        kerf = flt(getattr(plan, "kerf_mm", None) or snapshot.get("kerf_mm") or 0)
+        allowance = kerf / 2.0 if kerf > 0 else 0.0
+        for index, sheet in enumerate(snapshot.get("sheets") or []):
+            if not isinstance(sheet, dict) or not sheet.get("pieces"):
+                continue
+            sheet_no = int(sheet.get("sheet_no") or index + 1)
+            try:
+                uploaded[sheet_no] = read_operational_dxf(
+                    path,
+                    sheet_no=sheet_no,
+                    boundary_allowance_mm=allowance,
+                )
+            except Exception:
+                frappe.throw(_approval_cut_message("dxf_unreadable"), frappe.ValidationError)
+    try:
+        snapshot["approved_cut_paths"] = build_approved_cut_paths_document(
+            snapshot,
+            pieces,
+            manufacturing_mode=mode,
+            uploaded_by_sheet=uploaded,
+        )
+    except ApprovedCutPathsError as exc:
+        frappe.throw(_approval_cut_message(exc.code), frappe.ValidationError)
+    return frappe.as_json(snapshot)
 
 
 def approve_order_plan(
@@ -552,6 +824,13 @@ def approve_order_plan(
             source_type=source_type,
             status=DRAFT,
         )
+        if not plan:
+            # Historical cancellations that predate geometry-preserving Draft
+            # copies can recover the last Cancelled tip once, without recalculation.
+            plan = repository.ensure_geometry_draft_from_cancelled(
+                order,
+                source_type=source_type,
+            )
     if not plan:
         if source_type == SYSTEM:
             message = _("لا توجد خطة قص من النظام جاهزة للاعتماد. أعد حساب الخطة أولًا.")
@@ -591,6 +870,11 @@ def approve_order_plan(
             frappe.ValidationError,
         )
 
+    # Seal cutter centers before superseding the previous approval. A failed
+    # seal leaves every approval pointer unchanged.
+    original_snapshot = str(plan.snapshot_json or "")
+    sealed_snapshot = _sealed_snapshot_json(plan)
+
     for previous in repository.approved_documents(order.name, exclude=plan.name):
         previous.status = SUPERSEDED
         repository.save_document(previous, allow_status_transition=True)
@@ -603,7 +887,13 @@ def approve_order_plan(
             frappe.ValidationError,
         )
     _assert_plan_ready_for_approval(order, plan)
+    if frappe.parse_json(plan.snapshot_json or "{}") != frappe.parse_json(original_snapshot or "{}"):
+        frappe.throw(
+            _("تعارض اعتماد: تغيّرت هندسة الخطة أثناء العملية ولم يُغيَّر مؤشر الاعتماد."),
+            frappe.ValidationError,
+        )
 
+    plan.snapshot_json = sealed_snapshot
     plan.status = APPROVED
     plan.approved_by = frappe.session.user
     plan.approved_on = now_datetime()
@@ -681,10 +971,18 @@ def save_system_plan_settings(
     # nesting plan stale and without rewriting an approved snapshot.
     diameter_changed = _apply_tool_diameters(plan, updates)
     if diameter_changed:
+        _assert_addon_cutter_approval(
+            plan,
+            title=_("Could not save cutting plan settings"),
+        )
         repository.save_document(plan)
         plan = repository.get_document(plan.name)
+    # Uploaded DXF fingerprints include the uploaded revision's own trim, so a
+    # System trim edit must explicitly realign Uploaded Draft staleness.
+    uploaded_trim_sync = sync_uploaded_draft_manufacturing_trim(order)
     result = plan_payload(plan, order)
     result["changed_fields"] = [*changed, *diameter_changed]
+    result["uploaded_plan_trim_invalidated"] = bool(uploaded_trim_sync)
     return result
 
 
@@ -728,7 +1026,21 @@ def recalculate_system_plan(
             _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
 
     backfill_piece_instance_ids(order)
-    calculate_system_plan(order, plan)
+    from almdina_erp.almdina_erp.domain.cutting.addon_cutter_rules import (
+        AddonCutterRejected,
+        as_dxf_issues,
+    )
+    from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import (
+        render_error_cards_html,
+    )
+
+    try:
+        calculate_system_plan(order, plan)
+    except AddonCutterRejected as rejected:
+        frappe.throw(
+            render_error_cards_html(as_dxf_issues(rejected.findings), context="save"),
+            title=_("تعذر حساب خطة القص"),
+        )
     apply_plan_costs(plan, edge_cost_usd=factory_execution_edge_cost(order, plan))
     repository.save_document(plan)
     refresh_order_commercial_totals(order, plan)
@@ -744,9 +1056,11 @@ def recalculate_system_plan(
         only_if_basis_changed=True,
         order=order,
     )
+    uploaded_trim_sync = sync_uploaded_draft_manufacturing_trim(order)
     result = plan_payload(plan, order)
     result["changed_fields"] = changed
     result["final_price_approval_invalidated"] = bool(invalidated)
+    result["uploaded_plan_trim_invalidated"] = bool(uploaded_trim_sync)
     return result
 
 

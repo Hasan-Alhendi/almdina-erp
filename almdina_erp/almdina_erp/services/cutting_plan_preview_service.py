@@ -33,6 +33,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization im
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_command_repository import (
     FrappeCuttingPlanCommandRepository,
+    initialize_plan_tool_diameters,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspace import (
     apply_plan_costs,
@@ -45,6 +46,10 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_preview_commit i
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_preview_store import (
     FrappeCuttingPlanPreviewStore,
+)
+from almdina_erp.almdina_erp.domain.cutting.addon_cutter_rules import (
+    AddonCutterRejected,
+    public_addon_findings,
 )
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_workspace import (
     calculate_system_plan,
@@ -73,6 +78,9 @@ _SETTING_TO_PLAN_FIELD = {
     "trim_margin_mm": "trim_margin_mm",
     "optimization_time_limit_sec": "optimization_time_limit_sec",
     "deduct_edge_thickness": "deduct_edge_thickness",
+    "liner_tool_diameter_mm": "liner_tool_diameter_mm",
+    "handle_recess_tool_diameter_mm": "handle_recess_tool_diameter_mm",
+    "rear_groove_tool_diameter_mm": "rear_groove_tool_diameter_mm",
 }
 
 
@@ -97,7 +105,8 @@ def _normalized_settings(values: dict[str, Any]) -> dict[str, Any]:
 
 def _apply_settings(plan: Any, settings: dict[str, Any]) -> None:
     for setting_name, plan_field in _SETTING_TO_PLAN_FIELD.items():
-        setattr(plan, plan_field, settings[setting_name])
+        if setting_name in settings:
+            setattr(plan, plan_field, settings[setting_name])
 
 
 def _preview_deducts_edge_thickness(plan: Any) -> bool:
@@ -132,6 +141,9 @@ def _preview_summary(
             "trim_margin_mm": plan.trim_margin_mm,
             "optimization_time_limit_sec": plan.optimization_time_limit_sec,
             "deduct_edge_thickness": 1 if _preview_deducts_edge_thickness(plan) else 0,
+            "liner_tool_diameter_mm": plan.liner_tool_diameter_mm,
+            "handle_recess_tool_diameter_mm": plan.handle_recess_tool_diameter_mm,
+            "rear_groove_tool_diameter_mm": plan.rear_groove_tool_diameter_mm,
         },
         "engine": {
             "method_key": str(plan.method_key or ""),
@@ -181,7 +193,13 @@ def _system_draft(order: Any, capability: str) -> Any:
     plan.door_cutting_order = order.name
     plan.source_type, plan.status, plan.plan_kind = SYSTEM,DRAFT,"Order"
     plan.revision = int((approved or latest or {}).get('revision') or 0)+1
+    plan.based_on_plan = str((approved or {}).get("name") or "") or None
     _apply_settings(plan, plan_settings_field_values(settings))
+    initialize_plan_tool_diameters(
+        plan,
+        kerf_mm=settings.kerf_mm,
+        based_on_plan=plan.based_on_plan,
+    )
     from almdina_erp.almdina_erp.domain.orders.plan_fingerprint import fingerprint_payload
     plan.modified = "new:"+fingerprint_payload(dict(latest=latest,approved=approved,settings=_settings_from_plan(plan).__dict__
         if hasattr(settings,'__dict__') else {k:getattr(plan,v) for k,v in _SETTING_TO_PLAN_FIELD.items()}))
@@ -190,14 +208,24 @@ def _system_draft(order: Any, capability: str) -> Any:
 
 def _settings_authority(order, source, settings):
     physical = {k:v for k,v in settings.items() if k!='packing_mode'}
-    if _changed_settings(source,physical):
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+        TOOL_DIAMETER_FIELDS,
+        diameters_for_record,
+    )
+    current_diameters = diameters_for_record(source)
+    diameter_changed = any(
+        fieldname in settings
+        and abs(flt(settings[fieldname]) - flt(current_diameters[fieldname])) >= 0.000001
+        for fieldname in TOOL_DIAMETER_FIELDS
+    )
+    if _changed_settings(source,physical) or diameter_changed:
         require_cutting_plan_capability(order,Capability.EDIT_OPTIMIZER_SETTINGS,
             message=_("لا تملك صلاحية تعديل إعدادات خطة القص لهذا الطلب."))
 
 
 def _session(order, preview_id):
     session = FrappeCuttingPlanPreviewStore().get(str(preview_id or ''))
-    if not session or session.version not in (1, 2) or (session.expires_at and now_datetime()>=datetime.fromisoformat(session.expires_at)):
+    if not session or session.version not in (1, 2, 3) or (session.expires_at and now_datetime()>=datetime.fromisoformat(session.expires_at)):
         frappe.throw(_("The cutting plan preview expired. Create a new preview."),frappe.ValidationError)
     if session.order_name!=order.name or session.user!=frappe.session.user:
         frappe.throw(_("معاينة خطة القص لا تخص هذا المستخدم أو الطلب."),frappe.PermissionError)
@@ -342,6 +370,18 @@ def _build_session(order,source,settings,*,previous=None):
     return session
 
 
+def _rejected_addon_preview(order: Any, findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """Structured refusal. No preview is stored and the saved plan stays put."""
+
+    return {
+        "accepted": False,
+        "calculation_rejected": True,
+        "order_name": order.name,
+        "plan": None,
+        "addon_cutter_rejections": public_addon_findings(findings),
+    }
+
+
 @frappe.whitelist()
 def preview_cutting_plan(
     order_name: str,
@@ -351,6 +391,9 @@ def preview_cutting_plan(
     trim_margin_mm: float | None = None,
     optimization_time_limit_sec: float | None = None,
     deduct_edge_thickness: int | str | bool | None = None,
+    liner_tool_diameter_mm: float | None = None,
+    handle_recess_tool_diameter_mm: float | None = None,
+    rear_groove_tool_diameter_mm: float | None = None,
     record_search_details: int | str | bool = False,
 ) -> dict[str, Any]:
     """Calculate a disposable System-plan preview without any DB mutation."""
@@ -375,6 +418,8 @@ def preview_cutting_plan(
         deduct_edge_thickness = 1 if coerce_deduct_edge_thickness(
             getattr(source_plan, "deduct_edge_thickness", None)
         ) else 0
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import diameters_for_record
+    source_diameters = diameters_for_record(source_plan)
     requested_settings = {
         "packing_mode": packing_mode,
         "cutting_machine_type": cutting_machine_type,
@@ -382,6 +427,18 @@ def preview_cutting_plan(
         "trim_margin_mm": trim_margin_mm,
         "optimization_time_limit_sec": optimization_time_limit_sec,
         "deduct_edge_thickness": deduct_edge_thickness,
+        "liner_tool_diameter_mm": (
+            liner_tool_diameter_mm if liner_tool_diameter_mm is not None
+            else source_diameters["liner_tool_diameter_mm"]
+        ),
+        "handle_recess_tool_diameter_mm": (
+            handle_recess_tool_diameter_mm if handle_recess_tool_diameter_mm is not None
+            else source_diameters["handle_recess_tool_diameter_mm"]
+        ),
+        "rear_groove_tool_diameter_mm": (
+            rear_groove_tool_diameter_mm if rear_groove_tool_diameter_mm is not None
+            else source_diameters["rear_groove_tool_diameter_mm"]
+        ),
     }
     # Validate any explicit historical API mode, then apply the same trusted
     # server policy used by calculation before creating the preview fingerprint.
@@ -403,13 +460,16 @@ def preview_cutting_plan(
     )
 
     _settings_authority(order,source_plan,settings)
-    if record_search_details not in (False,True,0,1,'0','1'):
-        frappe.throw(_("Invalid search recording option."),frappe.ValidationError)
-    recording=record_search_details in (True,1,'1')
-    report=create_search_report(order,settings) if recording else None
-    with observe_search(report):
-        session = _build_session(order,source_plan,settings)
-    session=finish_search_report(report,session)
+    if record_search_details not in (False, True, 0, 1, '0', '1'):
+        frappe.throw(_("Invalid search recording option."), frappe.ValidationError)
+    recording = record_search_details in (True, 1, '1')
+    report = create_search_report(order, settings) if recording else None
+    try:
+        with observe_search(report):
+            session = _build_session(order,source_plan,settings)
+    except AddonCutterRejected as rejected:
+        return _rejected_addon_preview(order, rejected.findings)
+    session = finish_search_report(report, session)
     return _response(session,source_plan,order)
 
 
@@ -442,10 +502,13 @@ def continue_cutting_plan_search(order_name: str,preview_id: str):
     previous,source = _session(order,preview_id)
     if previous.search_round>=2:
         frappe.throw(_("The search batch limit was reached. Create a new preview."),frappe.ValidationError)
-    report=create_search_report(order,previous.settings,previous=previous) if previous.search_report_id else None
-    with observe_search(report):
-        session = _build_session(order,source,previous.settings,previous=previous)
-    session=finish_search_report(report,session)
+    report = create_search_report(order, previous.settings, previous=previous) if previous.search_report_id else None
+    try:
+        with observe_search(report):
+            session = _build_session(order,source,previous.settings,previous=previous)
+    except AddonCutterRejected as rejected:
+        return _rejected_addon_preview(order, rejected.findings)
+    session = finish_search_report(report, session)
     FrappeCuttingPlanPreviewStore().discard(previous.preview_id)
     return _response(session,source,order)
 
@@ -460,11 +523,7 @@ def discard_cutting_plan_preview(order_name: str,preview_id: str):
 
 
 def _apply_committed_tool_diameters(plan: Any, **updates: Any) -> None:
-    """Persist explicit layer diameters on the draft being committed.
-
-    ``None`` means the operator did not change that bit. The fingerprint check
-    has already passed; these fields are not part of it.
-    """
+    """Apply server-trusted preview diameters before exact-plan projection."""
 
     from almdina_erp.almdina_erp.domain.cutting.tool_diameters import ToolDiameterError
     from almdina_erp.almdina_erp.services.cutting_plan_command_service import (
@@ -475,6 +534,55 @@ def _apply_committed_tool_diameters(plan: Any, **updates: Any) -> None:
         _apply_tool_diameters(plan, updates)
     except ToolDiameterError:
         frappe.throw(_("إحدى قيم عروض الريش غير صالحة."), frappe.ValidationError)
+
+
+def _trusted_committed_tool_diameters(
+    session: CuttingPlanPreviewSession,
+    **submitted: Any,
+) -> dict[str, float]:
+    """Return server-trusted preview diameters and reject client drift."""
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import (
+        TOOL_DIAMETER_FIELDS,
+        ToolDiameterError,
+        explicit_diameter,
+    )
+
+    if session.version < 3:
+        frappe.throw(
+            _("The cutting plan preview expired. Create a new preview."),
+            frappe.ValidationError,
+        )
+    try:
+        trusted = {
+            fieldname: explicit_diameter(session.settings.get(fieldname), fieldname)
+            for fieldname in TOOL_DIAMETER_FIELDS
+        }
+    except ToolDiameterError:
+        frappe.throw(_("إحدى قيم عروض الريش غير صالحة."), frappe.ValidationError)
+        raise AssertionError("unreachable")
+    if any(value is None for value in trusted.values()):
+        frappe.throw(
+            _("The cutting plan preview expired. Create a new preview."),
+            frappe.ValidationError,
+        )
+
+    provided = {
+        fieldname: value
+        for fieldname, value in submitted.items()
+        if fieldname in TOOL_DIAMETER_FIELDS and value is not None
+    }
+    normalized = normalize_plan_settings_updates(provided) if provided else {}
+    if any(
+        fieldname not in normalized
+        or abs(flt(normalized[fieldname]) - flt(trusted[fieldname])) >= 0.000001
+        for fieldname in provided
+    ):
+        frappe.throw(
+            _("The cutter diameters changed after this preview. Recalculate before saving."),
+            frappe.ValidationError,
+        )
+    return {fieldname: flt(value) for fieldname, value in trusted.items()}
 
 
 @frappe.whitelist()
@@ -512,6 +620,12 @@ def commit_cutting_plan_preview(
     previous_deduct = coerce_deduct_edge_thickness(
         getattr(source, "deduct_edge_thickness", None)
     )
+    trusted_diameters = _trusted_committed_tool_diameters(
+        session,
+        liner_tool_diameter_mm=liner_tool_diameter_mm,
+        handle_recess_tool_diameter_mm=handle_recess_tool_diameter_mm,
+        rear_groove_tool_diameter_mm=rear_groove_tool_diameter_mm,
+    )
     candidate = _candidate(session,candidate_id)
     consumed = FrappeCuttingPlanPreviewStore().consume(token)
     if not consumed:
@@ -521,6 +635,7 @@ def commit_cutting_plan_preview(
     if int(plan.revision or 0)!=int(source.revision or 0):
         frappe.throw(_("تغيّرت نسخة خطة القص بعد المعاينة. أعد المعاينة قبل الحفظ."),frappe.ValidationError)
     initialize_draft_plan_cost_snapshot(order, plan)
+    _apply_committed_tool_diameters(plan, **trusted_diameters)
     apply_exact_system_preview(
         order,
         plan,
@@ -529,15 +644,6 @@ def commit_cutting_plan_preview(
         expected_input_fingerprint=session.input_fingerprint,
     )
     apply_plan_costs(plan, edge_cost_usd=factory_execution_edge_cost(order, plan))
-    # Diameters are applied only after the preview fingerprint matches. They are
-    # not part of that fingerprint, so a bit change cannot rewrite the layout,
-    # and the same save persists them on this System Draft.
-    _apply_committed_tool_diameters(
-        plan,
-        liner_tool_diameter_mm=liner_tool_diameter_mm,
-        handle_recess_tool_diameter_mm=handle_recess_tool_diameter_mm,
-        rear_groove_tool_diameter_mm=rear_groove_tool_diameter_mm,
-    )
     repository.save_document(plan)
     committed_deduct = coerce_deduct_edge_thickness(
         getattr(plan, "deduct_edge_thickness", None)

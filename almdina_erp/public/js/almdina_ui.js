@@ -442,7 +442,12 @@
         const t = message => typeof __ === "function" ? __(message) : message;
         const problem = frontend.normalizeError(error, options);
         const cards = problem.issues.map(item => {
-            const target = item.target ? `<p><strong>${escapeHtml(t("Location"))}:</strong> ${escapeHtml(item.target)}</p>` : "";
+            const code = String(item.code || "");
+            const pieceIssue = ["OVERLAY_", "LINER_", "PIECE_", "CUT_SIZE", "SPECIAL_SIZE"].some(
+                prefix => code.indexOf(prefix) === 0
+            );
+            const targetLabel = pieceIssue ? t("Affected piece") : t("Problem location");
+            const target = item.target ? `<p><strong>${escapeHtml(targetLabel)}:</strong> ${escapeHtml(item.target)}</p>` : "";
             const action = item.action ? `<p><strong>${escapeHtml(t("Next step"))}:</strong> ${escapeHtml(item.action)}</p>` : "";
             const details = item.details.length ? `<details><summary>${escapeHtml(t("Details"))}</summary><ul>${item.details.map(line => `<li>${escapeHtml(line)}</li>`).join("")}</ul></details>` : "";
             const table = item.table.length ? `<table class="table table-bordered"><tbody>${item.table.map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";

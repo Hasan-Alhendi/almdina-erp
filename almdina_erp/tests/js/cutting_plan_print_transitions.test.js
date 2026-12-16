@@ -49,7 +49,7 @@ function harness({ sourceFirst = false, arabic = false } = {}) {
     const window = {
         cur_frm: frm,
         addEventListener() {},
-        AlmdinaOrderDocumentPrintTheme: {headerHtml() { return ""; }, headerCss() { return ""; }},
+        AlmdinaOrderDocumentPrintTheme: {headerHtml(_identity, options) { return `<header>${options.reference || ""}</header>`; }, headerCss() { return ""; }, fontCss() { return ""; }, footerCss() { return ""; }, footerHtml() { return '<div class="footer">MASAR</div>'; }},
         open() { return {document: {open() {}, write(html) { writes.push(String(html)); }, close() {}},
             close() {}}; },
         AlmdinaDocumentContext: {
@@ -219,18 +219,37 @@ test("tabs, preview and independent representation keep or reject the selected s
     assert.equal(h.writes.length, before);
 });
 
-test("historical plans keep printable geometry with a printed lifecycle label", async () => {
+test("historical plans keep printable geometry without a printed lifecycle label", async () => {
     const h = harness();
-    h.state.data.plans.system_draft = {
-        ...row("SYSTEM-CANCELLED", geometry("ARCHIVE-CUT")),
-        status: "Cancelled",
-        display_context: "historical",
-    };
-    h.frm.__almdina_active_plan_tab = "System";
-    assert.equal(await h.print(), true);
-    assert.match(h.writes.at(-1), /ARCHIVE-CUT/);
-    assert.match(h.writes.at(-1), /Historical plan: Cancelled/);
-    assert.match(h.writes.at(-1), /Plan status/);
+    const cases = [
+        ["System", "system_draft", "SYSTEM-CANCELLED", "ARCHIVE-CUT"],
+        ["Custom", "uploaded_draft", "CUSTOM-CANCELLED", "CUSTOM-ARCHIVE-CUT"],
+        ["Approved", "approved", "APPROVED-SUPERSEDED", "APPROVED-ARCHIVE-CUT"],
+    ];
+    for (const [tab, key, name, marker] of cases) {
+        h.state.data.plans[key] = {
+            ...row(name, geometry(marker)),
+            status: tab === "Approved" ? "Superseded" : "Cancelled",
+            display_context: "historical",
+        };
+        h.frm.__almdina_active_plan_tab = tab;
+        assert.equal(await h.print(), true, `print must succeed for historical ${tab}`);
+        const html = h.writes.at(-1);
+        assert.match(html, new RegExp(marker));
+        assert.equal(/Plan status/.test(html), false, `${tab} print must omit Plan status`);
+        assert.equal(/Historical plan/.test(html), false, `${tab} print must omit lifecycle labels`);
+        for (const label of [
+            "Customer name", "Board color",
+            "Board count", "Piece count", "Board size",
+        ]) {
+            assert.match(html, new RegExp(label));
+        }
+        assert.match(html, /class="footer">MASAR/);
+        assert.match(html, new RegExp(`<header>${h.frm.doc.name}</header>`));
+        const meta = (html.match(/class="dco-print-order-meta">([\s\S]*?)<\/div>\s*(?:<div class="dco-|<div class="dco-edge)/) || [])[1] || "";
+        assert.equal((meta.match(/<div><b>/g) || []).length, 5,
+            `${tab} print meta must stay at five fields`);
+    }
 });
 
 test("final OFFCUT print hides business context and uses solid gray fill", async () => {
@@ -307,9 +326,11 @@ test("frozen A print keeps localized machining error without plan name or revisi
     assert.match(finalHtml, /OWNED-A-CUT/);
     assert.doesNotMatch(finalHtml, /SYSTEM-OWNED-A/);
     assert.doesNotMatch(finalHtml, /إصدار الخطة|Plan revision/);
-    assert.ok(finalHtml.includes('data-liner-toolpath-error="liner_narrower_than_cutter"'),
-        `machining error markers: ${JSON.stringify(finalHtml.match(/data-liner-toolpath-error[^>]*|data-overlay-kind="liner"[^>]*/g))}`);
-    assert.match(finalHtml, /عرض اللاينر أصغر من قطر ريشته/);
+    assert.equal((finalHtml.match(/class="dco-addon-cutter-warning"/g) || []).length >= 1, true);
+    const printedBody = finalHtml.slice(finalHtml.indexOf("</head>"));
+    assert.ok(printedBody.indexOf("dco-addon-cutter-warning") < printedBody.indexOf("dco-sheet-card"));
+    assert.doesNotMatch(finalHtml, /data-liner-toolpath-error="liner_narrower_than_cutter"/);
+    assert.match(finalHtml, /18|1\.8|25/);
     assert.doesNotMatch(finalHtml, /The width of|\{0\}|SYSTEM-B/);
 });
 

@@ -834,6 +834,7 @@ def compare_liner_path(
     start_sawn: bool | None = None,
     end_sawn: bool | None = None,
     obstacles: Sequence[Mapping[str, Any] | Sequence[Point]] | None = None,
+    addon_kind: str | None = None,
 ) -> LinerMeasurement:
     """Compare a canonical-frame path with the ordered liner band or toolpath.
 
@@ -858,6 +859,7 @@ def compare_liner_path(
             length_cm,
             start_sawn=start_sawn,
             end_sawn=end_sawn,
+            addon_kind=addon_kind,
         )
         if tool.ok:
             return tool
@@ -909,6 +911,7 @@ def compare_liner_path(
                     float(cutter_diameter_mm or 0),
                     start_cm,
                     length_cm,
+                    addon_kind=addon_kind,
                 ).ok
             ):
                 return LinerMeasurement(
@@ -976,6 +979,41 @@ def cutter_center_offsets_mm(
         if trailing[0] - leading[-1] > diameter_mm + 1e-9:
             trailing.insert(0, trailing[0] - diameter_mm)
     return leading + trailing
+
+
+def select_cutter_centers_mm(
+    width_mm: float,
+    diameter_mm: float,
+    *,
+    addon_kind: str | None = None,
+    offset_mm: float = 0.0,
+    stepover_mm: float | None = None,
+) -> tuple[list[float], bool]:
+    """Centers for one add-on band.
+
+    A rear groove that starts on the door edge may use a wider cutter. Its
+    single center is shifted outward by ``(D - W) / 2`` so the disk still
+    removes only the requested width and the rest of the disk stays outside
+    the door. Every other add-on keeps the historical refusal.
+    """
+
+    oversize = (
+        math.isfinite(width_mm)
+        and math.isfinite(diameter_mm)
+        and width_mm + GEOMETRY_TOLERANCE_MM < diameter_mm
+    )
+    at_edge = math.isfinite(offset_mm) and abs(float(offset_mm)) <= GEOMETRY_TOLERANCE_MM
+    if oversize and addon_kind == "back_groove" and at_edge and stepover_mm is None:
+        if (
+            diameter_mm <= GEOMETRY_TOLERANCE_MM
+            or width_mm <= GEOMETRY_TOLERANCE_MM
+        ):
+            raise LinerGeometryError("cutter_diameter_invalid")
+        return [width_mm - (diameter_mm / 2.0)], True
+    return (
+        cutter_center_offsets_mm(width_mm, diameter_mm, stepover_mm=stepover_mm),
+        False,
+    )
 
 
 def _polyline_length(path: Sequence[Point]) -> float:
@@ -1158,6 +1196,7 @@ def _cutter_passes(
     end_sawn: bool | None = None,
     flat_contour: bool = False,
     obstacles: Sequence[Mapping[str, Any] | Sequence[Point]] | None = None,
+    addon_kind: str | None = None,
 ) -> tuple[list[list[Point]], bool, bool]:
     """Parallel cutter passes for one liner span.
 
@@ -1172,9 +1211,11 @@ def _cutter_passes(
     error = validation_code(piece, side, offset_cm, width_cm)
     if error:
         raise LinerGeometryError(error)
-    centers = cutter_center_offsets_mm(
+    centers, edge_oversize = select_cutter_centers_mm(
         _mm(width_cm),
         float(cutter_diameter_mm),
+        addon_kind=addon_kind,
+        offset_mm=_mm(offset_cm),
         stepover_mm=stepover_mm,
     )
     polygon = piece_polygon_mm(piece)
@@ -1188,7 +1229,7 @@ def _cutter_passes(
     extend_start = boundary_start and not (flat_contour and not saw_start)
     extend_end = boundary_end and not (flat_contour and not saw_end)
     needs_flat = not saw_start or not saw_end
-    if needs_flat and len(centers) < 2:
+    if needs_flat and len(centers) < 2 and not edge_oversize:
         raise LinerGeometryError("liner_flat_end_unmachinable")
     lines = _span_cutter_lines(
         clipped,
@@ -1201,7 +1242,54 @@ def _cutter_passes(
         extend_end=extend_end,
         obstacles=obstacles,
     )
+    if edge_oversize:
+        _assert_rear_groove_oversize_safe(
+            lines,
+            clipped,
+            sign=sign,
+            polygon=polygon,
+            offset_mm=_mm(offset_cm),
+            width_mm=_mm(width_cm),
+            radius=radius,
+        )
     return lines, saw_start, saw_end
+
+
+def _nearest_line_distance(point: Point, lines: Sequence[Sequence[Point]]) -> float:
+    distances = [_path_distance(point, line) for line in lines if len(line) >= 2]
+    if not distances:
+        return math.inf
+    return min(distances)
+
+
+def _assert_rear_groove_oversize_safe(
+    lines: Sequence[Sequence[Point]],
+    clipped: Sequence[Point],
+    *,
+    sign: float,
+    polygon: Sequence[Point],
+    offset_mm: float,
+    width_mm: float,
+    radius: float,
+) -> None:
+    """The shifted disk must cover the requested band and nothing deeper in the door."""
+
+    band = _band_polygon(clipped, offset_mm, width_mm, sign)
+    samples = list(band)
+    for start, end in zip(band, band[1:]):
+        samples.append(((start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0))
+    if band and math.dist(band[0], band[-1]) > GEOMETRY_TOLERANCE_MM:
+        samples.append(((band[0][0] + band[-1][0]) / 2.0, (band[0][1] + band[-1][1]) / 2.0))
+    for point in samples:
+        if _nearest_line_distance(point, lines) > radius + GEOMETRY_TOLERANCE_MM:
+            raise LinerGeometryError("rear_groove_oversize_unsafe")
+    gap = max(1.0, GEOMETRY_TOLERANCE_MM * 4)
+    deeper = _offset_polyline(clipped, offset_mm + width_mm + gap, sign)
+    for point in deeper:
+        if not point_in_polygon(point, polygon):
+            continue
+        if _nearest_line_distance(point, lines) <= radius - GEOMETRY_TOLERANCE_MM:
+            raise LinerGeometryError("rear_groove_oversize_unsafe")
 
 
 def _span_cutter_lines(
@@ -1330,6 +1418,7 @@ def liner_toolpath_mm(
     end_sawn: bool | None = None,
     flat_contour: bool = False,
     obstacles: Sequence[Mapping[str, Any] | Sequence[Point]] | None = None,
+    addon_kind: str | None = None,
 ) -> list[Point]:
     """Parallel cutter passes, with a straight close only where no saw finishes the end.
 
@@ -1355,6 +1444,7 @@ def liner_toolpath_mm(
         end_sawn=end_sawn,
         flat_contour=flat_contour,
         obstacles=obstacles,
+        addon_kind=addon_kind,
     )
     path: list[Point] = []
     for index, line in enumerate(lines):
@@ -1647,6 +1737,7 @@ def _measure_toolpath(
     end_sawn: bool | None = None,
     flat_contour: bool = False,
     obstacles: Sequence[Mapping[str, Any] | Sequence[Point]] | None = None,
+    addon_kind: str | None = None,
 ) -> LinerMeasurement:
     try:
         expected = liner_toolpath_mm(
@@ -1661,13 +1752,23 @@ def _measure_toolpath(
             end_sawn=end_sawn,
             flat_contour=flat_contour,
             obstacles=obstacles,
+            addon_kind=addon_kind,
         )
-        centers = cutter_center_offsets_mm(_mm(width_cm), cutter_diameter_mm)
+        centers, edge_oversize = select_cutter_centers_mm(
+            _mm(width_cm),
+            cutter_diameter_mm,
+            addon_kind=addon_kind,
+            offset_mm=_mm(offset_cm),
+        )
         reference, clipped, start_mm, end_mm, boundary_start, boundary_end = _prepared_reference(
             piece, side, start_cm, length_cm
         )
     except LinerGeometryError as error:
-        code = LINER_WIDTH_MISMATCH if error.code == "liner_narrower_than_cutter" else LINER_SHAPE_MISMATCH
+        code = (
+            LINER_WIDTH_MISMATCH
+            if error.code in {"liner_narrower_than_cutter", "rear_groove_oversize_unsafe"}
+            else LINER_SHAPE_MISMATCH
+        )
         return LinerMeasurement(
             False,
             code,
@@ -1687,6 +1788,9 @@ def _measure_toolpath(
     outside_gap = max(1.0, GEOMETRY_TOLERANCE_MM * 4)
     outside = _sample_width(clipped, polygon, offset_mm - outside_gap)
     outside.extend(_sample_width(clipped, polygon, offset_mm + width_mm + outside_gap))
+    if edge_oversize:
+        # Material outside the door is the allowed body extension, not door damage.
+        outside = [point for point in outside if point_in_polygon(point, polygon)]
     edge = _polyline_length(reference)
     beyond_start = []
     beyond_end = []
@@ -1736,6 +1840,7 @@ def _measure_toolpath(
         end_sawn=end_sawn,
         flat_contour=flat_contour,
         obstacles=obstacles,
+        addon_kind=addon_kind,
     )
     if not saw_start and not _span_present(path, [line[0] for line in passes]):
         return LinerMeasurement(False, LINER_SHAPE_MISMATCH, "start", side, "", "end_not_closed", side)
@@ -3327,7 +3432,11 @@ def compare_liner_set_paths(
             for spec in items
         ]
     except LinerGeometryError as error:
-        code = LINER_WIDTH_MISMATCH if error.code == "liner_narrower_than_cutter" else LINER_SHAPE_MISMATCH
+        code = (
+            LINER_WIDTH_MISMATCH
+            if error.code in {"liner_narrower_than_cutter", "rear_groove_oversize_unsafe"}
+            else LINER_SHAPE_MISMATCH
+        )
         return LinerMeasurement(False, code, "shape", "", "", error.code)
 
     unused = list(range(len(imported)))
@@ -3412,6 +3521,146 @@ def compare_liner_set_paths(
     return LinerMeasurement(True)
 
 
+_SPAN_TITLES = {
+    "liner": "Liner",
+    "back_groove": "Back Groove",
+    "recessed_handle_cutout": "Recessed Handle Cutout",
+}
+
+
+def _host_centimetres(piece: Mapping[str, Any], keys: tuple[str, ...]) -> float:
+    for key in keys:
+        if key not in piece or piece.get(key) in (None, ""):
+            continue
+        try:
+            value = float(piece.get(key))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value):
+            return value
+    return 0.0
+
+
+def _policy_side_thickness_mm(piece: Mapping[str, Any]) -> dict[str, float]:
+    long_thickness = float(piece.get("edge_long_thickness_mm") or 0)
+    width_thickness = float(piece.get("edge_width_thickness_mm") or 0)
+    return {
+        "long_right": long_thickness if piece.get("edge_long_right") else 0.0,
+        "long_left": long_thickness if piece.get("edge_long_left") else 0.0,
+        "width_top": width_thickness if piece.get("edge_width_top") else 0.0,
+        "width_bottom": width_thickness if piece.get("edge_width_bottom") else 0.0,
+    }
+
+
+def manufacturing_host_piece(
+    piece: Mapping[str, Any],
+    *,
+    deduct_edge_thickness: bool,
+) -> LinerPiece:
+    """Host used to measure add-ons against one deduction policy.
+
+    ``width_cm`` / ``length_cm`` are the policy cut when the caller built the
+    row with that policy. A stored cut from an older policy is not preferred,
+    so toggling deduction cannot compound.
+    """
+
+    width = _host_centimetres(piece, ("width_cm", "original_w", "cut_width_cm", "w"))
+    length = _host_centimetres(piece, ("length_cm", "original_h", "cut_length_cm", "h"))
+    notch_width = float(piece.get("clipped_corner_width_cm") or 0)
+    notch_length = float(piece.get("clipped_corner_length_cm") or 0)
+    piece_type = str(piece.get("piece_type") or "Regular")
+    if piece_type == L_SHAPED_CORNER_TYPE:
+        notch_width, notch_length = contour_notch_cm(
+            piece_type=piece_type,
+            finished_width_cm=float(piece.get("final_width_cm") or piece.get("width_cm") or width),
+            finished_length_cm=float(piece.get("final_length_cm") or piece.get("length_cm") or length),
+            notch_width_cm=float(piece.get("clipped_corner_width_cm") or 0),
+            notch_length_cm=float(piece.get("clipped_corner_length_cm") or 0),
+            position=str(piece.get("clipped_corner_position") or ""),
+            side_thickness_mm=_policy_side_thickness_mm(piece),
+            edge_break=bool(piece.get("edge_break")),
+            edge_break_thickness_mm=piece.get("edge_break_thickness_mm"),
+            deduct_edge_thickness=bool(deduct_edge_thickness),
+        )
+    return LinerPiece(
+        piece_type,
+        width,
+        length,
+        str(piece.get("clipped_corner_position") or "Top Right"),
+        float(notch_width or 0),
+        float(notch_length or 0),
+    )
+
+
+def manufacturing_span_issues(
+    piece: Mapping[str, Any],
+    *,
+    deduct_edge_thickness: bool,
+) -> list[dict[str, Any]]:
+    """Reject stored manual spans that no longer fit the policy cut.
+
+    A stored length of zero stays automatic and is remeasured from the new
+    edge. Special doors keep their drawn geometry and are not resized here.
+    """
+
+    if str(piece.get("piece_type") or "") == "Special":
+        return []
+    from almdina_erp.almdina_erp.domain.cutting.machining_overlay import (
+        MACHINING_ADDONS,
+        machining_values,
+    )
+
+    host = manufacturing_host_piece(piece, deduct_edge_thickness=deduct_edge_thickness)
+    if host.width_cm <= 0 or host.length_cm <= 0:
+        return []
+    values = machining_values(piece)
+    door_no = piece.get("source_piece_no")
+    issues: list[dict[str, Any]] = []
+    for addon in MACHINING_ADDONS:
+        spec = values.get(addon.kind) or {}
+        if not spec.get("enabled"):
+            continue
+        rows = spec.get("liners") if addon.kind == "liner" and spec.get("liners") else [spec]
+        width_cm = float(spec.get("width_cm") or 0)
+        for row in rows:
+            side = str(row.get("side") or "")
+            if not side or width_cm <= 0:
+                continue
+            entered = row.get("length_cm")
+            start_mm, _span_mm, error = resolved_liner_span_mm(
+                host,
+                side,
+                row.get("start_cm"),
+                entered,
+            )
+            _edge_start, edge_mm, _edge_error = resolved_liner_span_mm(host, side, 0, None)
+            available_cm = edge_mm / 10
+            code = error or validation_code(
+                host,
+                side,
+                float(row.get("offset_cm") or 0),
+                width_cm,
+            )
+            if not code:
+                continue
+            try:
+                entered_cm = float(entered or 0)
+            except (TypeError, ValueError):
+                entered_cm = 0.0
+            issues.append(
+                {
+                    "source_piece_no": door_no,
+                    "kind": addon.kind,
+                    "title": _SPAN_TITLES.get(addon.kind, addon.kind),
+                    "code": code,
+                    "entered_cm": entered_cm,
+                    "available_cm": available_cm,
+                    "start_cm": start_mm / 10,
+                }
+            )
+    return issues
+
+
 __all__ = [
     "CM_TO_MM",
     "GEOMETRY_TOLERANCE_MM",
@@ -3465,4 +3714,6 @@ __all__ = [
     "sawn_liner_ends",
     "transform_point",
     "validation_code",
+    "manufacturing_host_piece",
+    "manufacturing_span_issues",
 ]

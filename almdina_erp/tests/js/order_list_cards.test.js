@@ -1470,6 +1470,30 @@ function mockFilterNode(className = "") {
         children: [],
         parentNode: null,
         nextSibling: null,
+        attributes: {},
+        dataset: {},
+        setAttribute(name, value) {
+            node.attributes[name] = String(value);
+            if (name.startsWith("data-")) {
+                const key = name.slice(5).replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase());
+                node.dataset[key] = String(value);
+            }
+        },
+        getAttribute(name) {
+            return Object.prototype.hasOwnProperty.call(node.attributes, name)
+                ? node.attributes[name]
+                : null;
+        },
+        hasAttribute(name) {
+            return Object.prototype.hasOwnProperty.call(node.attributes, name);
+        },
+        removeAttribute(name) {
+            delete node.attributes[name];
+            if (name.startsWith("data-")) {
+                const key = name.slice(5).replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase());
+                delete node.dataset[key];
+            }
+        },
         classList: {
             contains(name) {
                 return String(node.className || "").split(/\s+/).includes(name);
@@ -1598,6 +1622,103 @@ assert.strictEqual(api.reconcileStatusFilterLayout(statusListview), true);
 assertBesideFrappeFilter("desktop must also place status then current worker beside Frappe's filter button");
 assert.strictEqual(standardSection.children.filter(child => child === statusWrapper).length, 0);
 assert.strictEqual(standardSection.children.filter(child => child === assigneeWrapper).length, 0);
+
+function slotOf(node) {
+    return node.getAttribute("data-dco-list-toolbar-slot");
+}
+
+function toolbarFixture() {
+    const root = mockFilterNode("dco-order-list");
+    const form = mockFilterNode("page-form");
+    const standard = mockFilterNode("standard-filter-section");
+    const mobileId = mockFilterNode("mobile-id-filter");
+    const section = mockFilterNode("filter-section");
+    const selector = mockFilterNode("filter-selector");
+    const refresh = mockFilterNode("es-button hidden-lg");
+    const filterGroup = mockFilterNode("flex items-center");
+    const filterButton = mockFilterNode("filter-button");
+    const clearButton = mockFilterNode("filter-x-button");
+    const sort = mockFilterNode("sort-selector");
+    const sortGroup = mockFilterNode("sort-selector-group hidden-xs");
+    const sortButton = mockFilterNode("es-button hidden-lg");
+    const search = mockFilterNode("frappe-control");
+    const customer = mockFilterNode("frappe-control");
+    const price = mockFilterNode("frappe-control");
+    search.setAttribute("data-fieldname", "name");
+    customer.setAttribute("data-fieldname", "customer");
+    price.setAttribute("data-fieldname", "price_approval_status");
+    statusWrapper.setAttribute("data-fieldname", "status");
+    assigneeWrapper.setAttribute("data-fieldname", "current_assignee");
+    root.appendChild(form);
+    form.appendChild(standard);
+    form.appendChild(section);
+    standard.appendChild(customer);
+    standard.appendChild(price);
+    section.appendChild(mobileId);
+    mobileId.appendChild(search);
+    section.appendChild(selector);
+    selector.appendChild(refresh);
+    selector.appendChild(filterGroup);
+    filterGroup.appendChild(filterButton);
+    filterGroup.appendChild(clearButton);
+    section.appendChild(sort);
+    sort.appendChild(sortGroup);
+    sort.appendChild(sortButton);
+    return {
+        root,
+        search,
+        customer,
+        price,
+        refresh,
+        filterGroup,
+        clearButton,
+        sortButton,
+        sortGroup,
+        listview: {
+            page: {
+                wrapper: root,
+                fields_dict: {
+                    status: { wrapper: statusWrapper },
+                    current_assignee: { wrapper: assigneeWrapper },
+                    price_approval_status: { wrapper: price },
+                },
+            },
+        },
+    };
+}
+
+setFilterViewport(390, 844);
+const phoneToolbar = toolbarFixture();
+assert.strictEqual(api.reconcileStatusFilterLayout(phoneToolbar.listview), true);
+assert.strictEqual(api.reconcileMobileListToolbarLayout(phoneToolbar.listview), true);
+assert.strictEqual(api.reconcileMobileListToolbarLayout(phoneToolbar.listview), true);
+assert.strictEqual(slotOf(phoneToolbar.search), "search");
+assert.strictEqual(slotOf(phoneToolbar.refresh), "refresh");
+assert.strictEqual(slotOf(assigneeWrapper), "assignee");
+assert.strictEqual(slotOf(statusWrapper), "status");
+assert.strictEqual(slotOf(phoneToolbar.filterGroup), "filter");
+assert.strictEqual(slotOf(phoneToolbar.sortButton), "sort");
+assert.strictEqual(slotOf(phoneToolbar.price), "secondary");
+assert.strictEqual(slotOf(phoneToolbar.customer), "secondary");
+assert.strictEqual(slotOf(phoneToolbar.clearButton), null);
+assert.strictEqual(slotOf(phoneToolbar.sortGroup), null);
+assert.strictEqual(phoneToolbar.clearButton.parentNode, phoneToolbar.filterGroup);
+
+setFilterViewport(320, 700);
+assert.strictEqual(api.reconcileMobileListToolbarLayout(phoneToolbar.listview), true);
+assert.strictEqual(slotOf(phoneToolbar.search), "search");
+assert.strictEqual(slotOf(phoneToolbar.price), "secondary");
+
+setFilterViewport(1440, 900);
+coarsePointer = false;
+noHover = false;
+assert.strictEqual(api.reconcileMobileListToolbarLayout(phoneToolbar.listview), false);
+assert.strictEqual(slotOf(phoneToolbar.search), null);
+assert.strictEqual(slotOf(phoneToolbar.refresh), null);
+assert.strictEqual(slotOf(assigneeWrapper), null);
+assert.strictEqual(slotOf(statusWrapper), null);
+assert.strictEqual(slotOf(phoneToolbar.price), null);
+assert.strictEqual(statusWrapper.parentNode.classList.contains("dco-status-filter-slot"), true);
 
 lifecycleSetup.then(result => {
     assert.strictEqual(result, "base-ready");

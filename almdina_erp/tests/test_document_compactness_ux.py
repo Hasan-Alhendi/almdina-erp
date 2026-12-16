@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOKS_PATH = ROOT / "hooks.py"
+HOOKS_PATH = ROOT / "frontend_assets.py"
 REGISTRY_PATH = (
     ROOT
     / "public"
@@ -28,7 +28,7 @@ POLICY_PATH = (
 class TestDocumentCompactnessUX(unittest.TestCase):
     def test_policy_loads_after_print_presenter_and_before_lazy_cost_documents(self) -> None:
         hooks = runpy.run_path(str(HOOKS_PATH))
-        scripts = hooks["doctype_js"]["Door Cutting Order"]
+        scripts = hooks["door_cutting_order_form_bundle_sources"]
         registry = REGISTRY_PATH.read_text(encoding="utf-8")
 
         theme = scripts.index(

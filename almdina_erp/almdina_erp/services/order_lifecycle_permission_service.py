@@ -16,6 +16,7 @@ from almdina_erp.almdina_erp.application.orders.lifecycle_permissions import (
 from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
     document_has_capability,
 )
+from almdina_erp.almdina_erp.services.order_edit_policy import user_can_edit_order
 
 
 def _locked_order(order_name: str) -> Any:
@@ -60,11 +61,47 @@ def lifecycle_context_for_order(order: Any) -> dict[str, object]:
     }
 
 
+def _edit_recovery_fields(order: Any, permission: str) -> dict[str, list[str]]:
+    levels = {0, *order.get_permlevel_access(permission)}
+    result = {}
+    for group, meta in (
+        ("header", order.meta),
+        ("piece", frappe.get_meta("Door Cutting Order Detail")),
+    ):
+        result[group] = [
+            field.fieldname
+            for field in meta.fields
+            if int(field.permlevel or 0) in levels
+            and not field.get("mask")
+            and (
+                permission == "read"
+                or not (field.get("read_only") or field.get("is_virtual") or field.get("disabled"))
+            )
+        ]
+    return result
+
+
 @frappe.whitelist()
-def get_order_lifecycle_context(order_name: str) -> dict[str, object]:
+def get_order_lifecycle_context(order_name: str, include_edit_recovery: bool = False) -> dict[str, object]:
     order = frappe.get_doc("Door Cutting Order", order_name)
     order.check_permission("read")
-    return lifecycle_context_for_order(order)
+    context = lifecycle_context_for_order(order)
+    if not include_edit_recovery:
+        return context
+    pre_dispatch_draft = context["docstatus"] == 0 and user_can_edit_order(
+        order.status,
+        revision_state=order.revision_state,
+        current_production_stage=order.current_production_stage,
+    )
+    eligible = pre_dispatch_draft and context["editable"] is True
+    return {
+        **context,
+        "modified": str(order.modified),
+        "edit_recovery_eligible": eligible,
+        "edit_recovery_pre_dispatch": pre_dispatch_draft,
+        "edit_recovery_read_fields": _edit_recovery_fields(order, "read") if eligible else {},
+        "edit_recovery_write_fields": _edit_recovery_fields(order, "write") if eligible else {},
+    }
 
 
 @frappe.whitelist()
@@ -77,10 +114,14 @@ def submit_order_for_review(order_name: str) -> dict[str, Any]:
     order.flags.allow_status_transition = True
     order.status = "Pending Review"
     order.save(ignore_permissions=True)
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Comment",
         text=_("Order submitted for review by {0} on {1}.").format(
-            frappe.session.user,
+            actor_display_name(),
             now_datetime(),
         ),
     )

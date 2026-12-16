@@ -92,7 +92,7 @@ def test_cutting_plan_print_uses_landscape_dynamic_pages_of_at_most_ten_boards()
     ]
     assert not [fragment for fragment in required if fragment not in source]
 
-    for label in ("Order number", "Customer name", "Board color", "Board count", "Piece count", "Board size"):
+    for label in ("Customer name", "Board color", "Board count", "Piece count", "Board size"):
         assert label in source
 
     meta = source.split("function printOrderMetaHtml", 1)[1].split(
@@ -100,10 +100,25 @@ def test_cutting_plan_print_uses_landscape_dynamic_pages_of_at_most_ten_boards()
     )[0]
     assert 'translate("Plan name")' not in meta
     assert 'translate("Plan revision")' not in meta
+    assert 'translate("Plan status")' not in meta
+    assert "Historical plan: Cancelled" not in meta
+    assert 'displayContext === "historical"' not in meta
+    assert "items.splice" not in meta
+    assert 'translate("Order number")' not in meta
+    assert 'footerHtml(translate)' in source
+    assert 'footerHtml(translate, false)' not in source
+    assert "minmax(0,1.3fr) repeat(4,minmax(0,1fr))" in source
+    for label in ("Customer name", "Board color", "Board count", "Piece count", "Board size"):
+        assert f'translate("{label}")' in meta
     assert 'data-resource-kind="OFFCUT"] .dco-sheet-board' in source
     assert "background: #E5E7EB !important" in source
     assert "stripPrintOnlyBoardChrome" in source
     assert "printCardHtml" in source
+    # Lifecycle remains on the print source for freshness; only the printed
+    # meta strip omits Plan status so the five-column grid stays one row.
+    assert "displayContext" in source
+    assert "planStatus" in source
+    assert "function printSourceStillCurrent" in source
 
 
 def test_section_scoped_settings_save_does_not_require_unrelated_mandatory_fields() -> None:
@@ -134,8 +149,23 @@ def test_cutting_plan_print_is_workshop_monochrome_and_preserves_board_aspect():
         ".dco-edge-line {",
         "border-color: #e00000 !important;",
         ".dco-edge-line-svg.dco-edge-line--custom",
-        "stroke: #1d4ed8 !important;",
+        "stroke: #2563eb !important;",
         ".dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }",
         "background: #fff !important",
     ]
     assert not [fragment for fragment in required if fragment not in source]
+
+
+def test_embedded_print_logo_matches_the_approved_svg():
+    import base64
+    import re
+
+    theme = DOCUMENT_THEME_JS.read_text(encoding="utf-8")
+    logo = APP_ROOT / "public" / "images" / "masar" / "MASAR-print-horizontal.svg"
+    generated = theme.split("const FOOTER_LOGO_BASE64 = [", 1)[1].split('].join("");', 1)[0]
+    encoded = "".join(re.findall(r'"([A-Za-z0-9+/=]+)"', generated))
+    assert base64.b64decode(encoded, validate=True) == logo.read_bytes()
+    assert 'content:url("${FOOTER_LOGO}")' in theme
+    assert 'src="${FOOTER_LOGO}"' in theme
+    assert "preparePageFooter" not in theme
+    assert 'createElement("style")' not in theme

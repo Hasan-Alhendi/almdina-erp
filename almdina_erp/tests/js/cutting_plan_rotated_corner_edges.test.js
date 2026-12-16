@@ -281,10 +281,10 @@ const mixedLDoublePiece = {
 };
 const mixedLDoubleHtml = renderer.build(frm, planFor(mixedLDoublePiece));
 assert.equal((mixedLDoubleHtml.match(/dco-edge-break-svg/g) || []).length, 2);
-assert.ok((mixedLDoubleHtml.match(/stroke="#5a2d82"/g) || []).length >= 2);
+assert.ok((mixedLDoubleHtml.match(/stroke="#FF8000"/g) || []).length >= 2);
 assert.match(mixedLDoubleHtml, /stroke="#d00000"/);
 const breakOnlyPurplePaths = (html) => [...html.matchAll(
-    /class="dco-edge-line-svg dco-edge-break-svg"[^>]*stroke="#5a2d82"[^>]*points="([^"]+)"/g,
+    /class="dco-edge-line-svg dco-edge-break-svg"[^>]*stroke="#FF8000"[^>]*points="([^"]+)"/g,
 )].map(match => match[1]);
 const breakWithNormalHtml = renderer.build(frm, planFor({
     ...mixedLDoublePiece,
@@ -308,7 +308,7 @@ const lRightDoublePiece = {
 };
 const lRightDoubleHtml = renderer.build(frm, planFor(lRightDoublePiece));
 assert.doesNotMatch(lRightDoubleHtml, /dco-edge-break-svg/);
-assert.ok((lRightDoubleHtml.match(/stroke="#5a2d82"/g) || []).length >= 2);
+assert.ok((lRightDoubleHtml.match(/stroke="#FF8000"/g) || []).length >= 2);
 
 function parsePolyline(points) {
     return String(points || "").trim().split(/\s+/).filter(Boolean).map(pair => pair.split(",").map(Number));
@@ -349,7 +349,7 @@ function parallelGap(inner, outer) {
 
 function purpleBreakPaths(html) {
     return [...String(html).matchAll(
-        /data-double-edge-side="edge_break"[\s\S]*?<polyline[^>]*stroke="#5a2d82"[^>]*points="([^"]+)"/g,
+        /data-double-edge-side="edge_break"[\s\S]*?<polyline[^>]*stroke="#FF8000"[^>]*points="([^"]+)"/g,
     )].map(match => parsePolyline(match[1]));
 }
 
@@ -515,10 +515,10 @@ const regularMixed = {
     extra_double_reference_sides: '["edge_width_top","edge_long_left"]',
 };
 const regularMixedHtml = renderer.build(frm, planFor(regularMixed));
-assert.match(regularMixedHtml, /top:8px;[^"]*border-top:1\.4px solid #5a2d82/);
-assert.match(regularMixedHtml, /top:11px;[^"]*border-top:1\.4px solid #5a2d82/);
-assert.match(regularMixedHtml, /left:4\.5px;[^"]*border-left:1\.4px solid #5a2d82/);
-assert.match(regularMixedHtml, /left:7\.5px;[^"]*border-left:1\.4px solid #5a2d82/);
+assert.match(regularMixedHtml, /top:8px;[^"]*border-top:1\.4px solid #FF8000/);
+assert.match(regularMixedHtml, /top:11px;[^"]*border-top:1\.4px solid #FF8000/);
+assert.match(regularMixedHtml, /left:4\.5px;[^"]*border-left:1\.4px solid #FF8000/);
+assert.match(regularMixedHtml, /left:7\.5px;[^"]*border-left:1\.4px solid #FF8000/);
 assert.doesNotMatch(regularMixedHtml, /<svg class="dco-piece-double-edge-svg[\s\S]*?<text/);
 
 const doubleSvg = mixedLDoubleHtml.match(/<svg class="dco-piece-double-edge-svg[\s\S]*?<\/svg>/);
@@ -527,7 +527,7 @@ assert.doesNotMatch(doubleSvg[0], /<text|دبل قشاط|دبل ضلع|دبل ا
 assert.match(mixedLDoubleHtml, /Double Edge/);
 assert.match(
     read("cutting_plan/door_cutting_order_cutting_plan_renderer.js"),
-    /\.dco-piece-double-edge-svg \.dco-edge-line-svg[\s\S]*?#5a2d82 !important/,
+    /\.dco-piece-double-edge-svg \.dco-edge-line-svg[\s\S]*?\$\{EXTRA_DOUBLE_MARK_COLOR\} !important/,
 );
 
 const previewRow = {
@@ -581,7 +581,7 @@ assert.equal(
     previewSidePoints(previewHtml, "edge_long_right").join("|"),
     previewSidePoints(previewBanded, "edge_long_right").join("|"),
 );
-assert.match(previewHtml, /stroke="#5a2d82"/);
+assert.match(previewHtml, /stroke="#FF8000"/);
 assert.doesNotMatch(previewHtml, /<text[^>]*>[^<]*دبل/);
 const legacyPiece = {
     ...systemPiece,
@@ -681,12 +681,12 @@ const posedLHtml = renderer.build(frm, planFor(posedL));
 assert.equal(posedLHtml.includes('data-geometry-source="dxf"'), true);
 assert.ok(polylines(posedLHtml).length >= 3, "posed L keeps top/left/break bands without quarter-turns");
 assert.match(posedLHtml, /stroke="#d00000"/);
-assert.match(posedLHtml, /stroke="#1d4ed8"/);
+assert.match(posedLHtml, /stroke="#2563eb"/);
 assert.match(posedLHtml, /dco-edge-break-svg/);
 assert.equal(
     edgePolylineClasses(posedLHtml).some((value) => value.includes("dco-edge-line--custom")),
     true,
-    "empty override inherits; explicit override paints custom blue",
+    "empty override inherits; explicit override paints custom teal",
 );
 
 const posedClipBreakOnly = posedBoardEditorCorner("Clipped Corner", {
@@ -832,7 +832,12 @@ function reflectX(points, width) {
             },
         };
         const html = renderer.build(frm, planFor(piece));
-        const expected = polylines(geometry.edgeBandSvgMarkup(oriented, 100, 100, { inheritStroke: true }));
+        // Non-default overrides use the shared custom viewBox inset (4), not the
+        // geometry default 3.5% inset used for all-default corner bands.
+        const expected = polylines(geometry.edgeBandSvgMarkup(oriented, 100, 100, {
+            inheritStroke: true,
+            insetPx: 4,
+        }));
         assert.deepEqual(polylines(html), expected, `${pieceType} mirror turn ${turns} bands`);
         assert.equal(piece.geometry.outer, storedOuter, `${pieceType} mirror turn ${turns} does not rewrite DXF`);
         assert.match(html, /dco-edge-break-svg/, `${pieceType} mirror turn ${turns} keeps the corner strap`);

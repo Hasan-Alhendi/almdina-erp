@@ -23,6 +23,7 @@ from almdina_erp.almdina_erp.domain.cnc.post_processor import (
 from almdina_erp.almdina_erp.domain.cnc.post_processors import (
     IMA_WH_ID,
     emit_ima_wh,
+    prepare_ima_wh_program,
     resolve_post_processor,
 )
 
@@ -104,8 +105,9 @@ def build_post_processed_nc(
         raise PostProcessorError("geometry_not_ready")
     if sheet_placement is None:
         raise PostProcessorError("placement_incomplete")
+    sheet_program = prepare_ima_wh_program(program) if processor == IMA_WH_ID else program
     try:
-        emit_program = apply_placement_to_program(program, sheet_placement)
+        emit_program = apply_placement_to_program(sheet_program, sheet_placement)
     except PlacementError as exc:
         raise PostProcessorError(exc.code) from exc
     if processor == IMA_WH_ID:

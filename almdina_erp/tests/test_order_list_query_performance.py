@@ -158,6 +158,29 @@ class TestOrderListBulkQuery(unittest.TestCase):
         self.assertEqual(repository.calls["stage_summaries"], 0)
         self.assertEqual(repository.calls["personal_order_stage_timings"], 0)
 
+    def test_largest_list_page_is_accepted_and_the_next_name_is_rejected(self) -> None:
+        repository = BulkRepository(count=1)
+        accepted = [f"EXTRA-{index}" for index in range(order_list_query.MAX_ORDER_LIST_FLAG_NAMES)]
+
+        payload = order_list_query.get_order_operational_role_flags(
+            repository,
+            accepted,
+        )
+
+        self.assertEqual(payload["orders"], {})
+        self.assertEqual(repository.calls["order_summaries"], 1)
+
+        with self.assertRaises(order_list_query.OrderListQueryLimitError) as caught:
+            order_list_query.get_order_operational_role_flags(
+                repository,
+                [*accepted, "EXTRA-ONE-MORE"],
+            )
+        self.assertEqual(
+            caught.exception.limit,
+            order_list_query.MAX_ORDER_LIST_FLAG_NAMES,
+        )
+        self.assertEqual(repository.calls["order_summaries"], 1)
+
     def test_foreign_assignee_never_gets_worker_actions(self) -> None:
         repository = BulkRepository(count=1)
         stage_name = repository.orders[repository.names[0]]["current_production_stage"]
@@ -255,6 +278,10 @@ class TestOrderListFrappeAdapterContract(unittest.TestCase):
         self.assertIn("frappe.get_list(", source)
         self.assertIn("frappe.get_all(", source)
         self.assertIn('filters={"name": ["in", names]}', source)
+        self.assertIn("list_order_plan_facts", source)
+        self.assertIn("limit_page_length=0", source)
+        self.assertNotIn("return self._shop_floor.order_summaries", source)
+        self.assertNotIn("latest_plan", source)
         self.assertNotIn("frappe.get_doc", source)
         self.assertNotIn("document_has_capability", source)
         self.assertNotIn("frappe.has_permission", source)
@@ -268,6 +295,8 @@ class TestOrderListFrappeAdapterContract(unittest.TestCase):
             source,
         )
         self.assertIn("order_list_query.get_status_filter_options", source)
+        self.assertIn("OrderListQueryLimitError", source)
+        self.assertIn("لا يمكن تحميل أكثر من {0} طلب في دفعة واحدة.", source)
         self.assertIn("order_list_query.get_assignee_filter_options", source)
         self.assertIn("require_doctype_capability", source)
         self.assertIn("Capability.VIEW_ORDERS", source)
@@ -405,6 +434,110 @@ class TestOverviewOrderListSort(unittest.TestCase):
                 "DCO-DELIVERED-OLD",
             ],
         )
+
+
+class _PlanRow:
+    def __init__(self, **values: object) -> None:
+        self.__dict__.update(values)
+
+
+class TestLoadedPlanCandidateSelection(unittest.TestCase):
+    def _select(self, order: _PlanRow, plans: list[_PlanRow]):
+        from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
+            select_loaded_plan_candidate,
+        )
+
+        return select_loaded_plan_candidate(order, plans)
+
+    def test_approved_link_wins_over_a_newer_draft(self) -> None:
+        approved, candidate = self._select(
+            _PlanRow(name="DCO-1", approved_plan="CP-OLD"),
+            [
+                _PlanRow(
+                    name="CP-NEW",
+                    door_cutting_order="DCO-1",
+                    plan_kind="Order",
+                    status="Draft",
+                    revision=4,
+                    modified="2026-09-02 10:00:00",
+                    creation="2026-09-02 10:00:00",
+                ),
+                _PlanRow(
+                    name="CP-OLD",
+                    door_cutting_order="DCO-1",
+                    plan_kind="Order",
+                    status="Approved",
+                    revision=1,
+                    modified="2026-08-01 10:00:00",
+                    creation="2026-08-01 10:00:00",
+                ),
+            ],
+        )
+        self.assertEqual(approved.name, "CP-OLD")
+        self.assertEqual(candidate.name, "CP-OLD")
+
+    def test_latest_draft_uses_revision_then_modified_then_creation(self) -> None:
+        _approved, candidate = self._select(
+            _PlanRow(name="DCO-1", approved_plan=""),
+            [
+                _PlanRow(
+                    name="CP-LOW",
+                    door_cutting_order="DCO-1",
+                    plan_kind="Order",
+                    status="Draft",
+                    revision=1,
+                    modified="2026-09-02 10:00:00",
+                    creation="2026-09-02 10:00:00",
+                ),
+                _PlanRow(
+                    name="CP-HIGH-OLDER",
+                    door_cutting_order="DCO-1",
+                    plan_kind="Order",
+                    status="Draft",
+                    revision=2,
+                    modified="2026-08-01 10:00:00",
+                    creation="2026-08-01 09:00:00",
+                ),
+                _PlanRow(
+                    name="CP-HIGH-NEWER",
+                    door_cutting_order="DCO-1",
+                    plan_kind="Order",
+                    status="Draft",
+                    revision=2,
+                    modified="2026-08-01 11:00:00",
+                    creation="2026-08-01 08:00:00",
+                ),
+            ],
+        )
+        self.assertIsNone(_approved)
+        self.assertEqual(candidate.name, "CP-HIGH-NEWER")
+
+    def test_approved_link_to_a_draft_or_another_order_is_ignored(self) -> None:
+        _approved, candidate = self._select(
+            _PlanRow(name="DCO-1", approved_plan="CP-OTHER"),
+            [
+                _PlanRow(
+                    name="CP-OTHER",
+                    door_cutting_order="DCO-2",
+                    plan_kind="Order",
+                    status="Approved",
+                    revision=3,
+                    modified="2026-09-02 10:00:00",
+                    creation="2026-09-02 10:00:00",
+                ),
+                _PlanRow(
+                    name="CP-DRAFT",
+                    door_cutting_order="DCO-1",
+                    plan_kind="Order",
+                    status="Draft",
+                    revision=1,
+                    modified="2026-08-01 10:00:00",
+                    creation="2026-08-01 10:00:00",
+                ),
+            ],
+        )
+        self.assertIsNone(_approved)
+        self.assertEqual(candidate.name, "CP-DRAFT")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+/* rtl:begin:ignore */
 /* Collaborative note mutation controls. Loaded after notes.css. */
 
 .almdina-note-actions {
@@ -25,7 +26,7 @@
 .almdina-note-action:hover {
     border-color: var(--alm-border-hover, #c5ccd6);
     background: var(--alm-accent-soft, #eff6ff);
-    color: var(--alm-accent, #2563eb);
+    color: var(--alm-interactive-text, #2563eb);
 }
 
 .almdina-note-action.is-danger {
@@ -148,3 +149,4 @@
         scroll-behavior: auto;
     }
 }
+/* rtl:end:ignore */

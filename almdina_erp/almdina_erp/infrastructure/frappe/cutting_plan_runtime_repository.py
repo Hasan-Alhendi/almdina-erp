@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -153,6 +154,23 @@ def manufacturing_plan_document(order_name: str) -> Any | None:
     return latest_plan(order_name)
 
 
+def manufacturing_tool_diameters(order_name: str) -> dict[str, float]:
+    """Layer diameters for DXF export, import, validation, and uploaded save.
+
+    The document is the system draft when one exists. Each add-on uses its own
+    stored diameter. A blank diameter inherits that plan's kerf; kerf is never
+    written over an explicit layer diameter.
+    """
+
+    from almdina_erp.almdina_erp.domain.cutting.tool_diameters import diameters_for_record
+
+    settings = manufacturing_plan_settings(order_name)
+    return diameters_for_record(
+        manufacturing_plan_document(order_name),
+        kerf_mm=settings.kerf_mm,
+    )
+
+
 def manufacturing_plan_settings(order_name: str) -> PlanSettings:
     """Settings the operator edits, which a system-plan DXF export cuts with.
 
@@ -240,6 +258,213 @@ def resolve_canonical_cost_plan(order: Any | str) -> Any | None:
     )
 
 
+def select_loaded_plan_candidate(
+    order: Any,
+    plans: Sequence[Any],
+) -> tuple[Any | None, Any | None]:
+    """Pick the approved plan, or else the latest draft, from already loaded rows.
+
+    The approved link wins only while that row is still an Order plan for this
+    order in Approved status. Otherwise the candidate is the Draft with the
+    highest revision, then modified, then creation — the same order as
+    ``latest_plan``.
+    """
+
+    order_name = str(getattr(order, "name", None) or "")
+    approved_name = str(getattr(order, "approved_plan", None) or "").strip()
+    approved = None
+    if approved_name:
+        for plan in plans:
+            if str(getattr(plan, "name", None) or "") != approved_name:
+                continue
+            if str(getattr(plan, "door_cutting_order", None) or "") != order_name:
+                continue
+            if str(getattr(plan, "plan_kind", None) or "Order") != "Order":
+                continue
+            if str(getattr(plan, "status", None) or "") != APPROVED:
+                continue
+            approved = plan
+            break
+
+    drafts = [
+        plan
+        for plan in plans
+        if str(getattr(plan, "status", None) or "") == DRAFT
+        and str(getattr(plan, "door_cutting_order", None) or "") == order_name
+        and str(getattr(plan, "plan_kind", None) or "Order") == "Order"
+    ]
+    latest_draft = max(drafts, key=_draft_revision_rank) if drafts else None
+    return approved, approved or latest_draft
+
+
+def _draft_revision_rank(plan: Any) -> tuple[int, str, str]:
+    return (
+        cint(getattr(plan, "revision", 0)),
+        str(getattr(plan, "modified", "") or ""),
+        str(getattr(plan, "creation", "") or ""),
+    )
+
+
+def list_order_plan_facts(orders: Sequence[Any]) -> dict[str, ProductionPlanFacts]:
+    """Build the same plan facts as ``production_plan_facts`` without per-row documents.
+
+    One index query selects the candidate revision for every order. Snapshot and
+    fingerprint columns are then loaded only for those candidates. Historical
+    revisions stay out of the detailed read.
+    """
+
+    indexed = [
+        (name, order)
+        for order in orders
+        if (name := str(getattr(order, "name", None) or "").strip())
+    ]
+    if not indexed:
+        return {}
+
+    rows = frappe.get_all(
+        "Cutting Plan",
+        filters={
+            "door_cutting_order": ["in", [name for name, _order in indexed]],
+            "plan_kind": "Order",
+        },
+        fields=[
+            "name",
+            "door_cutting_order",
+            "plan_kind",
+            "source_type",
+            "revision",
+            "status",
+            "modified",
+            "creation",
+        ],
+        order_by="revision desc, modified desc, creation desc",
+        limit_page_length=0,
+    )
+    plans_by_order: dict[str, list[Any]] = {}
+    for row in rows:
+        plans_by_order.setdefault(str(row.door_cutting_order), []).append(row)
+
+    selected: dict[str, tuple[Any | None, Any | None]] = {}
+    detail_names: list[str] = []
+    for name, order in indexed:
+        approved, candidate = select_loaded_plan_candidate(
+            order,
+            plans_by_order.get(name, ()),
+        )
+        selected[name] = (approved, candidate)
+        for plan in (approved, candidate):
+            plan_name = str(getattr(plan, "name", None) or "")
+            if plan is not None and plan_name and plan_name not in detail_names:
+                detail_names.append(plan_name)
+
+    details = _load_list_plan_details(detail_names)
+    facts: dict[str, ProductionPlanFacts] = {}
+    for name, order in indexed:
+        approved_row, candidate_row = selected[name]
+        approved = (
+            details.get(str(approved_row.name))
+            if approved_row is not None
+            else None
+        )
+        candidate = (
+            details.get(str(candidate_row.name))
+            if candidate_row is not None
+            else None
+        )
+        approved_plan_name = (
+            str(getattr(order, "approved_plan", None) or "").strip() or None
+        )
+        approved_source = (
+            str(getattr(approved, "source_type", None) or "").strip() or None
+            if approved is not None
+            else None
+        )
+        facts[name] = _facts_from_loaded_plans(
+            order,
+            approved=approved,
+            candidate=candidate,
+            approved_plan_name=approved_plan_name,
+            approved_source=approved_source,
+        )
+    return facts
+
+
+def _load_list_plan_details(plan_names: Sequence[str]) -> dict[str, Any]:
+    names = [str(name).strip() for name in plan_names if str(name or "").strip()]
+    if not names:
+        return {}
+
+    rows = frappe.get_all(
+        "Cutting Plan",
+        filters={"name": ["in", names]},
+        fields=[
+            "name",
+            "door_cutting_order",
+            "plan_kind",
+            "source_type",
+            "revision",
+            "status",
+            "modified",
+            "creation",
+            "optimization_mode",
+            "machine_type",
+            "optimization_time_limit_sec",
+            "kerf_mm",
+            "deduct_edge_thickness",
+            "trim_margin_mm",
+            "plan_needs_recalculation",
+            "input_fingerprint",
+            "required_boards",
+            "dxf_file",
+            "board_description",
+            "snapshot_json",
+        ],
+        limit_page_length=0,
+    )
+    placed_counts = _placed_piece_counts([str(row.name) for row in rows if row.name])
+    return {
+        str(row.name): _ListPlanSnapshot(row, placed_counts.get(str(row.name), 0))
+        for row in rows
+        if row.name
+    }
+
+
+def _placed_piece_counts(plan_names: Sequence[str]) -> dict[str, int]:
+    names = [str(name).strip() for name in plan_names if str(name or "").strip()]
+    if not names:
+        return {}
+    placeholders = ", ".join(["%s"] * len(names))
+    rows = frappe.db.sql(
+        f"""
+        select parent, count(*) as piece_count
+        from `tabCutting Plan Piece`
+        where parent in ({placeholders})
+        group by parent
+        """,
+        tuple(names),
+        as_dict=True,
+    )
+    return {
+        str(row.parent): cint(row.piece_count)
+        for row in rows
+        if getattr(row, "parent", None)
+    }
+
+
+class _ListPlanSnapshot:
+    """Parent-plan fields plus placed-piece emptiness, without child documents."""
+
+    def __init__(self, row: Any, placed_count: int) -> None:
+        self._row = row
+        self.placed_pieces = (object(),) if cint(placed_count) else ()
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._row[name]
+        except Exception:
+            return getattr(self._row, name)
+
+
 def production_plan_facts(order: Any) -> ProductionPlanFacts:
     """Build shop-floor plan facts exclusively from canonical Cutting Plan state.
 
@@ -257,6 +482,23 @@ def production_plan_facts(order: Any) -> ProductionPlanFacts:
         else None
     )
     candidate = approved or current_working_plan(str(order.name))
+    return _facts_from_loaded_plans(
+        order,
+        approved=approved,
+        candidate=candidate,
+        approved_plan_name=approved_plan_name,
+        approved_source=approved_source,
+    )
+
+
+def _facts_from_loaded_plans(
+    order: Any,
+    *,
+    approved: Any | None,
+    candidate: Any | None,
+    approved_plan_name: str | None,
+    approved_source: str | None,
+) -> ProductionPlanFacts:
     if candidate and not is_current_manufacturing_candidate(
         status=getattr(candidate, "status", None),
         belongs_to_order=(
@@ -305,8 +547,10 @@ __all__ = [
     "current_working_plan",
     "factory_default_plan_settings",
     "latest_plan",
+    "list_order_plan_facts",
     "plan_settings",
     "production_plan_facts",
     "resolve_canonical_cost_plan",
     "seed_plan_settings",
+    "select_loaded_plan_candidate",
 ]

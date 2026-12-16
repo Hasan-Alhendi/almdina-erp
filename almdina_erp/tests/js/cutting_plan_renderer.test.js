@@ -222,8 +222,66 @@ assert.match(html, /dco-sheet-board/);
 assert.match(html, /dco-board-waste-hatch[\s\S]*repeating-linear-gradient\(45deg,rgba\(71,85,105,\.18\) 0 1px,transparent 1px 8px\)/);
 assert.ok(html.indexOf("dco-board-waste-hatch") < html.indexOf("dco-usable-sheet"));
 assert.equal(html.split("dco-board-waste-hatch").length - 1, 1);
-assert.match(html, /background:#e4f5ff/);
-assert.match(html, /fill="#ffe5ad"/);
+assert.match(html, /background:var\(--dco-door-fill-regular, #e4f5ff\)/);
+assert.match(html, /fill="var\(--dco-door-fill-exact, #ffe5ad\)"/);
+assert.match(html, /stroke="#7a4c13"/);
+assert.equal(source.includes('stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}"'), true);
+assert.equal(source.includes('const EDGE_BAND_DEFAULT_COLOR = "#d00000"'), true);
+assert.equal(source.includes('const EDGE_BAND_CUSTOM_COLOR = "#2563eb"'), true);
+const doorFillCss = fs.readFileSync(
+    path.resolve(__dirname, "../../public/css/door_cutting_order_operational_files.css"),
+    "utf8"
+);
+const darkDoorFills = doorFillCss.slice(
+    doorFillCss.indexOf("/* Dark door-leaf fills"),
+    doorFillCss.indexOf("/* Dark sheet-settings chrome")
+);
+assert.equal(darkDoorFills.split("--dco-door-fill-regular:").length - 1, 2);
+function doorChannel(hex, index) {
+    return parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+}
+function doorLuminance(hex) {
+    const linear = [0, 1, 2].map((index) => {
+        const value = doorChannel(hex, index);
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+function doorContrast(foreground, background) {
+    const lighter = Math.max(doorLuminance(foreground), doorLuminance(background));
+    const darker = Math.min(doorLuminance(foreground), doorLuminance(background));
+    return (lighter + 0.05) / (darker + 0.05);
+}
+const darkFills = {
+    regular: "#34495e",
+    shaped: "#c9a35a",
+    exact: "#c07238",
+    special: "#d4b06a",
+    specialEnd: "#b8893f",
+};
+const lightFills = {
+    regular: "#e4f5ff",
+    shaped: "#fff0c7",
+    exact: "#ffe5ad",
+    special: "#fff2cf",
+    specialEnd: "#ffe2a3",
+};
+Object.entries(darkFills).forEach(([name, hex]) => {
+    const token = name === "specialEnd" ? "special-end" : name;
+    assert.equal(darkDoorFills.includes(`--dco-door-fill-${token}: ${hex}`), true);
+    assert.ok(doorLuminance(hex) < doorLuminance(lightFills[name]), `${name} dark fill is darker than light`);
+    if (name === "regular") {
+        assert.ok(doorContrast("#e5e5e5", hex) >= 4.5, "regular door uses light text on #34495e");
+    } else {
+        assert.ok(doorContrast("#111111", hex) >= 4.5, `${name} keeps black door text readable`);
+        assert.ok(doorContrast(hex, "#1c1c1c") >= 3, `${name} stays distinct from the dark board`);
+    }
+});
+assert.ok(doorContrast(darkFills.shaped, darkFills.exact) >= 1.4);
+assert.ok(doorContrast(darkFills.regular, darkFills.shaped) >= 1.4);
+assert.equal(darkDoorFills.includes("#d00000"), false);
+assert.equal(darkDoorFills.includes("#2563eb"), false);
+assert.equal(darkDoorFills.includes("@media print"), true);
 assert.match(html, /dco-special-exact-piece/);
 assert.match(html, /Special door · geometric path/);
 assert.match(html, /<path d="/);
@@ -240,11 +298,13 @@ assert.doesNotMatch(html, /data-overlay-kind="liner"[^>]* Z"/);
 assert.match(html, /<rect class="dco-extra-overlay-path dco-extra-overlay-handle"/);
 assert.match(html, /data-overlay-kind="recessed_handle_cutout"[^>]*stroke-width="0.65"/);
 assert.doesNotMatch(html, /stroke-width="1.75"/);
+assert.match(html, /dco-drawing-guide__card/);
 assert.match(html, /dco-extra-addon-legend/);
 assert.match(html, /dco-edge-band-legend/);
 assert.match(html, /Default edge banding/);
 assert.match(html, /Non-default edge banding/);
-assert.match(html, /Door add-on symbols/);
+assert.match(html, /Door add-ons/);
+assert.match(html, /Cut lines/);
 assert.match(html, /Double Edge/);
 assert.match(html, /Full door double/);
 assert.doesNotMatch(html, /dco-extra-addon-marks/);
@@ -303,7 +363,7 @@ assert.doesNotMatch(extraAddonHtml, /dco-extra-addon-icon/);
 assert.match(extraAddonHtml, /dco-extra-overlay/);
 assert.match(extraAddonHtml, /data-overlay-layer="Liner"/);
 assert.match(extraAddonHtml, /dco-extra-addon-legend/);
-assert.match(extraAddonHtml, /#5a2d82/);
+assert.match(extraAddonHtml, /#FF8000/);
 assert.match(extraAddonHtml, /data-double-edge-lines="1"/);
 assert.doesNotMatch(extraAddonHtml, /dco-extra-addon-mark[^>]*data-addon-kind="double"/);
 
@@ -353,7 +413,7 @@ const selectedDoubleHtml = renderer.build(regularOnlyFrm, selectedDoublePlan);
 assert.match(selectedDoubleHtml, /data-double-edge-side="edge_width_top"/);
 assert.doesNotMatch(selectedDoubleHtml, /data-double-edge-side="edge_long_left"/);
 assert.equal((selectedDoubleHtml.match(/data-double-edge-line-index="1"/g) || []).length, 1);
-assert.match(selectedDoubleHtml, /border-top:1\.4px solid #5a2d82/);
+assert.match(selectedDoubleHtml, /border-top:1\.4px solid #FF8000/);
 
 const selectedDoubleWithBandPlan = {
     ...selectedDoublePlan,
@@ -367,8 +427,8 @@ const selectedDoubleWithBandPlan = {
 };
 const selectedDoubleWithBandHtml = renderer.build(regularOnlyFrm, selectedDoubleWithBandPlan);
 assert.match(selectedDoubleWithBandHtml, /top:3px;left:16\.667%;width:66\.666%;border-top:3px solid #d00000/);
-assert.match(selectedDoubleWithBandHtml, /top:8px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #5a2d82/);
-assert.match(selectedDoubleWithBandHtml, /top:11px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #5a2d82/);
+assert.match(selectedDoubleWithBandHtml, /top:8px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #FF8000/);
+assert.match(selectedDoubleWithBandHtml, /top:11px;left:16\.667%;width:66\.666%;border-top:1\.4px solid #FF8000/);
 
 const pastFiftyPlan = {
     ...plan,
@@ -727,7 +787,9 @@ trueCollisionGlass.glass_hole_local_mm = [
 ];
 rendererDiagnostics.length = 0;
 const trueCollisionHtml = renderer.build(previewFrm, trueCollisionPlan);
-assert.match(trueCollisionHtml, /data-liner-toolpath-error="liner_extension_hits_piece"/);
+assert.doesNotMatch(trueCollisionHtml, /data-liner-toolpath-error="liner_extension_hits_piece"/);
+assert.match(trueCollisionHtml, /class="dco-addon-cutter-warning"/);
+assert.ok(trueCollisionHtml.indexOf("dco-addon-cutter-warning") < trueCollisionHtml.indexOf('class="dco-sheet-card"'));
 const trueCollisionDiagnostic = rendererDiagnostics
     .map(args => args[1])
     .find(item => item && item.host && item.host.label === "5.1"
@@ -743,6 +805,49 @@ assert.ok([
     "clearance_below_cutter_radius",
 ].includes(trueCollisionDiagnostic.rejectCondition));
 assert.ok(Array.isArray(trueCollisionDiagnostic.linerPathMm));
+
+const grooveHost = {
+    id: "door-3",
+    x: 0, y: 0, w: 40, h: 60, original_w: 40, original_h: 60,
+    piece_type: "Regular", source_piece_no: 3, label: "3.1",
+    extra_back_groove: 1,
+    back_groove_reference_side: "edge_width_top",
+    back_groove_offset_cm: 1,
+    back_groove_width_cm: 0.8,
+    back_groove_start_cm: 0,
+    back_groove_length_cm: 0,
+};
+const grooveNeighbor = {
+    id: "door-8",
+    x: 10, y: -0.2, w: 16, h: 2.2, original_w: 16, original_h: 2.2,
+    piece_type: "Regular", source_piece_no: 8, label: "8.1",
+};
+const groovePlan = {
+    usable_board_width_cm: 122,
+    usable_board_length_cm: 244,
+    full_board_width_cm: 122,
+    full_board_length_cm: 244,
+    trim_cm: 0,
+    kerf_mm: 5,
+    rear_groove_tool_diameter_mm: 5,
+    sheets: [{ sheet_no: 1, pieces: [grooveHost, grooveNeighbor] }],
+};
+const grooveFrm = { doc: { name: "GROOVE-EXT", kerf_mm: 5, pieces: [] } };
+const grooveHtml = renderer.build(grooveFrm, groovePlan);
+const grooveBanner = grooveHtml.indexOf("dco-addon-cutter-warning");
+assert.ok(grooveBanner >= 0 && grooveBanner < grooveHtml.indexOf('class="dco-sheet-card"'));
+assert.match(grooveHtml, /Affected doors 3:/);
+assert.match(grooveHtml, /rear groove/);
+assert.match(grooveHtml, /cutter extension overlaps another piece/);
+assert.match(grooveHtml, /Move the doors apart along that edge/);
+assert.doesNotMatch(grooveHtml, /data-liner-toolpath-error="liner_extension_hits_piece"/);
+assert.equal((grooveHtml.match(/data-liner-toolpath-error="liner_extension_hits_piece"/g) || []).length, 0);
+const clearedGroove = renderer.build(grooveFrm, {
+    ...groovePlan,
+    sheets: [{ sheet_no: 1, pieces: [grooveHost] }],
+});
+assert.doesNotMatch(clearedGroove, /dco-addon-cutter-warning/);
+assert.doesNotMatch(clearedGroove, /data-liner-toolpath-error="liner_extension_hits_piece"/);
 
 const symbolPlan = {
     usable_board_width_cm: 122,
@@ -1327,3 +1432,158 @@ assert.match(warningTag(ltrWarningHtml), /dir="ltr"/);
 assert.match(ltrWarningHtml, /2 pieces were not placed on the boards/);
 assert.equal(ltrWarningHtml.indexOf("dco-unplaced-pieces-warning") < ltrWarningHtml.indexOf('class="dco-sheet-card"'), true);
 delete fakeWindow.AlmdinaLocale;
+
+function addonPlan(pieces) {
+    return {
+        ...plan,
+        kerf_mm: 4,
+        liner_tool_diameter_mm: 8,
+        handle_recess_tool_diameter_mm: 8,
+        rear_groove_tool_diameter_mm: 8,
+        sheets: [{ sheet_no: 1, pieces }, { sheet_no: 2, pieces: [] }],
+    };
+}
+const wideLiner = {
+    x: 0, y: 0, w: 40, h: 80, original_w: 40, original_h: 80,
+    piece_type: "Regular", source_piece_no: 4, label: "4.1",
+    extra_liner: 1, liner_reference_side: "edge_width_top",
+    liner_offset_cm: 0, liner_width_cm: 0.5,
+};
+const wideHandle = {
+    ...wideLiner, source_piece_no: 9, label: "9.1", extra_liner: 0,
+    extra_recessed_handle_cutout: 1,
+    recessed_handle_reference_side: "edge_width_bottom",
+    recessed_handle_width_cm: 0.4,
+};
+const bannerHtml = renderer.build(frm, addonPlan([
+    wideLiner,
+    { ...wideLiner, source_piece_no: 10, label: "10.1" },
+    wideHandle,
+]));
+const bannerAt = bannerHtml.indexOf("dco-addon-cutter-warning");
+const boardAt = bannerHtml.indexOf('class="dco-sheet-card"');
+assert.ok(bannerAt >= 0 && bannerAt < boardAt);
+assert.equal((bannerHtml.match(/class="dco-addon-cutter-warning"/g) || []).length, 1);
+assert.doesNotMatch(bannerHtml, /data-liner-toolpath-error="liner_narrower_than_cutter"/);
+assert.match(bannerHtml, /Affected doors 4, 10:/);
+assert.match(bannerHtml, /Affected doors 9:/);
+assert.equal((bannerHtml.match(/Affected doors 4, 10:/g) || []).length, 1);
+assert.match(bannerHtml, /5 mm/);
+assert.match(bannerHtml, /4 mm/);
+assert.match(bannerHtml, /8 mm/);
+assert.match(bannerHtml, /Choose a cutter whose diameter is less than or equal to the add-on width/);
+const fitting = renderer.build(frm, addonPlan([{
+    ...wideLiner, liner_width_cm: 1.8,
+}]));
+assert.doesNotMatch(fitting, /dco-addon-cutter-warning/);
+fakeWindow.AlmdinaLocale = {
+    direction: () => "rtl",
+    translate(message, values) {
+        const arabic = {
+            "Warning:": "تنبيه:",
+            "Manufacturing error": "خطأ تصنيع",
+            "A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.": "ريشة القص أعرض من مسار إضافة، لذلك لا يمكن حساب خطة القص ولا اعتمادها.",
+            "liner": "لاينر",
+            "plunge handle": "مسكة الغطس",
+            "Affected doors {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.": "الدرف المتأثرة {0}: عرض {1} {2} مم وقطر ريشتها {3} مم.",
+            "Choose a cutter whose diameter is less than or equal to the add-on width, or increase the add-on width, then calculate again. Values are not changed automatically.": "اختر ريشة لا تتجاوز عرض الإضافة.",
+        };
+        let text = arabic[message] || String(message);
+        if (Array.isArray(values)) values.forEach((value, index) => {
+            text = text.split("{" + index + "}").join(String(value));
+        });
+        return text;
+    },
+};
+const arabicBanner = renderer.build(frm, addonPlan([wideLiner]));
+assert.match(arabicBanner, /dir="rtl"/);
+assert.match(arabicBanner, /خطأ تصنيع/);
+assert.match(arabicBanner, /الدرف المتأثرة 4: عرض لاينر 5 مم/);
+const escapedBanner = renderer.addonCutterBanner([{
+    door_no: "<img src=x onerror=alert(1)>",
+    kind: "liner",
+    width_mm: 5,
+    diameter_mm: 8,
+    code: "liner_narrower_than_cutter",
+}]);
+assert.doesNotMatch(escapedBanner, /<img/);
+assert.match(escapedBanner, /&lt;img/);
+const fallbackMessage = renderer.addonCutterMessage([
+    { door_no: 4, kind: "liner", width_mm: 5, diameter_mm: 8, code: "liner_narrower_than_cutter" },
+    { door_no: 10, kind: "liner", width_mm: 5, diameter_mm: 8, code: "liner_narrower_than_cutter" },
+]);
+assert.match(fallbackMessage, /الدرف المتأثرة 4, 10: عرض لاينر 5 مم/);
+assert.match(fallbackMessage, /No new cutting plan was saved\./);
+delete fakeWindow.AlmdinaLocale;
+const styles = fs.readFileSync(
+    path.resolve(__dirname, "../../public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_content_styles.js"),
+    "utf8"
+);
+assert.match(styles, /\[data-theme="light"\] \[data-fieldname="cutting_plan_html"\] \.dco-addon-cutter-warning/);
+assert.match(styles, /\[data-theme="dark"\] \[data-fieldname="cutting_plan_html"\] \.dco-addon-cutter-warning/);
+assert.match(styles, /#fff5f5/);
+assert.match(styles, /--alm-status-danger-fg/);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide__card \{[^}]*flex-direction:row !important;[^}]*align-items:center !important;/
+);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-drawing-guide__title \{[^}]*font-weight:800 !important;/
+);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-extra-addon-legend-item \{[^}]*white-space:nowrap !important;/
+);
+assert.doesNotMatch(styles, /\.dco-special-raw-coverage\.is-complete/);
+assert.match(
+    styles,
+    /\[data-fieldname="cutting_plan_html"\] \.dco-plan-workspace-coverage-slot:empty \{[^}]*display:\s*none !important;/
+);
+
+function specialCoverageHtml(summary, unplaced) {
+    const coveragePlan = {
+        usable_board_width_cm: 100,
+        usable_board_length_cm: 100,
+        full_board_width_cm: 100,
+        full_board_length_cm: 100,
+        used_area_m2: 0,
+        total_board_area_m2: 1,
+        waste_area_m2: 1,
+        method_label: "Auto Pro",
+        special_shape_raw_summary: summary,
+        sheets: [{ sheet_no: 1, resource_kind: "FULL_BOARD", pieces: [] }],
+        unplaced: unplaced || [],
+    };
+    const coverageFrm = {
+        doc: {
+            name: "DCO-COVERAGE",
+            pieces: [{
+                piece_type: "Special",
+                qty: summary.requested,
+                width_cm: 40,
+                length_cm: 60,
+            }],
+        },
+    };
+    return renderer.build(coverageFrm, coveragePlan);
+}
+
+const completeCoverage = specialCoverageHtml({ requested: 4, placed: 4, complete: true });
+assert.doesNotMatch(completeCoverage, /All special doors were placed in the cutting plan/);
+assert.doesNotMatch(completeCoverage, /dco-special-raw-coverage/);
+assert.doesNotMatch(completeCoverage, /is-complete/);
+
+const countedComplete = specialCoverageHtml({ requested: 2, placed: 2 });
+assert.doesNotMatch(countedComplete, /dco-special-raw-coverage/);
+
+const incompleteCoverage = specialCoverageHtml(
+    { requested: 4, placed: 1, complete: false },
+    [{ label: "unplaced" }]
+);
+assert.match(incompleteCoverage, /dco-special-raw-coverage is-incomplete/);
+assert.match(incompleteCoverage, /Warning: only/);
+assert.match(incompleteCoverage, /1 of 4/);
+assert.match(incompleteCoverage, /special doors were placed in the cutting plan/);
+assert.match(incompleteCoverage, /dco-unplaced-pieces-warning/);
+assert.doesNotMatch(incompleteCoverage, /All special doors were placed in the cutting plan/);

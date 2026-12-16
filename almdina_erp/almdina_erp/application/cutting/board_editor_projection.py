@@ -352,12 +352,45 @@ def _special_exact_geometry_mm(piece: Mapping[str, Any]) -> dict[str, Any] | Non
     outline_cm = material_outline_cm(piece)
     if outline_cm is None or len(outline_cm) < 3:
         return None
-    return serialize_geometry_mm(
+    geometry = serialize_geometry_mm(
         PartGeometry(
             outer=tuple((float(point[0]) * 10.0, float(point[1]) * 10.0) for point in outline_cm),
             holes=(),
         )
     )
+    raw = piece.get("special_shape_geometry_json")
+    payload = None
+    if isinstance(raw, str) and raw.strip():
+        import json
+
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            payload = None
+    elif isinstance(raw, Mapping):
+        payload = raw
+    loops = (payload or {}).get("manufacturing", {}) if isinstance(payload, Mapping) else {}
+    loop_rows = loops.get("loops") if isinstance(loops, Mapping) else None
+    if loop_rows:
+        from almdina_erp.almdina_erp.domain.cutting.manufacturing_curves import (
+            manufacturing_payload,
+            place_door_loops_mm,
+        )
+
+        placed = place_door_loops_mm(
+            loop_rows,
+            x_cm=float(piece.get("x") or 0),
+            y_cm=float(piece.get("y") or 0),
+            blank_w_cm=float(payload.get("blank_width_cm") or 0),
+            blank_h_cm=float(payload.get("blank_length_cm") or 0),
+            viewport_w_cm=float(piece.get("w") or 0),
+            viewport_h_cm=float(piece.get("h") or 0),
+            rotated=bool(piece.get("rotated")),
+        )
+        stored = manufacturing_payload(placed)
+        if stored is not None:
+            geometry["manufacturing"] = stored
+    return geometry
 
 
 def _cnc_raw_dims_trusted(piece: Mapping[str, Any]) -> bool:
@@ -380,10 +413,10 @@ def _cnc_raw_rect_geometry_mm(piece: Mapping[str, Any]) -> dict[str, Any] | None
         return None
     x = float(piece.get("x") or 0) * 10.0
     y = float(piece.get("y") or 0) * 10.0
+    # Placed w/h are already the occupied sheet size. rotated records the
+    # door orientation; swapping here grows the stock past the nest reservation.
     width = float(piece.get("w")) * 10.0
     height = float(piece.get("h")) * 10.0
-    if bool(piece.get("rotated")):
-        width, height = height, width
     return serialize_geometry_mm(
         PartGeometry(
             outer=(
@@ -543,7 +576,33 @@ def _element(
     }
 
 
-def _sheet_outline_element(sheet: Mapping[str, Any], *, sheet_no: int) -> dict[str, Any]:
+def _plan_display_board_no(sheet: Mapping[str, Any], *, fallback: int) -> int | None:
+    """Number the cutting plan shows for this board.
+
+    ``sheet_no`` stays the physical piece link (fill order). After shop-floor
+    presentation the sheet list is reversed, and ``full_board_no`` is the dense
+    sequence the plan, print, and DXF TEXT label use. The editor must show that
+    sequence without renumbering the physical sheet.
+    """
+
+    kind = str(sheet.get("resource_kind") or "FULL_BOARD").strip().upper()
+    if kind == "OFFCUT":
+        return None
+    try:
+        number = int(sheet.get("full_board_no"))
+    except (TypeError, ValueError):
+        number = 0
+    if number > 0:
+        return number
+    return fallback
+
+
+def _sheet_outline_element(
+    sheet: Mapping[str, Any],
+    *,
+    sheet_no: int,
+    display_board_no: int | None = None,
+) -> dict[str, Any]:
     width_cm = sheet.get("full_width_cm")
     if width_cm is None:
         width_cm = sheet.get("w")
@@ -568,6 +627,7 @@ def _sheet_outline_element(sheet: Mapping[str, Any], *, sheet_no: int) -> dict[s
             "applied_trim_width_cm": trim_w,
             "applied_trim_length_cm": trim_l,
             "resource_kind": str(sheet.get("resource_kind") or "FULL_BOARD"),
+            "display_board_no": display_board_no,
         },
         support_note=(
             "Derived from operational sheet dimensions used by export; "
@@ -1290,10 +1350,12 @@ def _reference_elements_from_raw(
         }:
             linetype_source = LINETYPE_SOURCE_BYLAYER
         entity_id = entity.get("entity_id")
+        # DXF polylines/paths are often exploded into many segments that share
+        # one entity_id. Element ids must stay unique across those segments.
         if entity_id in (None, ""):
             element_id = f"reference:idx:{index}"
         else:
-            element_id = f"reference:entity:{entity_id}"
+            element_id = f"reference:entity:{entity_id}:idx:{index}"
         aci = entity.get("aci_color")
         try:
             aci_color = int(aci) if aci is not None else None
@@ -1444,6 +1506,7 @@ def project_board_editor(
     all_elements: list[dict[str, Any]] = []
     all_pieces: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
+    visible_full_boards = 0
 
     for sheet in sheets_in:
         if not isinstance(sheet, Mapping):
@@ -1455,6 +1518,11 @@ def project_board_editor(
         sheet_resource_kind = str(
             sheet.get("resource_kind") or "FULL_BOARD"
         ).strip().upper()
+        if sheet_resource_kind != "OFFCUT":
+            visible_full_boards += 1
+        display_board_no = _plan_display_board_no(
+            sheet, fallback=visible_full_boards
+        )
         pieces_in = sheet.get("pieces") if isinstance(sheet.get("pieces"), list) else []
         piece_rows = [piece for piece in pieces_in if isinstance(piece, Mapping)]
         piece_projections = [
@@ -1462,7 +1530,13 @@ def project_board_editor(
         ]
         hosting = hosting_forest_for_pieces(piece_rows)
 
-        sheet_elements = [_sheet_outline_element(sheet, sheet_no=sheet_no)]
+        sheet_elements = [
+            _sheet_outline_element(
+                sheet,
+                sheet_no=sheet_no,
+                display_board_no=display_board_no,
+            )
+        ]
         for piece in piece_rows:
             sheet_elements.extend(
                 _elements_for_piece(
@@ -1476,6 +1550,7 @@ def project_board_editor(
         projected_sheets.append(
             {
                 "sheet_no": sheet_no,
+                "display_board_no": display_board_no,
                 "resource_kind": sheet_resource_kind or "FULL_BOARD",
                 "full_width_cm": sheet.get("full_width_cm", sheet.get("w")),
                 "full_length_cm": sheet.get("full_length_cm", sheet.get("h")),

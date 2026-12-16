@@ -112,7 +112,8 @@ class WhatsAppFrontendContractTests(unittest.TestCase):
         self.assertIn("Send the measurements file to the customer?", source)
         self.assertIn("Send the measurement changes to the customer?", source)
         self.assertIn("Send measurements via WhatsApp", source)
-        self.assertIn("Send measurement changes via WhatsApp", source)
+        self.assertIn("Share Changes", source)
+        self.assertIn('BUTTON_LABEL_AMENDMENT = "Share Changes"', source)
         self.assertIn("Save the order first, then send the measurements table.", source)
         self.assertIn("dco-whatsapp-send-measurements", source)
         self.assertIn("canOfferEditSession", source)
@@ -133,7 +134,7 @@ class WhatsAppFrontendContractTests(unittest.TestCase):
 
     def test_cost_tab_invoice_send_confirms_then_uses_server_invoice_rpc(self) -> None:
         source = INVOICE_TOOLBAR.read_text(encoding="utf-8")
-        self.assert_localized(source, "Send the invoice on WhatsApp", "إرسال الفاتورة عبر واتساب")
+        self.assert_localized(source, "Share the invoice", "مشاركة الفاتورة")
         self.assert_localized(source, "Send the invoice to the customer?", "هل تريد إرسال الفاتورة للزبون؟")
         self.assertIn("dco-whatsapp-send-invoice", source)
         self.assertIn("frappe.confirm(translate(INVOICE_CONFIRM_MESSAGE", source)

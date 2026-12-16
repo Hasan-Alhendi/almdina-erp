@@ -97,7 +97,6 @@ def test_operator_opens_only_new_documentation_runtime():
 
     assert 'data-field="piece_type"' in operator
     assert "dco-special-sketch-button" in operator
-    assert "AlmdinaSpecialShapeEditor.open" in operator
     assert '"public/js/door_cutting_order/drawing/special_shape_facade.js"' in hooks
     assert "__documentationOnly: true" in entry
     assert "__manufacturingGeometrySeparated: true" in entry
@@ -111,7 +110,12 @@ def test_operator_opens_only_new_documentation_runtime():
     )
     assert entry.index("if (!hasBlankDimensions(row))") < entry.index("await persistedRow")
     assert "function requirePieceDimensions(frm, row, tr)" in operator
-    assert "if (!row || !requirePieceDimensions(currentFrm, row, tr)) return" in operator
+    assert 'if (!row || !requirePieceDimensions(frm, row, tr)) return { ok: false, reason: "dimensions" };' in operator
+    assert 'openPieceShape(currentFrm, sketch.closest("tr[data-row-name]"))' in operator
+    shape = operator.split("function openPieceShape(frm, tr)", 1)[1].split("function openPieceShapeFor", 1)[0]
+    assert shape.index("requirePieceDimensions(frm, row, tr)") < shape.index("const special = window.AlmdinaSpecialShapeEditor")
+    assert 'if (editable && typeof special.open === "function") special.open(frm, row)' in shape
+    assert 'else if (typeof special.view === "function") special.view(frm, row)' in shape
     assert "door_drawing_v4" not in entry
     for tool in ("select", "pen", "line", "rect", "ellipse", "dimension", "text"):
         assert f'tool("{tool}"' in shell

@@ -158,9 +158,12 @@
     }
 
     const EDGE_BAND_DEFAULT_COLOR = "#d00000";
-    const EDGE_BAND_CUSTOM_COLOR = "#1d4ed8";
-    // CSS px dash-dot so zoom/print scale keeps the pattern readable.
-    const EDGE_BAND_CUSTOM_DASHARRAY = "5px 2.5px 1.5px 2.5px";
+    // Keep in sync with AlmdinaEdgeDisplay: accent-blue non-default bands.
+    const EDGE_BAND_CUSTOM_COLOR = "#2563eb";
+    // Keep in sync with AlmdinaEdgeDisplay: non-default bands stay solid.
+    const EDGE_BAND_CUSTOM_DASHARRAY = "";
+    const EDGE_BAND_DEFAULT_VIEWBOX_INSET = 1;
+    const EDGE_BAND_CUSTOM_VIEWBOX_INSET = 4;
     const EDGE_TYPE_OVERRIDE_FIELDS = Object.freeze([
         "edge_long_right_type_override",
         "edge_long_left_type_override",
@@ -241,9 +244,19 @@
         return edgeDisplay().pieceEdgeCustomFlags(piece, defaultEdgeTypeName(frm), geometryModel);
     }
 
+    function edgeViewBoxInset(custom) {
+        const display = window.AlmdinaEdgeDisplay;
+        if (display && typeof display.bandPaint === "function") {
+            return Number(display.bandPaint(Boolean(custom)).viewBoxInset) || (
+                custom ? EDGE_BAND_CUSTOM_VIEWBOX_INSET : EDGE_BAND_DEFAULT_VIEWBOX_INSET
+            );
+        }
+        return custom ? EDGE_BAND_CUSTOM_VIEWBOX_INSET : EDGE_BAND_DEFAULT_VIEWBOX_INSET;
+    }
+
     function svgEdgeLineMarkup(x1, y1, x2, y2, custom) {
         if (custom) {
-            return `<line class="dco-edge-line-svg dco-edge-line--custom" vector-effect="non-scaling-stroke" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-dasharray="${EDGE_BAND_CUSTOM_DASHARRAY}" stroke-linecap="butt" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+            return `<line class="dco-edge-line-svg dco-edge-line--custom" vector-effect="non-scaling-stroke" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-linecap="round" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }
         return `<line class="dco-edge-line-svg" vector-effect="non-scaling-stroke" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     }
@@ -382,16 +395,26 @@
         return piece;
     }
 
+    function cornerEdgeBandOptions(sideCustom) {
+        const options = {
+            inheritStroke: true,
+            sideCustom,
+            customColor: EDGE_BAND_CUSTOM_COLOR,
+            customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
+        };
+        // When any non-default band is present, pull the drawn paths farther
+        // from the outline so the teal mark is not glued to the border.
+        if (sideCustom && Object.values(sideCustom).some(Boolean)) {
+            options.insetPx = EDGE_BAND_CUSTOM_VIEWBOX_INSET;
+        }
+        return options;
+    }
+
     function posedCornerEdgeMarkup(piece, geometry, sideCustom) {
         // A baked nesting rotation is already the system-plan corner model.
         // Do not rebuild those bands in the unrotated frame.
         if (piece && piece.rotated && !(Math.abs(Number(piece.rotation_deg) || 0) > 1e-6)) {
-            return geometry.edgeBandSvgMarkup(piece, 100, 100, {
-                inheritStroke: true,
-                sideCustom,
-                customColor: EDGE_BAND_CUSTOM_COLOR,
-                customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
-            });
+            return geometry.edgeBandSvgMarkup(piece, 100, 100, cornerEdgeBandOptions(sideCustom));
         }
         // Build bands in the unrotated manufacturing frame, then apply the same
         // session rotation that posed the usable-sheet outline — never twice.
@@ -415,12 +438,7 @@
             original_h: heightMm / 10,
         };
         if (!(Math.abs(angle) > 1e-6)) {
-            return geometry.edgeBandSvgMarkup(localPiece, 100, 100, {
-                inheritStroke: true,
-                sideCustom,
-                customColor: EDGE_BAND_CUSTOM_COLOR,
-                customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
-            });
+            return geometry.edgeBandSvgMarkup(localPiece, 100, 100, cornerEdgeBandOptions(sideCustom));
         }
         if (typeof geometry.points !== "function") return "";
         const localOutline = geometry.points(localPiece, widthMm, heightMm);
@@ -441,7 +459,10 @@
         const spanX = maxX - minX;
         const spanY = maxY - minY;
         if (!(spanX > 1e-6) || !(spanY > 1e-6)) return "";
-        const paths = geometry.clippedEdgePaths(localPiece, widthMm, heightMm);
+        const pathOptions = Object.values(sideCustom || {}).some(Boolean)
+            ? { insetPx: EDGE_BAND_CUSTOM_VIEWBOX_INSET }
+            : {};
+        const paths = geometry.clippedEdgePaths(localPiece, widthMm, heightMm, pathOptions);
         const toView = (path) => (path || []).map((point) => {
             const rotated = rotateCornerBandPoint(point, pivot, angle);
             return [
@@ -450,12 +471,11 @@
             ];
         });
         const customColor = EDGE_BAND_CUSTOM_COLOR;
-        const customDash = EDGE_BAND_CUSTOM_DASHARRAY;
         const polyline = (path, extraClass, custom) => {
             if (!path || path.length < 2) return "";
             const points = path.map((point) => `${Number(point[0].toFixed(4))},${Number(point[1].toFixed(4))}`).join(" ");
             if (custom) {
-                return `<polyline class="dco-edge-line-svg ${extraClass} dco-edge-line--custom" fill="none" stroke="${customColor}" stroke-width="3" stroke-dasharray="${customDash}" stroke-linecap="butt" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
+                return `<polyline class="dco-edge-line-svg ${extraClass} dco-edge-line--custom" fill="none" stroke="${customColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
             }
             return `<polyline class="dco-edge-line-svg ${extraClass}" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points}"/>`;
         };
@@ -496,7 +516,7 @@
 
         const edgePiece = resolveCornerEdgePiece(piece, geometryModel);
         if (!edgePiece) return "";
-        // Classify after orientation remap so dash-dot follows the drawn path.
+        // Classify after orientation remap so custom teal marks follow the drawn path.
         const sideCustom = {
             top: sideEdgeIsNonDefault(frm, edgePiece, "width_top"),
             bottom: sideEdgeIsNonDefault(frm, edgePiece, "width_bottom"),
@@ -507,12 +527,7 @@
         };
         const markup = isPosedUsableSheetGeometry(piece)
             ? posedCornerEdgeMarkup(edgePiece, geometry, sideCustom)
-            : geometry.edgeBandSvgMarkup(edgePiece, 100, 100, {
-                inheritStroke: true,
-                sideCustom,
-                customColor: EDGE_BAND_CUSTOM_COLOR,
-                customDasharray: EDGE_BAND_CUSTOM_DASHARRAY,
-            });
+            : geometry.edgeBandSvgMarkup(edgePiece, 100, 100, cornerEdgeBandOptions(sideCustom));
         if (!markup) return "";
         const pathData = (
             geometryModel
@@ -557,10 +572,22 @@
         if (geometryModel && geometryModel.vector) {
             const lines = [];
             const end = EDGE_LINE_START + EDGE_LINE_PERCENT;
-            if (left) lines.push(svgEdgeLineMarkup(1, EDGE_LINE_START, 1, end, custom.left));
-            if (right) lines.push(svgEdgeLineMarkup(99, EDGE_LINE_START, 99, end, custom.right));
-            if (top) lines.push(svgEdgeLineMarkup(EDGE_LINE_START, 1, end, 1, custom.top));
-            if (bottom) lines.push(svgEdgeLineMarkup(EDGE_LINE_START, 99, end, 99, custom.bottom));
+            if (left) {
+                const insetX = edgeViewBoxInset(custom.left);
+                lines.push(svgEdgeLineMarkup(insetX, EDGE_LINE_START, insetX, end, custom.left));
+            }
+            if (right) {
+                const insetX = edgeViewBoxInset(custom.right);
+                lines.push(svgEdgeLineMarkup(100 - insetX, EDGE_LINE_START, 100 - insetX, end, custom.right));
+            }
+            if (top) {
+                const insetY = edgeViewBoxInset(custom.top);
+                lines.push(svgEdgeLineMarkup(EDGE_LINE_START, insetY, end, insetY, custom.top));
+            }
+            if (bottom) {
+                const insetY = edgeViewBoxInset(custom.bottom);
+                lines.push(svgEdgeLineMarkup(EDGE_LINE_START, 100 - insetY, end, 100 - insetY, custom.bottom));
+            }
             if (!lines.length) return "";
             return `
                 <svg class="dco-piece-edge-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:3;overflow:hidden;">
@@ -571,33 +598,34 @@
         }
 
         // Rectangle pieces: solid default stays CSS border (existing contract);
-        // non-default sides use an SVG dash-dot stroke for print-safe patterning.
+        // non-default sides use a solid teal SVG stroke for print-safe contrast.
         const customSvgLines = [];
         const end = EDGE_LINE_START + EDGE_LINE_PERCENT;
+        const customInset = edgeViewBoxInset(true);
         if (left) {
             if (custom.left) {
-                customSvgLines.push(svgEdgeLineMarkup(1, EDGE_LINE_START, 1, end, true));
+                customSvgLines.push(svgEdgeLineMarkup(customInset, EDGE_LINE_START, customInset, end, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;left:${inset};top:${EDGE_LINE_START}%;height:${EDGE_LINE_PERCENT}%;border-left:${thickness} solid ${color};z-index:3;"></span>`;
             }
         }
         if (right) {
             if (custom.right) {
-                customSvgLines.push(svgEdgeLineMarkup(99, EDGE_LINE_START, 99, end, true));
+                customSvgLines.push(svgEdgeLineMarkup(100 - customInset, EDGE_LINE_START, 100 - customInset, end, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;right:${inset};top:${EDGE_LINE_START}%;height:${EDGE_LINE_PERCENT}%;border-right:${thickness} solid ${color};z-index:3;"></span>`;
             }
         }
         if (top) {
             if (custom.top) {
-                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, 1, end, 1, true));
+                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, customInset, end, customInset, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;top:${inset};left:${EDGE_LINE_START}%;width:${EDGE_LINE_PERCENT}%;border-top:${thickness} solid ${color};z-index:3;"></span>`;
             }
         }
         if (bottom) {
             if (custom.bottom) {
-                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, 99, end, 99, true));
+                customSvgLines.push(svgEdgeLineMarkup(EDGE_LINE_START, 100 - customInset, end, 100 - customInset, true));
             } else {
                 html += `<span class="dco-edge-line" style="position:absolute;bottom:${inset};left:${EDGE_LINE_START}%;width:${EDGE_LINE_PERCENT}%;border-bottom:${thickness} solid ${color};z-index:3;"></span>`;
             }
@@ -914,7 +942,9 @@
         back_groove: "#2a7d4f",
         recessed_handle_cutout: "#c45c12",
     });
-    const EXTRA_DOUBLE_MARK_COLOR = "#5a2d82";
+    const EXTRA_DOUBLE_MARK_COLOR = (
+        window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
+    ) || "#FF8000";
     const DOUBLE_EDGE_STROKE_WIDTH = 1.4;
     const DOUBLE_EDGE_END_TRIM = 6;
     const EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR = "#1a5f4a";
@@ -985,8 +1015,10 @@
         return kind === "double" ? EXTRA_DOUBLE_MARK_COLOR : EXTRA_FULL_DOOR_DOUBLE_MARK_COLOR;
     }
 
-    function extraAddonTextMark(kind, label) {
-        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:block;color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
+    function extraAddonTextMark(kind, label, options = {}) {
+        // In-board marks stay block stacked; legend copy must stay inline beside the swatch.
+        const display = options.inline ? "inline" : "block";
+        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
     }
 
     function extraAddonLegendSwatch(item) {
@@ -1000,7 +1032,7 @@
 
     function edgeBandLegendSwatch(custom) {
         if (custom) {
-            return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-width="1.6" stroke-dasharray="5 2.5 1.5 2.5" stroke-linecap="butt"/></svg>`;
+            return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_CUSTOM_COLOR}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
         }
         return `<svg class="dco-extra-addon-legend-swatch dco-edge-band-legend-swatch" viewBox="0 0 28 10" width="28" height="10" aria-hidden="true"><path d="M2 5 H26" fill="none" stroke="${EDGE_BAND_DEFAULT_COLOR}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
     }
@@ -1019,14 +1051,15 @@
         </div>`;
     }
 
-    function render_extra_addon_legend() {
+    function render_extra_addon_legend(options) {
+        const includeTitle = !(options && options.omitTitle);
         const items = EXTRA_ADDON_LEGEND_ITEMS.map(item => {
             const label = extraAddonLegendLabel(item);
             if (item.addonKind) {
                 return `
             <span class="dco-extra-addon-legend-item">
                 ${item.addonKind === "double" ? extraAddonLegendSwatch(item) : ""}
-                ${extraAddonTextMark(item.addonKind, label)}
+                ${extraAddonTextMark(item.addonKind, label, { inline: true })}
             </span>`;
             }
             return `
@@ -1035,10 +1068,240 @@
                 <span>${escape_html(label)}</span>
             </span>`;
         }).join("");
+        const title = includeTitle
+            ? `<span class="dco-extra-addon-legend-title">${htmlText("Door add-on symbols")}</span>`
+            : "";
         return `<div class="dco-extra-addon-legend" dir="${escape_html(uiDirection())}">
-            <span class="dco-extra-addon-legend-title">${htmlText("Door add-on symbols")}</span>
+            ${title}
             ${items}
         </div>`;
+    }
+
+    const ADDON_CUTTER_BANNER_CODES = new Set([
+        "liner_narrower_than_cutter",
+        "rear_groove_oversize_unsafe",
+        "rear_groove_neighbor_conflict",
+        "liner_extension_hits_piece",
+    ]);
+
+    function addonKindLabel(kind) {
+        if (kind === "back_groove") return translate("rear groove");
+        if (kind === "recessed_handle_cutout") return translate("plunge handle");
+        if (kind === "liner") return translate("liner");
+        return translate("add-on");
+    }
+
+    function millimetreText(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return "—";
+        const rounded = Math.round(number * 100) / 100;
+        return String(rounded);
+    }
+
+    function addonFindingKey(finding) {
+        return [
+            finding && finding.code,
+            finding && finding.kind,
+            millimetreText(finding && finding.width_mm),
+            millimetreText(finding && finding.diameter_mm),
+            finding && finding.neighbor_piece_no,
+        ].map(value => String(value == null ? "" : value)).join("\u001f");
+    }
+
+    function groupedAddonFindings(findings) {
+        const groups = new Map();
+        (Array.isArray(findings) ? findings : []).filter(Boolean).forEach(finding => {
+            const key = addonFindingKey(finding);
+            if (!groups.has(key)) groups.set(key, { finding, doors: [] });
+            const door = finding.door_no == null || finding.door_no === "" ? "—" : String(finding.door_no);
+            const group = groups.get(key);
+            if (!group.doors.includes(door)) group.doors.push(door);
+        });
+        return Array.from(groups.values());
+    }
+
+    function addonCutterLine(group) {
+        const finding = group.finding;
+        const doors = group.doors.join(", ");
+        const width = millimetreText(finding.width_mm);
+        const diameter = millimetreText(finding.diameter_mm);
+        const code = String(finding.code || "");
+        const neighbor = finding.neighbor_piece_no;
+        if (code === "rear_groove_neighbor_conflict" && neighbor != null && neighbor !== "") {
+            return [
+                translate(
+                    "Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. The cutter body enters door {3}. The cutting plan cannot be calculated or approved.",
+                    [doors, width, diameter, neighbor]
+                ),
+                translate("Separate the two doors along that edge, or turn the grooved door so the groove faces an open edge, then calculate again. The groove width and the cutter are not changed automatically."),
+            ].join(" ");
+        }
+        if (code === "liner_extension_hits_piece") {
+            return [
+                translate(
+                    "Affected doors {0}: the {1} cutter extension overlaps another piece. The cutting plan cannot be calculated or approved.",
+                    [doors, addonKindLabel(finding.kind)]
+                ),
+                translate("Move the doors apart along that edge, or change the add-on so its cutter stays clear of the neighboring piece, then calculate again."),
+            ].join(" ");
+        }
+        if (code === "rear_groove_oversize_unsafe") {
+            return [
+                translate(
+                    "Affected doors {0}: the rear groove is {1} mm wide and its cutter is {2} mm. A wider cutter is allowed only when the groove starts at the door edge and the cutter covers that width without cutting the rest of the door.",
+                    [doors, width, diameter]
+                ),
+                translate("Run the rear groove along the open door edge, or choose a cutter whose diameter is less than or equal to the groove width, then calculate again."),
+            ].join(" ");
+        }
+        return [
+            translate(
+                "Affected doors {0}: the {1} is {2} mm wide and its cutter is {3} mm. The cutter is wider than the add-on, so the cutting plan cannot be calculated or approved.",
+                [doors, addonKindLabel(finding.kind), width, diameter]
+            ),
+            translate("Choose a cutter whose diameter is less than or equal to the add-on width, or increase the add-on width, then calculate again. Values are not changed automatically."),
+        ].join(" ");
+    }
+
+    function renderAddonCutterBanner(findings, source) {
+        const groups = groupedAddonFindings(findings);
+        if (!groups.length) return "";
+        const items = groups.map(group => `<li>${escape_html(addonCutterLine(group))}</li>`).join("");
+        const origin = source ? ` data-addon-cutter-source="${escape_html(source)}"` : "";
+        return `<div class="dco-addon-cutter-warning" role="alert"${origin} dir="${escape_html(uiDirection())}"><strong class="dco-addon-cutter-warning__title">${htmlText("Manufacturing error")}</strong><p class="dco-addon-cutter-warning__summary">${htmlText("A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved.")}</p><ul class="dco-addon-cutter-warning__items">${items}</ul></div>`;
+    }
+
+    function addonCutterMessage(findings) {
+        const lines = groupedAddonFindings(findings).map(addonCutterLine);
+        if (!lines.length) return "";
+        return [
+            translate("Manufacturing error"),
+            translate("A cutter is wider than an add-on path, so the cutting plan cannot be calculated or approved."),
+            ...lines,
+            translate("No new cutting plan was saved."),
+        ].join("\n\n");
+    }
+
+    let addonGuardCache = null;
+
+    function doorNoForPiece(piece) {
+        const head = String((piece && piece.label) || "").split(".")[0];
+        return piece && piece.source_piece_no != null && piece.source_piece_no !== ""
+            ? piece.source_piece_no
+            : (head || "—");
+    }
+
+    function rememberGuardedOverlays(frm, piece, sheet, frame, overlays) {
+        const guarded = () => guardLinerToolpath(frm, piece, sheet, frame, overlays);
+        if (!addonGuardCache) return guarded();
+        const key = [
+            sheet && sheet.sheet_no,
+            piece && (piece.id != null && piece.id !== "" ? piece.id : piece.label),
+            piece && piece.x,
+            piece && piece.y,
+            piece && piece.source_piece_no,
+        ].join(":");
+        if (!addonGuardCache.has(key)) addonGuardCache.set(key, guarded());
+        return addonGuardCache.get(key);
+    }
+
+    function extensionFindingsFromGuard(frm, plan) {
+        const geometry = window.AlmdinaCuttingPlanPieceGeometry;
+        const findings = [];
+        (plan.sheets || []).forEach(sheet => {
+            const frame = sheetBoardFrame(plan, sheet, frm);
+            (sheet.pieces || []).forEach(raw => {
+                const piece = pieceWithEdgeTypeSpec(
+                    frm,
+                    pieceWithDoubleSpec(frm, pieceWithLinerSpec(frm, raw))
+                );
+                if (String(piece.piece_type || "") === "Special") return;
+                const model = geometry && typeof geometry.resolve === "function"
+                    ? geometry.resolve(piece)
+                    : null;
+                if (model && model.source === "dxf") return;
+                const overlays = rememberGuardedOverlays(
+                    frm,
+                    piece,
+                    sheet,
+                    frame,
+                    drawingOverlays(piece)
+                );
+                (overlays || []).forEach(overlay => {
+                    if (!overlay || overlay.error !== "liner_extension_hits_piece") return;
+                    findings.push({
+                        door_no: doorNoForPiece(piece),
+                        kind: overlay.kind || "liner",
+                        code: "liner_extension_hits_piece",
+                    });
+                });
+            });
+        });
+        return findings;
+    }
+
+    function mergeAddonFindings(primary, extra) {
+        const rows = (primary || []).slice();
+        (extra || []).forEach(item => {
+            const known = rows.some(existing => existing
+                && String(existing.code || "") === String(item.code || "")
+                && String(existing.door_no) === String(item.door_no)
+                && String(existing.kind || "") === String(item.kind || ""));
+            if (!known) rows.push(item);
+        });
+        return rows;
+    }
+
+    function collectAddonCutterFindings(frm, plan) {
+        const extensionFindings = extensionFindingsFromGuard(frm, plan);
+        if (plan && Array.isArray(plan.addon_cutter_rejections)) {
+            return mergeAddonFindings(plan.addon_cutter_rejections, extensionFindings);
+        }
+        const diameters = layerToolDiameters(plan, frm, planCutterDiameterMm(plan, frm));
+        const specs = [
+            ["liner", "extra_liner", "liner_width_cm", "liner_offset_cm"],
+            ["back_groove", "extra_back_groove", "back_groove_width_cm", "back_groove_offset_cm"],
+            ["recessed_handle_cutout", "extra_recessed_handle_cutout", "recessed_handle_width_cm", "recessed_handle_offset_cm"],
+        ];
+        const findings = [];
+        (plan.sheets || []).forEach(sheet => {
+            (sheet.pieces || []).forEach(raw => {
+                const piece = pieceWithLinerSpec(frm, raw);
+                if (String(piece.piece_type || "") === "Special") return;
+                specs.forEach(([kind, enabled, widthField, offsetField]) => {
+                    if (!num(piece[enabled]) || !(num(piece[widthField]) > 0)) return;
+                    const widthMm = num(piece[widthField]) * 10;
+                    const diameter = diameters[kind];
+                    if (!(diameter > 0) || widthMm + 0.25 >= diameter) return;
+                    if (kind === "back_groove" && Math.abs(num(piece[offsetField]) * 10) <= 0.25) return;
+                    findings.push({
+                        door_no: doorNoForPiece(piece),
+                        kind,
+                        width_mm: widthMm,
+                        diameter_mm: diameter,
+                        code: "liner_narrower_than_cutter",
+                    });
+                });
+            });
+        });
+        return mergeAddonFindings(findings, extensionFindings);
+    }
+
+    function mountAddonCutterBanner(planRoot, findings) {
+        if (!planRoot || typeof planRoot.querySelector !== "function") return false;
+        const previous = planRoot.querySelector(".dco-addon-cutter-warning[data-addon-cutter-source='server']");
+        if (previous) previous.remove();
+        const rows = Array.isArray(findings) ? findings.filter(Boolean) : [];
+        if (!rows.length) return true;
+        planRoot.querySelectorAll(".dco-addon-cutter-warning").forEach(node => node.remove());
+        const markup = renderAddonCutterBanner(rows, "server");
+        const gallery = planRoot.querySelector(".dco-board-gallery") || planRoot.querySelector(".dco-sheet-card");
+        if (gallery && typeof gallery.insertAdjacentHTML === "function") {
+            gallery.insertAdjacentHTML("beforebegin", markup);
+        } else if (typeof planRoot.insertAdjacentHTML === "function") {
+            planRoot.insertAdjacentHTML("afterbegin", markup);
+        }
+        return Boolean(planRoot.querySelector(".dco-addon-cutter-warning[data-addon-cutter-source='server']"));
     }
 
     function render_unplaced_pieces_warning(plan) {
@@ -1050,9 +1313,31 @@
     function render_plan_meta_strip(frm, plan) {
         const coverage = render_special_raw_coverage(frm, plan);
         const edgeLegend = render_edge_band_legend();
-        const legend = render_extra_addon_legend();
-        if (!coverage && !edgeLegend && !legend) return "";
-        return `<div class="dco-plan-meta-strip" dir="${escape_html(uiDirection())}">${coverage}${edgeLegend}${legend}</div>`;
+        const legend = render_extra_addon_legend({ omitTitle: true });
+        const cards = [];
+        if (edgeLegend) {
+            cards.push(`
+                <div class="dco-drawing-guide__card" data-guide="cut-lines">
+                    <h3 class="dco-drawing-guide__title">${htmlText("Cut lines")}</h3>
+                    <div class="dco-drawing-guide__body">${edgeLegend}</div>
+                </div>
+            `);
+        }
+        if (legend) {
+            cards.push(`
+                <div class="dco-drawing-guide__card" data-guide="door-addons">
+                    <h3 class="dco-drawing-guide__title">${htmlText("Door add-ons")}</h3>
+                    <div class="dco-drawing-guide__body">${legend}</div>
+                </div>
+            `);
+        }
+        // Coverage stays in the plan paint so Content UX can relocate the badge
+        // into the workspace meta row without changing calculation ownership.
+        const guideHtml = cards.length
+            ? `<section class="dco-plan-meta-strip dco-drawing-guide" dir="${escape_html(uiDirection())}" aria-label="${escape_html(translate("Drawing guide"))}">${cards.join("")}</section>`
+            : "";
+        if (!coverage && !guideHtml) return "";
+        return `${coverage || ""}${guideHtml}`;
     }
 
     function extraAddonMarkPlate(slot, kind, innerHtml) {
@@ -1188,6 +1473,10 @@
     }
 
     function renderedDeductEdgeThickness(frm) {
+        const liner = window.AlmdinaLinerGeometry;
+        if (liner && typeof liner.resolvedDeductEdgeThickness === "function") {
+            return liner.resolvedDeductEdgeThickness(frm);
+        }
         const source = diameterSource(null, frm);
         if (!source || !Object.prototype.hasOwnProperty.call(source, "deduct_edge_thickness")) {
             return undefined;
@@ -1241,6 +1530,7 @@
     const LINER_TOOLPATH_MESSAGES = Object.freeze({
         cutter_diameter_invalid: "Specify a tool diameter above zero for {0} toolpaths",
         liner_narrower_than_cutter: "The width of {0} is less than its tool diameter",
+        rear_groove_oversize_unsafe: "The rear groove cutter would cut {0} outside the requested width",
         liner_extension_hits_piece: "The {0} extension overlaps another piece",
         liner_extension_unsafe: "Could not extend the {0} toolpath safely",
         strip_outside: "The {0} strip extends beyond the door",
@@ -1463,7 +1753,7 @@
         // order-side settings can reverse their orientation after a half-turn.
         const overlays = geometryModel && geometryModel.source === "dxf"
             ? dxfDisplayOverlays(piece)
-            : guardLinerToolpath(
+            : rememberGuardedOverlays(
                 frm,
                 spec,
                 sheet,
@@ -1479,6 +1769,7 @@
         const paths = overlays.map((overlay, index) => {
             const kind = String((overlay && overlay.kind) || "").trim();
             const geometry = overlay && overlay.geometry;
+            if (overlay && overlay.error && ADDON_CUTTER_BANNER_CODES.has(overlay.error)) return "";
             if (overlay && overlay.error) {
                 const engine = window.AlmdinaMachiningOverlay;
                 const addon = engine && typeof engine.addon === "function" ? engine.addon(kind) : null;
@@ -1618,17 +1909,16 @@
         if (!requested) return "";
 
         const complete = Boolean(snapshot.complete ?? (placed === requested));
-        const tone = complete
-            ? "border-color:#c9a66b;background:linear-gradient(135deg,#fff8e8,#fffdf8);color:#684117"
-            : "border-color:#dc7b72;background:#fff4f2;color:#9b2f26";
+        // Completion stays a calculation fact. Only the incomplete warning is painted.
+        if (complete) return "";
+
         const counts = `<b>${escape_html(translate("{0} of {1}", [placed, requested]))}</b>`;
-        const message = complete
-            ? `${htmlText("All special doors were placed in the cutting plan:")} ${counts}`
-            : `${htmlText("Warning: only")} ${counts} ${htmlText("special doors were placed in the cutting plan. Review the measurements and the unplaced pieces.")}`;
+        const message = `${htmlText("Warning: only")} ${counts} ${htmlText("special doors were placed in the cutting plan. Review the measurements and the unplaced pieces.")}`;
 
         return `
-            <div class="dco-special-raw-coverage" style="direction:${escape_html(uiDirection())};border:1px solid;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:700;${tone}">
-                <span style="font-size:16px;margin-left:6px">✦</span>${message}
+            <div class="dco-special-raw-coverage is-incomplete" dir="${escape_html(uiDirection())}" role="status">
+                <span class="dco-special-raw-coverage__mark" aria-hidden="true">✦</span>
+                <span class="dco-special-raw-coverage__text">${message}</span>
             </div>
         `;
     }
@@ -1740,6 +2030,15 @@
 
     function build_cutting_plan_html(frm, plan) {
         if (!plan || !plan.sheets || !plan.sheets.length) return "";
+        addonGuardCache = new Map();
+        try {
+        return buildCuttingPlanMarkup(frm, plan);
+        } finally {
+            addonGuardCache = null;
+        }
+    }
+
+    function buildCuttingPlanMarkup(frm, plan) {
 
         const board_w_cm = num(plan.usable_board_width_cm);
         const board_h_cm = num(plan.usable_board_length_cm);
@@ -1772,6 +2071,7 @@
                 ${render_plan_meta_strip(frm, plan)}
 
                 <div class="dco-plan-method-line" style="font-size:12px;margin-bottom:8px;"><b>${htmlText("Layout method:")}</b> ${escape_html(knownStrategyText(plan.method_key, plan.method_label || frm.doc.packing_method || ""))}</div>
+                ${renderAddonCutterBanner(collectAddonCutterFindings(frm, plan))}
                 ${render_unplaced_pieces_warning(plan)}
         `;
 
@@ -1832,8 +2132,8 @@
                 const width = (num(placement.widthCm) / frame.usableW) * 100;
                 const height = (num(placement.heightCm) / frame.usableH) * 100;
                 const special_piece_style = piece.piece_type === "Special"
-                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,#fff2cf,#ffe2a3);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
-                    : "border:1px solid #111;background:#e4f5ff;";
+                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
+                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
                 const clippedGeometry = window.AlmdinaClippedCornerGeometry;
                 const clipped = Boolean(clippedGeometry && clippedGeometry.isCornerCut(piece));
                 const exactSpecial = piece.piece_type === "Special"
@@ -1841,7 +2141,7 @@
                 const shaped = geometryModel.vector;
                 const nestDepth = glassNestPaintDepth(piece, piecesById);
                 const shapeOutline = shaped
-                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "#ffe5ad" : "#fff0c7"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
+                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
                     : "";
                 const pieceStyle = shaped
                     ? `border:0;background:transparent;box-shadow:none;${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
@@ -1936,12 +2236,12 @@
         return window.AlmdinaOrderDocumentPrintTheme || null;
     }
 
-    function printHeaderHtml(identity, title, meta) {
+    function printHeaderHtml(identity, title, meta, reference) {
         const theme = printThemeApi();
         if (!theme || typeof theme.headerHtml !== "function") {
             throw new Error("Unified factory print header is unavailable");
         }
-        return theme.headerHtml(identity, { title, meta });
+        return theme.headerHtml(identity, { title, meta, reference });
     }
 
     function printHeaderCss() {
@@ -1949,32 +2249,21 @@
         if (!theme || typeof theme.headerCss !== "function") {
             throw new Error("Unified factory print header styles are unavailable");
         }
-        return theme.headerCss();
+        return theme.fontCss() + theme.headerCss() + theme.footerCss();
     }
 
     function printOrderMetaHtml(frm, plan, totalSheets, source) {
-        // Plan name / revision stay in the verified print source for freshness
-        // checks, but are intentionally omitted from the printed header.
+        // Lifecycle metadata stays in the verified source; order reference belongs in the header.
+        void source;
         const items = [
-            [translate("Order number"), frm.doc.name || "—"],
             [translate("Customer name"), frm.doc.customer || "—"],
             [translate("Board color"), frm.doc.board_description || "—"],
+            [translate("Board size"), printBoardSize(frm, plan)],
             [translate("Board count"), totalSheets],
             [translate("Piece count"), requestedPieceCount(frm)],
-            [translate("Board size"), printBoardSize(frm, plan)],
         ];
-        if (source && source.displayContext === "historical") {
-            const statusLabel = source.planStatus === "Cancelled"
-                ? translate("Historical plan: Cancelled")
-                : source.planStatus === "Superseded"
-                    ? translate("Historical plan: Superseded")
-                    : source.planStatus === "Approved"
-                        ? translate("Historical plan: Approval is no longer current")
-                        : translate("Historical plan");
-            items.splice(2, 0, [translate("Plan status"), statusLabel]);
-        }
         return `<div class="dco-print-order-meta">${items.map(([label, value]) => `
-            <div><b>${escape_html(label)}</b><span>${escape_html(value)}</span></div>
+            <div><b>${escape_html(label)}:</b> <span>${escape_html(value)}</span></div>
         `).join("")}</div>`;
     }
 
@@ -2022,7 +2311,7 @@
         const rows = rowSizes.length;
         const aspect = Math.max(0.15, boardAspectFromCards(cards, frm, plan));
         const pageGridWidthMm = 281;
-        const pageGridHeightMm = 157;
+        const pageGridHeightMm = 148;
         const columnGapMm = 2.2;
         const rowGapMm = 2.2;
         const titleHeightMm = 4.2;
@@ -2097,11 +2386,13 @@
                 return `<div class="dco-print-sheets-row">${rowHtml}</div>`;
             }).join("");
             return `<section class="dco-print-page" data-page="${pageIndex + 1}">
-                ${printHeaderHtml(identity, translate("Cutting plan"), translate("Page {0} of {1}", [pageIndex + 1, chunks.length]))}
+                ${printHeaderHtml(identity, translate("Cutting plan"), translate("Page {0} of {1}", [pageIndex + 1, chunks.length]), frm.doc.name || "—")}
                 ${printOrderMetaHtml(frm, plan, totalSheets, source)}
                 ${render_edge_band_legend()}
                 ${render_extra_addon_legend()}
+                ${pageIndex === 0 ? renderAddonCutterBanner(collectAddonCutterFindings(frm, plan)) : ""}
                 <div class="dco-print-sheets-grid">${gridRows}</div>
+                ${printThemeApi().footerHtml(translate)}
             </section>`;
         }).join("");
     }
@@ -2123,7 +2414,7 @@ html, body {
     padding: 0;
     background: #fff !important;
     color: #111 !important;
-    font-family: Tahoma, Arial, sans-serif;
+    font-family: Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;
     direction: ${direction};
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -2141,22 +2432,32 @@ ${printHeaderCss()}
     break-after: auto;
     page-break-after: auto;
 }
+.dco-print-page .footer {
+    position: static;
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding-bottom: 0;
+}
 .dco-print-order-meta {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 1mm;
+    grid-template-columns: minmax(0,1.3fr) repeat(4,minmax(0,1fr));
+    gap: 0;
     margin: 1.25mm 0 1.4mm;
+    border: .55pt solid #d3dce8;
+    border-radius: 1.3mm;
+    background: #f2f5f9;
+    overflow: hidden;
 }
 .dco-print-order-meta > div {
     min-width: 0;
-    padding: .8mm 1mm;
-    border: .45pt solid #aab0b6;
-    border-radius: 1mm;
-    background: #fff;
-    line-height: 1.1;
+    padding: 1mm 1.5mm;
+    line-height: 1.3;
+    text-align: start;
+    overflow-wrap: anywhere;
 }
-.dco-print-order-meta b { display: block; margin-bottom: .35mm; font-size: 5.4pt; color: #4d555c; }
-.dco-print-order-meta span { display: block; font-size: 6.9pt; font-weight: 850; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dco-print-order-meta > div+div { border-inline-start: .55pt solid #d3dce8; }
+.dco-print-order-meta b { font-size: 6.5pt; font-weight: 400; color: #64748b; }
+.dco-print-order-meta span { font-size: 8pt; font-weight: 700; color: #0d223b; }
 .dco-extra-addon-legend {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -2180,7 +2481,7 @@ ${printHeaderCss()}
     white-space: nowrap !important;
     flex: 0 0 auto !important;
 }
-.dco-extra-addon-legend-swatch { width: 7mm !important; height: 2.4mm !important; }
+.dco-extra-addon-legend-swatch { width: 7mm !important; height: 2.4mm !important; flex: 0 0 auto !important; }
 .dco-extra-overlay { display: block !important; }
 .dco-extra-addon-marks {
     display: block !important;
@@ -2217,6 +2518,7 @@ ${printHeaderCss()}
     font-family: Tahoma, Arial, sans-serif !important;
 }
 .dco-extra-addon-legend .dco-extra-addon-text {
+    display: inline !important;
     font-size: 6.2pt !important;
     padding: 0 !important;
 }
@@ -2239,6 +2541,17 @@ ${printHeaderCss()}
     justify-content: center;
     align-items: flex-start;
     gap: 2.2mm;
+}
+.dco-addon-cutter-warning {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #d9534f;
+    background: #fff5f5;
+    color: #a94442;
+    padding: 8px;
+    border-radius: 8px;
+    margin: 0 0 12px 0;
 }
 .dco-sheet-card {
     flex: 0 0 var(--print-card-width, auto);
@@ -2383,9 +2696,9 @@ ${printHeaderCss()}
 }
 .dco-edge-line-svg.dco-edge-line--custom,
 .dco-piece-edge-svg .dco-edge-line-svg.dco-edge-line--custom {
-    stroke: #1d4ed8 !important;
-    stroke-dasharray: 3.2pt 1.6pt 0.9pt 1.6pt !important;
-    stroke-linecap: butt !important;
+    stroke: #2563eb !important;
+    stroke-dasharray: none !important;
+    stroke-linecap: round !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }
@@ -2402,7 +2715,7 @@ ${printHeaderCss()}
 .dco-piece-double-edge-svg .dco-edge-line-svg,
 .dco-piece-double-edge-svg line,
 .dco-piece-double-edge-svg polyline {
-    stroke: #5a2d82 !important;
+    stroke: ${EXTRA_DOUBLE_MARK_COLOR} !important;
     stroke-width: .4pt !important;
     stroke-dasharray: none !important;
     -webkit-print-color-adjust: exact !important;
@@ -2413,7 +2726,7 @@ ${printHeaderCss()}
 }
 </style>
 </head>
-<body>${pages}<script>window.onload=function(){setTimeout(function(){window.focus();window.print();},350);};<\/script></body>
+<body>${pages}<script>window.onload=function(){Promise.race([document.fonts?document.fonts.ready:Promise.resolve(),new Promise(function(resolve){setTimeout(resolve,1500);})]).then(function(){setTimeout(function(){window.focus();window.print();},350);});};<\/script></body>
 </html>`;
     }
 
@@ -2579,6 +2892,9 @@ ${printHeaderCss()}
 
     window.AlmdinaCuttingPlanRender = {
         build: build_cutting_plan_html,
+        addonCutterBanner: renderAddonCutterBanner,
+        mountAddonCutterBanner,
+        addonCutterMessage,
         parse: parse_plan,
         print: print_cutting_plan,
         physicalMarginsMm,

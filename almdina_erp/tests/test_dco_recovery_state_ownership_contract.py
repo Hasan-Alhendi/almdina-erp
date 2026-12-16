@@ -87,7 +87,7 @@ class TestDcoRecoveryStateOwnershipContract(unittest.TestCase):
         self.assertIn("ALMADINA-131", edit_contract)
         self.assertIn("does not implement EDIT checkpointing", edit_contract)
         self.assertIn("expected_server_modified", edit_contract)
-        self.assertIn("EDIT recovery remains deferred", new_recovery)
+        self.assertIn("17_DCO_LOCAL_RECOVERY_INFRASTRUCTURE.md#8-edit-dco-recovery", new_recovery)
 
     def test_field_ownership_manifest_matches_projection_allowlists(self) -> None:
         contract = source(RECOVERY_CONTRACT)
@@ -109,8 +109,8 @@ class TestDcoRecoveryStateOwnershipContract(unittest.TestCase):
             "DOM toggle classes are presentation only",
             "Special Shape Documentation workspace",
             "view_costs",
-            "Protected manual prices",
-            "must not be replayed by recovery",
+            "Unsaved Cost manual inputs",
+            "Do not autosave",
             "canonical live input",
         ):
             self.assertIn(required_boundary, manifest)
@@ -175,7 +175,8 @@ class TestDcoRecoveryStateOwnershipContract(unittest.TestCase):
         self.assertIn("frm.is_new()", checkpoint)
         self.assertIn("markEditSessionSticky(frm);", checkpoint)
         self.assertIn("frm.__almdina_preserve_edit_session_after_save = true;", checkpoint)
-        self.assertIn("await saveDocument(frm);", checkpoint)
+        self.assertIn('await saveDocument(frm, "Save", response =>', checkpoint)
+        self.assertIn("intent.acknowledged = acknowledgedSaveVersion(frm, visit, response)", checkpoint)
 
     def test_checkpoint_remains_order_input_persistence_not_plan_autosave(self) -> None:
         fast_save = source(

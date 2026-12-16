@@ -247,6 +247,24 @@ Object.entries(promoted.fields_dict).forEach(([name, field]) => {
     assert.equal(field.$wrapper.emptyCalls, wrapperClearsBeforeSave[name]);
 });
 promotedCallback();
+
+const revisited = form("DCO-2026-00001");
+fakeWindow.cur_frm = revisited;
+handlers.before_load(revisited);
+const openVisit = fakeWindow.AlmdinaDocumentContext.capture(revisited);
+handlers.refresh(revisited);
+assert.equal(fakeWindow.AlmdinaDocumentContext.capture(revisited).generation, openVisit.generation,
+    "an in-form refresh does not start a new document visit");
+assert.equal(fakeWindow.AlmdinaDocumentContext.markVisitDeparted(revisited), true);
+handlers.refresh(revisited);
+const returnedVisit = fakeWindow.AlmdinaDocumentContext.capture(revisited);
+assert.equal(returnedVisit.identity, openVisit.identity);
+assert.equal(returnedVisit.generation, openVisit.generation + 1,
+    "returning after a real departure reuses the Form but starts a new visit");
+assert.equal(fakeWindow.AlmdinaDocumentContext.isCurrent(revisited, openVisit), false);
+assert.equal(revisited._almdinaDocumentVisitDeparted, false);
+handlers.refresh(revisited);
+assert.equal(fakeWindow.AlmdinaDocumentContext.capture(revisited).generation, returnedVisit.generation);
 assert.equal(promotedEffectRuns, 1);
 
 console.log("Door Cutting Order document context simulation passed");

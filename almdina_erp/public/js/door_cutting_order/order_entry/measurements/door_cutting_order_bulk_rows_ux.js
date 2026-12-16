@@ -293,7 +293,7 @@
         updateSelectionUI(frm, root);
     }
 
-    function deleteSelected(frm, root) {
+    function deleteSelected(frm, root, after) {
         const selected = selectedRows(frm);
         const names = [...selected].filter(name => (frm.doc.pieces || []).some(row => row.name === name));
         if (!names.length) return;
@@ -330,6 +330,7 @@
 
             Promise.resolve(frm.script_manager.trigger("pieces_remove"))
                 .catch(error => console.error(error));
+            if (typeof after === "function") after();
 
             frappe.show_alert({
                 message: names.length === 1
@@ -429,6 +430,35 @@
         updateSelectionUI(frm, root);
     }
 
+    function measurementRoot(frm) {
+        const field = frm && frm.fields_dict && frm.fields_dict.pieces_fast_entry;
+        return field && field.$wrapper && field.$wrapper.get ? field.$wrapper.get(0) : null;
+    }
+
+    function setPieceSelected(frm, rowName, selected) {
+        const name = String(rowName || "");
+        if (!name || !isEditable(frm)) return selectedRows(frm);
+        const rows = selectedRows(frm);
+        if (selected) rows.add(name);
+        else rows.delete(name);
+        const root = measurementRoot(frm);
+        if (root) updateSelectionUI(frm, root);
+        return rows;
+    }
+
+    function selectAllPieces(frm, selected) {
+        const rows = selectedRows(frm);
+        rows.clear();
+        if (selected && isEditable(frm)) {
+            (frm.doc.pieces || []).forEach(row => {
+                if (row && row.name) rows.add(row.name);
+            });
+        }
+        const root = measurementRoot(frm);
+        if (root) updateSelectionUI(frm, root);
+        return rows;
+    }
+
     function schedule(frm) {
         const lifecycle = window.AlmdinaMeasurementLifecycle;
         if (!lifecycle) {
@@ -459,4 +489,22 @@
     if (measurementLifecycle && typeof measurementLifecycle.registerFeature === "function") {
         measurementLifecycle.registerFeature("bulk-rows", enhance);
     }
+
+    window.AlmdinaBulkPieceRows = Object.freeze({
+        selected: selectedRows,
+        setSelected: setPieceSelected,
+        selectAll: selectAllPieces,
+        clear(frm) {
+            const root = measurementRoot(frm);
+            clearSelection(frm, root);
+            return selectedRows(frm);
+        },
+        deleteSelected(frm, after) {
+            if (!isEditable(frm)) return false;
+            const root = measurementRoot(frm);
+            if (!root) return false;
+            deleteSelected(frm, root, after);
+            return true;
+        },
+    });
 })();

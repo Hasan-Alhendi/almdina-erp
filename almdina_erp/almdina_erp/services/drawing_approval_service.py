@@ -64,6 +64,34 @@ def approve_production_dxf(
     (or other) copy; the server still re-validates order scope, source, and status.
     """
 
+    try:
+        return _complete_production_dxf_approval(order_name, plan_source, plan_name)
+    except frappe.ValidationError as exc:
+        # Developer mode prints the traceback while building the error page.
+        # This bench's stdout pipe has no reader, so that print becomes a
+        # BrokenPipe HTML 500 and the desk never shows the validation message.
+        # Roll back so a rejection cannot commit earlier approval writes.
+        frappe.db.rollback()
+        logged = list(getattr(frappe.local, "message_log", None) or [])
+        frappe.local.message_log = []
+        text = str(exc)
+        title = ""
+        if logged and isinstance(logged[-1], dict):
+            text = str(logged[-1].get("message") or text)
+            title = str(logged[-1].get("title") or "")
+        return {
+            "approved": False,
+            "validation_error": True,
+            "title": title,
+            "message": text,
+        }
+
+
+def _complete_production_dxf_approval(
+    order_name: str,
+    plan_source: str,
+    plan_name: str | None,
+) -> dict[str, Any]:
     order = _authorized_order(order_name)
     state = _state(order)
 
@@ -80,11 +108,15 @@ def approve_production_dxf(
             "warning": approval_warning(state),
         }
     )
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Info",
         text=_("تم {0} خطة القص بواسطة {1} من المصدر {2}.").format(
             _("إعادة اعتماد") if state.approved_plan else _("اعتماد"),
-            frappe.session.user,
+            actor_display_name(),
             approved_source,
         ),
     )
@@ -105,11 +137,15 @@ def cancel_production_plan_approval(order_name: str) -> dict[str, Any]:
     )
 
     result = cancel_approved_order_plan(order)
+    from almdina_erp.almdina_erp.services.user_display_name_service import (
+        actor_display_name,
+    )
+
     order.add_comment(
         "Info",
         text=_("تم إلغاء اعتماد خطة القص {0} بواسطة {1}.").format(
             state.approved_plan,
-            frappe.session.user,
+            actor_display_name(),
         ),
     )
     return result

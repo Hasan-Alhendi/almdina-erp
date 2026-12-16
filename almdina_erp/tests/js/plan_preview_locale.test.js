@@ -24,7 +24,7 @@ for (const relative of files) {
 const catalog = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 for (const row of [
     "Ready to try,جاهز للتجربة",
-    "Recalculate with the current settings,إعادة الحساب بالإعدادات الحالية",
+    "Recalculate with the current settings,إعادة الحساب",
     "{0} mm,{0} مم",
     "Width {0} mm / length {1} mm,عرض {0} مم / طول {1} مم",
     '"The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.",تعذر تأكيد حفظ خطة القص. تحقق من الخطة المحفوظة ثم أنشئ معاينة جديدة.',
@@ -137,8 +137,10 @@ const content = node("dco-plan-tab-content");
 const summary = node("plan-summary");
 const note = node("dco-plan-note");
 const recalc = node("dco-recalculate-plan");
+const trial = node('data-role="trial"');
+trial.attrs = { "data-role": "trial", hidden: true };
 const shell = node("dco-plan-actions-shell");
-shell.children.push(note, recalc);
+shell.children.push(note, recalc, trial);
 const actionHost = node("plan-actions-host");
 actionHost.children.push(shell);
 const planHost = node("plan-host");
@@ -227,7 +229,9 @@ context.window.AlmdinaPlanWorkspaceAPI = {
             name, cutting_plan: "CP-1", plan_revision: 1,
             plan_source_type: "System", plan_status: "Draft",
             packing_mode: "smart", cutting_machine_type: "Panel Saw", kerf_mm: 0,
-            trim_margin_mm: 0, optimization_time_limit_sec: 0 };
+            trim_margin_mm: 0, optimization_time_limit_sec: 0,
+            liner_tool_diameter_mm: 3, handle_recess_tool_diameter_mm: 6,
+            rear_groove_tool_diameter_mm: 5 };
     },
 };
 context.window.addEventListener = function addEventListener() {};
@@ -275,14 +279,33 @@ const statusText = {
 };
 for (const status of Object.keys(statusText)) {
     content.html = "";
+    summary.html = "";
+    trial.text = "";
+    trial.attrs.hidden = true;
     direction = "rtl";
     presenter.renderPersistedEditingState(order, status);
-    assert.match(content.html, /dir="rtl"/, status);
-    assert.match(content.html, new RegExp(statusText[status]), status);
+    if (status === "idle") {
+        assert.equal(content.html, "", status);
+        assert.match(summary.html, /is-compact-idle/, status);
+        assert.equal(trial.text, statusText.idle, status);
+        assert.equal(trial.attrs.hidden, false, status);
+        assert.match(String(trial.attrs.title || ""), /plan enregistré|saved plan|FR:/i, status);
+    } else {
+        assert.match(content.html, /dir="rtl"/, status);
+        assert.match(content.html, new RegExp(statusText[status]), status);
+        assert.equal(trial.attrs.hidden, true, status);
+    }
     content.html = "";
+    summary.html = "";
     direction = "ltr";
     presenter.renderPersistedEditingState(order, status);
-    assert.match(content.html, /dir="ltr"/, status);
+    if (status === "idle") {
+        assert.equal(content.html, "", status);
+        assert.match(summary.html, /is-compact-idle/, status);
+        assert.equal(trial.text, statusText.idle, status);
+    } else {
+        assert.match(content.html, /dir="ltr"/, status);
+    }
     assert.equal(status, status);
 }
 
@@ -306,6 +329,9 @@ const settings = {
     kerf_mm: 0,
     trim_margin_mm: 0,
     optimization_time_limit_sec: 0,
+    liner_tool_diameter_mm: 3,
+    handle_recess_tool_diameter_mm: 6,
+    rear_groove_tool_diameter_mm: 5,
 };
 const previewOk = await session.preview(order, settings);
 assert.equal(previewOk, true);
