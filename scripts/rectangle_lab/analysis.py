@@ -53,7 +53,7 @@ def match_boards(left, right):
     return matches
 
 
-def trace_candidate(case, drawing):
+def trace_sheets(case, drawing):
     valid_sheets = []
     for sheet in drawing["sheets"]:
         for key in ("applied_trim_width_cm", "applied_trim_length_cm"):
@@ -69,7 +69,12 @@ def trace_candidate(case, drawing):
                                    units(p["x"], engine=True) + case.trim,
                                    units(p["h"], engine=True), units(p["w"], engine=True), p["rotated"]))
         valid_sheets.append(board)
-    return dict(boards=len(valid_sheets), fingerprint=geometry_fingerprint(valid_sheets)) if not validate(case, valid_sheets) else None
+    return valid_sheets if not validate(case, valid_sheets) else None
+
+
+def trace_candidate(case, drawing):
+    sheets = trace_sheets(case, drawing)
+    return dict(boards=len(sheets), fingerprint=geometry_fingerprint(sheets)) if sheets else None
 
 
 def analyze_trace(case, trace, cutting_count, bound):
@@ -145,6 +150,22 @@ def analyze_trace(case, trace, cutting_count, bound):
                 stop_reasons=dict(Counter(e["reason"] for e in events if e["kind"] == "stage_stop")))
 
 
+def verify_trace_report(run):
+    from almdina_erp.almdina_erp.application.cutting.search_report import fingerprint
+    from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import geometry_signature
+
+    trace = run["trace"]
+    identity = run["identity"]
+    checks = dict(data_fingerprint=trace.get("data_fingerprint") == fingerprint({
+                      k: v for k, v in trace.items() if k != "data_fingerprint"}),
+                  published_gallery=[x["geometry_fingerprint"] for x in trace["final_gallery"]] == [
+                      geometry_signature(x["snapshot"]) for x in run["candidates"]],
+                  provenance=all(trace.get(field) == value for field, value in {
+                      "git_sha": identity["git_sha"], "input_fingerprint": identity["input"],
+                      "settings_fingerprint": identity["settings"], "engine_version": run["engine_version"]}.items()))
+    return dict(valid=all(checks.values()), checks=checks)
+
+
 def compare(case, reference, off, on=None, witness=None, *, price=None, currency=None):
     cutting = reference["metrics"]["boards"]
     bound = reference["bound"]["boards"]
@@ -152,7 +173,8 @@ def compare(case, reference, off, on=None, witness=None, *, price=None, currency
     masar = off["selected"]["metrics"]["boards"] if valid else None
     outcome = ("win" if masar < cutting else "loss" if masar > cutting else "tie") if valid else None
     diagnostic = on and on["status"] == "valid"
-    stages = analyze_trace(case, on["trace"], cutting, bound) if on and on.get("trace") else None
+    trace_integrity = verify_trace_report(on) if on and on.get("trace") else None
+    stages = analyze_trace(case, on["trace"], cutting, bound) if trace_integrity and trace_integrity["valid"] else None
     agreement = None
     if valid and diagnostic:
         agreement = dict(boards=masar == on["selected"]["metrics"]["boards"],
@@ -201,4 +223,4 @@ def compare(case, reference, off, on=None, witness=None, *, price=None, currency
                 delta=masar - cutting if masar is not None else None,
                 matches=match_boards(reference["sheets"], off["selected"]["sheets"]) if valid else [],
                 ranking=ranking, alternative_ranking=alternatives,
-                agreement=agreement, stages=stages, evidence=evidence)
+                agreement=agreement, trace_integrity=trace_integrity, stages=stages, evidence=evidence)

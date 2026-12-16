@@ -131,17 +131,18 @@ def experiments_html(experiments):
         return ""
     rows = []
     statuses = dict(STATUS, no_solution_reported="لم يُرجع حلاً", proven_ineligible="أقل من الحد المثبت",
-                    seed_rejected="رفض خطة البداية", ineligible="خارج شروط التجربة")
+                    seed_rejected="رفض خطة البداية", ineligible="خارج شروط التجربة",
+                    no_replay_candidate="لا يوجد مرشح صالح مسجّل")
     for e in experiments:
         seconds = f'{e["seconds"]:.3f}' if e["seconds"] is not None else "—"
         memory = f'{e["peak_rss_kib"]/1024:.1f}' if e["peak_rss_kib"] is not None else "—"
-        origin = "بمرجع" if e["reference_assisted"] else "مستقل"
+        origin = "مرشح MASAR" if e["arm"] == "raw_candidate_replay" else "بمرجع" if e["reference_assisted"] else "مستقل"
         rows.append(f'<tr><td><bdi>{txt(e["arm"])}</bdi></td><td>{origin}</td>'
-                    f'<td>{e["repeat"]+1}</td><td>{txt(e["budget_seconds"])}</td>'
+                    f'<td>{e["repeat"]+1}</td><td>{txt(e["budget_seconds"])}</td><td>{txt(e["timeout_seconds"])}</td>'
                     f'<td>{txt(statuses.get(e["status"], e["status"]))}</td><td>{txt(e["boards"])}</td>'
                     f'<td>{seconds}</td><td>{memory}</td></tr>')
     return ('<h3>التجارب البحثية المنفصلة</h3><div class="scroll"><table><thead><tr>'
-            '<th>التجربة</th><th>المصدر</th><th>التكرار</th><th>الميزانية (ث)</th><th>الحالة</th>'
+            '<th>التجربة</th><th>المصدر</th><th>التكرار</th><th>الميزانية (ث)</th><th>مهلة العملية (ث)</th><th>الحالة</th>'
             '<th>الألواح</th><th>الزمن (ث)</th><th>الذاكرة (MiB)</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>' + details("أدلة ومقاييس التجارب", experiments))
 
@@ -191,6 +192,8 @@ def order_html(order, trace_link):
         a = order["agreement"]
         equals = "متطابقة هندسياً" if a["geometry"] else "مختلفة هندسياً"
         diagnostic += f'<p>نتيجتا Trace OFF وTrace ON {equals}. زمن القياس يشمل استدعاء Application كاملاً.</p>'
+    if order["trace_integrity"] and not order["trace_integrity"]["valid"]:
+        diagnostic += details("إخفاق التحقق من سجل التتبع", order["trace_integrity"])
     if order["stages"]:
         stages = order["stages"]
         diagnostic += f'<p>تغطية التتبع <bdi>{txt(stages["coverage"]["status"])}</bdi></p>'
@@ -410,7 +413,8 @@ def experiments_index(paths):
             seed = result.get("seed")
             groups[identity["order"]].append(dict(
                 arm=identity["arm"], repeat=identity["repeat"], status=result["status"],
-                budget_seconds=manifest["budget"], seconds=result.get("search_seconds"),
+                budget_seconds=manifest["budget"], timeout_seconds=manifest["timeout"],
+                seconds=result.get("search_seconds"), process_seconds=result.get("process_seconds"),
                 peak_rss_kib=result.get("search_peak_rss_kib"),
                 boards=(selected.get("metrics") or {}).get("boards"),
                 rank=selected.get("rank"), fingerprint=selected.get("fingerprint"),
@@ -425,11 +429,11 @@ def experimental_summary(results):
     groups = defaultdict(list)
     for result in results:
         for entry in result["experiment_summary"]:
-            groups[(entry["arm"], entry["budget_seconds"])].append(entry)
-    return [dict(arm=arm, budget_seconds=budget, orders=len({entry["order"] for entry in items}),
+            groups[(entry["arm"], entry["budget_seconds"], entry["timeout_seconds"])].append(entry)
+    return [dict(arm=arm, budget_seconds=budget, timeout_seconds=timeout, orders=len({entry["order"] for entry in items}),
                  statuses=dict(Counter(entry["status"] for entry in items)),
                  observations=len(items), no_pooling_across_different_order_cohorts=True)
-            for (arm, budget), items in sorted(groups.items())]
+            for (arm, budget, timeout), items in sorted(groups.items())]
 
 
 def build(args):
@@ -497,7 +501,7 @@ def build(args):
                             masar_boards=result["masar_boards"], cutting_boards=result["cutting_boards"],
                             lower_bound=result["lower_bound"], ranking={"economics": result["ranking"]["economics"]},
                             experiment_summary=[dict(order=key, arm=e["arm"], budget_seconds=e["budget_seconds"],
-                                                     status=e["status"]) for e in result["experiments"]]))
+                                                     status=e["status"], timeout_seconds=e["timeout_seconds"]) for e in result["experiments"]]))
         trace_link = None
         if on and on.get("trace"):
             trace_link = f"{key}.trace.html"
@@ -530,6 +534,7 @@ def build(args):
                          rss_mib=round(off["search_peak_rss_kib"]/1024, 1)
                          if off and "search_peak_rss_kib" in off else None,
                          trace_status=on["status"] if on else "missing",
+                         trace_integrity=result["trace_integrity"]["valid"] if result["trace_integrity"] else None,
                          trace_geometry_agreement=result["agreement"]["geometry"] if result["agreement"] else None,
                          coverage=stage["coverage"]["status"] if stage else None,
                          rank_winner=result["ranking"]["winner"], rank_decisive=result["ranking"]["deciding_criterion"],

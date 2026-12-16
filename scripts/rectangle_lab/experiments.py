@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+from .analysis import trace_sheets
 from .engine import Settings, environment, normalize, worker
 from .geometry import Case, SCALE, canonical, digest, geometry_fingerprint, validate
 from .policies import (abc_worker, auto_validity_worker, multi_seed_worker, ordered_worker,
@@ -17,7 +18,7 @@ from .reference import read_cases
 from .run import ROOT, checked, envelope, outside_repo, source_hash, store_once
 
 
-def as_seed(case, sheets, expanded):
+def as_seed(case, sheets, expanded, *, source="Cutting"):
     from almdina_erp.almdina_erp.domain.cutting.optimizer import _candidate_methods
     from almdina_erp.almdina_erp.domain.cutting.primitives import make_placed_piece
 
@@ -30,7 +31,7 @@ def as_seed(case, sheets, expanded):
         make_placed_piece(by_id[f'{p["label"]}:{p["copy"]}'], (p["y"] - case.trim) / SCALE,
                           (p["x"] - case.trim) / SCALE, p["width"] / SCALE,
                           p["length"] / SCALE, p["rotated"] and p["length"] != p["width"]) for p in sheet])
-        for index, sheet in enumerate(sheets, 1)], unplaced=[], method_key=_candidate_methods("CNC Router")[0], research_seed_source="Cutting")
+        for index, sheet in enumerate(sheets, 1)], unplaced=[], method_key=_candidate_methods("CNC Router")[0], research_seed_source=source)
 
 
 def seeded_worker(task):
@@ -39,8 +40,10 @@ def seeded_worker(task):
     from almdina_erp.almdina_erp.infrastructure.cutting import domain_engine
 
     seed_sheets = task["reference_seed"]
+    seed_source = task.get("seed_source", "Cutting")
     case = Case.load(task["case"])
-    evidence = dict(square_rotations_canonicalized=sum(p["rotated"] and p["length"] == p["width"]
+    evidence = dict(source=seed_source, provenance=task.get("seed_provenance"),
+                    square_rotations_canonicalized=sum(p["rotated"] and p["length"] == p["width"]
                                                        for sheet in seed_sheets for p in sheet))
 
     class SeedRejected(ValueError):
@@ -49,7 +52,7 @@ def seeded_worker(task):
 
     class SeededAdapter(original):
         def optimize(self, pieces, width, length, kerf, **kwargs):
-            plan = as_seed(case, seed_sheets, pieces)
+            plan = as_seed(case, seed_sheets, pieces, source=seed_source)
             plan["kerf_cm"] = kerf
             evidence["domain_errors"] = self.validate(plan, pieces, width, length)
             if evidence["domain_errors"]:
@@ -137,6 +140,42 @@ def cp_sat_worker(task):
                 solver_status=plan["solver_status"], upper=task["upper"], selected=selected, experiment=evidence)
 
 
+def replay_seed(root, case, input_hash):
+    from .run import read_checkpoint
+
+    manifest = checked(root / "manifest.json")["build"]
+    identity = dict(manifest, order=case.order, input=input_hash, trace=True, repeat=0)
+    checkpoint = read_checkpoint(root / "on" / f"{case.order}-0.json", identity)
+    trace = checkpoint.get("trace")
+    if not trace:
+        return None
+    checked_poses = set()
+    eligible = []
+    for event in trace["events"]:
+        if event["kind"] != "candidate" or event.get("reason") not in {"batch_shortlist_limit", "completion_limit", "deadline"}:
+            continue
+        key = event.get("candidate_id")
+        if not key or key in checked_poses:
+            continue
+        checked_poses.add(key)
+        candidate = trace["candidates"][key]
+        drawing = trace["geometries"].get(candidate["geometry_fingerprint"])
+        if not drawing or not candidate["complete"]:
+            continue
+        try:
+            sheets = trace_sheets(case, drawing)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if sheets:
+            eligible.append((len(sheets), event["seq"], key, event["reason"], candidate["industrial_rank"], sheets))
+    if not eligible:
+        return None
+    _, seq, key, reason, rank, sheets = min(eligible, key=lambda item: item[:2])
+    return dict(reference_seed=sheets, seed_source="MASAR SearchReport", seed_provenance=dict(
+        run_id=trace["run_id"], diagnostic_build=root.name, candidate_id=key, event_seq=seq,
+        reason=reason, recorded_native_rank=rank, coverage=trace["coverage_manifest"]["status"]))
+
+
 def run_experiments(args):
     audit = checked(args.audit)
     cases = {case.order: raw for case, raw in read_cases(args.reference)}
@@ -151,10 +190,13 @@ def run_experiments(args):
     arms.update(pattern_then_alns=arms["combined"], multi_seed=arms["combined"],
                 repack_control=arms["combined"], without_repack=arms["combined"],
                 portfolio_three=arms["combined"], portfolio_eight=arms["combined"],
-                auto_validity_control=Settings(native=args.budget), auto_valid_incumbent=Settings(native=args.budget))
+                auto_validity_control=Settings(native=args.budget), auto_valid_incumbent=Settings(native=args.budget),
+                raw_candidate_replay=arms["combined"])
     git_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     provenance = dict(git_sha=git_sha, source=source_hash(ROOT), environment=environment(),
-                      experiment_source=digest([sha256(p.read_bytes()).hexdigest() for p in (Path(__file__), Path(__file__).with_name("policies.py"))]),
+                      experiment_source=digest([sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+                                                for name in ("experiments.py", "policies.py", "analysis.py")]),
+                      raw_trace_run=checked(args.raw_trace_run / "manifest.json")["build"] if args.raw_trace_run else None,
                       audit_archives=audit["archive_hashes"], budget=args.budget, timeout=args.timeout)
     target = args.output / digest(provenance)[:24]
     store_once(target / "manifest.json", envelope(provenance))
@@ -164,6 +206,8 @@ def run_experiments(args):
         ref = audit["records"][order]
         if ref["split"] != "development":
             raise ValueError(f"{order}: use Development cases for exploratory experiments")
+        input_hash = sha256(raw).hexdigest()
+        replay = replay_seed(args.raw_trace_run, Case.load(json.loads(raw)), input_hash) if args.raw_trace_run else None
         for repeat in range(args.repetitions):
             ordered = args.arm if repeat % 2 == 0 else args.arm[::-1]
             for arm in ordered:
@@ -176,10 +220,16 @@ def run_experiments(args):
                     share = 0.6 if ref["pieces"] > settings.exact_limit else 0.4
                     tail = args.budget * (1 - share) / 2
                     settings = replace(base, native=args.budget * share, alns=tail, pattern=tail)
-                identity = dict(input=sha256(raw).hexdigest(), settings=digest(settings.contract()), git_sha=git_sha,
-                                trace=arm.startswith("reference_"), arm=arm, repeat=repeat, order=order)
+                identity = dict(input=input_hash, settings=digest(settings.contract()), git_sha=git_sha,
+                                trace=arm.startswith("reference_") or arm == "raw_candidate_replay",
+                                arm=arm, repeat=repeat, order=order)
                 task = dict(identity=identity, case=json.loads(raw), settings=asdict(settings), engine_root=str(ROOT),
                             budget=args.budget)
+                if arm == "raw_candidate_replay":
+                    if replay is None:
+                        store_once(path, envelope(dict(identity=identity, status="no_replay_candidate")))
+                        continue
+                    task.update(replay)
                 if arm.startswith("reference_"):
                     task["reference_seed"] = ref["sheets"]
                 if arm.startswith("cp_sat"):
@@ -194,6 +244,7 @@ def run_experiments(args):
                     if task["upper"] < ref["bound"]["boards"]:
                         store_once(path, envelope(dict(identity=identity, status="proven_ineligible")))
                         continue
+                process_started = time.perf_counter()
                 try:
                     process = subprocess.run([sys.executable, "-E", "-s", "-B", "-m",
                                               "scripts.rectangle_lab.experiments", "--worker"],
@@ -202,8 +253,9 @@ def run_experiments(args):
                     result = (json.loads(process.stdout) if not process.returncode else
                               dict(status="error", error=process.stderr.decode("utf-8", errors="replace")[-6000:]))
                 except subprocess.TimeoutExpired:
-                    result = dict(status="timeout")
-                store_once(path, envelope(dict(result, identity=identity)))
+                    result = dict(status="timeout", timeout_seconds=args.timeout)
+                store_once(path, envelope(dict(result, identity=identity,
+                                               process_seconds=time.perf_counter()-process_started)))
                 print(order, arm, repeat, result["status"], len(result.get("selected", {}).get("sheets", [])), flush=True)
 
 
@@ -217,7 +269,7 @@ def main():
                           repack_control=repack_worker, without_repack=repack_worker,
                           portfolio_three=portfolio_worker, portfolio_eight=portfolio_worker,
                           auto_validity_control=auto_validity_worker, auto_valid_incumbent=auto_validity_worker)
-        operation = seeded_worker if arm.startswith("reference_") else operations.get(arm, worker)
+        operation = seeded_worker if arm.startswith("reference_") or arm == "raw_candidate_replay" else operations.get(arm, worker)
         sys.stdout.reconfigure(encoding="utf-8")
         print(canonical(operation(task)))
         return
@@ -232,11 +284,14 @@ def main():
                                  "cp_sat_witness", "pattern_then_alns",
                                  "multi_seed", "abc_schedule", "abc_retention", "adaptive",
                                  "repack_control", "without_repack", "portfolio_three", "portfolio_eight",
-                                 "auto_validity_control", "auto_valid_incumbent"))
+                                 "auto_validity_control", "auto_valid_incumbent", "raw_candidate_replay"))
     parser.add_argument("--budget", type=float, default=3)
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--repetitions", type=int, default=2)
+    parser.add_argument("--raw-trace-run", type=Path)
     args = parser.parse_args()
+    if "raw_candidate_replay" in args.arm and not args.raw_trace_run:
+        parser.error("raw_candidate_replay requires --raw-trace-run")
     if args.repetitions < 1 or not 0 < args.budget < 60 or not 0 < args.timeout < 3600:
         parser.error("invalid budget, timeout or repetition count")
     run_experiments(args)
