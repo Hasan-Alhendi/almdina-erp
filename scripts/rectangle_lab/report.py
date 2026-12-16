@@ -374,7 +374,9 @@ def scaling_rows(rows):
     for row in rows:
         for field, borders in (("pieces", (10, 40, 100)), ("families", (3, 10, 25))):
             n = row[field]
-            bucket = next((f"≤{limit}" for limit in borders if n <= limit), f">{borders[-1]}")
+            starts = (1, *(boundary+1 for boundary in borders[:-1]))
+            bucket = next((f"{lower}–{upper}" for lower, upper in zip(starts, borders) if n <= upper),
+                          f">{borders[-1]}")
             buckets[f"{field}/{bucket}"].append(row)
     result = {}
     for key, group in sorted(buckets.items()):

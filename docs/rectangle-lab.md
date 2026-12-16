@@ -109,3 +109,7 @@ The `auto_validity_control` and `auto_valid_incumbent` arms reuse the existing A
 The capped process experiment uses `--timeout 8` with `--budget 3` and identical arms on a fixed cohort. The eight-second wall limit includes startup, Application, validation and serialization. Each result records the actual process wall time. Timed-out cases remain in the comparison. The nominal allocation and process cap are separate experimental factors.
 
 For an isolated replay, add `--arm raw_candidate_replay --raw-trace-run PRIVATE_RUN_DIRECTORY` and one or more Development orders. The replay verifies the stored checkpoint and input identity. It takes the independently valid recorded candidate with the fewest boards among candidates skipped by shortlist, completion or deadline decisions, breaking ties by event sequence. The existing warm seed adapter is used with the recorded MASAR provenance. A cold arm in the same command provides a matched control. Neither path overwrites the independent baseline.
+
+Of the official lexicographic decisions, certified reusable area decided 446 orders and the constructed network length decided 29. Fourteen were equal in all available quality criteria, so the unmatched computation time comparison remained open. The population ratios include two geometry failures and the 42 orders decided on board count.
+
+For recorded-candidate replay, use `raw_replay_control` as the matching traced cold arm. It uses the same search settings and observer without injecting a placement; this isolates the replay input from Trace overhead.

@@ -191,7 +191,7 @@ def run_experiments(args):
                 repack_control=arms["combined"], without_repack=arms["combined"],
                 portfolio_three=arms["combined"], portfolio_eight=arms["combined"],
                 auto_validity_control=Settings(native=args.budget), auto_valid_incumbent=Settings(native=args.budget),
-                raw_candidate_replay=arms["combined"])
+                raw_candidate_replay=arms["combined"], raw_replay_control=arms["combined"])
     git_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     provenance = dict(git_sha=git_sha, source=source_hash(ROOT), environment=environment(),
                       experiment_source=digest([sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
@@ -221,7 +221,7 @@ def run_experiments(args):
                     tail = args.budget * (1 - share) / 2
                     settings = replace(base, native=args.budget * share, alns=tail, pattern=tail)
                 identity = dict(input=input_hash, settings=digest(settings.contract()), git_sha=git_sha,
-                                trace=arm.startswith("reference_") or arm == "raw_candidate_replay",
+                                trace=arm.startswith("reference_") or arm in {"raw_candidate_replay", "raw_replay_control"},
                                 arm=arm, repeat=repeat, order=order)
                 task = dict(identity=identity, case=json.loads(raw), settings=asdict(settings), engine_root=str(ROOT),
                             budget=args.budget)
@@ -284,7 +284,7 @@ def main():
                                  "cp_sat_witness", "pattern_then_alns",
                                  "multi_seed", "abc_schedule", "abc_retention", "adaptive",
                                  "repack_control", "without_repack", "portfolio_three", "portfolio_eight",
-                                 "auto_validity_control", "auto_valid_incumbent", "raw_candidate_replay"))
+                                 "auto_validity_control", "auto_valid_incumbent", "raw_candidate_replay", "raw_replay_control"))
     parser.add_argument("--budget", type=float, default=3)
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--repetitions", type=int, default=2)
