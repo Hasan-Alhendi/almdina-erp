@@ -65,6 +65,10 @@
         if (isReady()) return Promise.resolve(true);
         if (pending) return pending;
 
+        const diagnostics = window.AlmdinaDcoFormAssetPreloader;
+        if (diagnostics && typeof diagnostics._recordLoadAttempt === "function") diagnostics._recordLoadAttempt();
+        if (window.performance?.mark) window.performance.mark("dco-form-bundle-load-start");
+
         const current = runtime();
         if (!current || typeof current.require !== "function") {
             return Promise.reject(new Error("Frappe asset loader is unavailable"));
@@ -75,6 +79,12 @@
                 if (isReady()) return true;
                 forgetFailedAsset();
                 throw new Error("Door Cutting Order form bundle did not become ready");
+            })
+            .then(value => {
+                if (window.performance?.mark) window.performance.mark("dco-form-bundle-load-end");
+                const preloader = window.AlmdinaDcoFormAssetPreloader;
+                if (preloader && typeof preloader._recordReady === "function") preloader._recordReady();
+                return value;
             })
             .catch(error => {
                 pending = null;
@@ -93,6 +103,9 @@
     frappe.ui.form.on(DOCTYPE, {
         before_load() {
             return load();
+        },
+        onload_post_render() {
+            if (window.performance?.mark) window.performance.mark("dco-form-ready");
         },
     });
 })();

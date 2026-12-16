@@ -7,6 +7,7 @@ import "./cnc/cnc_profile_tool_binding.js";
 import "./almdina_language_switcher.js";
 import "./permission_context.js";
 import "./frontend_foundation.js";
+import "./door_cutting_order/core/door_cutting_order_form_asset_preloader.js";
 import "./door_cutting_order/official_cache/door_cutting_order_cache.js";
 import "./almdina_ui.js";
 import "./notes/notes_panel.js";

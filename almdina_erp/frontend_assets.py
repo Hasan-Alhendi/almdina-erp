@@ -61,6 +61,9 @@ app_include_js_sources = [
     "/assets/almdina_erp/js/almdina_language_switcher.js",
     "/assets/almdina_erp/js/permission_context.js",
     "/assets/almdina_erp/js/frontend_foundation.js?v=2",
+    # Route-aware, non-executing preload for the DCO form bundle. The actual
+    # frappe.require() gate remains owned by doctype_js/bootstrap.
+    "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_preloader.js",
     # Shadow-only official DCO cache. It is disabled by default and never owns
     # form state, locals, Recovery drafts, or the native save/open lifecycle.
     "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=1",
