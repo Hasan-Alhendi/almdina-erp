@@ -126,6 +126,26 @@ def ranking_html(order):
             + "</section>")
 
 
+def experiments_html(experiments):
+    if not experiments:
+        return ""
+    rows = []
+    statuses = dict(STATUS, no_solution_reported="لم يُرجع حلاً", proven_ineligible="أقل من الحد المثبت",
+                    seed_rejected="رفض خطة البداية", ineligible="خارج شروط التجربة")
+    for e in experiments:
+        seconds = f'{e["seconds"]:.3f}' if e["seconds"] is not None else "—"
+        memory = f'{e["peak_rss_kib"]/1024:.1f}' if e["peak_rss_kib"] is not None else "—"
+        origin = "بمرجع" if e["reference_assisted"] else "مستقل"
+        rows.append(f'<tr><td><bdi>{txt(e["arm"])}</bdi></td><td>{origin}</td>'
+                    f'<td>{e["repeat"]+1}</td><td>{txt(e["budget_seconds"])}</td>'
+                    f'<td>{txt(statuses.get(e["status"], e["status"]))}</td><td>{txt(e["boards"])}</td>'
+                    f'<td>{seconds}</td><td>{memory}</td></tr>')
+    return ('<h3>التجارب البحثية المنفصلة</h3><div class="scroll"><table><thead><tr>'
+            '<th>التجربة</th><th>المصدر</th><th>التكرار</th><th>الميزانية (ث)</th><th>الحالة</th>'
+            '<th>الألواح</th><th>الزمن (ث)</th><th>الذاكرة (MiB)</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>' + details("أدلة ومقاييس التجارب", experiments))
+
+
 def order_html(order, trace_link):
     ref = order["cutting"]
     off = order["masar"]
@@ -184,7 +204,7 @@ def order_html(order, trace_link):
     content = (ranking_html(order) + f'<h2>مطابقة الألواح</h2>{"".join(boards)}'
                f'{details("توزيع الدرف واختلاف الاتجاهات", order["matches"])}<section><h2>الأدلة والبدائل</h2>'
                f'<ul>{findings}</ul>{proven}{"".join(alternatives)}{off_error}'
-               f'{details("التجارب البحثية المنفصلة", order["experiments"]) if order["experiments"] else ""}'
+               f'{experiments_html(order["experiments"])}'
                f'{details("مصفوفة الأسباب والأدلة", order["root_cause_matrix"])}</section>'
                f'<section><h2>التتبّع</h2>{diagnostic or "لا يوجد تسجيل لهذه المحاولة"}'
                f'</section>')
@@ -259,7 +279,8 @@ for(const button of document.querySelectorAll("th button")) button.addEventListe
                f'{details("توزيع النتائج وحالة اكتمال التشغيل", summary["counts"])}'
                f'{details("الفائز وفق الترتيب الهرمي", summary["ranking_winners"])}'
                f'{details("قابلية التوسع وثبات التكرار", summary["scaling"])}'
-               f'{details("التوفير الاقتصادي للألواح", summary["economics"])}</section>')
+               f'{details("التوفير الاقتصادي للألواح", summary["economics"])}'
+               f'{details("تغطية التجارب بحسب الميزانية والاستراتيجية", summary["experimental_coverage"])}</section>')
     return page("مختبر تحسين القص", "MASAR_RECTANGLE_V1 · النتائج المقارنة تعتمد تشغيل Trace OFF",
                 content, '<a href="summary.json">JSON</a> · <a href="orders.csv">CSV</a> · <a href="root-causes.json">مصفوفة الأسباب</a>', script)
 
@@ -357,7 +378,7 @@ def scaling_rows(rows):
         valid = [r for r in group if r["delta"] is not None]
         times = [r["seconds"] for r in valid]
         memory = [r["rss_mib"] for r in valid]
-        result[key] = dict(orders=len(group), valid=len(valid), attempts_with_repeats=sum(r["repeated"] for r in group),
+        result[key] = dict(orders=len(group), valid=len(valid), orders_with_repeats=sum(r["repeated"] for r in group),
                            geometry_stable=sum(r["repeat_geometry_stable"] is True for r in group),
                            boards_stable=sum(r["repeat_boards_stable"] is True for r in group),
                            median_search_seconds=median(times) if times else None, p90_search_seconds=percentile(times, .9),
@@ -398,6 +419,17 @@ def experiments_index(paths):
                 selected=selected, reference_assisted=bool(seed) or identity["arm"].startswith("reference_")
                 or identity["arm"] in {"cp_sat_hint", "cp_sat_witness"}))
     return groups
+
+
+def experimental_summary(results):
+    groups = defaultdict(list)
+    for result in results:
+        for entry in result["experiment_summary"]:
+            groups[(entry["arm"], entry["budget_seconds"])].append(entry)
+    return [dict(arm=arm, budget_seconds=budget, orders=len({entry["order"] for entry in items}),
+                 statuses=dict(Counter(entry["status"] for entry in items)),
+                 observations=len(items), no_pooling_across_different_order_cohorts=True)
+            for (arm, budget), items in sorted(groups.items())]
 
 
 def build(args):
@@ -463,7 +495,9 @@ def build(args):
                             stages={"coverage": result["stages"]["coverage"]} if result["stages"] else None,
                             root_cause_matrix=result["root_cause_matrix"], delta=result["delta"],
                             masar_boards=result["masar_boards"], cutting_boards=result["cutting_boards"],
-                            lower_bound=result["lower_bound"], ranking={"economics": result["ranking"]["economics"]}))
+                            lower_bound=result["lower_bound"], ranking={"economics": result["ranking"]["economics"]},
+                            experiment_summary=[dict(order=key, arm=e["arm"], budget_seconds=e["budget_seconds"],
+                                                     status=e["status"]) for e in result["experiments"]]))
         trace_link = None
         if on and on.get("trace"):
             trace_link = f"{key}.trace.html"
@@ -519,6 +553,7 @@ def build(args):
                    median_rss_kib=median([r["masar"]["search_peak_rss_kib"] for r in valid]) if valid else 0,
                    stages=dict(stage_stats), rows=rows, scaling=scaling_rows(rows),
                    ranking_winners=dict(Counter(r["rank_winner"] for r in rows)),
+                   experimental_coverage=experimental_summary(results),
                    economics=dict(currency=currency, priced_orders=len(priced),
                                   saving=str(sum(Decimal(e["saved"]) for e in priced)) if priced else None))
     store_once(target / "summary.json", envelope(summary))
