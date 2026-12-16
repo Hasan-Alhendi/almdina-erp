@@ -11,6 +11,8 @@ app_include_css_sources = [
     # The delivered stylesheet is content-hashed; these revisions stay so
     # existing source contracts can see which file changed.
     "/assets/almdina_erp/css/almdina_design_tokens.css?v=3",
+    # Family tokens and Arabic @font-face. Not applied to elements yet.
+    "/assets/almdina_erp/css/almdina_typography.css?v=1",
     "/assets/almdina_erp/css/almdina_components.css?v=3",
     "/assets/almdina_erp/css/almdina_patterns.css",
     "/assets/almdina_erp/css/almdina_page_templates.css?v=2",

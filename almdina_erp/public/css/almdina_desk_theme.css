@@ -11,7 +11,25 @@
  * - Primary CTA fill: --alm-action → --btn-primary
  *   (Frappe paints .btn-primary text with --neutral: white in Light, black in Dark)
  * - Interactive ink / soft info chrome: --alm-interactive-text + --alm-brand-soft*
+ * - UI family: --font-stack ← --alm-font-family-ui
  */
+
+/*
+ * Frappe paints body, inputs, and kbd with var(--font-stack). Point that
+ * token at the Almdina UI stack. html:root beats a later :root assignment
+ * from another app bundle without !important and without a shared
+ * Light/Dark color board. --alm-font-family-ui does not read --font-stack.
+ *
+ * font-synthesis: style keeps italic synthesis and stops synthetic bold.
+ * InterVariable already has real 100–900 and real italic. IBM Plex Sans
+ * Arabic stops at 700, so an 800/900 Arabic glyph uses Bold instead of a
+ * faux bold that can break joining. Icon and monospace families keep
+ * their own font-family rules.
+ */
+html:root {
+    --font-stack: var(--alm-font-family-ui);
+    font-synthesis: style;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Light — preserve existing Desk identity                                    */

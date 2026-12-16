@@ -1018,7 +1018,7 @@
     function extraAddonTextMark(kind, label, options = {}) {
         // In-board marks stay block stacked; legend copy must stay inline beside the swatch.
         const display = options.inline ? "inline" : "block";
-        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
+        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:var(--alm-font-family-ui);">${escape_html(label)}</span>`;
     }
 
     function extraAddonLegendSwatch(item) {
@@ -2056,7 +2056,7 @@
         const board_width_px = 560;
 
         let html = `
-            <div class="dco-cutting-plan" dir="${escape_html(uiDirection())}" data-almdina-order="${escape_html(frm.doc.name || "")}" style="font-family:Arial,Tahoma,sans-serif;color:#111;background:#fff;">
+            <div class="dco-cutting-plan" dir="${escape_html(uiDirection())}" data-almdina-order="${escape_html(frm.doc.name || "")}" style="font-family:var(--alm-font-family-ui);color:#111;background:#fff;">
                 <h2 style="margin:0 0 8px 0;font-size:18px;">${htmlText("Cutting plan")}</h2>
                 ${render_plan_header_cards(frm)}
 
@@ -2397,6 +2397,20 @@
         }).join("");
     }
 
+    function printFontStack() {
+        const theme = window.AlmdinaOrderDocumentPrintTheme;
+        return theme && theme.fontStack
+            ? theme.fontStack
+            : 'Inter, "IBM Plex Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif';
+    }
+
+    function printFontReadyScript() {
+        const failureMessage = JSON.stringify(translate(
+            "Could not prepare the cutting plan for printing. Reload the page and try again."
+        ));
+        return `<script>window.onload=function(){var failureMessage=${failureMessage};function fail(){if(document.getElementById("dco-print-font-failure"))return;var note=document.createElement("p");note.id="dco-print-font-failure";note.setAttribute("role","alert");note.textContent=failureMessage;note.style.cssText="margin:4mm;padding:3mm;border:1px solid #8c1d1d;background:#fff7f7;color:#8c1d1d;font-family:Inter,\\"IBM Plex Sans Arabic\\",Tahoma,sans-serif;font-size:12pt;font-weight:700";document.body.insertBefore(note,document.body.firstChild);}function facesReady(fonts){try{return fonts.check('700 12px "IBM Plex Sans Arabic"',"ع")&&fonts.check("400 12px Inter","A");}catch(error){return false;}}var fonts=document.fonts;if(!fonts||!fonts.load||!fonts.check){fail();return;}var jobs=[["400 12px Inter","A"],["700 12px Inter","A"],['400 12px "IBM Plex Sans Arabic"',"ع"],['700 12px "IBM Plex Sans Arabic"',"ع"]];var pending;try{pending=Promise.all(jobs.map(function(job){return fonts.load(job[0],job[1]).catch(function(){return null;});}));}catch(error){fail();return;}var checked=pending.then(function(){return facesReady(fonts);});var ceiling=new Promise(function(resolve){setTimeout(function(){resolve(facesReady(fonts));},8000);});Promise.race([checked,ceiling]).then(function(ready){if(!ready){fail();return;}setTimeout(function(){window.focus();window.print();},350);});};<\/script>`;
+    }
+
     function buildPrintDocument(title, frm, planRoot, plan, identity, source) {
         const pages = buildPrintPages(frm, planRoot, plan, identity, source);
         const language = uiLanguage();
@@ -2414,7 +2428,7 @@ html, body {
     padding: 0;
     background: #fff !important;
     color: #111 !important;
-    font-family: Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;
+    font-family: ${printFontStack()};
     direction: ${direction};
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -2515,7 +2529,7 @@ ${printHeaderCss()}
     font-weight: 900 !important;
     line-height: 1.1 !important;
     white-space: nowrap !important;
-    font-family: Tahoma, Arial, sans-serif !important;
+    font-family: ${printFontStack()} !important;
 }
 .dco-extra-addon-legend .dco-extra-addon-text {
     display: inline !important;
@@ -2726,7 +2740,7 @@ ${printHeaderCss()}
 }
 </style>
 </head>
-<body>${pages}<script>window.onload=function(){Promise.race([document.fonts?document.fonts.ready:Promise.resolve(),new Promise(function(resolve){setTimeout(resolve,1500);})]).then(function(){setTimeout(function(){window.focus();window.print();},350);});};<\/script></body>
+<body>${pages}${printFontReadyScript()}</body>
 </html>`;
     }
 
@@ -2866,7 +2880,7 @@ ${printHeaderCss()}
         print_window.document.open();
         const language = uiLanguage();
         const direction = uiDirection();
-        print_window.document.write(`<!doctype html><html lang="${escape_html(language)}" dir="${escape_html(direction)}"><head><meta charset="utf-8"><title>${htmlText("Preparing the cutting plan…")}</title></head><body style="font-family:Tahoma,Arial,sans-serif;padding:24px">${htmlText("Preparing the cutting plan for printing…")}</body></html>`);
+        print_window.document.write(`<!doctype html><html lang="${escape_html(language)}" dir="${escape_html(direction)}"><head><meta charset="utf-8"><title>${htmlText("Preparing the cutting plan…")}</title></head><body style="font-family:${printFontStack()};padding:24px">${htmlText("Preparing the cutting plan for printing…")}</body></html>`);
         print_window.document.close();
 
         try {

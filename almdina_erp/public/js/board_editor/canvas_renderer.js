@@ -486,7 +486,7 @@
         const badgeLine = badge
             ? `<text x="${world[0]}" y="${world[1] - font.mm}" text-anchor="middle" font-size="${font.mm * 0.8}" font-weight="900" fill="${badgeFill}">${esc(badge)}</text>`
             : "";
-        return `<g class="abe-piece-caption" data-measure-px="${font.px}" transform="rotate(${angle} ${world[0]} ${world[1]})" pointer-events="none">${badgeLine}<text class="abe-piece-size" x="${world[0]}" y="${world[1]}" text-anchor="middle" dominant-baseline="middle" font-size="${font.mm}" font-family="Tahoma,Arial,sans-serif" fill="#111">${esc(size)}</text></g>`;
+        return `<g class="abe-piece-caption" data-measure-px="${font.px}" transform="rotate(${angle} ${world[0]} ${world[1]})" pointer-events="none">${badgeLine}<text class="abe-piece-size" x="${world[0]}" y="${world[1]}" text-anchor="middle" dominant-baseline="middle" font-size="${font.mm}" fill="#111">${esc(size)}</text></g>`;
     }
 
     const BOARD_GAP_MM = 48;
@@ -1505,7 +1505,6 @@
                 text.setAttribute("text-anchor", "middle");
                 text.setAttribute("dominant-baseline", "middle");
                 text.setAttribute("font-size", String(fontMm));
-                text.setAttribute("font-family", "Tahoma,Arial,sans-serif");
                 text.setAttribute("font-weight", "700");
                 text.setAttribute("fill", color);
                 text.setAttribute("paint-order", "stroke");

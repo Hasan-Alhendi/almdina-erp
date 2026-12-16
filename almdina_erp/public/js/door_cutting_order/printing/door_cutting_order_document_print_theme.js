@@ -44,6 +44,10 @@
     }
 
 
+    // Same families, files, and weights as public/fonts/masar-print/manifest.json.
+    const PRINT_FONT_STACK = 'Inter, "IBM Plex Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif';
+    const PRINT_SVG_FONT_FAMILY = "Inter, 'IBM Plex Sans Arabic', Tahoma, 'Segoe UI', Arial, sans-serif";
+
     function fontCss() {
         return `
             @font-face{font-family:"IBM Plex Sans Arabic";src:url("/assets/almdina_erp/fonts/masar-print/IBMPlexSansArabic-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
@@ -51,6 +55,49 @@
             @font-face{font-family:"IBM Plex Sans Arabic";src:url("/assets/almdina_erp/fonts/masar-print/IBMPlexSansArabic-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
             @font-face{font-family:"Inter";src:url("/assets/almdina_erp/fonts/masar-print/Inter-Variable.ttf") format("truetype");font-style:normal;font-weight:100 900;font-display:swap}
         `;
+    }
+
+    function documentUsesWeight(doc, weight) {
+        const text = Array.from(doc.querySelectorAll("style"))
+            .map(node => node.textContent || "")
+            .join("\n")
+            .replace(/@font-face\s*\{[^}]*\}/g, "");
+        return new RegExp(`font-weight:\\s*${weight}\\b`).test(text);
+    }
+
+    function whenDocumentFontsReady(doc) {
+        const fonts = doc && doc.fonts;
+        if (!fonts || typeof fonts.load !== "function" || typeof fonts.check !== "function") {
+            return Promise.resolve(false);
+        }
+        const needsSemibold = documentUsesWeight(doc, 600);
+        const jobs = [
+            ["400 12px Inter", "A"],
+            ["700 12px Inter", "A"],
+            ['400 12px "IBM Plex Sans Arabic"', "ع"],
+            ['700 12px "IBM Plex Sans Arabic"', "ع"],
+        ];
+        if (needsSemibold) jobs.push(['600 12px "IBM Plex Sans Arabic"', "ع"]);
+        const facesReady = () => {
+            try {
+                return Boolean(
+                    fonts.check('700 12px "IBM Plex Sans Arabic"', "ع")
+                    && fonts.check("400 12px Inter", "A")
+                    && (!needsSemibold || fonts.check('600 12px "IBM Plex Sans Arabic"', "ع"))
+                );
+            } catch (error) {
+                return false;
+            }
+        };
+        let pending;
+        try {
+            pending = Promise.all(jobs.map(([spec, sample]) => fonts.load(spec, sample).catch(() => null)));
+        } catch (error) {
+            return Promise.resolve(false);
+        }
+        const checked = pending.then(facesReady);
+        const ceiling = new Promise(resolve => setTimeout(() => resolve(facesReady()), 8000));
+        return Promise.race([checked, ceiling]);
     }
 
     const FOOTER_PHONE = "0983876811";
@@ -227,7 +274,7 @@
         return `
             @page{
                 @bottom-left{content:url("${FOOTER_LOGO}");width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;text-align:left;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-                @bottom-right{content:${copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:${direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}
+                @bottom-right{content:${copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:${direction};text-align:right;font:400 7pt/1.35 ${PRINT_FONT_STACK};color:#64748b}
             }
             @media print{.footer{display:none}}
         `;
@@ -277,7 +324,7 @@
         return `
             @page{size:A4 portrait;margin:${pageMargin}}
             *{box-sizing:border-box}
-            html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:${direction};font-family:Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif}
+            html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:${direction};font-family:${PRINT_FONT_STACK}}
             body{padding:${bodyPadding};font-size:${bodySize};line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
             ${fontCss()}
             ${headerCss()}
@@ -374,6 +421,9 @@
         headerCss,
         headerHtml,
         fontCss,
+        fontStack: PRINT_FONT_STACK,
+        svgFontFamily: PRINT_SVG_FONT_FAMILY,
+        whenDocumentFontsReady,
         footerHtml,
         footerCss,
     });

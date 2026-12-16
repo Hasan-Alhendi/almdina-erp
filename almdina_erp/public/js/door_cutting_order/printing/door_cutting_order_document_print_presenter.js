@@ -485,11 +485,15 @@
                 if (!logo || !logo.complete || !logo.naturalWidth) {
                     throw new Error("Embedded print logo unavailable");
                 }
-                const ready = Promise.all([
+                const theme = printThemeApi();
+                const fontsReady = theme && typeof theme.whenDocumentFontsReady === "function"
+                    ? theme.whenDocumentFontsReady(win.document)
+                    : Promise.resolve(false);
+                const [, fontsLoaded] = await Promise.all([
                     typeof logo.decode === "function" ? logo.decode() : Promise.resolve(),
-                    win.document.fonts?.ready || Promise.resolve(),
+                    fontsReady,
                 ]);
-                await ready;
+                if (!fontsLoaded) throw new Error("Print fonts unavailable");
                 if (cleaned || !frame.isConnected) return;
                 clearTimeout(readyTimer);
                 win.addEventListener("afterprint", cleanup, { once: true });
