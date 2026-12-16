@@ -269,6 +269,62 @@ for(const button of document.querySelectorAll("th button")) button.addEventListe
                 content, '<a href="summary.json">JSON</a> · <a href="orders.csv">CSV</a> · <a href="root-causes.json">مصفوفة الأسباب</a>', script)
 
 
+def engineering_report(summary, orders):
+    reference = summary["reference"]
+    total = len(orders)
+    complete_off = sum(r["masar"] is not None for r in orders)
+    complete_on = sum(r["diagnostic"] is not None for r in orders)
+    paired = [r for r in orders if r["agreement"] is not None]
+    coverage = Counter(r["stages"]["coverage"]["status"] for r in orders if r["stages"])
+    confirmed = sorted(r["order"] for r in orders if any(e["category"] == "feasible_reduction"
+                                                        for e in r["root_cause_matrix"]))
+    seeded = sorted(r["order"] for r in orders if any(e["category"] == "starting_plan_sensitivity"
+                                                     for e in r["root_cause_matrix"]))
+    counts = summary["counts"]
+    rank = summary["ranking_winners"]
+    lines = [
+        "# التقرير الهندسي لمختبر القص",
+        "",
+        f'لقطة القياس الحالي تشمل {total} طلباً. حُفظت نتيجة Trace OFF لـ{complete_off} منها '
+        f'ونتيجة Trace ON لـ{complete_on} منها. صلحت هندسياً {summary["valid"]} نتيجة مستقلة.',
+        "",
+        "## تدقيق المرجع",
+        "",
+        f'- {reference["orders"]} طلباً و{reference["pieces"]:,} درفة و{reference["boards"]:,} لوحاً. '
+        f'الاستغلال الإجمالي الموزون {reference["weighted_utilization"]:.4%}.',
+        f'- مجموع الحدود الدنيا {reference["lower_bounds"]:,}. ثبتت مثالية عدد الألواح لـ'
+        f'{reference["proven_optimal"]} طلب Cutting، وبقي {reference["unresolved"]} طلباً مفتوحاً.',
+        "",
+        "## نتائج المقارنة",
+        "",
+        f'- حسب الألواح، {counts.get("win", 0)} فوز و{counts.get("tie", 0)} تعادل و{counts.get("loss", 0)} خسارة. '
+        f'استخدم MASAR {summary["masar_boards"]:,} لوحاً، واستخدم Cutting {summary["matched_cutting_boards"]:,} '
+        'لوحاً في الطلبات نفسها.',
+        f'- وفق الترتيب الهرمي، فاز MASAR في {rank.get("masar", 0)} وفاز Cutting في {rank.get("cutting", 0)}. '
+        f'النتيجة غير محسومة في {rank.get("unknown", 0)} طلباً.',
+        f'- في {len(paired)} زوج Trace ON وOFF صالح، تطابق العدد في '
+        f'{sum(r["agreement"]["boards"] for r in paired)} وتطابقت الهندسة في '
+        f'{sum(r["agreement"]["geometry"] for r in paired)}. تغطية التتبع '
+        + (", ".join(f"{key} {n}" for key, n in sorted(coverage.items())) or "بانتظار التسجيل") + ".",
+        f'- الطلبات ذات شاهد صالح أقل ألواحاً {", ".join(confirmed) or "لا يوجد في هذه اللقطة"}.',
+        f'- الطلبات التي تحسنت في تجارب البداية المرجعية {", ".join(seeded) or "لا يوجد في هذه اللقطة"}.',
+        "",
+        "التموضع والقياسات من بيانات تحقق مستقلة. زمن Cutting المؤرشف وزمن MASAR المحلي يختلفان في نطاق القياس.",
+        "طول شبكة مركز الريشة واستمراريتها مؤشرات هندسية. تحتاج مدة التشغيل الفعلية إلى نموذج حركة وتشغيل.",
+        "",
+        "## الأولويات الهندسية",
+        "",
+        "1. راجع الطلبات ذات الشاهد الهندسي الصالح وتحقق من ظهور نتيجة مماثلة في كل مرحلة وفي المعرض النهائي.",
+        "2. اختبر بذوراً مولَّدة من المدخلات فقط تحت ميزانية متساوية، وقارنها بالمحرك الحالي في مجموعة التطوير.",
+        "3. قيّم أثر تغيير الترقية والسعة والوقت على كل طلب، ثم ثبّت السياسة قبل Validation وHoldout.",
+        "4. اختبر حدود قابلية الفصل ومسار الماكينة على بيانات تشغيل مستقلة قبل تقدير كلفة CNC أو زمنه.",
+        "",
+        "أدلة الأوامر والبيانات التفصيلية متاحة في [لوحة المختبر](index.html) و"
+        "[مصفوفة الأسباب](root-causes.json) و[الملخص](summary.json) و[CSV](orders.csv).",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def load_prices(args):
     if args.price_table:
         data = json.loads(args.price_table.read_bytes(), parse_float=Decimal)
@@ -474,6 +530,7 @@ def build(args):
             writer.writeheader()
             writer.writerows(rows)
     (target / "index.html").write_text(dashboard(summary, rows), encoding="utf-8")
+    (target / "engineering-report.md").write_text(engineering_report(summary, results), encoding="utf-8")
     print(summary["counts"])
 
 
