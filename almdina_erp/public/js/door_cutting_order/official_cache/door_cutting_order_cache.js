@@ -21,7 +21,7 @@
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
-    const PROJECTION_VERSION = 3;
+    const PROJECTION_VERSION = 4;
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -258,7 +258,8 @@
     async function putOfficial(payload, context) {
         const name = String(payload && payload.name || "").trim();
         const modified = String(payload && payload.modified || "");
-        if (!name || !modified) return { stored: false, reason: "invalid_payload" };
+        const cacheRevision = Number((payload && payload.cache_revision) || 0);
+        if (!name || !modified || !Number.isFinite(cacheRevision) || cacheRevision < 0) return { stored: false, reason: "invalid_payload" };
         const size = bytesOf(payload);
         if (size > CONFIG.maxBytes) return { stored: false, reason: "order_too_large" };
         if (!contextValid(context) || (tombstones.get(name) || 0) > Number(context.tombstones[name] || 0)) return { stored: false, reason: "stale_context" };
@@ -270,6 +271,9 @@
             if (existing && validModified(existing.server_modified) && existing.server_modified > modified) {
                 return { stored: false, reason: "older_response" };
             }
+            if (existing && Number(existing.cache_revision || 0) > cacheRevision) {
+                return { stored: false, reason: "older_cache_revision" };
+            }
             const scopeFence = await request(stores[INVALIDATION_STORE].get(`${context.scopeKey}::${SCOPE_TOMBSTONE_NAME}`));
             if (scopeFence && Number(scopeFence.generation || 0) > Number(context.scopeGeneration || 0)) return { stored: false, reason: "newer_scope_invalidation" };
             if (!contextValid(context) || generationFor(name) !== requestedGeneration) return { stored: false, reason: "newer_invalidation" };
@@ -278,7 +282,7 @@
             const timestamp = new Date().toISOString();
             stores[META_STORE].put({
                 cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user,
-                doctype: DOCTYPE, name, schema_version: 1, server_modified: modified,
+                doctype: DOCTYPE, name, schema_version: 1, server_modified: modified, cache_revision: cacheRevision,
                 payload_size_bytes: size, cached_at: existing && existing.cached_at ? existing.cached_at : timestamp,
                 last_accessed_at: existing ? existing.last_accessed_at : null, last_checked_at: timestamp, last_successful_sync_at: timestamp,
                 freshness_state: "fresh", pending_refresh: false, payload_present: true,
@@ -473,6 +477,7 @@
             operationContext = context;
             context.generations = {};
             context.tombstones = {};
+            names.forEach((name) => inflight.set(name, { epoch: context.epoch, generation: generationFor(name) }));
             await beginInflight(names, context);
             if (!contextValid(context)) return false;
             const response = await apiCall("get_order_cache_batch", { order_names: names });
@@ -560,7 +565,7 @@
         }
         activeFetches += 1;
         try {
-            const result = await apiCall("check_order_cache_versions", { local_versions: rows.filter((row) => row.payload_present).map((row) => ({ name: row.name, modified: row.server_modified, permission_fingerprint: row.permission_fingerprint, projection_version: row.projection_version })) });
+            const result = await apiCall("check_order_cache_versions", { local_versions: rows.filter((row) => row.payload_present).map((row) => ({ name: row.name, modified: row.server_modified, cache_revision: Number(row.cache_revision || 0), permission_fingerprint: row.permission_fingerprint, projection_version: row.projection_version })) });
             if (!contextValid(context)) return;
             if (result && result.scope_denied === true) { await handleScopeDenied(context); return; }
             if (result && result.scope_denied === false && contextValid(context)) setPermissionDenied(false);

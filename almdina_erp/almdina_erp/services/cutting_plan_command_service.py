@@ -68,6 +68,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_workspace import
     calculate_system_plan,
     freshness_expected_fingerprint,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 from almdina_erp.almdina_erp.infrastructure.frappe.optimization_mode_validation import (
     require_executable_optimization_mode,
 )
@@ -271,6 +272,7 @@ def _set_drawing_dxf_status(order: Any, status: str) -> None:
         update_modified=False,
     )
     order.drawing_dxf_status = status
+    bump_order_cache_revision(order.name)
 
 
 def _set_approved_plan_relation(order: Any, plan: Any) -> None:
@@ -283,6 +285,7 @@ def _set_approved_plan_relation(order: Any, plan: Any) -> None:
         plan.name,
         update_modified=False,
     )
+    bump_order_cache_revision(order.name)
     order.approved_plan = plan.name
     if str(plan.source_type or SYSTEM) == UPLOADED_DXF:
         _set_drawing_dxf_status(order, "Approved by Drawing")

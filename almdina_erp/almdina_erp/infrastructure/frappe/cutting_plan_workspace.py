@@ -28,6 +28,7 @@ from almdina_erp.almdina_erp.domain.orders.cut_dimensions import (
     calculate_cut_dimensions,
 )
 from almdina_erp.almdina_erp.domain.cutting.offcut_policy import decision_from_values
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 from almdina_erp.almdina_erp.domain.cutting.physical_execution_contract import (
     with_physical_execution_contract,
 )
@@ -262,6 +263,8 @@ def backfill_piece_instance_ids(order: Any) -> bool:
             update_modified=False,
         )
         changed = True
+    if changed and order_name:
+        bump_order_cache_revision(order_name)
     return changed
 
 

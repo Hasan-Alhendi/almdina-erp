@@ -26,6 +26,7 @@ from almdina_erp.almdina_erp.services.order_edit_policy import (
     assert_order_editable,
     user_can_edit_order,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 from almdina_erp.almdina_erp.services.special_shape_drawing_validation_service import (
     DOCUMENTATION_SCHEMA,
     DOCUMENTATION_VERSION,
@@ -248,6 +249,7 @@ def save_documentation_workspace(
         # A stale native form must not replace newer workspace-owned documentation.
         frappe.db.set_value("Door Cutting Order", order.name, {"modified_by": frappe.session.user})
         frappe.clear_document_cache("Door Cutting Order", order.name)
+        bump_order_cache_revision(order.name)
     saved = frappe.get_doc("Door Cutting Order Detail", piece.name)
     return {
         "order_name": order.name,

@@ -23,6 +23,7 @@ from almdina_erp.almdina_erp.services.order_lifecycle_permission_service import 
     lifecycle_context_for_order,
     require_lifecycle_action,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 def _cutting_stage(order_name: str) -> Any | None:
@@ -194,6 +195,7 @@ def cancel_order(
         },
         update_modified=True,
     )
+    bump_order_cache_revision(order.name)
     order.reload()
     from almdina_erp.almdina_erp.services.user_display_name_service import (
         actor_display_name,
@@ -284,6 +286,7 @@ def resume_cancelled_order(
         updates,
         update_modified=True,
     )
+    bump_order_cache_revision(order.name)
     order.reload()
     from almdina_erp.almdina_erp.services.user_display_name_service import (
         actor_display_name,

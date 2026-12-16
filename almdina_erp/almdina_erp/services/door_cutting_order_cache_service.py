@@ -30,7 +30,7 @@ MAX_CANDIDATES = 100
 MAX_BATCH = 5
 MAX_VERSION_CHECK = 100
 MAX_RESPONSE_BYTES = 12 * 1024 * 1024
-PROJECTION_VERSION = 3
+PROJECTION_VERSION = 4
 
 # Financial fields are never included unless the existing document-scoped
 # capability grants them.  DXF/NC/file fields are intentionally excluded from
@@ -151,6 +151,7 @@ def _payload(order: Any) -> dict[str, Any]:
     payload["doctype"] = DOCTYPE
     payload["name"] = str(order.name)
     payload["modified"] = str(order.modified)
+    payload["cache_revision"] = int(getattr(order, "cache_revision", 0) or 0)
     payload["_cache_projection_version"] = PROJECTION_VERSION
     return payload
 
@@ -174,7 +175,7 @@ def get_order_cache_candidates(limit: int = 100) -> dict[str, Any]:
         return _denied_response()
     rows = frappe.get_list(
         DOCTYPE,
-        fields=["name", "modified", "status", "order_date", "customer"],
+        fields=["name", "modified", "cache_revision", "status", "order_date", "customer"],
         order_by="modified desc, name desc",
         limit_page_length=requested,
     )
@@ -186,6 +187,7 @@ def get_order_cache_candidates(limit: int = 100) -> dict[str, Any]:
         {
             "name": row.name,
             "modified": str(row.modified),
+            "cache_revision": int(getattr(row, "cache_revision", 0) or 0),
             "status": row.status,
             "order_date": row.order_date,
             "customer": row.customer,
@@ -238,25 +240,31 @@ def check_order_cache_versions(local_versions: Sequence[Mapping[str, Any]] | str
         local_versions = []
     entries = [item for item in local_versions[:MAX_VERSION_CHECK] if isinstance(item, Mapping)]
     names = _names([item.get("name") for item in entries], MAX_VERSION_CHECK)
-    local_by_name = {str(item.get("name")): str(item.get("modified") or "") for item in entries}
+    local_by_name = {
+        str(item.get("name")): (str(item.get("modified") or ""), int(item.get("cache_revision") or 0))
+        for item in entries
+    }
     rows = frappe.get_list(
         DOCTYPE,
         filters={"name": ["in", names]} if names else {"name": ""},
-        fields=["name", "modified"],
+        fields=["name", "modified", "cache_revision"],
         limit_page_length=MAX_VERSION_CHECK,
     )
-    server = {str(row.name): str(row.modified) for row in rows}
+    server = {
+        str(row.name): (str(row.modified), int(getattr(row, "cache_revision", 0) or 0))
+        for row in rows
+    }
     unchanged: list[str] = []
     changed: list[dict[str, str]] = []
     unavailable: list[str] = []
     for name in names:
-        modified = server.get(name)
-        if modified is None:
+        current = server.get(name)
+        if current is None:
             unavailable.append(name)
-        elif local_by_name.get(name) == modified:
+        elif local_by_name.get(name) == current:
             unchanged.append(name)
         else:
-            changed.append({"name": name, "modified": modified})
+            changed.append({"name": name, "modified": current[0], "cache_revision": current[1]})
     return {
         "availability": "available",
         "scope_denied": False,

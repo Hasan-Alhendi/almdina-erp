@@ -9,6 +9,7 @@ from almdina_erp.almdina_erp.domain.orders.lifecycle import (
     derive_order_status,
     order_status_for_stage,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 def _base_stages(order_name: str) -> list[Any]:
@@ -59,6 +60,7 @@ def sync_order_status(order_name: str) -> str:
                 projected,
                 update_modified=True,
             )
+            bump_order_cache_revision(order_name)
             return projected
 
     stages = _base_stages(order_name)
@@ -81,6 +83,7 @@ def sync_order_status(order_name: str) -> str:
         status,
         update_modified=True,
     )
+    bump_order_cache_revision(order_name)
     return status
 
 

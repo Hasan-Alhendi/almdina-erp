@@ -14,6 +14,7 @@ from almdina_erp.almdina_erp.domain.orders.lifecycle import (
     normalize_order_status,
     order_status_for_stage,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 def lock_order(order_name: str) -> None:
@@ -77,6 +78,7 @@ def set_order_tracking(
             values,
             update_modified=True,
         )
+        bump_order_cache_revision(order_name)
 
 
 def record_delivery_comment(order_name: str) -> None:
@@ -124,6 +126,7 @@ def clear_factory_tracking(
         values,
         update_modified=True,
     )
+    bump_order_cache_revision(order_name)
     return values
 
 

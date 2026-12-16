@@ -30,6 +30,7 @@ from almdina_erp.almdina_erp.services.order_edit_policy import (
     is_order_at_drawing_stage,
     user_can_edit_order,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 _OPERATIONAL_FIELDS = (
@@ -253,6 +254,7 @@ def _persist_operational_piece_state(order: Any, piece: Any, override_field: str
         order=order,
     )
     frappe.clear_document_cache("Door Cutting Order", order.name)
+    bump_order_cache_revision(order.name)
 
 
 def _operational_piece_payload(piece: Any, override_field: str) -> dict[str, Any]:

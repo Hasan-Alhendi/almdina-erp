@@ -19,6 +19,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspac
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     resolve_canonical_cost_plan,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 def get_order_cost_summary(order_name: str) -> dict[str, Any]:
@@ -47,6 +48,7 @@ def sync_order_costs(order_name: str) -> dict[str, Any]:
         },
         update_modified=True,
     )
+    bump_order_cache_revision(order_name)
     return summary
 
 
@@ -95,6 +97,7 @@ def on_order_plan_update(doc: Any, method: str | None = None) -> None:
         },
         update_modified=True,
     )
+    bump_order_cache_revision(doc.door_cutting_order)
 
 
 @frappe.whitelist()

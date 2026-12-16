@@ -10,6 +10,7 @@ from almdina_erp.almdina_erp.services.cutting_plan_invalidation_service import (
     invalidate_stale_draft_plans,
 )
 from almdina_erp.almdina_erp.services import new_order_recovery_service
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 from .door_cutting_order import DoorCuttingOrder
 
@@ -46,6 +47,7 @@ class DoorCuttingOrderController(DoorCuttingOrder):
         )
 
         maybe_invalidate_final_price_after_order_save(self)
+        bump_order_cache_revision(self.name)
 
     def ensure_special_shapes_documented(self) -> None:
         self._gateway().ensure_special_shapes_documented()

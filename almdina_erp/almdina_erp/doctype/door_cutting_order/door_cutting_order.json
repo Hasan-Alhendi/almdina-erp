@@ -18,7 +18,7 @@
     "shop_floor_section","production_path","current_department","shop_floor_column","current_assignee","department_status","current_production_stage","drawing_dxf_status",
     "operational_files_tab","operational_files_section","operational_files_html",
     "cost_tab","cost_settings_section","board_rate_usd","cost_settings_column","cutting_cost_per_board_usd","cost_content_section","order_cost_invoice_html",
-    "status","revision","revision_of","revision_root","superseded_by","revision_reason","revision_state","revision_activated_by","revision_activated_on","approved_plan","board_item","full_board_length_mm","full_board_width_mm","price_approval_status","current_price_approval","recovery_creation_token","recovery_creation_user","cancellation_snapshot"
+    "status","cache_revision","revision","revision_of","revision_root","superseded_by","revision_reason","revision_state","revision_activated_by","revision_activated_on","approved_plan","board_item","full_board_length_mm","full_board_width_mm","price_approval_status","current_price_approval","recovery_creation_token","recovery_creation_user","cancellation_snapshot"
   ],
   "fields": [
     {"default":"DCO-.YYYY.-.#####","fieldname":"naming_series","fieldtype":"Select","hidden":1,"label":"Naming Series","options":"DCO-.YYYY.-.#####","reqd":1},
@@ -91,6 +91,7 @@
     {"fieldname":"current_production_stage","fieldtype":"Link","label":"Current Production Stage","options":"Production Stage","read_only":1},
     {"default":"None","fieldname":"drawing_dxf_status","fieldtype":"Select","label":"Drawing DXF Status","options":"None\nExported\nUploaded\nApproved by Drawing","read_only":1},
     {"default":"Draft","fieldname":"status","fieldtype":"Select","hidden":1,"in_list_view":1,"label":"Status","options":"Draft\nDelivered\nCancelled","read_only":1},
+    {"default":"0","fieldname":"cache_revision","fieldtype":"Int","hidden":1,"label":"Official Cache Revision","no_copy":1,"read_only":1},
     {"default":"1","fieldname":"revision","fieldtype":"Int","hidden":1,"label":"Revision","read_only":1},
     {"fieldname":"revision_of","fieldtype":"Link","hidden":1,"label":"Revision Of","options":"Door Cutting Order","read_only":1},
     {"fieldname":"revision_root","fieldtype":"Link","hidden":1,"label":"Revision Root","options":"Door Cutting Order","read_only":1},

@@ -38,6 +38,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspac
     physical_execution_for_plan,
     refresh_order_commercial_totals,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 from almdina_erp.almdina_erp.services.order_edit_policy import assert_order_editable
 
 
@@ -312,6 +313,7 @@ def _apply_special_prices(order: Any, rows: list[dict[str, Any]]) -> bool:
         )
         for fieldname, value in values.items():
             setattr(piece, fieldname, value)
+    bump_order_cache_revision(order.name)
     return True
 
 
@@ -719,6 +721,7 @@ def save_cost_workspace(
             update_modified=False,
         )
         order.reload()
+        bump_order_cache_revision(order.name)
 
     plan = current_cost_plan(order)
     snapshot = _cost_snapshot(order, plan=plan)

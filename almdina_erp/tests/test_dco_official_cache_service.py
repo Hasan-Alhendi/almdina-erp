@@ -38,7 +38,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             result = cache._payload(order)
 
         self.assertEqual(result["pieces"], [{"width_cm": 10}])
-        self.assertEqual(result["_cache_projection_version"], 3)
+        self.assertEqual(result["_cache_projection_version"], 4)
 
 
     def test_version_check_groups_unchanged_changed_and_unavailable(self):
@@ -58,8 +58,20 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             )
 
         self.assertEqual(result["unchanged"], ["DCO-1"])
-        self.assertEqual(result["changed"], [{"name": "DCO-2", "modified": "2026-12-14 10:00:00.000003"}])
+        self.assertEqual(result["changed"], [{"name": "DCO-2", "modified": "2026-12-14 10:00:00.000003", "cache_revision": 0}])
         self.assertEqual(result["unavailable"], ["DCO-3"])
+
+    def test_version_check_detects_cache_revision_without_modified_change(self):
+        rows = [SimpleNamespace(name="DCO-1", modified="same", cache_revision=8)]
+        with patch.object(cache.frappe, "get_list", return_value=rows), patch.object(
+            cache, "_permission_fingerprint", return_value="fp"
+        ):
+            result = cache.check_order_cache_versions([
+                {"name": "DCO-1", "modified": "same", "cache_revision": 7}
+            ])
+
+        self.assertEqual(result["unchanged"], [])
+        self.assertEqual(result["changed"], [{"name": "DCO-1", "modified": "same", "cache_revision": 8}])
 
 
     def test_candidates_are_permission_filtered_by_native_get_list(self):
@@ -73,9 +85,9 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         self.assertEqual(result, {
             "availability": "available",
             "scope_denied": False,
-            "orders": [{"name": "DCO-1", "modified": "m", "status": "Draft", "order_date": "d", "customer": "C", "permission_fingerprint": "fp", "projection_version": 3}],
+            "orders": [{"name": "DCO-1", "modified": "m", "cache_revision": 0, "status": "Draft", "order_date": "d", "customer": "C", "permission_fingerprint": "fp", "projection_version": 4}],
             "permission_fingerprint": "fp",
-            "projection_version": 3,
+            "projection_version": 4,
         })
 
     def test_all_cache_apis_return_structured_global_read_denial(self):
@@ -84,7 +96,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
                 "availability": "denied",
                 "scope_denied": True,
                 "reason": "doctype_read_denied",
-                "projection_version": 3,
+                "projection_version": 4,
             })
             self.assertEqual(cache.get_order_cache_batch(["DCO-1"])["scope_denied"], True)
             self.assertEqual(cache.check_order_cache_versions([])["scope_denied"], True)

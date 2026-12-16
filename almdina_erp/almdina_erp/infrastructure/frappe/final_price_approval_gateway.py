@@ -41,6 +41,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspac
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     production_plan_facts,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 _ORDER_COST_FIELDS = (
@@ -399,6 +400,7 @@ class FrappeFinalPriceApprovalGateway:
             },
             update_modified=False,
         )
+        bump_order_cache_revision(order_name)
         frappe.clear_document_cache("Door Cutting Order", order_name)
 
     def invalidate_approval(
