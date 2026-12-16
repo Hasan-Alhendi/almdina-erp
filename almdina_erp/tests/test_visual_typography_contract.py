@@ -1,6 +1,6 @@
 """Screen drawing text reads the central UI family.
 
-Print documents and Noto Naskh geometry outlines keep their own faces.
+Print documents use the masar-print stack. Noto Naskh geometry outlines stay separate.
 """
 
 from __future__ import annotations
@@ -42,9 +42,11 @@ class VisualTypographyContractTest(unittest.TestCase):
         styles = PLAN_STYLES.read_text(encoding="utf-8")
         self.assertIn(f"font-family:{UI_TOKEN};color:#111", renderer)
         self.assertIn(f"font-family:{UI_TOKEN};", styles)
-        self.assertIn('font-family: Tahoma, Arial, sans-serif !important;', renderer)
-        self.assertIn('font-family:Tahoma,Arial,sans-serif;padding:24px', renderer)
-        self.assertIn('font-family: Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;', renderer)
+        self.assertIn("printFontStack()", renderer)
+        self.assertNotIn("font-family: Tahoma", renderer)
+        self.assertNotIn("font-family:Tahoma", renderer)
+        self.assertIn('fonts.load(job[0],job[1])', renderer)
+        self.assertIn('fonts.check(\'700 12px "IBM Plex Sans Arabic"\',"ع")', renderer)
 
     def test_canvas_font_matches_measurement_and_waits_once(self) -> None:
         source = SHAPE_CANVAS.read_text(encoding="utf-8")
@@ -68,9 +70,14 @@ class VisualTypographyContractTest(unittest.TestCase):
         self.assertIn("write_text_outline_dxf", noto)
         self.assertNotIn("IBM Plex", noto)
         shape_print = SHAPE_PRINT.read_text(encoding="utf-8")
-        self.assertEqual(shape_print.count('font-family="Tahoma,Arial,sans-serif"'), 3)
+        self.assertIn("const PRINT_SVG_FONT_FAMILY = \"Inter, 'IBM Plex Sans Arabic', Tahoma, 'Segoe UI', Arial, sans-serif\";", shape_print)
+        self.assertEqual(shape_print.count('font-family="${PRINT_SVG_FONT_FAMILY}"'), 3)
+        self.assertNotIn('font-family="Tahoma', shape_print)
         financial = FINANCIAL_PRINT.read_text(encoding="utf-8")
-        self.assertIn("font-family:Tahoma,Arial,sans-serif", financial)
+        self.assertIn("font-family:${theme.fontStack}", financial)
+        self.assertIn("${theme.fontCss()}", financial)
+        self.assertIn("whenDocumentFontsReady", financial)
+        self.assertNotIn("font-family:Tahoma", financial)
 
 
 if __name__ == "__main__":

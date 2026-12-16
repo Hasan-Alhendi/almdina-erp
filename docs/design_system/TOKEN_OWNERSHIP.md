@@ -32,7 +32,7 @@ Font-family tokens are foundational, but they live next to the size scale so fon
 | Foundations | this doc + `FE-ARCH-016` | Frappe-native first, RTL/Arabic-first, presentation-only, no business logic |
 | Tokens | `public/css/almdina_design_tokens.css` | brand/semantic colors, type size/line-height/weight, spacing, radius, shadows, focus, status |
 | Typography faces | `public/css/almdina_typography.css` | `@font-face` and `--alm-font-family-*` only. Does not own size/weight and does not assign Frappe `--font-stack` |
-| Font activation | `almdina_desk_theme.css`, `masar_auth.bundle.css` | `--font-stack` reads `--alm-font-family-ui`. Screen drawing text reads the same token. Print documents and Noto Naskh outlines do not |
+| Font activation | `almdina_desk_theme.css`, `masar_auth.bundle.css` | `--font-stack` reads `--alm-font-family-ui`. Screen drawing text reads the same token. Print documents use the masar-print TTF stack in `public/fonts/masar-print/manifest.json`, not this token. Noto Naskh outlines do not |
 | Components | `public/css/almdina_components.css` + `AlmdinaUi` | buttons, controls, empty, card, panel, badge, status, state |
 | Patterns | `public/css/almdina_patterns.css` | page intro, toolbar, summary cards, section header |
 | Page templates | `public/css/almdina_page_templates.css` | admin / workbench / list / transaction page-family grammar |

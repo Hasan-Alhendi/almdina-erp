@@ -226,6 +226,8 @@ class TypographyFoundationContractTest(unittest.TestCase):
             self.assertTrue((PRINT_DIR / filename).is_file(), filename)
         theme = PRINT_THEME.read_text(encoding="utf-8")
         document = PRINT_DOCUMENT.read_text(encoding="utf-8")
+        self.assertIn('"manifest.json"', document)
+        manifest = (PRINT_DIR / "manifest.json").read_text(encoding="utf-8")
         for filename in (
             "IBMPlexSansArabic-Regular.ttf",
             "IBMPlexSansArabic-SemiBold.ttf",
@@ -233,7 +235,7 @@ class TypographyFoundationContractTest(unittest.TestCase):
             "Inter-Variable.ttf",
         ):
             self.assertIn(filename, theme, filename)
-            self.assertIn(filename, document, filename)
+            self.assertIn(filename, manifest, filename)
         self.assertNotIn(".woff2", theme)
         self.assertNotIn("ibm-plex-sans-arabic", theme)
         self.assertNotIn(".woff2", document)
