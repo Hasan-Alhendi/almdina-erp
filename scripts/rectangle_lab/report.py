@@ -440,9 +440,9 @@ def build(args):
         raise ValueError("the Cases archive differs from the audited reference")
     off_manifest = checked(args.off / "manifest.json")
     on_root = args.on or args.off
-    on_manifest = checked(on_root / "manifest.json")
+    on_manifest = None if args.off_only else checked(on_root / "manifest.json")
     paired_fields = ("git_sha", "settings", "environment", "timeout", "jobs")
-    if any(off_manifest["build"][k] != on_manifest["build"][k] for k in paired_fields):
+    if on_manifest and any(off_manifest["build"][k] != on_manifest["build"][k] for k in paired_fields):
         raise ValueError("OFF and ON must share engine, settings, environment and worker concurrency")
     target = args.output
     target.mkdir(parents=True, exist_ok=True)
@@ -463,7 +463,7 @@ def build(args):
             continue
         input_hash = sha256(raw).hexdigest()
         off = record(args.off, "off", key, args.repeat, off_manifest["build"], input_hash)
-        on = record(on_root, "on", key, args.repeat, on_manifest["build"], input_hash)
+        on = record(on_root, "on", key, args.repeat, on_manifest["build"], input_hash) if on_manifest else None
         size_key = f"{case.length/1000:g}x{case.width/1000:g}"
         result = compare(case, audit["records"][key], off, on, by_witness.get(key),
                          price=prices.get(size_key, prices.get("default")), currency=currency)
@@ -541,7 +541,8 @@ def build(args):
                          repeat_boards_stable=result["repeat_stability"]["boards_stable"]))
     valid = [r for r in results if r["delta"] is not None]
     priced = [r["ranking"]["economics"] for r in valid if r["ranking"]["economics"]]
-    summary = dict(reference=audit["summary"], manifest=off_manifest["build"], diagnostic_manifest=on_manifest["build"],
+    summary = dict(reference=audit["summary"], manifest=off_manifest["build"],
+                   diagnostic_manifest=on_manifest["build"] if on_manifest else None,
                    counts=dict(Counter(r["status"] for r in rows)), valid=len(valid),
                    masar_boards=sum(r["masar_boards"] for r in valid),
                    matched_cutting_boards=sum(r["cutting_boards"] for r in valid),
@@ -572,7 +573,9 @@ def main():
     parser = ArgumentParser(description=__doc__)
     for name in ("audit", "reference", "off"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--on", type=Path)
+    diagnostic = parser.add_mutually_exclusive_group()
+    diagnostic.add_argument("--on", type=Path)
+    diagnostic.add_argument("--off-only", action="store_true")
     parser.add_argument("--experiments", action="append", type=Path)
     parser.add_argument("--experiment-root", type=Path)
     parser.add_argument("--output", type=outside_repo, required=True)

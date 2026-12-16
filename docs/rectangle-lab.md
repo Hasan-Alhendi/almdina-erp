@@ -101,3 +101,7 @@ The identity is dual feasible. For the floor scale, the sum of the floor numerat
 A Cutting rotation flag on a square is normalized to MASAR's canonical unrotated square for warm starts, preserving the placed geometry and inventory. The initial rejected adapter probes and the corrected diagnostic results remain independently reproducible from their original checkpoints. The reference audit retains the original XML rotation flags.
 
 The native portfolio capacity arms `portfolio_three` and `portfolio_eight` call the existing diversity and retention routine with an isolated limit. The Application's published gallery cap remains in force. Any difference must be interpreted together with how often the experiment actually reached its configured limit.
+
+Use `--off-only` on the report command to publish the complete official quality baseline while the separate diagnostic run is still in progress. A retry of a host timeout or rejected plan uses a different trial and preserves its original checkpoint.
+
+The `auto_validity_control` and `auto_valid_incumbent` arms reuse the existing Auto Fast observation callback. Both apply the same validation to the same selection boundary. The control keeps the production winner. The experimental arm picks the highest-ranked validated Auto proposal when the original winner fails. These arms use the specified native allowance and the standard configured additional stage caps.

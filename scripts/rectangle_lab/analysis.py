@@ -152,7 +152,7 @@ def compare(case, reference, off, on=None, witness=None, *, price=None, currency
     masar = off["selected"]["metrics"]["boards"] if valid else None
     outcome = ("win" if masar < cutting else "loss" if masar > cutting else "tie") if valid else None
     diagnostic = on and on["status"] == "valid"
-    stages = analyze_trace(case, on["trace"], cutting, bound) if diagnostic and on["trace"] else None
+    stages = analyze_trace(case, on["trace"], cutting, bound) if on and on.get("trace") else None
     agreement = None
     if valid and diagnostic:
         agreement = dict(boards=masar == on["selected"]["metrics"]["boards"],

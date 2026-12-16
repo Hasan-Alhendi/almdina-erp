@@ -174,3 +174,18 @@ def test_reference_seed_canonicalizes_square_rotation_without_moving_geometry():
     assert not p["rotated"]
     assert (p["x"], p["y"], p["w"], p["h"]) == (0.5, 0, 2, 2)
     assert not engine.validate(dict(seed, kerf_cm=0.5), expanded, 7.4, 9.4)
+
+def test_failed_geometry_keeps_the_exact_kerf_evidence():
+    from scripts.rectangle_lab.evidence import root_cause_entries
+
+    left = placement("P0001", 1, 300, 300, 4000, 2000, False)
+    right = placement("P0002", 1, 4600, 300, 4000, 2000, False)
+    selected = dict(valid=False, issues=["kerf"], sheets=[[left, right]],
+                    snapshot=dict(validation={"is_valid": False}, method_key="test",
+                                  smart_search={"packing_trials": 0}))
+    result = dict(order="26-00001", masar=dict(status="invalid", selected=selected), masar_boards=None,
+                  lower_bound={"boards": 1}, experiments=[])
+    entry, = root_cause_entries(result)
+    assert entry["category"] == "independent_geometry_failure"
+    assert entry["evidence"]["minimum_axis_clearance"]["clearance_units"] == 300
+    assert entry["evidence"]["minimum_axis_clearance"]["required_units"] == 500

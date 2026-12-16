@@ -11,7 +11,8 @@ import time
 
 from .engine import Settings, environment, normalize, worker
 from .geometry import Case, SCALE, canonical, digest, geometry_fingerprint, validate
-from .policies import abc_worker, multi_seed_worker, ordered_worker, portfolio_worker, repack_worker
+from .policies import (abc_worker, auto_validity_worker, multi_seed_worker, ordered_worker,
+                       portfolio_worker, repack_worker)
 from .reference import read_cases
 from .run import ROOT, checked, envelope, outside_repo, source_hash, store_once
 
@@ -149,7 +150,8 @@ def run_experiments(args):
                 reference_pattern=replace(base, native=args.budget / 2, pattern=args.budget / 2))
     arms.update(pattern_then_alns=arms["combined"], multi_seed=arms["combined"],
                 repack_control=arms["combined"], without_repack=arms["combined"],
-                portfolio_three=arms["combined"], portfolio_eight=arms["combined"])
+                portfolio_three=arms["combined"], portfolio_eight=arms["combined"],
+                auto_validity_control=Settings(native=args.budget), auto_valid_incumbent=Settings(native=args.budget))
     git_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     provenance = dict(git_sha=git_sha, source=source_hash(ROOT), environment=environment(),
                       experiment_source=digest([sha256(p.read_bytes()).hexdigest() for p in (Path(__file__), Path(__file__).with_name("policies.py"))]),
@@ -213,7 +215,8 @@ def main():
                           cp_sat_hint=cp_sat_worker, cp_sat_witness=cp_sat_worker, pattern_then_alns=ordered_worker, multi_seed=multi_seed_worker,
                           abc_schedule=abc_worker, abc_retention=abc_worker,
                           repack_control=repack_worker, without_repack=repack_worker,
-                          portfolio_three=portfolio_worker, portfolio_eight=portfolio_worker)
+                          portfolio_three=portfolio_worker, portfolio_eight=portfolio_worker,
+                          auto_validity_control=auto_validity_worker, auto_valid_incumbent=auto_validity_worker)
         operation = seeded_worker if arm.startswith("reference_") else operations.get(arm, worker)
         sys.stdout.reconfigure(encoding="utf-8")
         print(canonical(operation(task)))
@@ -228,7 +231,8 @@ def main():
                                  "reference_alns", "reference_pattern", "cp_sat", "cp_sat_match", "cp_sat_hint",
                                  "cp_sat_witness", "pattern_then_alns",
                                  "multi_seed", "abc_schedule", "abc_retention", "adaptive",
-                                 "repack_control", "without_repack", "portfolio_three", "portfolio_eight"))
+                                 "repack_control", "without_repack", "portfolio_three", "portfolio_eight",
+                                 "auto_validity_control", "auto_valid_incumbent"))
     parser.add_argument("--budget", type=float, default=3)
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--repetitions", type=int, default=2)

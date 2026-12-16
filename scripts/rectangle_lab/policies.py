@@ -132,3 +132,43 @@ def portfolio_worker(task):
     with patch.object(plan_portfolio, "retain_diverse_finals", capacity_limit):
         result = worker(task)
     return dict(result, experiment=evidence)
+
+def auto_validity_worker(task):
+    """Use the native Auto candidate callback to test a validity-gated fallback."""
+    from almdina_erp.almdina_erp.domain.cutting import optimizer
+    from almdina_erp.almdina_erp.domain.cutting.evaluation import validate_plan
+    from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import manufacturing_export_rejection
+
+    switch = task["identity"]["arm"] == "auto_valid_incumbent"
+    original = optimizer.auto_fast
+    observations = []
+
+    def captured(pieces, width, length, kerf, machine_type="Auto", **kwargs):
+        available = []
+        prior_callback = kwargs.pop("candidate_callback", None)
+
+        def observe(candidate):
+            issues = validate_plan(candidate, pieces, width, length, kerf_cm=kerf)
+            if export_issue := manufacturing_export_rejection(candidate):
+                issues.append(export_issue)
+            available.append((candidate, issues))
+            if prior_callback is not None:
+                prior_callback(candidate)
+
+        chosen = original(pieces, width, length, kerf, machine_type, **kwargs, candidate_callback=observe)
+        winner_issues = next(issues for plan, issues in available if plan is chosen)
+        valid = [plan for plan, issues in available if not issues]
+        fallback = min(valid, key=lambda p: tuple(p["industrial_rank"]), default=None)
+        applied = switch and bool(winner_issues) and fallback is not None
+        observations.append(dict(winner_method=chosen.get("method_key"),
+                                 winner_issues=winner_issues, valid_from_auto=len(valid), fallback=bool(applied),
+                                 fallback_method=fallback.get("method_key") if fallback else None,
+                                 candidates=[dict(method=plan.get("method_key"), boards=len(plan.get("sheets", [])),
+                                                  issues=issues) for plan, issues in available]))
+        if applied:
+            return dict(fallback, attempts=chosen["attempts"], optimization_mode=chosen["optimization_mode"])
+        return chosen
+
+    with patch.object(optimizer, "auto_fast", captured):
+        result = worker(task)
+    return dict(result, experiment=dict(auto_selection=observations, fallback_enabled=switch))

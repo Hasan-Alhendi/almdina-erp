@@ -1,6 +1,52 @@
 """Build an explicit evidence matrix without inferring causality from trace order."""
 
 
+from itertools import combinations
+
+
+def minimum_clearance(sheets):
+    smallest = None
+    for board_no, board in enumerate(sheets, 1):
+        for a, b in combinations(board, 2):
+            clearance = max(a["x"] - b["x"] - b["length"], b["x"] - a["x"] - a["length"],
+                            a["y"] - b["y"] - b["width"], b["y"] - a["y"] - a["width"])
+            if smallest is None or clearance < smallest["clearance_units"]:
+                smallest = dict(clearance_units=clearance, required_units=500, board=board_no,
+                                pieces=[dict(label=p["label"], copy=p["copy"]) for p in (a, b)])
+    return smallest
+
+
+def invalid_geometry(common, result):
+    selected = result["masar"]["selected"]
+    snapshot = selected["snapshot"]
+    search = snapshot.get("smart_search", {})
+    evidence = dict(issues=selected["issues"], engine_validation=snapshot["validation"],
+                    selected_method=snapshot.get("method_key"),
+                    minimum_axis_clearance=minimum_clearance(selected["sheets"]),
+                    native=dict(packing_trials=search.get("packing_trials"),
+                                portfolio=search.get("portfolio"),
+                                elapsed_seconds=snapshot.get("search_elapsed_sec")))
+    experiments = result["experiments"]
+    control = [e for e in experiments if e["arm"] == "auto_validity_control" and e["status"] == "invalid"]
+    repaired = [e for e in experiments if e["arm"] == "auto_valid_incumbent" and e["status"] == "valid"
+                and any(o["fallback"] for o in (e["experiment"] or {}).get("auto_selection", []))]
+    entries = [dict(common, category="independent_geometry_failure", evidence=evidence,
+                    conclusion="confirmed", proposed_minimal_change=None,
+                    expected_benefit=None, risks=["process_requires_valid_cnc_geometry"],
+                    acceptance_tests=["verify_piece_ids_and_exact_kerf", "reproduce_on_pinned_develop"])]
+    if control and repaired:
+        entries.append(dict(common, category="invalid_auto_incumbent_without_valid_fallback",
+                            evidence=dict(control=control, repaired=repaired),
+                            conclusion="confirmed_in_isolated_ablation",
+                            proposed_minimal_change="retain_best_valid_auto_candidate_for_fallback",
+                            expected_benefit="valid_complete_result_on_affected_orders",
+                            risks=["validation_cost", "candidate_rank_regressions", "wall_clock_competition"],
+                            acceptance_tests=["keep_all_existing_valid_cases_valid",
+                                              "verify_same_budget_and_reference_free_execution",
+                                              "report_per_order_board_quality_and_time_regressions"]))
+    return entries
+
+
 def root_cause_entries(result):
     key = result["order"]
     baseline = result["masar"]
@@ -9,6 +55,8 @@ def root_cause_entries(result):
     bound = result["lower_bound"]["boards"]
     common = dict(affected_orders=[key], reproduction=dict(order=key, baseline_trace="off",
                                                          diagnostic_trace="on"))
+    if status == "invalid" and baseline.get("selected") and not baseline["selected"]["valid"]:
+        return invalid_geometry(common, result)
     if off is None:
         return [dict(common, category="missing_or_failed_baseline",
                      evidence={"checkpoint_status": status},
