@@ -111,16 +111,7 @@ def certificate(case, sheets, metrics):
                               machine_run_validated=False))
 
 
-def evaluate(case, reference, off, *, price=None, price_scope=None, timing=None):
-    ref = certificate(case, reference["sheets"], reference["metrics"])
-    masar = None
-    if off and off["status"] == "valid":
-        masar = certificate(case, off["selected"]["sheets"], off["selected"]["metrics"])
-    cutting_scores = ref["scores"]
-    masar_scores = masar["scores"] if masar else {"geometry": 1 if off and off["status"] == "invalid" else None}
-    if timing and timing["comparable"]:
-        cutting_scores["computation_time"] = timing["cutting_us"]
-        masar_scores["computation_time"] = timing["masar_us"]
+def compare_scores(cutting_scores, masar_scores):
     winner, decisive = None, None
     criteria = []
     for key, label, order in CRITERIA:
@@ -137,14 +128,27 @@ def evaluate(case, reference, off, *, price=None, price_scope=None, timing=None)
         # An unknown higher criterion also stops the global decision.
         if decisive is None and current != "tie":
             decisive, winner = key, current
+    return dict(winner=winner or "tie", deciding_criterion=decisive, criteria=criteria)
+
+
+def evaluate(case, reference, off, *, price=None, price_scope=None, timing=None):
+    ref = certificate(case, reference["sheets"], reference["metrics"])
+    masar = None
+    if off and off["status"] == "valid":
+        masar = certificate(case, off["selected"]["sheets"], off["selected"]["metrics"])
+    cutting_scores = ref["scores"]
+    masar_scores = masar["scores"] if masar else {"geometry": 1 if off and off["status"] == "invalid" else None}
+    if timing and timing["comparable"]:
+        cutting_scores["computation_time"] = timing["cutting_us"]
+        masar_scores["computation_time"] = timing["masar_us"]
+    comparison = compare_scores(cutting_scores, masar_scores)
     economics = None
     if masar and price is not None:
         cutting_count, masar_count = cutting_scores["boards"], masar_scores["boards"]
         economics = dict(unit_price=str(price), currency=price_scope,
                          cutting=str(price*cutting_count), masar=str(price*masar_count),
                          saved=str(price*(cutting_count-masar_count)))
-    return dict(winner=winner or "tie", deciding_criterion=decisive, criteria=criteria,
-                cutting_evidence=ref["evidence"], masar_evidence=masar["evidence"] if masar else None,
+    return dict(comparison, cutting_evidence=ref["evidence"], masar_evidence=masar["evidence"] if masar else None,
                 timing=timing or dict(comparable=False, reason="unmatched_cutting_host_or_measurement_scope"),
                 economics=economics)
 

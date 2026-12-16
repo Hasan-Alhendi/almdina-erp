@@ -13,7 +13,8 @@ from pathlib import Path
 from statistics import median
 
 from .analysis import compare
-from .ranking import CRITERIA, decimal_price
+from .evidence import root_cause_entries
+from .ranking import CRITERIA, decimal_price, evaluate
 from .reference import read_cases
 from .run import checked, envelope, outside_repo, read_checkpoint, store_once
 
@@ -146,10 +147,14 @@ def order_html(order, trace_link):
                       + board_figure(right[j-1] if j else None, order["boards"], j, "MASAR",
                                      selected["metrics"]["sheets"][j-1] if j else None) + "</div>")
     alternatives = []
+    compared = {alt["number"]: alt for alt in order["alternative_ranking"]}
+    alternatives_labels = dict(identical="الهندسة المختارة", alternative="يتفوق بحثياً",
+                               selected="الخطة المختارة تتفوق بحثياً", tie="تكافؤ بحثي", unknown="غير محسوم")
     for index, candidate in enumerate(off.get("candidates", []) if off else [], 1):
         plots = "".join(board_figure(sheet, order["boards"], n, "MASAR")
                         for n, sheet in enumerate(candidate["sheets"], 1))
-        alternatives.append(f'<details><summary>البديل {index} · {len(candidate["sheets"])} ألواح</summary>'
+        outcome = alternatives_labels.get(compared.get(index, {}).get("winner"), "")
+        alternatives.append(f'<details><summary>البديل {index} · {len(candidate["sheets"])} ألواح · {outcome}</summary>'
                             f'<div class="cards">{plots}</div></details>')
     witness = order["witness"]
     proven = ""
@@ -181,9 +186,11 @@ def order_html(order, trace_link):
     off_error = details("سجل الإخفاق", {k: off.get(k) for k in ("status", "error", "timeout_seconds", "selected")}
                         ) if off and off["status"] != "valid" else ""
     links = f'<a href="../index.html">المختبر</a> · <a href="{order["order"]}.json">JSON</a>'
-    content = (ranking_html(order) + f'<h2>مطابقة الألواح</h2>{"".join(boards)}<section><h2>الأدلة والبدائل</h2>'
+    content = (ranking_html(order) + f'<h2>مطابقة الألواح</h2>{"".join(boards)}'
+               f'{details("توزيع الدرف واختلاف الاتجاهات", order["matches"])}<section><h2>الأدلة والبدائل</h2>'
                f'<ul>{findings}</ul>{proven}{"".join(alternatives)}{off_error}'
-               f'{details("التجارب البحثية المنفصلة", order["experiments"]) if order["experiments"] else ""}</section>'
+               f'{details("التجارب البحثية المنفصلة", order["experiments"]) if order["experiments"] else ""}'
+               f'{details("مصفوفة الأسباب والأدلة", order["root_cause_matrix"])}</section>'
                f'<section><h2>التتبّع</h2>{diagnostic or "لا يوجد تسجيل لهذه المحاولة"}'
                f'</section>')
     return page(order["order"], subtitle, content, links)
@@ -259,7 +266,7 @@ for(const button of document.querySelectorAll("th button")) button.addEventListe
                f'{details("قابلية التوسع وثبات التكرار", summary["scaling"])}'
                f'{details("التوفير الاقتصادي للألواح", summary["economics"])}</section>')
     return page("مختبر تحسين القص", "MASAR_RECTANGLE_V1 · النتائج المقارنة تعتمد تشغيل Trace OFF",
-                content, '<a href="summary.json">JSON</a> · <a href="orders.csv">CSV</a>', script)
+                content, '<a href="summary.json">JSON</a> · <a href="orders.csv">CSV</a> · <a href="root-causes.json">مصفوفة الأسباب</a>', script)
 
 
 def load_prices(args):
@@ -335,7 +342,10 @@ def experiments_index(paths):
                 peak_rss_kib=result.get("search_peak_rss_kib"),
                 boards=(selected.get("metrics") or {}).get("boards"),
                 rank=selected.get("rank"), fingerprint=selected.get("fingerprint"),
-                seed=seed, experiment=result.get("experiment"), run=root.name))
+                seed=seed, experiment=result.get("experiment"), run=root.name,
+                solver_status=result.get("solver_status"), input_fingerprint=identity["input"],
+                selected=selected, reference_assisted=bool(seed) or identity["arm"].startswith("reference_")
+                or identity["arm"] in {"cp_sat_hint", "cp_sat_witness"}))
     return groups
 
 
@@ -357,7 +367,9 @@ def build(args):
     prices, currency = load_prices(args)
     cutting_timing = timing_rows(args.reference)
     repeats = repeat_rows(args.off)
-    experiments = experiments_index(args.experiments or [])
+    experiment_manifests = sorted(args.experiment_root.glob("*/manifest.json")) if args.experiment_root else []
+    experiment_runs = sorted(set((args.experiments or []) + [p.parent for p in experiment_manifests]))
+    experiments = experiments_index(experiment_runs)
     rows, results = [], []
     stage_stats = defaultdict(lambda: dict(calls=0, seconds=0.0, orders=0, observed_board_gains=0,
                                            candidate_outputs=0, verified_outputs=0,
@@ -386,7 +398,16 @@ def build(args):
         result["repeat_stability"] = dict(observed=[entry["status"] for entry in existing_repeats if entry],
                                           geometry_stable=len(set(repeat_keys)) == 1 if len(repeat_keys) > 1 else None,
                                           boards_stable=len(set(repeat_boards)) == 1 if len(repeat_boards) > 1 else None)
-        result["experiments"] = experiments.get(key, [])
+        result["experiments"] = []
+        for experiment in experiments.get(key, []):
+            if experiment["input_fingerprint"] != input_hash:
+                raise ValueError(f"{key}: experimental input differs from audited case")
+            entry = {k: v for k, v in experiment.items() if k != "selected"}
+            if experiment["status"] == "valid":
+                arm_rank = evaluate(case, audit["records"][key], experiment)
+                entry["research_comparison"] = {k: arm_rank[k] for k in ("winner", "deciding_criterion", "criteria")}
+            result["experiments"].append(entry)
+        result["root_cause_matrix"] = root_cause_entries(result)
         results.append(result)
         trace_link = None
         if on and on.get("trace"):
@@ -446,6 +467,7 @@ def build(args):
                    economics=dict(currency=currency, priced_orders=len(priced),
                                   saving=str(sum(Decimal(e["saved"]) for e in priced)) if priced else None))
     store_once(target / "summary.json", envelope(summary))
+    store_once(target / "root-causes.json", envelope([entry for r in results for entry in r["root_cause_matrix"]]))
     with (target / "orders.csv").open("w", newline="", encoding="utf-8-sig") as file:
         if rows:
             writer = csv.DictWriter(file, fieldnames=rows[0].keys())
@@ -461,6 +483,7 @@ def main():
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--on", type=Path)
     parser.add_argument("--experiments", action="append", type=Path)
+    parser.add_argument("--experiment-root", type=Path)
     parser.add_argument("--output", type=outside_repo, required=True)
     parser.add_argument("--order", action="append")
     parser.add_argument("--repeat", type=int, default=0)

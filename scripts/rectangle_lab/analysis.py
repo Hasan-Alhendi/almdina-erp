@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from itertools import chain
 
 from .geometry import geometry_fingerprint, placement, units, validate
-from .ranking import evaluate
+from .ranking import certificate, compare_scores, evaluate
 
 
 def match_boards(left, right):
@@ -41,6 +41,15 @@ def match_boards(left, right):
             matches.append(dict(cutting=i + 1, masar=j + 1,
                                 shared=(left_labels[i] & right_labels[j]).total(),
                                 shared_orientation=(left_poses[i] & right_poses[j]).total()))
+    for match in matches:
+        i, j = match["cutting"], match["masar"]
+        cutting = left[i-1] if i else []
+        masar = right[j-1] if j else []
+        cutting_labels, masar_labels = labels(cutting), labels(masar)
+        match.update(cutting_only=dict(cutting_labels - masar_labels),
+                     masar_only=dict(masar_labels - cutting_labels),
+                     cutting_rotated=sum(p["rotated"] for p in cutting),
+                     masar_rotated=sum(p["rotated"] for p in masar))
     return matches
 
 
@@ -169,10 +178,27 @@ def compare(case, reference, off, on=None, witness=None, *, price=None, currency
                 evidence.append(dict(kind="observed_candidate_diagnostic_only", **traced_best))
         if masar > bound:
             evidence.append(dict(kind="cause_unresolved", reason="counterfactual_not_established"))
+    ranking = evaluate(case, reference, off, price=price, price_scope=currency)
+    alternatives = []
+    if valid:
+        final = {row["key"]: row["masar"] for row in ranking["criteria"]}
+        for number, candidate in enumerate(off["candidates"], 1):
+            if candidate["fingerprint"] == off["selected"]["fingerprint"]:
+                notes = dict(winner="identical", deciding_criterion=None)
+            else:
+                geometry = certificate(case, candidate["sheets"], candidate["metrics"])
+                relative = compare_scores(final, geometry["scores"])
+                # Calculation time is shared by candidates in the same run.
+                if relative["deciding_criterion"] == "computation_time":
+                    relative.update(winner="tie", deciding_criterion=None)
+                notes = dict(winner={"cutting": "selected", "masar": "alternative"}.get(relative["winner"],
+                                                                                       relative["winner"]),
+                             deciding_criterion=relative["deciding_criterion"])
+            alternatives.append(dict(number=number, fingerprint=candidate["fingerprint"], **notes))
     return dict(order=case.order, boards=list(reference["board"]), split=reference["split"],
                 lower_bound=reference["bound"], cutting=reference, masar=off, diagnostic=on,
                 witness=witness, outcome=outcome, masar_boards=masar, cutting_boards=cutting,
                 delta=masar - cutting if masar is not None else None,
                 matches=match_boards(reference["sheets"], off["selected"]["sheets"]) if valid else [],
-                ranking=evaluate(case, reference, off, price=price, price_scope=currency),
+                ranking=ranking, alternative_ranking=alternatives,
                 agreement=agreement, stages=stages, evidence=evidence)

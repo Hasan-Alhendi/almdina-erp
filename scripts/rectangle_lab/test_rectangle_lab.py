@@ -158,3 +158,19 @@ def test_reusable_area_and_certified_release_win_before_cut_length():
     assert decision["deciding_criterion"] == "reusable_area"
     assert decision["masar_evidence"]["remnants"][0]["release_centerline"]["length"] > 0
     assert decision["criteria"][4]["winner"] == "tie"
+
+def test_reference_seed_canonicalizes_square_rotation_without_moving_geometry():
+    from scripts.rectangle_lab.experiments import as_seed
+    from almdina_erp.almdina_erp.infrastructure.cutting.domain_engine import DomainCuttingEngineAdapter
+
+    case = Case("26-00001", 10000, 8000, 1, (("P0001", 1, 2000, 2000, 1),))
+    sheet = [[placement("P0001", 1, 300, 800, 2000, 2000, True)]]
+    engine = DomainCuttingEngineAdapter()
+    expanded = engine.expand_pieces([
+        dict(piece_instance_id="P0001", piece_type="Regular", allow_rotation=True, qty=1,
+             length_cm=2, width_cm=2)])
+    seed = as_seed(case, sheet, expanded)
+    p = seed["sheets"][0]["pieces"][0]
+    assert not p["rotated"]
+    assert (p["x"], p["y"], p["w"], p["h"]) == (0.5, 0, 2, 2)
+    assert not engine.validate(dict(seed, kerf_cm=0.5), expanded, 7.4, 9.4)

@@ -83,3 +83,21 @@ Report costs with `--board-price 25.50 --currency USD` or with `--price-table C:
 The diagnostic per-order evidence includes independently checked candidate output counts, final-pose matches, explicit candidate ancestry, retention decisions and before/after gallery changes. A shared pose or ancestor is an observed association. Stage order ablations and same-budget controls estimate the effect of a change, and a single observation is insufficient to identify a root cause. The dashboard also shows piece-count and size-family bands, P90/median search time and peak RSS, candidate yields, and stability using available repeat checkpoints. Use `--experiments` repeatedly on the report command to include isolated arm summaries.
 
 Further repeatable arms include `pattern_then_alns`, `multi_seed`, `abc_schedule`, `abc_retention` and `adaptive`. The reordered arm runs the same refiners in a different order with the same nominal allocation and no reverse-time transfer of formation seeds. The multi-seed arm apportions the ALNS budget to up to three distinct native finals. An order with one distinct finalist does not exercise seed diversity. The ABC arms reuse the existing research switches without modifying production shortlist or gallery constants.
+
+### Evidence for the conservative scales
+
+Under the stated kerf contract, a pair of finished pieces is separated by at least the kerf in at least one axis. Expanding each rectangle on its positive length and width side by one kerf preserves non-overlap and fits inside the usable bin with one kerf appended on each positive axis.
+
+For any feasible bin, order its piece projections by precedence on each axis separately. Every chain in either axis is a sequence of non-overlapping intervals of total normalized size at most one. Replacing the intervals' sizes by a dual-feasible function therefore leaves every chain's transformed length at most one. Place each transformed interval at the maximum chain length of its predecessors. The placement preserves each pair's original separation in at least one axis, and fits the transformed parts in the unit square. Their transformed areas sum to at most one.
+
+The identity is dual feasible. For the floor scale, the sum of the floor numerators is at most the floor of their sum, hence at most the denominator. The strict threshold scale counts at most `k` intervals exceeding `1/(k+1)`. The epsilon scale maps a part strictly above `1-epsilon` to one. In that case all other parts fit inside a remaining total strictly below epsilon and map to zero. If no such large part exists, the epsilon scale can only reduce the sum. This justifies applying each scale to both orientations, taking the smaller feasible transformed part area, and rounding the resulting demand bound up using integers.
+
+### Additional targeted controls
+
+`repack_control` observes calls and generated layouts from the current whole-board and distributed repack operator. `without_repack` omits this one operation in the worker while keeping the same nominal allocation. No observation here changes the production elimination order or target cap.
+
+`cp_sat_match` tests feasibility at the verified Cutting count. `cp_sat_hint` supplies the validated Cutting placement to the model as a diagnostic hint. `cp_sat_witness` uses a verified independent witness when one exists. Hints use the existing CP-SAT variable names and are projected to its millimetre grid only for eligible cases. The benchmark lab independently validates every solution returned by the solver. Cold solves report the raw solver status when exposed. Neither reference-based arm counts toward independent superiority.
+
+A Cutting rotation flag on a square is normalized to MASAR's canonical unrotated square for warm starts, preserving the placed geometry and inventory. The initial rejected adapter probes and the corrected diagnostic results remain independently reproducible from their original checkpoints. The reference audit retains the original XML rotation flags.
+
+The native portfolio capacity arms `portfolio_three` and `portfolio_eight` call the existing diversity and retention routine with an isolated limit. The Application's published gallery cap remains in force. Any difference must be interpreted together with how often the experiment actually reached its configured limit.
