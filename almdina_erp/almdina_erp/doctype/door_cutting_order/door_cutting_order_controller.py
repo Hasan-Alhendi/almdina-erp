@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import frappe
+
 from almdina_erp.almdina_erp.application.orders.process_order_save import process_order_save
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspace import (
     refresh_order_commercial_totals,
@@ -31,7 +33,31 @@ class DoorCuttingOrderController(DoorCuttingOrder):
         apply_stale_approved_plan_cancellation(self)
 
     def before_insert(self) -> None:
+        # cache_revision is server-owned; client-provided values are ignored.
+        self.cache_revision = 0
         new_order_recovery_service.apply_new_order_creation_identity(self)
+
+    def db_update(self, *args, **kwargs):
+        """Preserve the authoritative counter during ordinary Document.save().
+
+        Locking before the base update prevents a stale open form from writing
+        an older or client-supplied cache_revision.  The normal ``modified``
+        optimistic-concurrency check remains owned by Frappe's implementation.
+        """
+        if not self.is_new() and self.name:
+            rows = frappe.db.sql(
+                """
+                SELECT cache_revision
+                  FROM `tabDoor Cutting Order`
+                 WHERE name = %s
+                 FOR UPDATE
+                """,
+                (self.name,),
+                as_dict=True,
+            )
+            if rows:
+                self.cache_revision = int(rows[0].get("cache_revision") or 0)
+        return super().db_update(*args, **kwargs)
 
     def on_update(self) -> None:
         invalidate_stale_draft_plans(self)
