@@ -38,7 +38,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             result = cache._payload(order)
 
         self.assertEqual(result["pieces"], [{"width_cm": 10}])
-        self.assertEqual(result["_cache_projection_version"], 4)
+        self.assertEqual(result["_cache_projection_version"], 5)
 
 
     def test_version_check_groups_unchanged_changed_and_unavailable(self):
@@ -48,7 +48,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         ]
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache.frappe, "get_list", return_value=rows
-        ), patch.object(cache, "_authorized", side_effect=lambda name: SimpleNamespace(name=name)), patch.object(
+        ), patch.object(cache, "_authorized", side_effect=AssertionError("version check loaded a full document")) as authorized, patch.object(
             cache, "_permission_fingerprint", return_value="fp"
         ):
             result = cache.check_order_cache_versions(
@@ -58,6 +58,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
                     {"name": "DCO-3", "modified": "2026-12-14 10:00:00.000001", "permission_fingerprint": "fp"},
                 ]
             )
+        authorized.assert_not_called()
 
         self.assertEqual(result["unchanged"], ["DCO-1"])
         self.assertEqual(result["changed"], [{"name": "DCO-2", "modified": "2026-12-14 10:00:00.000003", "cache_revision": 0}])
@@ -67,7 +68,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         rows = [SimpleNamespace(name="DCO-1", modified="same", cache_revision=8)]
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache.frappe, "get_list", return_value=rows
-        ), patch.object(cache, "_authorized", side_effect=lambda name: SimpleNamespace(name=name)), patch.object(
+        ), patch.object(cache, "_authorized", side_effect=AssertionError("version check loaded a full document")), patch.object(
             cache, "_permission_fingerprint", return_value="fp"
         ):
             result = cache.check_order_cache_versions([
@@ -88,7 +89,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
 
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache.frappe, "get_list", return_value=rows
-        ), patch.object(cache, "_authorized", side_effect=lambda name: SimpleNamespace(name=name)), patch.object(
+        ), patch.object(cache, "_authorized", side_effect=AssertionError("version check loaded a full document")), patch.object(
             cache, "_permission_fingerprint", side_effect=fingerprint
         ):
             result = cache.check_order_cache_versions([
@@ -112,9 +113,9 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         self.assertEqual(result, {
             "availability": "available",
             "scope_denied": False,
-            "orders": [{"name": "DCO-1", "modified": "m", "cache_revision": 0, "status": "Draft", "order_date": "d", "customer": "C", "permission_fingerprint": "fp", "projection_version": 4}],
+            "orders": [{"name": "DCO-1", "modified": "m", "cache_revision": 0, "status": "Draft", "order_date": "d", "customer": "C", "permission_fingerprint": "fp", "projection_version": 5}],
             "permission_fingerprint": "fp",
-            "projection_version": 4,
+            "projection_version": 5,
         })
 
     def test_all_cache_apis_return_structured_global_read_denial(self):
@@ -123,7 +124,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
                 "availability": "denied",
                 "scope_denied": True,
                 "reason": "doctype_read_denied",
-                "projection_version": 4,
+                "projection_version": 5,
             })
             self.assertEqual(cache.get_order_cache_batch(["DCO-1"])["scope_denied"], True)
             self.assertEqual(cache.check_order_cache_versions([])["scope_denied"], True)
@@ -139,20 +140,68 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             cache, "_authorized", return_value=order
         ), patch.object(cache, "_permission_fingerprint", return_value="fp"):
             result = cache.validate_order_cache_open(
-                "DCO-1", "m", 4, "fp", 4
+                "DCO-1", "m", 4, "fp", 5, None
             )
 
         self.assertEqual(result["status"], "cache_miss")
         self.assertEqual(result["reason"], "projection_incomplete_for_form_sync")
         self.assertFalse(result["reuse_allowed"])
 
+    def test_form_open_validation_allows_reuse_of_a_complete_snapshot(self):
+        order = SimpleNamespace(modified="m", cache_revision=4)
+        with patch.object(cache, "_read_availability", return_value="available"), patch.object(
+            cache, "_authorized", return_value=order
+        ), patch.object(cache, "_permission_fingerprint", return_value="fp"), patch.object(
+            cache, "_display_permissions", return_value={"read": 1, "write": 1}
+        ):
+            result = cache.validate_order_cache_open("DCO-1", "m", 4, "fp", 5, 1)
+
+        self.assertEqual(result["status"], "cache_hit")
+        self.assertTrue(result["reuse_allowed"])
+        self.assertEqual(result["permissions"], {"read": 1, "write": 1})
+        self.assertNotIn("total_cost_usd", result)
+
+    def test_form_snapshot_stores_the_document_without_binary_files_or_hidden_costs(self):
+        projected = SimpleNamespace(as_dict=lambda no_nulls=False: {
+            "name": "DCO-1",
+            "modified": "m",
+            "customer": "C",
+            "dxf_file": "BINARY",
+            "password": "secret",
+            "pieces": [{"width_cm": 10, "total_cost_usd": 5}],
+        })
+        order = SimpleNamespace(
+            name="DCO-1",
+            modified="m",
+            cache_revision=3,
+            copy_with_fieldlevel_read_permissions=lambda: projected,
+        )
+        with patch.object(cache, "_can_view_costs", return_value=False), patch.object(
+            cache, "_form_context", return_value=({"docinfo": {"comments": [{"content": "note"}]}, "link_titles": {"Customer::C": "Customer"}}, {"activities": True, "link_titles": True})
+        ), patch.object(
+            cache, "_collect_resources", return_value=(
+                {"notes": {"order": "DCO-1", "counts": {"order": 2}}},
+                {"notes": True, "plan_workspace": False, "costs": "not_permitted", "lifecycle": False, "stage_context": False, "operational_files": False},
+            )
+        ):
+            snapshot = cache._form_snapshot(order)
+
+        self.assertEqual(snapshot["snapshot_schema_version"], 1)
+        self.assertEqual(snapshot["document"]["customer"], "C")
+        self.assertNotIn("dxf_file", snapshot["document"])
+        self.assertNotIn("password", snapshot["document"])
+        self.assertNotIn("total_cost_usd", snapshot["document"]["pieces"][0])
+        self.assertEqual(snapshot["resources"]["notes"]["counts"]["order"], 2)
+        self.assertEqual(snapshot["completeness"]["document"], True)
+        self.assertEqual(snapshot["completeness"]["costs"], "not_permitted")
+
     def test_form_open_validation_reports_version_and_permission_changes(self):
         order = SimpleNamespace(modified="new", cache_revision=9)
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache, "_authorized", return_value=order
         ), patch.object(cache, "_permission_fingerprint", return_value="new-fp"):
-            version = cache.validate_order_cache_open("DCO-1", "old", 8, "old-fp", 4)
-            permission = cache.validate_order_cache_open("DCO-1", "new", 9, "old-fp", 4)
+            version = cache.validate_order_cache_open("DCO-1", "old", 8, "old-fp", 5)
+            permission = cache.validate_order_cache_open("DCO-1", "new", 9, "old-fp", 5)
 
         self.assertEqual(version["status"], "version_mismatch")
         self.assertEqual(permission["status"], "permission_changed")
@@ -162,7 +211,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         with patch.object(cache, "_read_availability", return_value="available"), patch.object(
             cache, "_authorized", return_value=order
         ):
-            result = cache.validate_order_cache_open("DCO-1", "same", "not-a-number", "fp", 4)
+            result = cache.validate_order_cache_open("DCO-1", "same", "not-a-number", "fp", 5)
 
         self.assertEqual(result["status"], "version_mismatch")
         self.assertEqual(result["reason"], "invalid_cache_revision")

@@ -4,7 +4,7 @@
     const namespace = window.almdina = window.almdina || {};
     if (namespace.dcoCache) return;
 
-    const PROJECTION_VERSION = 4;
+    const PROJECTION_VERSION = 5;
     const CONFIG = Object.freeze({
         projectionVersion: PROJECTION_VERSION,
         maxOrders: 100,
@@ -308,6 +308,8 @@
                 retry_count: 0, next_retry_at: null, invalidation_generation: requestedGeneration,
                 permission_fingerprint: context.permissionFingerprints?.[name] || context.permissionFingerprint,
                 projection_version: context.projectionVersion,
+                snapshot_schema_version: Number(payload.snapshot_schema_version || 0),
+                view_completeness: payload.completeness && typeof payload.completeness === "object" ? { ...payload.completeness } : null,
                 last_error_code: null,
             });
             stores[PAYLOAD_STORE].put({ cache_key: key, scope_key: context.scopeKey, payload });
@@ -469,6 +471,41 @@
         await transaction([META_STORE, PAYLOAD_STORE], "readwrite", (stores) => {
             if (!contextValid(context)) return;
             remove.forEach((key) => { stores[META_STORE].delete(key); stores[PAYLOAD_STORE].delete(key); });
+        });
+    }
+    async function commitSnapshot(payload, extras = {}) {
+        const name = String(payload && payload.name || "").trim();
+        if (!name) return { stored: false, reason: "invalid_payload" };
+        const context = contextSnapshot(false);
+        if (!contextValid(context)) return { stored: false, reason: "stale_context" };
+        const existing = await readOfficial(name);
+        context.generations = {};
+        context.tombstones = {};
+        context.generations[name] = existing && existing.metadata
+            ? Number(existing.metadata.invalidation_generation || 0)
+            : generationFor(name);
+        context.tombstones[name] = tombstones.get(name) || 0;
+        context.permissionFingerprints = { ...(extras.permissionFingerprints || {}) };
+        const fingerprint = extras.permissionFingerprint || existing?.metadata?.permission_fingerprint || null;
+        if (fingerprint) context.permissionFingerprints[name] = fingerprint;
+        context.permissionFingerprint = fingerprint;
+        context.projectionVersion = Number(extras.projectionVersion || payload._cache_projection_version || PROJECTION_VERSION);
+        return putOfficial(payload, context);
+    }
+    async function mergeSnapshotResources(name, resources, completeness) {
+        const orderName = String(name || "").trim();
+        const existing = await readOfficial(orderName);
+        if (!existing || !existing.payload || Number(existing.payload.snapshot_schema_version) !== 1) {
+            return { stored: false, reason: "missing_snapshot" };
+        }
+        let payload;
+        try { payload = JSON.parse(JSON.stringify(existing.payload)); }
+        catch (_error) { return { stored: false, reason: "invalid_payload" }; }
+        payload.resources = { ...(payload.resources || {}), ...(resources || {}) };
+        payload.completeness = { ...(payload.completeness || {}), ...(completeness || {}) };
+        return commitSnapshot(payload, {
+            permissionFingerprint: existing.metadata && existing.metadata.permission_fingerprint,
+            projectionVersion: existing.metadata && existing.metadata.projection_version,
         });
     }
     async function touchOrder(name) {
@@ -917,6 +954,9 @@
         async list() { return records(); },
         async inspect(name) { return (await records()).find((row) => row.name === String(name || "").trim()) || null; },
         async readOfficial(name) { return readOfficial(name); },
+        async commitSnapshot(payload, extras) { return commitSnapshot(payload, extras); },
+        async mergeSnapshotResources(name, resources, completeness) { return mergeSnapshotResources(name, resources, completeness); },
+        async forgetOfficial(name) { await removeUnavailable(name, contextSnapshot(false)); return true; },
         async syncNow() { await checkVersions(); return status(); },
         async prefetchNow() { await prefetch(); return status(); },
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },

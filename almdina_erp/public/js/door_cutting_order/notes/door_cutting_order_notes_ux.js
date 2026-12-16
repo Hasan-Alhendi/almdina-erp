@@ -34,6 +34,7 @@
     }
 
     function buttonLabel(frm) {
+        if (frm && frm._almdinaNotesLocalMissing) return __("Notes are not available in the local copy");
         const count = Number(frm && frm._almdinaNotesCount || 0);
         const important = String(frm && frm.doc && frm.doc.important_note_preview || "").trim();
         const countText = count > 0 ? ` ${count}` : "";
@@ -210,6 +211,7 @@
         if (String(context.order || "") !== String(identity || "")) return false;
 
         const counts = context.counts || {};
+        frm._almdinaNotesLocalMissing = false;
         frm._almdinaNotesCount = Number(counts.order || 0);
         // Collaboration projections are presentation state only. Keep them out of
         // the official DCO form/save lifecycle exactly like drawer mutations do.
@@ -244,6 +246,14 @@
             applyContextSnapshot(frm, context, identity, generation);
             return context || null;
         }).catch(error => {
+            // A missing local snapshot is not an empty note list. Leave the count
+            // unset so the toolbar does not present a zero as confirmed data.
+            if (isCurrentSummaryRequest(frm, identity, generation) && error && error.almdina_local_missing) {
+                frm._almdinaNotesLocalMissing = true;
+                frm._almdinaNotesCount = null;
+                ensureNotesButton(frm);
+                return null;
+            }
             // Fail quiet on a toolbar enhancement. Most importantly, never restore
             // stale data from another order or disturb the DCO page lifecycle.
             if (isCurrentSummaryRequest(frm, identity, generation)) {

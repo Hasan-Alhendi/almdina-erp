@@ -4817,3 +4817,10 @@ Edit order operational settings,تعديل إعدادات تشغيل الطلب
 Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
 Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech
 The requested cache response is too large.,استجابة التخزين المؤقت المطلوبة كبيرة جداً.
+Local data — verifying,بيانات محلية — جارٍ التحقق
+Data is current,البيانات محدثة
+You are viewing a locally saved copy. The order may have changed since the last sync.,أنت تعرض نسخة محفوظة محلياً، وقد تكون بيانات الطلب تغيرت منذ آخر مزامنة.
+A newer copy is available — updating,توجد بيانات أحدث — جارٍ التحديث
+Updating access to this order,جارٍ تحديث صلاحية عرض هذا الطلب
+This view is not available in the local copy,هذه البيانات غير متاحة في النسخة المحلية
+Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية

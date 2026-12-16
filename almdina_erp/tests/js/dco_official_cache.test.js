@@ -153,7 +153,7 @@ test("app_ready after boot restores the saved site/user activation exactly once"
     const scopeKey = "site1.local::Administrator";
     const names = Array.from({ length: 100 }, (_, index) => `DCO-${index + 1}`);
     const indexedDB = fakeIndexedDb(4, {
-        official_order_metadata: names.map((name) => ({ cache_key: `${scopeKey}::${name}`, scope_key: scopeKey, name, payload_present: true, projection_version: 4, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, cached_at: "2026-12-15T10:00:00.000Z", invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" })),
+        official_order_metadata: names.map((name) => ({ cache_key: `${scopeKey}::${name}`, scope_key: scopeKey, name, payload_present: true, projection_version: 5, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, cached_at: "2026-12-15T10:00:00.000Z", invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" })),
         official_order_payloads: names.map((name) => ({ cache_key: `${scopeKey}::${name}`, payload: { name, modified: "2026-12-15 10:00:00", cache_revision: 1 } })),
         official_order_invalidations: [],
     });
@@ -165,7 +165,7 @@ test("app_ready after boot restores the saved site/user activation exactly once"
         calls: {
             check_order_cache_versions: ({ local_versions }) => {
                 versionCalls += 1;
-                return { unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 4 };
+                return { unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 5 };
             },
         },
     });
@@ -228,7 +228,7 @@ test("an initial official fetch stores metadata and payload", async () => {
         indexedDB,
         calls: {
             get_order_cache_candidates: () => [{ name: "DCO-1" }],
-            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }),
+            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }),
         },
     });
     const status = await cache.configure({ enabled: true });
@@ -252,7 +252,7 @@ test("one hundred candidates are stored in batches of five", async () => {
             get_order_cache_candidates: () => names.map((name) => ({ name })),
             get_order_cache_batch: ({ order_names }) => {
                 batchSizes.push(order_names.length);
-                return { orders: order_names.map((name) => ({ name, modified: "2026-12-15 10:00:00", cache_revision: 1 })), unavailable: [], permission_fingerprint: "fp", projection_version: 4 };
+                return { orders: order_names.map((name) => ({ name, modified: "2026-12-15 10:00:00", cache_revision: 1 })), unavailable: [], permission_fingerprint: "fp", projection_version: 5 };
             },
         },
     });
@@ -270,7 +270,7 @@ test("metadata without server_modified can be completed without resetting Indexe
     });
     const { cache } = load({
         indexedDB,
-        calls: { get_order_cache_candidates: () => [{ name: "DCO-1" }], get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }) },
+        calls: { get_order_cache_candidates: () => [{ name: "DCO-1" }], get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }) },
     });
     const status = await cache.configure({ enabled: true });
     assert.equal(status.cached_orders, 1);
@@ -291,7 +291,7 @@ test("null and empty local versions do not reject a valid incoming version", asy
         indexedDB,
         calls: {
             get_order_cache_candidates: () => [{ name: "DCO-NULL" }, { name: "DCO-EMPTY" }],
-            get_order_cache_batch: ({ order_names }) => ({ orders: order_names.map((name) => ({ name, modified: "2026-12-15 10:00:00", cache_revision: 1 })), unavailable: [], permission_fingerprint: "fp", projection_version: 4 }),
+            get_order_cache_batch: ({ order_names }) => ({ orders: order_names.map((name) => ({ name, modified: "2026-12-15 10:00:00", cache_revision: 1 })), unavailable: [], permission_fingerprint: "fp", projection_version: 5 }),
         },
     });
     const status = await cache.configure({ enabled: true });
@@ -309,7 +309,7 @@ test("realtime event during an initial fetch becomes durable pending metadata", 
         calls: {
             get_order_cache_candidates: () => [{ name: "DCO-1" }],
             get_order_cache_batch: () => batch,
-            check_order_cache_versions: () => ({ unchanged: [], changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }),
+            check_order_cache_versions: () => ({ unchanged: [], changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }),
         },
         onRealtime: (emit) => { emitRealtime = emit; },
     });
@@ -317,7 +317,7 @@ test("realtime event during an initial fetch becomes durable pending metadata", 
     await new Promise((resolve) => setTimeout(resolve, 20));
     emitRealtime({ doctype: "Door Cutting Order", name: "DCO-1" });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    releaseBatch({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 });
+    releaseBatch({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 });
     await enabling;
     const row = await cache.inspect("DCO-1");
     assert.equal(row.payload_present, false);
@@ -330,15 +330,15 @@ test("realtime event during an initial fetch becomes durable pending metadata", 
 test("a valid V3 payload rejects an older modified response", async () => {
     const key = "site1.local::user%40example.com::DCO-1";
     const indexedDB = fakeIndexedDb(4, {
-        official_order_metadata: [{ cache_key: key, scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: true, projection_version: 4, server_modified: "2026-12-15 12:00:00", payload_size_bytes: 2, cached_at: "2026-12-15T12:00:00.000Z", invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" }],
+        official_order_metadata: [{ cache_key: key, scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: true, projection_version: 5, server_modified: "2026-12-15 12:00:00", payload_size_bytes: 2, cached_at: "2026-12-15T12:00:00.000Z", invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" }],
         official_order_payloads: [{ cache_key: key, payload: { name: "DCO-1", modified: "2026-12-15 12:00:00", cache_revision: 1 } }],
         official_order_invalidations: [],
     });
     const { cache } = load({
         indexedDB,
         calls: {
-            check_order_cache_versions: () => ({ unchanged: ["DCO-1"], changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }),
-            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 11:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }),
+            check_order_cache_versions: () => ({ unchanged: ["DCO-1"], changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }),
+            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 11:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }),
         },
     });
     await cache.configure({ enabled: true });
@@ -352,16 +352,16 @@ test("a valid V3 payload rejects an older modified response", async () => {
 
 test("successful manual refresh clears the pending generation", async () => {
     const indexedDB = fakeIndexedDb(4, {
-        official_order_metadata: [{ cache_key: "site1.local::user%40example.com::DCO-1", scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: true, projection_version: 4, server_modified: "2026-12-15 10:00:00", cache_revision: 1, payload_size_bytes: 2, invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" }],
+        official_order_metadata: [{ cache_key: "site1.local::user%40example.com::DCO-1", scope_key: "site1.local::user%40example.com", name: "DCO-1", payload_present: true, projection_version: 5, server_modified: "2026-12-15 10:00:00", cache_revision: 1, payload_size_bytes: 2, invalidation_generation: 0, pending_refresh: false, freshness_state: "fresh", permission_fingerprint: "fp" }],
         official_order_payloads: [{ cache_key: "site1.local::user%40example.com::DCO-1", scope_key: "site1.local::user%40example.com", payload: { name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 } }],
         official_order_invalidations: [],
     });
     const { cache } = load({
         indexedDB,
         calls: {
-            check_order_cache_versions: ({ local_versions }) => ({ unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", permission_fingerprints: { "DCO-1": "fp" }, projection_version: 4 }),
+            check_order_cache_versions: ({ local_versions }) => ({ unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", permission_fingerprints: { "DCO-1": "fp" }, projection_version: 5 }),
             get_order_cache_candidates: () => [],
-            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 2 }], unavailable: [], permission_fingerprint: "fp", permission_fingerprints: { "DCO-1": "fp" }, projection_version: 4 }),
+            get_order_cache_batch: () => ({ orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 2 }], unavailable: [], permission_fingerprint: "fp", permission_fingerprints: { "DCO-1": "fp" }, projection_version: 5 }),
         },
     });
     await cache.configure({ enabled: true });
@@ -378,7 +378,7 @@ test("explicit global read denial atomically removes only the official scope", a
     const indexedDB = fakeIndexedDb(4, {
         official_order_metadata: ["DCO-1", "DCO-2"].map((name) => ({
             cache_key: `${scopeKey}::${name}`, scope_key: scopeKey, name,
-            payload_present: true, projection_version: 4, server_modified: "2026-12-15 10:00:00",
+            payload_present: true, projection_version: 5, server_modified: "2026-12-15 10:00:00",
             payload_size_bytes: 10, invalidation_generation: 0,
         })),
         official_order_payloads: ["DCO-1", "DCO-2"].map((name) => ({
@@ -403,7 +403,7 @@ test("a single unavailable order is deleted and tombstoned without affecting ano
         get_order_cache_batch: ({ order_names }) => ({
             availability: "available", scope_denied: false,
             orders: order_names.filter((name) => name === "DCO-2").map((name) => ({ name, modified: "2026-12-15 10:00:00", cache_revision: 1 })),
-            unavailable: order_names.filter((name) => name === "DCO-1"), permission_fingerprint: "fp", projection_version: 4,
+            unavailable: order_names.filter((name) => name === "DCO-1"), permission_fingerprint: "fp", projection_version: 5,
         }),
     }});
     await cache.configure({ enabled: true });
@@ -415,7 +415,7 @@ test("a single unavailable order is deleted and tombstoned without affecting ano
 test("transport failure preserves official payloads and is not treated as authorization denial", async () => {
     const scopeKey = "site1.local::user%40example.com";
     const indexedDB = fakeIndexedDb(4, {
-        official_order_metadata: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, name: "DCO-1", payload_present: true, projection_version: 4, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, invalidation_generation: 0 }],
+        official_order_metadata: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, name: "DCO-1", payload_present: true, projection_version: 5, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, invalidation_generation: 0 }],
         official_order_payloads: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, payload: { name: "DCO-1" } }],
         official_order_invalidations: [],
     });
@@ -429,7 +429,7 @@ test("transport failure preserves official payloads and is not treated as author
 test("offline enable does not delete or fetch the local official cache", async () => {
     const scopeKey = "site1.local::user%40example.com";
     const indexedDB = fakeIndexedDb(4, {
-        official_order_metadata: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, name: "DCO-1", payload_present: true, projection_version: 4, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, invalidation_generation: 0 }],
+        official_order_metadata: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, name: "DCO-1", payload_present: true, projection_version: 5, server_modified: "2026-12-15 10:00:00", payload_size_bytes: 10, invalidation_generation: 0 }],
         official_order_payloads: [{ cache_key: `${scopeKey}::DCO-1`, scope_key: scopeKey, payload: { name: "DCO-1" } }],
         official_order_invalidations: [],
     });
@@ -473,13 +473,13 @@ test("permission recovery is discovered after leadership transfers between two t
     let allowed = true;
     const calls = {
         get_order_cache_candidates: () => allowed
-            ? { scope_denied: false, orders: [{ name: "DCO-TAB", modified: "2026-12-16 10:00:00", cache_revision: 1 }], permission_fingerprint: "fp", projection_version: 4 }
+            ? { scope_denied: false, orders: [{ name: "DCO-TAB", modified: "2026-12-16 10:00:00", cache_revision: 1 }], permission_fingerprint: "fp", projection_version: 5 }
             : { scope_denied: true, availability: "denied" },
         get_order_cache_batch: () => allowed
-            ? { orders: [{ name: "DCO-TAB", modified: "2026-12-16 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }
+            ? { orders: [{ name: "DCO-TAB", modified: "2026-12-16 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }
             : { scope_denied: true, availability: "denied" },
         check_order_cache_versions: ({ local_versions }) => allowed
-            ? { unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 4 }
+            ? { unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 5 }
             : { scope_denied: true, availability: "denied" },
     };
     const first = load({ indexedDB: sharedDb, sharedStorage: storage, calls });
@@ -535,7 +535,7 @@ test("a late response cannot resurrect a payload after scope invalidation", asyn
     const enabling = cache.configure({ enabled: true });
     await new Promise((resolve) => setTimeout(resolve, 5));
     await cache.clearOfficialCache();
-    release({ availability: "available", scope_denied: false, orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 4 });
+    release({ availability: "available", scope_denied: false, orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 });
     await enabling;
     assert.equal(await cache.inspect("DCO-1"), null);
 });
