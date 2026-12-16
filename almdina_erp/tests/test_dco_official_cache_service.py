@@ -38,7 +38,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
             result = cache._payload(order)
 
         self.assertEqual(result["pieces"], [{"width_cm": 10}])
-        self.assertEqual(result["_cache_projection_version"], 2)
+        self.assertEqual(result["_cache_projection_version"], 3)
 
 
     def test_version_check_groups_unchanged_changed_and_unavailable(self):
@@ -73,9 +73,9 @@ class TestDcoOfficialCacheService(unittest.TestCase):
         self.assertEqual(result, {
             "availability": "available",
             "scope_denied": False,
-            "orders": [{"name": "DCO-1", "modified": "m", "status": "Draft", "order_date": "d", "customer": "C"}],
+            "orders": [{"name": "DCO-1", "modified": "m", "status": "Draft", "order_date": "d", "customer": "C", "permission_fingerprint": "fp", "projection_version": 3}],
             "permission_fingerprint": "fp",
-            "projection_version": 2,
+            "projection_version": 3,
         })
 
     def test_all_cache_apis_return_structured_global_read_denial(self):
@@ -84,7 +84,7 @@ class TestDcoOfficialCacheService(unittest.TestCase):
                 "availability": "denied",
                 "scope_denied": True,
                 "reason": "doctype_read_denied",
-                "projection_version": 2,
+                "projection_version": 3,
             })
             self.assertEqual(cache.get_order_cache_batch(["DCO-1"])["scope_denied"], True)
             self.assertEqual(cache.check_order_cache_versions([])["scope_denied"], True)

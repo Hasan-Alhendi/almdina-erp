@@ -30,7 +30,7 @@ MAX_CANDIDATES = 100
 MAX_BATCH = 5
 MAX_VERSION_CHECK = 100
 MAX_RESPONSE_BYTES = 12 * 1024 * 1024
-PROJECTION_VERSION = 2
+PROJECTION_VERSION = 3
 
 # Financial fields are never included unless the existing document-scoped
 # capability grants them.  DXF/NC/file fields are intentionally excluded from

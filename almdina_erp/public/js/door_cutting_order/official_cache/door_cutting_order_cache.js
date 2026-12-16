@@ -21,6 +21,7 @@
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
+    const PROJECTION_VERSION = 3;
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -59,6 +60,7 @@
     let leader = false;
     const openOrders = new Set();
     const persistedFlagKey = () => `almdina:dco-cache-enabled:${scopeKey()}`;
+    const permissionDeniedKey = () => `almdina:dco-cache-permission-denied:${scopeKey()}`;
 
     const scope = () => ({
         site: String(window.frappe && window.frappe.boot && (window.frappe.boot.sitename || window.frappe.boot.site || window.frappe.boot.site_name) || "").trim(),
@@ -94,6 +96,17 @@
             return Boolean(lease && lease.tab_id === tabId && Number(lease.expires_at || 0) > now());
         } catch (_) { return true; }
     };
+    function setPermissionDenied(value) {
+        permissionDenied = Boolean(value);
+        try {
+            if (permissionDenied) window.localStorage.setItem(permissionDeniedKey(), "1");
+            else window.localStorage.removeItem(permissionDeniedKey());
+        } catch (_) { /* localStorage is best effort; IndexedDB remains authoritative */ }
+    }
+    function restorePermissionDenied() {
+        try { permissionDenied = window.localStorage.getItem(permissionDeniedKey()) === "1"; }
+        catch (_) { permissionDenied = false; }
+    }
     function claimLeadership() {
         try {
             const key = leaseKey();
@@ -280,25 +293,32 @@
         const normalized = String(name || "").trim();
         if (!normalized) return;
         const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
-        const known = await transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].get(key)));
-        if (!contextValid(context) || (!known && !inflight.has(normalized))) return;
-        if (pending.has(normalized)) metrics.coalesced_events += 1;
-        const nextGeneration = Math.max(generationFor(normalized), Number(known && known.invalidation_generation || 0)) + 1;
-        invalidation.set(normalized, nextGeneration);
-        pending.set(normalized, { generation: nextGeneration, reason });
         try {
-            await transaction([META_STORE], "readwrite", async (stores) => {
+            await transaction([META_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
+                if (!contextValid(context)) return;
+                const known = await request(stores[META_STORE].get(key));
                 const value = await request(stores[META_STORE].get(key));
                 if (!contextValid(context)) return;
+                const durable = await request(stores[INVALIDATION_STORE].get(key));
+                const nextGeneration = Math.max(
+                    generationFor(normalized),
+                    Number(known && known.invalidation_generation || 0),
+                    Number(value && value.invalidation_generation || 0),
+                    Number(durable && durable.generation || 0),
+                ) + 1;
+                if (pending.has(normalized)) metrics.coalesced_events += 1;
+                invalidation.set(normalized, nextGeneration);
+                pending.set(normalized, { generation: nextGeneration, reason });
                 if (!value) {
-                    if (!inflight.has(normalized)) return;
-                    stores[META_STORE].put({ cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user, doctype: DOCTYPE, name: normalized, schema_version: 2, payload_present: false, pending_refresh: true, freshness_state: "stale", invalidation_generation: nextGeneration });
+                    if (inflight.has(normalized)) stores[META_STORE].put({ cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user, doctype: DOCTYPE, name: normalized, schema_version: 2, payload_present: false, pending_refresh: true, freshness_state: "stale", invalidation_generation: nextGeneration });
+                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
                     return;
                 }
                 value.pending_refresh = true;
                 value.freshness_state = "stale";
                 value.invalidation_generation = nextGeneration;
                 stores[META_STORE].put(value);
+                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
             });
         } catch (_) { /* pending state remains in coordinator memory and retries */ }
         scheduleRealtime();
@@ -307,20 +327,30 @@
         const normalized = String(name || "").trim();
         if (!normalized) return;
         if (!contextValid(context)) return;
-        const nextGeneration = generationFor(normalized) + 1;
-        invalidation.set(normalized, nextGeneration);
-        tombstones.set(normalized, nextGeneration);
         pending.delete(normalized);
         const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         try {
             await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", (stores) => {
                 if (!contextValid(context)) return;
-                stores[META_STORE].delete(key);
-                stores[PAYLOAD_STORE].delete(key);
-                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                return Promise.all([
+                    request(stores[META_STORE].get(key)),
+                    request(stores[INVALIDATION_STORE].get(key)),
+                ]).then(([current, durable]) => {
+                    const nextGeneration = Math.max(
+                        generationFor(normalized),
+                        Number(context.tombstones && context.tombstones[normalized] || 0),
+                        Number(current && current.invalidation_generation || 0),
+                        Number(durable && durable.generation || 0),
+                    ) + 1;
+                    invalidation.set(normalized, nextGeneration);
+                    tombstones.set(normalized, nextGeneration);
+                    stores[META_STORE].delete(key);
+                    stores[PAYLOAD_STORE].delete(key);
+                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                });
             });
         } catch (error) {
-            pending.set(normalized, { generation: nextGeneration, reason: "storage_failure" });
+            pending.set(normalized, { generation: generationFor(normalized), reason: "storage_failure" });
             throw error;
         }
     }
@@ -328,12 +358,18 @@
         if (!contextValid(context)) return false;
         const key = context.scopeKey;
         const scopeKeyValue = `${key}::${SCOPE_TOMBSTONE_NAME}`;
-        const nextGeneration = Math.max(Number(scopeGenerations.get(key) || 0), Number(context.scopeGeneration || 0)) + 1;
-        scopeGenerations.set(key, nextGeneration);
         return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
             const rows = await request(stores[META_STORE].index("scope_key").getAll(key));
             const invalidated = await request(stores[INVALIDATION_STORE].index("scope_key").getAll(key));
             const payloads = await request(stores[PAYLOAD_STORE].getAll());
+            const durableMax = Math.max(
+                Number(scopeGenerations.get(key) || 0),
+                Number(context.scopeGeneration || 0),
+                ...invalidated.map((row) => Number(row.generation || 0)),
+                ...rows.map((row) => Number(row.invalidation_generation || 0)),
+            );
+            const nextGeneration = durableMax + 1;
+            scopeGenerations.set(key, nextGeneration);
             stores[INVALIDATION_STORE].put({ cache_key: scopeKeyValue, scope_key: key, name: SCOPE_TOMBSTONE_NAME, generation: nextGeneration, created_at: new Date().toISOString() });
             rows.forEach((row) => {
                 const generation = Math.max(nextGeneration, Number(row.invalidation_generation || 0) + 1);
@@ -349,8 +385,9 @@
             return true;
         });
     }
-    async function handleScopeDenied() {
-        permissionDenied = true;
+    async function handleScopeDenied(context) {
+        if (!contextValid(context)) return false;
+        setPermissionDenied(true);
         httpReachable = true;
         retryCount = 0;
         nextRetryAt = null;
@@ -358,18 +395,20 @@
         runtimeEpoch += 1;
         await removeAllOfficial(contextSnapshot(false));
         schedule();
+        return true;
     }
     async function invalidatePermission(row, context) {
         if (!contextValid(context)) return false;
         const name = row.name;
         const key = row.cache_key;
-        const nextGeneration = Math.max(generationFor(name), Number(row.invalidation_generation || 0)) + 1;
-        invalidation.set(name, nextGeneration);
-        pending.set(name, { generation: nextGeneration, reason: "permission_changed" });
-        await transaction([META_STORE, PAYLOAD_STORE], "readwrite", async (stores) => {
+        await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
             if (!contextValid(context)) return;
             const current = await request(stores[META_STORE].get(key));
             if (!current || Number(current.invalidation_generation || 0) !== Number(row.invalidation_generation || 0)) return;
+            const durable = await request(stores[INVALIDATION_STORE].get(key));
+            const nextGeneration = Math.max(generationFor(name), Number(row.invalidation_generation || 0), Number(durable && durable.generation || 0)) + 1;
+            invalidation.set(name, nextGeneration);
+            pending.set(name, { generation: nextGeneration, reason: "permission_changed" });
             stores[PAYLOAD_STORE].delete(key);
             current.payload_present = false;
             current.payload_size_bytes = 0;
@@ -379,6 +418,7 @@
             current.invalidation_generation = nextGeneration;
             current.last_error_code = null;
             stores[META_STORE].put(current);
+            stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name, generation: nextGeneration, created_at: new Date().toISOString() });
         });
         return true;
     }
@@ -429,8 +469,9 @@
             await beginInflight(names, context);
             if (!contextValid(context)) return false;
             const response = await apiCall("get_order_cache_batch", { order_names: names });
-            if (response && response.scope_denied === true) { await handleScopeDenied(); return false; }
-            if (response && response.scope_denied === false) permissionDenied = false;
+            if (!contextValid(context)) return false;
+            if (response && response.scope_denied === true) { await handleScopeDenied(context); return false; }
+            if (response && response.scope_denied === false && contextValid(context)) setPermissionDenied(false);
             if (!contextValid(context)) return false;
             context.permissionFingerprint = response && response.permission_fingerprint;
             context.projectionVersion = response && response.projection_version;
@@ -501,8 +542,11 @@
         if (!rows.length) {
             if (permissionDenied) {
                 try {
+                    const probeContext = contextSnapshot(true);
                     const probe = await apiCall("get_order_cache_candidates", { limit: 1 });
-                    if (probe && probe.scope_denied !== true) { permissionDenied = false; lastErrorCode = null; await prefetch(); }
+                    if (!contextValid(probeContext)) return;
+                    if (probe && probe.scope_denied === true) { await handleScopeDenied(probeContext); return; }
+                    if (probe && probe.scope_denied === false) { setPermissionDenied(false); lastErrorCode = null; await prefetch(); }
                 } catch (_) { /* keep local data empty and retry discovery later */ }
             }
             lastVersionCheck = new Date().toISOString(); schedule(); return;
@@ -510,8 +554,9 @@
         activeFetches += 1;
         try {
             const result = await apiCall("check_order_cache_versions", { local_versions: rows.filter((row) => row.payload_present).map((row) => ({ name: row.name, modified: row.server_modified, permission_fingerprint: row.permission_fingerprint, projection_version: row.projection_version })) });
-            if (result && result.scope_denied === true) { await handleScopeDenied(); return; }
-            if (result && result.scope_denied === false) permissionDenied = false;
+            if (!contextValid(context)) return;
+            if (result && result.scope_denied === true) { await handleScopeDenied(context); return; }
+            if (result && result.scope_denied === false && contextValid(context)) setPermissionDenied(false);
             if (!result || !Array.isArray(result.unchanged) || !Array.isArray(result.changed) || !Array.isArray(result.unavailable)) throw Object.assign(new Error("Invalid version response"), { code: "invalid_response" });
             const requestedNames = new Set(rows.map((row) => row.name));
             const responseNames = [
@@ -558,8 +603,10 @@
     }
     async function prefetch() {
         if (!enabled || paused || !online || backoffActive() || activeFetches || !authenticated() || !claimLeadership()) return;
-        const rows = await records();
-        const existing = new Set(rows.filter((row) => row.payload_present).map((row) => row.name));
+        const context = contextSnapshot(true);
+        const rows = await records(context);
+        if (!contextValid(context)) return;
+        const existing = new Set(rows.filter((row) => row.payload_present && Number(row.projection_version) === PROJECTION_VERSION && !row.permission_invalidated).map((row) => row.name));
         const current = currentOrderName();
         if (current && !existing.has(current)) {
             const currentResult = await saveBatch([current]);
@@ -568,8 +615,9 @@
         let candidates;
         try {
             candidates = await apiCall("get_order_cache_candidates", { limit: CONFIG.maxOrders });
-            if (candidates && candidates.scope_denied === true) { await handleScopeDenied(); return; }
-            if (candidates && !Array.isArray(candidates)) permissionDenied = false;
+            if (!contextValid(context)) return;
+            if (candidates && candidates.scope_denied === true) { await handleScopeDenied(context); return; }
+            if (candidates && candidates.scope_denied === false && contextValid(context)) setPermissionDenied(false);
             candidates = Array.isArray(candidates) ? candidates : ((candidates && candidates.orders) || []);
         } catch (error) {
             lastErrorCode = String(error && error.code || "candidate_fetch_failed");
@@ -665,6 +713,7 @@
         enableInFlight = (async () => {
             if (enabled && activeScopeKey && activeScopeKey !== scopeKey()) await disable();
             enabled = true; runtimeEpoch += 1; activeScopeKey = scopeKey();
+            restorePermissionDenied();
             try { window.localStorage.setItem(persistedFlagKey(), "1"); } catch (_) { /* local flag is best effort */ }
             const context = contextSnapshot();
             try {
@@ -701,6 +750,17 @@
             ]).then(([rows, tombstones]) => ({ rows, tombstones })));
             if (!contextValid(context)) return;
             const rows = state.rows || [];
+            const staleProjectionRows = rows.filter((row) => row.payload_present && Number(row.projection_version || 0) !== PROJECTION_VERSION);
+            if (staleProjectionRows.length) {
+                await transaction([META_STORE], "readwrite", (stores) => {
+                    staleProjectionRows.forEach((row) => {
+                        row.pending_refresh = false;
+                        row.permission_invalidated = true;
+                        row.freshness_state = "unknown";
+                        stores[META_STORE].put(row);
+                    });
+                });
+            }
             (state.tombstones || []).forEach((row) => {
                 tombstones.set(row.name, Number(row.generation || 0));
                 invalidation.set(row.name, Number(row.generation || 0));
@@ -736,7 +796,8 @@
         let rows = [];
         try { rows = await records(); } catch (_) { /* reported below */ }
         const socket = window.frappe && window.frappe.realtime && window.frappe.realtime.socket;
-        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), cached_orders: rows.filter((row) => row.payload_present).length, total_cache_size: rows.reduce((sum, row) => sum + (row.payload_present ? Number(row.payload_size_bytes || 0) : 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: enabled ? (paused ? "paused" : "running") : "disabled", storage_state: enabled ? (rows.length ? "enabled_with_data" : "enabled_empty") : "disabled_not_read", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
+        const usable = (row) => row.payload_present && Number(row.projection_version) === PROJECTION_VERSION && !row.permission_invalidated;
+        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), permission_denied: permissionDenied, cached_orders: rows.filter(usable).length, total_cache_size: rows.reduce((sum, row) => sum + (usable(row) ? Number(row.payload_size_bytes || 0) : 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: enabled ? (paused ? "paused" : "running") : "disabled", storage_state: enabled ? (rows.length ? "enabled_with_data" : "enabled_empty") : "disabled_not_read", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
     }
     const api = {
         config: CONFIG, enable, disable, status,
