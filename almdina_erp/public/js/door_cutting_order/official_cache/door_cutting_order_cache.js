@@ -107,6 +107,10 @@
         try { permissionDenied = window.localStorage.getItem(permissionDeniedKey()) === "1"; }
         catch (_) { permissionDenied = false; }
     }
+    function syncPermissionDeniedFromStorage(value) {
+        if (value === undefined) { restorePermissionDenied(); return; }
+        permissionDenied = value === "1";
+    }
     function claimLeadership() {
         try {
             const key = leaseKey();
@@ -114,12 +118,14 @@
             if (!current || Number(current.expires_at || 0) <= now() || current.tab_id === tabId) {
                 window.localStorage.setItem(key, JSON.stringify({ tab_id: tabId, expires_at: now() + leaseMs }));
                 leader = true;
+                syncPermissionDeniedFromStorage();
                 return true;
             }
         } catch (_) {
             // Storage access can be blocked in private browsing; single-tab
             // operation remains safe and the current coordinator proceeds.
             leader = true;
+            syncPermissionDeniedFromStorage();
             return true;
         }
         leader = false;
@@ -297,6 +303,7 @@
             await transaction([META_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
                 if (!contextValid(context)) return;
                 const known = await request(stores[META_STORE].get(key));
+                if (!known && !inflight.has(normalized)) return;
                 const value = await request(stores[META_STORE].get(key));
                 if (!contextValid(context)) return;
                 const durable = await request(stores[INVALIDATION_STORE].get(key));
@@ -669,7 +676,13 @@
         window.addEventListener("online", onOnline); listenerCleanup.push(() => window.removeEventListener("online", onOnline));
         window.addEventListener("offline", onOffline); listenerCleanup.push(() => window.removeEventListener("offline", onOffline));
         document.addEventListener("visibilitychange", onVisibility); listenerCleanup.push(() => document.removeEventListener("visibilitychange", onVisibility));
-        const onStorage = (event) => { if (event.key === leaseKey() && !leader) schedule(); };
+        const onStorage = (event) => {
+            if (event.key === permissionDeniedKey()) syncPermissionDeniedFromStorage(event.newValue);
+            if (event.key === leaseKey() && !leader) {
+                syncPermissionDeniedFromStorage();
+                schedule();
+            }
+        };
         window.addEventListener("storage", onStorage); listenerCleanup.push(() => window.removeEventListener("storage", onStorage));
         if (window.frappe && window.frappe.realtime && typeof window.frappe.realtime.on === "function") {
             const socket = window.frappe.realtime.socket;
@@ -752,11 +765,14 @@
             const rows = state.rows || [];
             const staleProjectionRows = rows.filter((row) => row.payload_present && Number(row.projection_version || 0) !== PROJECTION_VERSION);
             if (staleProjectionRows.length) {
-                await transaction([META_STORE], "readwrite", (stores) => {
+                await transaction([META_STORE, PAYLOAD_STORE], "readwrite", (stores) => {
                     staleProjectionRows.forEach((row) => {
-                        row.pending_refresh = false;
+                        row.pending_refresh = true;
                         row.permission_invalidated = true;
                         row.freshness_state = "unknown";
+                        row.payload_present = false;
+                        row.payload_size_bytes = 0;
+                        stores[PAYLOAD_STORE].delete(row.cache_key);
                         stores[META_STORE].put(row);
                     });
                 });

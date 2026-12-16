@@ -70,20 +70,42 @@ function fakeIndexedDb(seedVersion = 0, seed = {}) {
     } };
 }
 
-function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {}, online = true } = {}) {
+function sharedLocalStorage(seed = {}) {
+    const values = new Map(Object.entries(seed));
+    const subscribers = new Set();
+    return {
+        getItem(key) { return values.get(key) || null; },
+        setItem(key, value) {
+            const oldValue = values.get(key) || null;
+            values.set(key, String(value));
+            subscribers.forEach((callback) => callback({ key, oldValue, newValue: String(value) }));
+        },
+        removeItem(key) {
+            const oldValue = values.get(key) || null;
+            values.delete(key);
+            subscribers.forEach((callback) => callback({ key, oldValue, newValue: null }));
+        },
+        subscribe(callback) { subscribers.add(callback); },
+    };
+}
+
+function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {}, sharedStorage = null, online = true } = {}) {
     const listeners = new Map();
-    const storage = new Map(Object.entries(storageEntries));
+    const storage = sharedStorage || new Map(Object.entries(storageEntries));
     const realtimeHandlers = new Map();
     const lifecycleHandlers = new Map();
     const window = {
         almdina: {},
         __ALMDINA_DCO_CACHE_ENABLED__: false,
-        addEventListener(name, callback) { listeners.set(name, callback); },
+        addEventListener(name, callback) {
+            listeners.set(name, callback);
+            if (name === "storage" && sharedStorage && sharedStorage.subscribe) sharedStorage.subscribe(callback);
+        },
         removeEventListener() {},
         localStorage: {
-            getItem(key) { return storage.get(key) || null; },
-            setItem(key, value) { storage.set(key, String(value)); },
-            removeItem(key) { storage.delete(key); },
+            getItem(key) { return storage.getItem ? storage.getItem(key) : (storage.get(key) || null); },
+            setItem(key, value) { storage.setItem ? storage.setItem(key, String(value)) : storage.set(key, String(value)); },
+            removeItem(key) { storage.removeItem ? storage.removeItem(key) : storage.delete(key); },
         },
         frappe: {
             boot, session: { user },
@@ -400,8 +422,9 @@ test("projection V2 bytes remain stored but are not reusable before V3 revalidat
     const { cache, db } = load({ indexedDB, online: false });
     await cache.configure({ enabled: true });
     assert.equal((await cache.status()).cached_orders, 0);
-    assert.equal(db.stores.get("official_order_payloads").has(key), true);
+    assert.equal(db.stores.get("official_order_payloads").has(key), false);
     assert.equal((await cache.inspect("DCO-OLD")).permission_invalidated, true);
+    assert.equal((await cache.inspect("DCO-OLD")).payload_present, false);
 });
 
 test("permission denial survives refresh for its site and user", async () => {
@@ -411,6 +434,67 @@ test("permission denial survives refresh for its site and user", async () => {
     const status = await cache.status();
     assert.equal(status.permission_denied, true);
     assert.equal(status.cached_orders, 0);
+});
+
+test("permission recovery is discovered after leadership transfers between two tabs", async () => {
+    const sharedDb = fakeIndexedDb(4, {
+        official_order_metadata: [],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    const storage = sharedLocalStorage();
+    let allowed = true;
+    const calls = {
+        get_order_cache_candidates: () => allowed
+            ? { scope_denied: false, orders: [{ name: "DCO-TAB", modified: "2026-12-16 10:00:00" }], permission_fingerprint: "fp", projection_version: 3 }
+            : { scope_denied: true, availability: "denied" },
+        get_order_cache_batch: () => allowed
+            ? { orders: [{ name: "DCO-TAB", modified: "2026-12-16 10:00:00" }], unavailable: [], permission_fingerprint: "fp", projection_version: 3 }
+            : { scope_denied: true, availability: "denied" },
+        check_order_cache_versions: ({ local_versions }) => allowed
+            ? { unchanged: local_versions.map((row) => row.name), changed: [], unavailable: [], permission_fingerprint: "fp", projection_version: 3 }
+            : { scope_denied: true, availability: "denied" },
+    };
+    const first = load({ indexedDB: sharedDb, sharedStorage: storage, calls });
+    const second = load({ indexedDB: sharedDb, sharedStorage: storage, calls });
+    await first.cache.configure({ enabled: true });
+    await second.cache.configure({ enabled: true });
+    assert.equal((await first.cache.status()).cached_orders, 1);
+
+    allowed = false;
+    await first.cache.syncNow();
+    assert.equal((await first.cache.status()).permission_denied, true);
+    assert.equal((await second.cache.status()).permission_denied, true);
+
+    await first.cache.disable();
+    await second.cache.syncNow();
+    assert.equal((await second.cache.status()).permission_denied, true);
+
+    allowed = true;
+    await second.cache.syncNow();
+    const recovered = await second.cache.status();
+    assert.equal(recovered.permission_denied, false);
+    assert.equal(recovered.cached_orders, 1);
+    assert.equal((await second.cache.inspect("DCO-TAB")).payload_present, true);
+});
+
+test("unrelated realtime events do not create pending entries for uncached orders", async () => {
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    let emitRealtime;
+    const { cache, db } = load({
+        indexedDB,
+        calls: { get_order_cache_candidates: () => [] },
+        onRealtime: (emit) => { emitRealtime = emit; },
+    });
+    await cache.configure({ enabled: true });
+    emitRealtime({ doctype: "Door Cutting Order", name: "DCO-UNRELATED" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal((await cache.status()).pending_refresh, 0);
+    assert.equal(db.stores.get("official_order_invalidations").size, 0);
 });
 
 test("a late response cannot resurrect a payload after scope invalidation", async () => {
