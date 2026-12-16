@@ -195,7 +195,8 @@ Store/selectors/actions الخالصة تحصل على Node/unit tests عند ا
 | الطبقة | الملف | الدور |
 |---|---|---|
 | Ownership | [`docs/design_system/TOKEN_OWNERSHIP.md`](../design_system/TOKEN_OWNERSHIP.md) | من يملك `alm-*` مقابل feature namespaces |
-| Tokens | `public/css/almdina_design_tokens.css` | brand/semantic + typography + spacing + radius + shadow + status |
+| Tokens | `public/css/almdina_design_tokens.css` | brand/semantic + type size/weight + spacing + radius + shadow + status |
+| Typography | `public/css/almdina_typography.css` | عائلات الخط و`@font-face`. المقاس والوزن يبقيان في tokens. المرحلة 1 لا تطبّق العائلة ولا تغيّر `--font-stack` |
 | Components | `public/css/almdina_components.css` | `.alm-btn-*` / `.alm-control` / `.alm-empty` / `.alm-card` / `.alm-panel` / `.alm-badge` / `.alm-status` / `.alm-state` / `.alm-actions--compact` |
 | Patterns | `public/css/almdina_patterns.css` | `.alm-page-intro` / `.alm-toolbar` / `.alm-summary-*` / `.alm-section-header` |
 | Page templates | `public/css/almdina_page_templates.css` | `.alm-page--admin` / `--workbench` / `--list` / `--transaction` |

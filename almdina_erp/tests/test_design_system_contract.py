@@ -60,6 +60,7 @@ LIGHT_SURFACE_PIN: dict[str, str] = {
 EDGE_BANDING_UX = ROOT / "public" / "js" / "edge_banding_type_ux.js"
 SHARED_DS_CSS = (
     TOKENS,
+    ROOT / "public" / "css" / "almdina_typography.css",
     COMPONENTS,
     PATTERNS,
     PAGE_TEMPLATES,
