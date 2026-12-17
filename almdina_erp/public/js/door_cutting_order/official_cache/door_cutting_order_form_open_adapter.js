@@ -5,6 +5,15 @@
     if (namespace.dcoCache && namespace.dcoCache.formOpen) return;
 
     const DOCTYPE = "Door Cutting Order";
+    const FORM_BOOTSTRAP_ASSET = "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js";
+    // These doctype scripts normally run while Frappe constructs the form,
+    // before the bundle. Measurement lifecycle throws without document context,
+    // so Desk warmup has to execute them before the form bundle.
+    const FORM_PREREQUISITE_ASSETS = Object.freeze([
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
+        FORM_BOOTSTRAP_ASSET,
+    ]);
     const FLAG = "almdina.dco-cache.form-open.enabled";
     const DISABLED_FLAG = "almdina.dco-cache.form-open.disabled";
     const VALIDATE = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.validate_order_cache_open";
@@ -662,16 +671,31 @@
             Promise.resolve().then(() => finish());
         });
     }
+    async function ensureFormLoader() {
+        if (window.AlmdinaDocumentContext && window.AlmdinaDcoFormAssetBootstrap) {
+            return window.AlmdinaDcoFormAssetBootstrap;
+        }
+        const current = window.frappe;
+        if (!current || typeof current.require !== "function") return null;
+        for (const asset of FORM_PREREQUISITE_ASSETS) {
+            await current.require(asset);
+        }
+        return window.AlmdinaDcoFormAssetBootstrap || null;
+    }
     async function ensureFormResources() {
         const started = clock();
         await warmDoctypePromise();
         metadataReady = true;
-        const bootstrap = window.AlmdinaDcoFormAssetBootstrap;
-        if (bootstrap && typeof bootstrap.load === "function") {
-            await bootstrap.load({ announce: false });
-            if (!formBundleReady()) {
-                throw Object.assign(new Error("Door Cutting Order form bundle did not become ready"), { code: "form_bundle" });
-            }
+        const bootstrap = await ensureFormLoader();
+        if (!bootstrap || typeof bootstrap.load !== "function") {
+            throw Object.assign(
+                new Error("Door Cutting Order form loader is not initialized"),
+                { code: "form_bundle" }
+            );
+        }
+        await bootstrap.load({ announce: false });
+        if (!formBundleReady()) {
+            throw Object.assign(new Error("Door Cutting Order form bundle did not become ready"), { code: "form_bundle" });
         }
         openState.resource_prepare_ms += clock() - started;
         return true;
@@ -684,33 +708,42 @@
                 try {
                     await ensureFormResources();
                     const registry = window.AlmdinaDcoWorkspaceAssetRegistry;
-                    if (registry && typeof registry.prepare === "function") {
-                        // Workspace assets are explicitly best-effort background
-                        // work. A failed Plan/Cost asset must never gate the base
-                        // form or list navigation.
-                        const prepared = await registry.prepare();
-                        const failed = prepared?.results?.filter(item => !item.ok) || [];
-                        if (failed.length) {
-                            throw Object.assign(
-                                new Error("DCO workspace assets did not initialize completely"),
-                                { code: "workspace_assets", failed }
-                            );
-                        }
+                    if (!registry || typeof registry.prepare !== "function" || typeof registry.isLoaded !== "function") {
+                        throw Object.assign(
+                            new Error("DCO workspace asset registry is not initialized"),
+                            { code: "workspace_registry" }
+                        );
+                    }
+                    // Plan and Cost display bundles only. Operational machining
+                    // assets stay lazy and must not delay the order list.
+                    const features = typeof registry.displayFeatures === "function"
+                        ? registry.displayFeatures()
+                        : ["plan", "cost"];
+                    const prepared = await registry.prepare({ features });
+                    const failed = prepared?.results?.filter(item => !item.ok) || [];
+                    const uninitialized = features.filter(name => !registry.isLoaded(name));
+                    if (failed.length || uninitialized.length) {
+                        throw Object.assign(
+                            new Error("DCO workspace assets did not initialize completely"),
+                            { code: "workspace_assets", failed, uninitialized }
+                        );
                     }
                     if (!openState.requested_name) setStage("form_resources_ready");
                     return true;
                 } catch (error) {
-                    openState.failure_detail = error?.code === "workspace_assets"
-                        ? "workspace_assets"
-                        : "form_bundle";
                     if (!openState.requested_name) {
+                        openState.failure_detail = error?.code === "workspace_registry"
+                            ? "workspace_registry"
+                            : error?.code === "workspace_assets"
+                                ? "workspace_assets"
+                                : "form_bundle";
                         openState.failure_reason = "form_resources_unavailable";
                         setStage("form_resources_failed");
                     }
-                    if (!online()) break;
+                    if (!online() || error?.code === "workspace_registry") break;
+                    if (error?.code === "form_bundle" && !window.AlmdinaDcoFormAssetBootstrap) break;
                     await wait(delay);
                     delay = Math.min(delay * 2, 8000);
-                    if (error) openState.failure_detail = "form_bundle";
                 }
             }
             return false;

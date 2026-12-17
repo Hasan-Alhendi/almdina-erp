@@ -10,6 +10,10 @@
     const FEATURES = Object.freeze({
         plan: Object.freeze({
             activationField: "results_tab",
+            // One content-hashed build. Execution order is the bundle import
+            // order, with Preview Save last. Requiring this name executes the
+            // modules; a preload or an HTTP cache entry does not.
+            bundle: "door_cutting_order_plan_display.bundle.js",
             assets: Object.freeze([
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_session.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_piece_geometry.js`,
@@ -51,6 +55,7 @@
         }),
         cost: Object.freeze({
             activationField: "cost_tab",
+            bundle: "door_cutting_order_cost_display.bundle.js",
             assets: Object.freeze([
                 `${ASSET_ROOT}/costing/door_cutting_order_multi_edge_documents_ux.js`,
                 `${ASSET_ROOT}/costing/door_cutting_order_cost_presenter.js`,
@@ -256,18 +261,13 @@
         record.last_attempt_at = new Date().toISOString();
         record.last_failure = "";
         emit(name, "loading");
-        // The Preview Save adapter decorates the legacy Plan coordinator adapter.
-        // A parallel asset batch may execute the decorator too early, leaving
-        // the old settings-only Save handler active or the Plan feature unready.
-        // Resolve its dependency group first, then install the Save owner.
-        const previewEditAsset = `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_edit_ux.js`;
-        const baseAssets = name === "plan"
-            ? feature.assets.filter(asset => asset !== previewEditAsset)
-            : feature.assets;
-        const operation = loadTracked(requireAssets, baseAssets)
-            .then(() => name === "plan" ? loadTracked(requireAssets, [previewEditAsset]) : null)
+        // Plan and Cost execute one versioned bundle. Preview Save is the last
+        // import in the Plan bundle, so it decorates the legacy adapter in the
+        // same evaluation instead of racing a parallel script batch. Operational
+        // files stay a separate raw group and are not part of display warmup.
+        const requestAssets = feature.bundle ? [feature.bundle] : feature.assets.slice();
+        const operation = loadTracked(requireAssets, requestAssets)
             .then(() => {
-                finishPlanPresentation(name);
                 if (!globalsReady(feature)) {
                     const missing = missingGlobals(feature);
                     const error = new Error(
@@ -277,13 +277,13 @@
                     error.missing_globals = missing;
                     throw error;
                 }
+                finishPlanPresentation(name);
                 record.phase = "ready";
                 emit(name, "loaded");
                 return true;
             })
             .catch(error => {
-                invalidatePendingGroup(baseAssets);
-                if (name === "plan") invalidatePendingGroup([previewEditAsset]);
+                invalidatePendingGroup(requestAssets);
                 record.phase = "failed";
                 record.last_failure = String(error?.message || error || "asset_load_failed");
                 emit(name, "failed", error);
@@ -322,10 +322,14 @@
         }));
     }
 
+    function displayFeatures() {
+        return ["plan", "cost"];
+    }
+
     function prepare(options = {}) {
         const names = Array.isArray(options.features) && options.features.length
             ? options.features
-            : Object.keys(FEATURES);
+            : displayFeatures();
         return Promise.all(names.map(name => ensure(name).then(
             () => ({ feature: name, ok: true }),
             error => ({ feature: name, ok: false, error: String(error?.message || error || "asset_load_failed") })
@@ -335,6 +339,7 @@
     window.AlmdinaDcoWorkspaceAssetRegistry = Object.freeze({
         activationFields,
         assetsFor,
+        displayFeatures,
         ensure,
         ensureForTab,
         featureForTab,

@@ -223,7 +223,17 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         for asset in (preview, edit, presenter, preview_edit):
             self.assertNotIn(f'public/js/door_cutting_order/cutting_plan/{asset}', manifest)
             self.assertEqual(plan_assets.count(asset), 1)
-        self.assertIn("requireAssets([previewEditAsset])", registry)
+        bundle = (ROOT / "public" / "js" / "door_cutting_order_plan_display.bundle.js").read_text(encoding="utf-8")
+        bundle_imports = [
+            line.split('"./door_cutting_order/cutting_plan/', 1)[1].rstrip('";')
+            for line in bundle.splitlines()
+            if line.startswith("import ")
+        ]
+        self.assertEqual(bundle_imports[-1], preview_edit)
+        self.assertLess(bundle_imports.index(edit), bundle_imports.index(preview_edit))
+        self.assertEqual(len(bundle_imports), len(set(bundle_imports)))
+        self.assertIn('bundle: "door_cutting_order_plan_display.bundle.js"', registry)
+        self.assertNotIn("requireAssets([previewEditAsset])", registry)
         self.assertIn('"AlmdinaPlanPreviewEditUX"', registry)
         self.assertLess(registry.index(preview), registry.index(edit))
         self.assertLess(registry.index(edit), registry.index(presenter))

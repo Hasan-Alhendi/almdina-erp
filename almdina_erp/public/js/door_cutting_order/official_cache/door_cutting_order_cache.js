@@ -17,11 +17,12 @@
         retryMaxMs: 5 * 60 * 1000,
     });
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 4;
+    const DB_VERSION = 5;
     const STORE = "official_orders";
     const META_STORE = "official_order_metadata";
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
+    const FILE_STORE = "official_dxf_files";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
@@ -198,6 +199,11 @@
                 if (!invalidations.indexNames.contains("scope_key")) invalidations.createIndex("scope_key", "scope_key");
                 const payloads = tx.objectStore(PAYLOAD_STORE);
                 if (!payloads.indexNames.contains("scope_key")) payloads.createIndex("scope_key", "scope_key");
+                const files = db.objectStoreNames.contains(FILE_STORE)
+                    ? tx.objectStore(FILE_STORE)
+                    : db.createObjectStore(FILE_STORE, { keyPath: "cache_key" });
+                if (!files.indexNames.contains("scope_key")) files.createIndex("scope_key", "scope_key");
+                if (!files.indexNames.contains("order_name")) files.createIndex("order_name", "order_name");
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -371,6 +377,7 @@
         if (!normalized) return;
         if (!contextValid(context)) return;
         pending.delete(normalized);
+        await forgetOfficialDxf(normalized, context).catch(() => {});
         const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         try {
             await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", (stores) => {
@@ -399,6 +406,7 @@
     }
     async function removeAllOfficial(context = contextSnapshot()) {
         if (!contextValid(context)) return false;
+        await forgetOfficialDxf("", context).catch(() => {});
         const key = context.scopeKey;
         const scopeKeyValue = `${key}::${SCOPE_TOMBSTONE_NAME}`;
         return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
@@ -444,6 +452,7 @@
         if (!contextValid(context)) return false;
         const name = row.name;
         const key = row.cache_key;
+        await forgetOfficialDxf(name, context).catch(() => {});
         await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
             if (!contextValid(context)) return;
             const current = await request(stores[META_STORE].get(key));
@@ -465,13 +474,144 @@
         });
         return true;
     }
+    function dxfIdentityKey(scopeKeyValue, orderName, plan) {
+        const source = plan || {};
+        return [
+            scopeKeyValue,
+            encodeURIComponent(String(orderName || "")),
+            encodeURIComponent(String(source.name || "")),
+            encodeURIComponent(String(source.revision ?? "")),
+            encodeURIComponent(String(source.modified || "")),
+            encodeURIComponent(String(source.source || "")),
+        ].join("::");
+    }
+    async function listOfficialDxf(context = contextSnapshot(false)) {
+        if (!contextValid(context)) return [];
+        try {
+            return await transaction([FILE_STORE], "readonly", async (stores) => {
+                const rows = await request(stores[FILE_STORE].index("scope_key").getAll(context.scopeKey));
+                return Array.isArray(rows) ? rows : [];
+            });
+        } catch (_error) {
+            return [];
+        }
+    }
+    async function forgetOfficialDxf(name, context = contextSnapshot(false)) {
+        if (!contextValid(context)) return false;
+        const normalized = String(name || "").trim();
+        await transaction([FILE_STORE], "readwrite", async (stores) => {
+            const rows = await request(stores[FILE_STORE].index("scope_key").getAll(context.scopeKey));
+            (rows || []).forEach((row) => {
+                if (!normalized || row.order_name === normalized) stores[FILE_STORE].delete(row.cache_key);
+            });
+        });
+        return true;
+    }
+    async function putOfficialDxf(record) {
+        const orderName = String(record && record.order_name || "").trim();
+        const planName = String(record && record.plan_name || "").trim();
+        const source = String(record && record.plan_source || "").trim();
+        const bytes = record && record.content;
+        const context = contextSnapshot(false);
+        if (!contextValid(context) || !orderName || !planName || !source || !bytes || record.export_authorized !== true) {
+            return { stored: false, reason: "invalid_dxf" };
+        }
+        const identity = {
+            name: planName,
+            revision: record.plan_revision,
+            modified: record.plan_modified || "",
+            source,
+        };
+        const key = dxfIdentityKey(context.scopeKey, orderName, identity);
+        const byteLength = Number(record.byte_length || bytes.byteLength || bytes.size || 0);
+        await transaction([FILE_STORE], "readwrite", async (stores) => {
+            const rows = await request(stores[FILE_STORE].index("scope_key").getAll(context.scopeKey));
+            (rows || []).forEach((row) => {
+                if (row.order_name === orderName && row.plan_name === planName && row.plan_source === source && row.cache_key !== key) {
+                    stores[FILE_STORE].delete(row.cache_key);
+                }
+            });
+            stores[FILE_STORE].put({
+                cache_key: key,
+                scope_key: context.scopeKey,
+                order_name: orderName,
+                plan_name: planName,
+                plan_revision: record.plan_revision,
+                plan_modified: String(record.plan_modified || ""),
+                plan_source: source,
+                permission_fingerprint: record.permission_fingerprint || null,
+                filename: String(record.filename || ""),
+                content: bytes,
+                byte_length: byteLength,
+                kind: record.kind === "original_upload" ? "original_upload" : "normalized",
+                verified_online_at: new Date().toISOString(),
+            });
+        });
+        cleanup(context).catch(() => {});
+        return { stored: true, cache_key: key, byte_length: byteLength };
+    }
+    async function readOfficialDxf(query) {
+        const orderName = String(query && query.order_name || "").trim();
+        const context = contextSnapshot(false);
+        if (!contextValid(context) || !orderName || query.export_authorized !== true) return null;
+        const key = dxfIdentityKey(context.scopeKey, orderName, {
+            name: query.plan_name,
+            revision: query.plan_revision,
+            modified: query.plan_modified || "",
+            source: query.plan_source,
+        });
+        let row = null;
+        try {
+            row = await transaction([FILE_STORE], "readonly", async (stores) => request(stores[FILE_STORE].get(key)));
+        } catch (_error) {
+            return null;
+        }
+        if (!row || row.order_name !== orderName) return null;
+        if (String(row.plan_name || "") !== String(query.plan_name || "")) return null;
+        if (String(row.plan_revision ?? "") !== String(query.plan_revision ?? "")) return null;
+        if (String(row.plan_modified || "") !== String(query.plan_modified || "")) return null;
+        if (String(row.plan_source || "") !== String(query.plan_source || "")) return null;
+        const expected = query.permission_fingerprint;
+        if (expected && row.permission_fingerprint && row.permission_fingerprint !== expected) {
+            await forgetOfficialDxf(orderName, context).catch(() => {});
+            return null;
+        }
+        return {
+            filename: row.filename,
+            content: row.content,
+            byte_length: Number(row.byte_length || 0),
+            kind: row.kind,
+            verified_online_at: row.verified_online_at,
+            plan_name: row.plan_name,
+            plan_revision: row.plan_revision,
+            plan_modified: row.plan_modified,
+            plan_source: row.plan_source,
+        };
+    }
     async function cleanup(context = contextSnapshot()) {
         if (!contextValid(context)) return;
         const rows = await records(context);
+        const files = await listOfficialDxf(context);
         const cutoff = now() - CONFIG.retentionMs;
         const removable = rows.filter((row) => row.payload_present && !row.pending_refresh && !openOrders.has(row.name));
         removable.sort((a, b) => String(a.last_accessed_at || a.cached_at || "").localeCompare(String(b.last_accessed_at || b.cached_at || "")));
         let total = rows.reduce((sum, row) => sum + (row.payload_present ? Number(row.payload_size_bytes || 0) : 0), 0);
+        total += files.reduce((sum, row) => sum + Number(row.byte_length || 0), 0);
+        const dropFiles = files
+            .filter((row) => !openOrders.has(row.order_name))
+            .sort((a, b) => String(a.verified_online_at || "").localeCompare(String(b.verified_online_at || "")));
+        const removeFiles = [];
+        for (const file of dropFiles) {
+            if (total <= CONFIG.maxBytes) break;
+            removeFiles.push(file.cache_key);
+            total -= Number(file.byte_length || 0);
+        }
+        if (removeFiles.length) {
+            await transaction([FILE_STORE], "readwrite", (stores) => {
+                if (!contextValid(context)) return;
+                removeFiles.forEach((key) => stores[FILE_STORE].delete(key));
+            });
+        }
         const remove = [];
         for (const row of removable) {
             if (rows.length - remove.length <= CONFIG.maxOrders && total <= CONFIG.maxBytes && Date.parse(row.last_accessed_at || row.cached_at || "") >= cutoff) break;
@@ -939,10 +1079,13 @@
     }
     async function status() {
         let rows = [];
+        let dxfFiles = [];
         try { rows = await records(); } catch (_) { /* reported below */ }
+        try { dxfFiles = await listOfficialDxf(); } catch (_) { dxfFiles = []; }
         const socket = window.frappe && window.frappe.realtime && window.frappe.realtime.socket;
         const usable = (row) => row.payload_present && Number(row.projection_version) === PROJECTION_VERSION && !row.permission_invalidated;
-        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), permission_denied: permissionDenied, cached_orders: rows.filter(usable).length, total_cache_size: rows.reduce((sum, row) => sum + (usable(row) ? Number(row.payload_size_bytes || 0) : 0), 0), pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: enabled ? (paused ? "paused" : "running") : "disabled", storage_state: enabled ? (rows.length ? "enabled_with_data" : "enabled_empty") : "disabled_not_read", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
+        const dxfBytes = dxfFiles.reduce((sum, row) => sum + Number(row.byte_length || 0), 0);
+        return { enabled, paused, site: scope().site, user: scope().user, indexeddb: Boolean(window.indexedDB), browser_network: online, http_reachable: httpReachable, socket_connected: Boolean(socket && socket.connected), permission_denied: permissionDenied, cached_orders: rows.filter(usable).length, total_cache_size: rows.reduce((sum, row) => sum + (usable(row) ? Number(row.payload_size_bytes || 0) : 0), 0) + dxfBytes, dxf_file_count: dxfFiles.length, dxf_bytes: dxfBytes, pending_refresh: rows.filter((row) => row.pending_refresh).length, stale_orders: rows.filter((row) => row.freshness_state === "stale").length, unknown_orders: rows.filter((row) => row.freshness_state === "unknown").length, invalidated_by_permissions: rows.filter((row) => row.permission_invalidated).length, active_fetches: activeFetches, last_successful_version_check: lastVersionCheck, coordinator: enabled ? (paused ? "paused" : "running") : "disabled", storage_state: enabled ? (rows.length ? "enabled_with_data" : "enabled_empty") : "disabled_not_read", current_tab_leader: leader, retry_count: retryCount, next_retry_at: nextRetryAt, last_error_code: lastErrorCode, next_version_check_at: periodicTimer ? "scheduled" : null, metrics: { ...metrics } };
     }
     const api = {
         config: CONFIG, enable, disable, status,
@@ -973,6 +1116,9 @@
         async commitSnapshot(payload, extras) { return commitSnapshot(payload, extras); },
         async mergeSnapshotResources(name, resources, completeness) { return mergeSnapshotResources(name, resources, completeness); },
         async forgetOfficial(name) { await removeUnavailable(name, contextSnapshot(false)); return true; },
+        async putOfficialDxf(record) { return putOfficialDxf(record); },
+        async readOfficialDxf(query) { return readOfficialDxf(query); },
+        async forgetOfficialDxf(name) { return forgetOfficialDxf(name, contextSnapshot(false)); },
         async syncNow() { await checkVersions(); return status(); },
         async prefetchNow() { await prefetch(); return status(); },
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },

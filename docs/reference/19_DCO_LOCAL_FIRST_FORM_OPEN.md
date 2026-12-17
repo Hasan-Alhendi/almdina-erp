@@ -28,7 +28,9 @@ await almdina.dcoCache.formOpen.diagnostics();
 
 `diagnostics().open` يذكر الطلب المطلوب والطلب المعروض فعليًا، وآخر مرحلة (`open_requested` حتى `local_form_visible` ثم `server_validation_started` / `server_validation_completed`)، وجاهزية metadata والـbundle، وسبب الفشل، وهل عرض النموذج انتظر الشبكة. لا يتضمن حقول الطلب أو التكاليف. `last_reason: "disabled"` لا يبقى بعد التفعيل.
 
-عند تفعيل Local-First يبدأ `formOpen.prepareResources()` تجهيز حزم العرض الخاصة بخطة القص والتكلفة والملفات التشغيلية في الخلفية بعد جاهزية Desk. هذا التجهيز لا يحجب فتح النموذج الأساسي أو قائمة الطلبات، ولا يُنفَّذ عند تعطيل الميزة. سجل كل حزمة يميز `idle` و`loading` و`ready` و`failed`، ويوحد الطلبات المتزامنة، ويحرر المحاولة الفاشلة لإعادة المحاولة المحدودة عند عودة الاتصال أو من زر التبويب. نجاح `frappe.require` أو preload وحده لا يسجل الجاهزية؛ يلزم تحقق globals الخاصة بواجهة العرض.
+بعد جاهزية Desk يجهّز الفتح المحلي حزمتين مبنيتين ومحددتي الإصدار: `door_cutting_order_plan_display.bundle.js` و`door_cutting_order_cost_display.bundle.js`. التنفيذ يتم عبر `frappe.require` ثم التحقق من globals في Workspace Asset Registry. preload أو بقاء الملف في HTTP Cache لا يعني الجاهزية. غياب Registry أو عدم اكتمال globals يفشل التجهيز. ملفات التشغيل الثقيلة، ومنها ArtCAM، لا تُجهَّز مع العرض. الحزمتان مشتركتان بين الطلبات ولا تُنسخ داخل لقطة كل طلب، وليستا ضمن `app_include_js`.
+
+ملفات DXF الرسمية تُحفظ في مخزن IndexedDB منفصل `official_dxf_files` بعد مسار التحقق والتطبيع الحالي، بمعدل ملف واحد كل ثمان ثوانٍ، وتُحتسب بايتاتها ضمن حد 200 MiB. التنزيل دون اتصال يقرأ هذا الملف إذا طابقت هوية الخطة وصلاحية `export_dxf`. لا يُنشأ ملف تقريبي. سحب القراءة أو تغيّر الصلاحية يحذف ملفات الطلب.
 
 `diagnostics()` يعرض `workspace_assets` لكل حزمة مع المرحلة، عدد المحاولات، وقت آخر محاولة، آخر فشل، وحالة التحميل. كما يوضح `open.dirty_document_reason` السبب المحدد لتجاوز الفتح المحلي (`recovery_restore_in_progress` أو `unsaved_document` أو `frappe_dirty`). علامة `__almdina_edit_session_abandoned` وحدها أثر دورة حياة Form cached ولا تُعامل كتعديل غير محفوظ عندما يثبت Frappe أن المستند نظيف.
 

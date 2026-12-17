@@ -4828,3 +4828,8 @@ The saved copy of this order is on this device, but the form is not ready to sho
 No saved copy of this order is available on this device.,لا توجد نسخة محفوظة من هذا الطلب على هذا الجهاز.
 The saved copy of this order could not be shown. Try again.,تعذر عرض النسخة المحفوظة من هذا الطلب. حاول مرة أخرى.
 Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية
+DXF export is not permitted,تصدير DXF غير مسموح
+Reading this order does not allow DXF export.,عرض هذا الطلب لا يمنح صلاحية تصدير DXF.
+No verified DXF file is stored for this plan,لا يوجد ملف DXF تم التحقق منه لهذه الخطة
+"Connect to prepare the official DXF, then try again. An approximate file was not created.",اتصل بالشبكة لتجهيز ملف DXF الرسمي ثم حاول مرة أخرى. لم يتم إنشاء ملف تقريبي.
+This DXF is the last copy verified while connected.,ملف DXF هذا هو آخر نسخة تم التحقق منها أثناء الاتصال.

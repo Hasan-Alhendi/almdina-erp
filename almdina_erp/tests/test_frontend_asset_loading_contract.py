@@ -52,6 +52,42 @@ class FrontendAssetLoadingContractTest(unittest.TestCase):
                 self.assertNotIn('typeof frontend.requireAssets !== "function"', source)
                 self.assertNotIn(".reduce(", source)
 
+    def test_plan_and_cost_display_bundles_execute_once_before_first_visit(self) -> None:
+        registry = (
+            ROOT / "public/js/door_cutting_order/core/door_cutting_order_workspace_asset_registry.js"
+        ).read_text(encoding="utf-8")
+        plan = (ROOT / "public/js/door_cutting_order_plan_display.bundle.js").read_text(encoding="utf-8")
+        cost = (ROOT / "public/js/door_cutting_order_cost_display.bundle.js").read_text(encoding="utf-8")
+        adapter = (
+            ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn('bundle: "door_cutting_order_plan_display.bundle.js"', registry)
+        self.assertIn('bundle: "door_cutting_order_cost_display.bundle.js"', registry)
+        self.assertNotIn("artcam_machining_ux.js", plan)
+        self.assertNotIn("artcam_machining_ux.js", cost)
+        self.assertEqual(plan.count("door_cutting_order_plan_preview_edit_ux.js"), 1)
+        self.assertTrue(plan.rstrip().endswith(
+            'import "./door_cutting_order/cutting_plan/door_cutting_order_plan_preview_edit_ux.js";'
+        ))
+        self.assertIn("displayFeatures()", adapter)
+        self.assertIn('code: "workspace_registry"', adapter)
+        self.assertNotIn("operational_files", adapter.split("function warmupResources", 1)[-1].split("function scheduleResourceWarmup", 1)[0])
+
+    def test_offline_dxf_download_uses_the_official_file_store(self) -> None:
+        export = (
+            ROOT / "public/js/door_cutting_order/cutting_plan/secure_dxf_export.js"
+        ).read_text(encoding="utf-8")
+        cache = (
+            ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_cache.js"
+        ).read_text(encoding="utf-8")
+        offline = export.split("function exportOrderDxf", 1)[1].split("frappe.provide", 1)[0]
+        self.assertIn("navigator.onLine === false", offline)
+        self.assertLess(offline.index("serveStoredDxf"), offline.index("produceOrderDxf"))
+        self.assertIn('FILE_STORE = "official_dxf_files"', cache)
+        self.assertIn("export_authorized !== true", cache)
+        self.assertNotIn("eval(", export)
+        self.assertNotIn("buildDxf(", offline)
+
     def test_no_page_reintroduces_serial_frappe_asset_loading(self) -> None:
         for page in PAGE_ROOT.rglob("*.js"):
             source = page.read_text(encoding="utf-8")

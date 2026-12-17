@@ -1458,7 +1458,7 @@
     }
 
     function downloadValidatedPlan(data, orderName, frm, ownsExport = null) {
-        if (ownsExport && !ownsExport()) return null;
+        if (typeof ownsExport === "function" && !ownsExport()) return null;
         const plan = (data && data.plan) || {};
         const deductEdgeThickness = data && Object.prototype.hasOwnProperty.call(data, "deduct_edge_thickness")
             ? data.deduct_edge_thickness
@@ -1489,55 +1489,60 @@
                 order_name: orderName || null,
                 content_b64: btoa(dxf),
             },
-            freeze: true,
-            freeze_message: __("Preparing an AutoCAD-compatible DXF..."),
+            freeze: !(ownsExport && ownsExport.quiet),
+            freeze_message: ownsExport && ownsExport.quiet ? undefined : __("Preparing an AutoCAD-compatible DXF..."),
         }).then(response => {
-            if (ownsExport && !ownsExport()) return null;
+            if (typeof ownsExport === "function" && !ownsExport()) return null;
             const output = (response && response.message) || {};
             if (!output.filename || !output.content_b64) {
                 throw new Error("AutoCAD DXF normalization response is incomplete.");
             }
-            download(
-                output.filename,
-                decodeBase64Bytes(output.content_b64),
-                "application/dxf;charset=utf-8"
-            );
-            frappe.show_alert({
-                message: __("Validated AutoCAD-compatible DXF exported successfully."),
-                indicator: "green",
-            });
+            const bytes = decodeBase64Bytes(output.content_b64);
+            const produced = { filename: output.filename, bytes, kind: "normalized" };
+            if (!(ownsExport && ownsExport.quiet)) {
+                download(output.filename, bytes, "application/dxf;charset=utf-8");
+                frappe.show_alert({
+                    message: __("Validated AutoCAD-compatible DXF exported successfully."),
+                    indicator: "green",
+                });
+            }
+            return produced;
         });
     }
 
-    function fetchValidatedPlan(args) {
+    function fetchValidatedPlan(args, quiet = false) {
         return frappe.call({
             method: VALIDATED_PLAN_METHOD,
             args,
-            freeze: true,
-            freeze_message: __("Validating DXF geometry on server..."),
+            freeze: !quiet,
+            freeze_message: quiet ? undefined : __("Validating DXF geometry on server..."),
         });
     }
 
-    function fetchOriginalUploadedDxf(args) {
+    function fetchOriginalUploadedDxf(args, quiet = false) {
         return frappe.call({
             method: ORIGINAL_DXF_METHOD,
             args,
-            freeze: true,
-            freeze_message: __("Downloading the uploaded DXF file..."),
+            freeze: !quiet,
+            freeze_message: quiet ? undefined : __("Downloading the uploaded DXF file..."),
         });
     }
 
-    function downloadOriginalUpload(data) {
+    function downloadOriginalUpload(data, quiet = false) {
         const filename = String((data && data.filename) || "").trim();
         const contentB64 = String((data && data.content_b64) || "");
         if (!filename || !contentB64) {
             throw new Error("Uploaded DXF payload is missing.");
         }
-        download(filename, decodeBase64Bytes(contentB64), "application/dxf");
-        frappe.show_alert({
-            message: __("Uploaded DXF downloaded successfully."),
-            indicator: "green",
-        });
+        const bytes = decodeBase64Bytes(contentB64);
+        if (!quiet) {
+            download(filename, bytes, "application/dxf");
+            frappe.show_alert({
+                message: __("Uploaded DXF downloaded successfully."),
+                indicator: "green",
+            });
+        }
+        return { filename, bytes, kind: "original_upload" };
     }
 
     function manufacturingSourceForm(frm, serializedDoc) {
@@ -1571,27 +1576,114 @@
         });
     }
 
-    function exportOrderDxf(orderName, planSource = null, options = null) {
+    function dxfCache() {
+        return window.almdina && window.almdina.dcoCache;
+    }
+
+    function rememberOfficialDxf(orderName, planSource, options, produced) {
+        const cache = dxfCache();
+        const identity = options && options.planIdentity;
+        if (!cache || typeof cache.putOfficialDxf !== "function" || !produced || !produced.bytes || !identity || !identity.name) {
+            return Promise.resolve(null);
+        }
+        return cache.putOfficialDxf({
+            order_name: orderName,
+            plan_name: identity.name,
+            plan_revision: identity.revision,
+            plan_modified: identity.modified || "",
+            plan_source: planSource || identity.source,
+            permission_fingerprint: identity.permission_fingerprint || null,
+            filename: produced.filename,
+            content: produced.bytes,
+            byte_length: produced.bytes.byteLength || produced.bytes.size || 0,
+            kind: produced.kind,
+            export_authorized: true,
+        }).catch(() => null);
+    }
+
+    function explainStoredDxf(kind) {
+        if (!frappe || typeof frappe.msgprint !== "function") return;
+        if (kind === "permission") {
+            frappe.msgprint({
+                title: __("DXF export is not permitted"),
+                indicator: "red",
+                message: __("Reading this order does not allow DXF export."),
+            });
+            return;
+        }
+        frappe.msgprint({
+            title: __("No verified DXF file is stored for this plan"),
+            indicator: "orange",
+            message: __("Connect to prepare the official DXF, then try again. An approximate file was not created."),
+        });
+    }
+
+    function serveStoredDxf(orderName, planSource, options) {
+        const identity = options && options.planIdentity;
+        if (!canExportDxf(options && options.frm)) {
+            explainStoredDxf("permission");
+            return Promise.resolve(null);
+        }
+        const cache = dxfCache();
+        if (!cache || typeof cache.readOfficialDxf !== "function" || !identity || !identity.name) {
+            explainStoredDxf("missing");
+            return Promise.resolve(null);
+        }
+        return cache.readOfficialDxf({
+            order_name: orderName,
+            plan_name: identity.name,
+            plan_revision: identity.revision,
+            plan_modified: identity.modified || "",
+            plan_source: planSource || identity.source,
+            permission_fingerprint: identity.permission_fingerprint || null,
+            export_authorized: true,
+        }).then((stored) => {
+            if (!stored || !stored.content || !stored.filename) {
+                explainStoredDxf("missing");
+                return null;
+            }
+            download(stored.filename, stored.content, stored.kind === "original_upload" ? "application/dxf" : "application/dxf;charset=utf-8");
+            if (frappe && typeof frappe.show_alert === "function") {
+                frappe.show_alert({
+                    message: __("This DXF is the last copy verified while connected."),
+                    indicator: "blue",
+                });
+            }
+            return stored;
+        });
+    }
+
+    function produceOrderDxf(orderName, planSource = null, options = null, quiet = false) {
         const args = { order_name: orderName };
-        // By-name exports are independent of the visible Desk form. If a caller
-        // supplies form-only add-on data, freeze the matching order at invocation.
         const sourceDoc = options && options.frm && options.frm.doc;
         const sourceForm = sourceDoc && String(sourceDoc.name || "") === String(orderName || "")
             ? manufacturingSourceForm(options.frm, JSON.stringify(sourceDoc))
             : null;
         if (planSource) args.plan_source = planSource;
-        const downloadOriginal = () => fetchOriginalUploadedDxf(args).then(r => {
+        const downloadOriginal = () => fetchOriginalUploadedDxf(args, quiet).then(r => {
             try {
-                downloadOriginalUpload(r && r.message);
+                return downloadOriginalUpload(r && r.message, quiet);
             } catch (error) {
                 console.error("Uploaded DXF download failed", error);
-                frappe.throw(__("Could not download the uploaded DXF file."));
+                if (!quiet) frappe.throw(__("Could not download the uploaded DXF file."));
+                throw error;
             }
         });
         if (shouldDownloadOriginalUpload(planSource, options)) return downloadOriginal();
-        return fetchValidatedPlan(args).then(r => {
+        return fetchValidatedPlan(args, quiet).then(r => {
             if (r.message && r.message.prefer_original_upload === true) return downloadOriginal();
-            return downloadValidatedPlan(r.message, orderName, sourceForm);
+            const guard = quiet ? { quiet: true } : null;
+            return downloadValidatedPlan(r.message, orderName, sourceForm, guard);
+        });
+    }
+
+    function exportOrderDxf(orderName, planSource = null, options = null) {
+        if (window.navigator && window.navigator.onLine === false) {
+            return serveStoredDxf(orderName, planSource, options);
+        }
+        return produceOrderDxf(orderName, planSource, options, false).then((produced) => {
+            rememberOfficialDxf(orderName, planSource, options, produced);
+            return produced;
         });
     }
 
@@ -1689,4 +1781,87 @@
             }
         },
     });
+
+    const dxfSkipUntil = new Map();
+    let dxfPrepareBusy = false;
+
+    function storedPlanEligible(plan) {
+        if (!plan || !plan.name) return false;
+        if (plan.can_export === false || plan.manufacturing_blocked === true) return false;
+        const validation = plan.validation || {};
+        if (validation.needs_recalculation) return false;
+        if (String(validation.status || "") === "Failed") return false;
+        return true;
+    }
+
+    async function prepareOneOfficialDxf() {
+        if (window.navigator && window.navigator.onLine === false) return;
+        if (!canExportDxf() || dxfPrepareBusy) return;
+        const cache = dxfCache();
+        if (!cache || typeof cache.list !== "function" || typeof cache.readOfficial !== "function" || typeof cache.readOfficialDxf !== "function") return;
+        dxfPrepareBusy = true;
+        try {
+            const orders = await cache.list();
+            for (const row of orders || []) {
+                if (!row || !row.name || row.permission_invalidated || !row.payload_present) continue;
+                const local = await cache.readOfficial(row.name);
+                const plans = local && local.payload && local.payload.resources && local.payload.resources.plan_workspace && local.payload.resources.plan_workspace.plans;
+                if (!plans) continue;
+                const document = local.payload.document;
+                const surfaces = [
+                    ["system_draft", "System"],
+                    ["approved", "Approved"],
+                    ["uploaded_draft", "Custom"],
+                    ["board_editor_draft", "BoardEditor"],
+                ];
+                for (const [key, source] of surfaces) {
+                    const plan = plans[key];
+                    if (!storedPlanEligible(plan)) continue;
+                    const identity = {
+                        name: plan.name,
+                        revision: plan.revision,
+                        modified: plan.modified || "",
+                        source,
+                        permission_fingerprint: row.permission_fingerprint || null,
+                    };
+                    const skipKey = `${row.name}::${identity.name}::${identity.revision}::${identity.modified}::${source}`;
+                    if ((dxfSkipUntil.get(skipKey) || 0) > Date.now()) continue;
+                    const existing = await cache.readOfficialDxf({
+                        order_name: row.name,
+                        plan_name: identity.name,
+                        plan_revision: identity.revision,
+                        plan_modified: identity.modified,
+                        plan_source: source,
+                        permission_fingerprint: identity.permission_fingerprint,
+                        export_authorized: true,
+                    });
+                    if (existing && existing.content) continue;
+                    try {
+                        const produced = await produceOrderDxf(row.name, source, {
+                            frm: document ? { doctype: "Door Cutting Order", doc: document } : null,
+                            planIdentity: identity,
+                        }, true);
+                        if (produced && produced.bytes) {
+                            await rememberOfficialDxf(row.name, source, { planIdentity: identity }, produced);
+                        }
+                    } catch (_error) {
+                        dxfSkipUntil.set(skipKey, Date.now() + 10 * 60 * 1000);
+                    }
+                    return;
+                }
+            }
+        } finally {
+            dxfPrepareBusy = false;
+        }
+    }
+
+    if (!window.__almdinaOfficialDxfPrep) {
+        window.__almdinaOfficialDxfPrep = true;
+        const tick = () => {
+            prepareOneOfficialDxf().catch(() => {}).finally(() => {
+                window.setTimeout(tick, 8000);
+            });
+        };
+        window.setTimeout(tick, 2000);
+    }
 })();

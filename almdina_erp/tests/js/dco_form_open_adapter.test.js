@@ -24,7 +24,7 @@ function boot(options = {}) {
     const docinfo = {};
     const state = {
         calls, multi, networkGets, withDoc, rendered, reads, router, cacheConfigure,
-        stopped: false, releaseRead: null, refreshCount: 0, failRefresh: Boolean(options.failRefresh),
+        stopped: false, releaseRead: null, refreshCount: 0, required: [], failRefresh: Boolean(options.failRefresh),
         asyncPresentation: Boolean(options.asyncPresentation),
     };
     let releaseValidation = null;
@@ -129,8 +129,34 @@ function boot(options = {}) {
         localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
         navigator: { onLine: options.online !== false },
         cur_frm: options.frm || null,
+        AlmdinaDcoWorkspaceAssetRegistry: options.registry || null,
+        AlmdinaDcoFormAssetBootstrap: options.bootstrap || null,
         addEventListener() {},
         document: { getElementById() { return null; }, createElement() { return { appendChild() {} }; }, head: { appendChild() {} } },
+    };
+    frappe.require = (asset) => {
+        state.required.push(asset);
+        if (typeof options.onRequire === "function") return options.onRequire(asset, windowObject);
+        windowObject.AlmdinaDcoFormAssetBootstrap = windowObject.AlmdinaDcoFormAssetBootstrap || {
+            load() {
+                windowObject.AlmdinaDcoFormBundle = { ready: true };
+                return Promise.resolve(true);
+            },
+        };
+        windowObject.AlmdinaDcoWorkspaceAssetRegistry = windowObject.AlmdinaDcoWorkspaceAssetRegistry || {
+            displayFeatures: () => ["plan", "cost"],
+            isLoaded: () => true,
+            prepare() {
+                return Promise.resolve({
+                    results: [
+                        { feature: "plan", ok: true },
+                        { feature: "cost", ok: true },
+                    ],
+                });
+            },
+            diagnostics: () => ({}),
+        };
+        return Promise.resolve();
     };
     const context = vm.createContext({
         window: windowObject,
@@ -583,8 +609,8 @@ test("a refresh that throws go_to_page is not recorded as a visible local form",
 
 test("local open waits for the form bundle and does not render when it fails", async () => {
     const harness = boot();
-    await harness.api.configure({ enabled: true });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await harness.api.prepareResources();
+    delete harness.window.AlmdinaDcoFormBundle;
     let started = 0;
     harness.window.AlmdinaDcoFormAssetBootstrap = {
         load() {
@@ -663,6 +689,63 @@ test("enabling local-first clears a stale disabled reason", async () => {
     assert.equal((await harness.api.diagnostics()).last_reason, "disabled");
     await harness.api.configure({ enabled: true });
     assert.notEqual((await harness.api.diagnostics()).last_reason, "disabled");
+});
+
+test("display preparation loads the form bundle before the first order and fails closed without the workspace registry", async () => {
+    const missing = boot({ onRequire() { return Promise.resolve(); } });
+    const failed = await missing.api.prepareResources();
+    assert.deepEqual(missing.state.required, [
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
+    ]);
+    assert.equal(failed.open.failure_detail, "form_bundle");
+    assert.equal(failed.open.render_state, "form_resources_failed");
+
+    const requested = [];
+    let registryMissing;
+    registryMissing = boot({
+        onRequire() { return Promise.resolve(); },
+        bootstrap: {
+            load() {
+                registryMissing.window.AlmdinaDcoFormBundle = { ready: true };
+                return Promise.resolve(true);
+            },
+        },
+    });
+    const registryFailed = await registryMissing.api.prepareResources();
+    assert.equal(registryFailed.open.failure_detail, "workspace_registry");
+    assert.equal(registryFailed.open.form_ready, false);
+
+    let ready;
+    ready = boot({
+        bootstrap: {
+            load() {
+                ready.window.AlmdinaDcoFormBundle = { ready: true };
+                return Promise.resolve(true);
+            },
+        },
+        registry: {
+            displayFeatures: () => ["plan", "cost"],
+            isLoaded: (name) => name === "plan" || name === "cost",
+            prepare(options) {
+                requested.push(options.features.slice());
+                return Promise.resolve({
+                    results: options.features.map((feature) => ({ feature, ok: true })),
+                });
+            },
+            diagnostics: () => ({}),
+        },
+    });
+    const prepared = await ready.api.prepareResources();
+    assert.deepEqual(requested, [["plan", "cost"]]);
+    assert.equal(prepared.open.render_state, "form_resources_ready");
+    assert.equal(requested.some((features) => features.includes("operational_files")), false);
+    assert.deepEqual(ready.state.required, [
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
+    ]);
 });
 
 test("prefetch is not stopped when the user is on the list", async () => {

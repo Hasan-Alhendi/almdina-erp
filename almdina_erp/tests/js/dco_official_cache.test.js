@@ -537,6 +537,123 @@ test("permission recovery is discovered after leadership transfers between two t
     assert.equal((await second.cache.inspect("DCO-TAB")).payload_present, true);
 });
 
+test("official DXF files stay out of recovery storage and follow plan identity", async () => {
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    const { cache, db } = load({ indexedDB, calls: { get_order_cache_candidates: () => [] } });
+    await cache.configure({ enabled: true });
+    const bytes = new Uint8Array([65, 67, 49, 48, 48, 57]);
+    const refused = await cache.putOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 3,
+        plan_modified: "m1",
+        plan_source: "System",
+        filename: "DCO-1.dxf",
+        content: bytes,
+        export_authorized: false,
+    });
+    assert.equal(refused.stored, false);
+    const stored = await cache.putOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 3,
+        plan_modified: "m1",
+        plan_source: "System",
+        filename: "DCO-1.dxf",
+        content: bytes,
+        byte_length: bytes.byteLength,
+        kind: "normalized",
+        permission_fingerprint: "fp",
+        export_authorized: true,
+    });
+    assert.equal(stored.stored, true);
+    const current = await cache.readOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 3,
+        plan_modified: "m1",
+        plan_source: "System",
+        permission_fingerprint: "fp",
+        export_authorized: true,
+    });
+    assert.equal(current.filename, "DCO-1.dxf");
+    assert.equal(current.content.byteLength || current.content.length, bytes.byteLength);
+    const stale = await cache.readOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 4,
+        plan_modified: "m2",
+        plan_source: "System",
+        export_authorized: true,
+    });
+    assert.equal(stale, null);
+    const replaced = await cache.putOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 4,
+        plan_modified: "m2",
+        plan_source: "System",
+        filename: "DCO-1-r4.dxf",
+        content: new Uint8Array([4, 4]),
+        byte_length: 2,
+        kind: "normalized",
+        permission_fingerprint: "fp",
+        export_authorized: true,
+    });
+    assert.equal(replaced.stored, true);
+    const previous = await cache.readOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 3,
+        plan_modified: "m1",
+        plan_source: "System",
+        permission_fingerprint: "fp",
+        export_authorized: true,
+    });
+    assert.equal(previous, null);
+    const currentRevision = await cache.readOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 4,
+        plan_modified: "m2",
+        plan_source: "System",
+        permission_fingerprint: "fp",
+        export_authorized: true,
+    });
+    assert.equal(currentRevision.filename, "DCO-1-r4.dxf");
+    const replacedStatus = await cache.status();
+    assert.equal(replacedStatus.dxf_file_count, 1);
+    assert.equal(replacedStatus.dxf_bytes, 2);
+    const revoked = await cache.readOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 4,
+        plan_modified: "m2",
+        plan_source: "System",
+        permission_fingerprint: "fp-revoked",
+        export_authorized: true,
+    });
+    assert.equal(revoked, null);
+    assert.equal(db.stores.get("official_dxf_files").size, 0);
+    const denied = await cache.readOfficialDxf({
+        order_name: "DCO-1",
+        plan_name: "PLAN-1",
+        plan_revision: 3,
+        plan_modified: "m1",
+        plan_source: "System",
+        export_authorized: false,
+    });
+    assert.equal(denied, null);
+    const status = await cache.status();
+    assert.equal(status.dxf_file_count, 0);
+    assert.equal(status.dxf_bytes, 0);
+    assert.equal(db.stores.has("official_order_payloads"), true);
+});
+
 test("unrelated realtime events do not create pending entries for uncached orders", async () => {
     const indexedDB = fakeIndexedDb(4, {
         official_order_metadata: [],

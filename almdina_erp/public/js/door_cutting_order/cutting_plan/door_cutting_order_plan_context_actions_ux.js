@@ -902,6 +902,12 @@
             originalIsManufacturingReady: originalIsManufacturingReady(row),
             preferOriginalUpload: preferOriginalUpload(frm, row),
             frm,
+            planIdentity: row ? {
+                name: row.name,
+                revision: row.revision,
+                modified: row.modified || "",
+                source: activeTab(frm),
+            } : null,
         });
     }
 
