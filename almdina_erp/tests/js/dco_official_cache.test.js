@@ -186,19 +186,51 @@ test("app_ready after boot restores the saved site/user activation exactly once"
     assert.equal((await cache.status()).metrics.fetched_orders, 0);
 });
 
-test("saved activation is isolated from another site or user", async () => {
+test("explicit maintenance disable is isolated by site and user", async () => {
     const indexedDB = fakeIndexedDb();
     const { cache, triggerAppReady } = load({
         indexedDB,
         boot: { sitename: "site1.local" },
         user: "Other User",
-        storageEntries: { "almdina:dco-cache-enabled:site1.local::Administrator": "1" },
+        storageEntries: {
+            "almdina:dco-cache-enabled:site1.local::Administrator": "1",
+            "almdina:dco-cache-disabled:site1.local::Other%20User": "1",
+        },
     });
     await triggerAppReady();
     const status = await cache.status();
     assert.equal(status.enabled, false);
     assert.equal(status.metrics.http_requests, 0);
     assert.equal(status.coordinator, "disabled");
+});
+
+test("app_ready automatically enables a fresh authenticated scope without a legacy flag", async () => {
+    const { cache, triggerAppReady } = load({ indexedDB: fakeIndexedDb(4), calls: {
+        get_order_cache_candidates: () => [],
+    } });
+    assert.equal((await cache.status()).enabled, false);
+    await triggerAppReady();
+    assert.equal((await cache.status()).enabled, true);
+});
+
+test("automatic cache activation enables form-open exactly once", async () => {
+    const { cache, triggerAppReady } = load({ indexedDB: fakeIndexedDb(4), calls: {
+        get_order_cache_candidates: () => [],
+    } });
+    const configurations = [];
+    cache.registerFormOpen({
+        configure(options) {
+            configurations.push(options);
+            return Promise.resolve({ enabled: true });
+        },
+        isExplicitlyDisabled() { return false; },
+    });
+    await triggerAppReady();
+    await triggerAppReady();
+    assert.equal(configurations.length, 1);
+    assert.equal(configurations[0].enabled, true);
+    assert.equal(configurations[0].fromCache, true);
+    assert.equal(configurations[0].syncCache, false);
 });
 
 test("version 2 official payload store is discarded during version 3 upgrade", async () => {

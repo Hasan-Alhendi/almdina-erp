@@ -6,6 +6,7 @@
 
     const DOCTYPE = "Door Cutting Order";
     const FLAG = "almdina.dco-cache.form-open.enabled";
+    const DISABLED_FLAG = "almdina.dco-cache.form-open.disabled";
     const VALIDATE = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.validate_order_cache_open";
     const BATCH = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.get_order_cache_batch";
     const SNAPSHOT_SCHEMA = 1;
@@ -131,7 +132,14 @@
         return String(value.slice(2).join("/") || "").trim();
     }
     function enabledFromStorage() {
-        try { return window.localStorage?.getItem(flagKey()) === "1"; } catch (_error) { return false; }
+        try {
+            return window.localStorage?.getItem(flagKey()) === "1"
+                && window.localStorage?.getItem(`${DISABLED_FLAG}:${scope().scopeKey}`) !== "1";
+        } catch (_error) { return false; }
+    }
+    function explicitlyDisabled() {
+        try { return window.localStorage?.getItem(`${DISABLED_FLAG}:${scope().scopeKey}`) === "1"; }
+        catch (_error) { return false; }
     }
     function clone(value) {
         if (value == null) return value;
@@ -1191,12 +1199,18 @@
     function configure(options = {}) {
         installHooks();
         if (options.enabled === true) {
+            if (options.fromCache && explicitlyDisabled()) return status();
             enabled = true;
             epoch += 1;
             if (lastReason === "disabled") lastReason = null;
-            try { window.localStorage?.setItem(flagKey(), "1"); } catch (_error) { /* optional flag */ }
-            const cache = namespace.dcoCache;
-            if (cache && typeof cache.configure === "function") Promise.resolve(cache.configure({ enabled: true })).catch(() => {});
+            try {
+                window.localStorage?.removeItem(`${DISABLED_FLAG}:${scope().scopeKey}`);
+                window.localStorage?.setItem(flagKey(), "1");
+            } catch (_error) { /* optional flag */ }
+            if (options.syncCache !== false) {
+                const cache = namespace.dcoCache;
+                if (cache && typeof cache.configure === "function") Promise.resolve(cache.configure({ enabled: true })).catch(() => {});
+            }
             warmDoctype();
             scheduleResourceWarmup();
             return status();
@@ -1204,7 +1218,12 @@
         if (options.enabled === false) {
             enabled = false;
             epoch += 1;
-            try { window.localStorage?.removeItem(flagKey()); } catch (_error) { /* optional flag */ }
+            try {
+                window.localStorage?.removeItem(flagKey());
+                if (options.fromCache !== true) {
+                    window.localStorage?.setItem(`${DISABLED_FLAG}:${scope().scopeKey}`, "1");
+                }
+            } catch (_error) { /* optional flag */ }
             lastReason = "disabled";
             lastSource = null;
             renderIndicator(window.cur_frm, null);
@@ -1213,12 +1232,14 @@
     }
     function diagnostics() { return status(); }
 
-    enabled = enabledFromStorage();
+    // Scope is not reliable while app assets are evaluating. Cache lifecycle
+    // activation enables this adapter after boot/session are ready.
+    enabled = false;
     installHooks();
     if (enabled) {
         warmDoctype();
         scheduleResourceWarmup();
     }
     if (!namespace.dcoCache || typeof namespace.dcoCache.registerFormOpen !== "function") return;
-    namespace.dcoCache.registerFormOpen({ configure, status, diagnostics, prepareResources, readResource });
+    namespace.dcoCache.registerFormOpen({ configure, status, diagnostics, prepareResources, readResource, isExplicitlyDisabled: explicitlyDisabled });
 })();

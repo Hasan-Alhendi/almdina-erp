@@ -27,7 +27,6 @@
     const DOCTYPE = "Door Cutting Order";
 
     let enabled = false;
-    const bootstrapEnabled = window.__ALMDINA_DCO_CACHE_ENABLED__ === true;
     let paused = false;
     let dbPromise = null;
     const invalidation = new Map();
@@ -49,6 +48,8 @@
     let lifecycleBound = false;
     let autoInitContextKey = null;
     let autoInitPromise = null;
+    let autoInitRetryTimer = null;
+    let autoInitRetryCount = 0;
     let enableInFlight = null;
     let activeScopeKey = null;
     let online = navigator.onLine !== false;
@@ -63,6 +64,7 @@
     let leader = false;
     const openOrders = new Set();
     const persistedFlagKey = () => `almdina:dco-cache-enabled:${scopeKey()}`;
+    const disabledFlagKey = () => `almdina:dco-cache-disabled:${scopeKey()}`;
     const permissionDeniedKey = () => `almdina:dco-cache-permission-denied:${scopeKey()}`;
 
     const scope = () => ({
@@ -113,6 +115,15 @@
     function syncPermissionDeniedFromStorage(value) {
         if (value === undefined) { restorePermissionDenied(); return; }
         permissionDenied = value === "1";
+    }
+    function explicitlyDisabled() {
+        try { return window.localStorage.getItem(disabledFlagKey()) === "1"; }
+        catch (_) { return false; }
+    }
+    function activateFormOpen() {
+        const adapter = formOpenAdapter;
+        if (!adapter || typeof adapter.configure !== "function" || adapter.isExplicitlyDisabled?.()) return;
+        Promise.resolve(adapter.configure({ enabled: true, fromCache: true, syncCache: false })).catch(() => {});
     }
     function claimLeadership() {
         try {
@@ -837,6 +848,7 @@
         enableInFlight = (async () => {
             if (enabled && activeScopeKey && activeScopeKey !== scopeKey()) await disable();
             enabled = true; runtimeEpoch += 1; activeScopeKey = scopeKey();
+            activateFormOpen();
             restorePermissionDenied();
             // Install invalidation listeners before asynchronous IDB restore;
             // events during initial fetch must fence the response.
@@ -866,6 +878,9 @@
         if (leadershipTimer) clearInterval(leadershipTimer); leadershipTimer = null;
         listenerCleanup.splice(0).forEach((cleanup) => { try { cleanup(); } catch (_) { /* best effort */ } });
         listenersInstalled = false; pending = new Map(); activeScopeKey = null; releaseLeadership();
+        if (formOpenAdapter && typeof formOpenAdapter.configure === "function") {
+            Promise.resolve(formOpenAdapter.configure({ enabled: false, fromCache: true, syncCache: false })).catch(() => {});
+        }
         return status();
     }
     async function restorePending(context = contextSnapshot()) {
@@ -947,6 +962,7 @@
         registerFormOpen(adapter) {
             if (!formOpenAdapter && adapter && typeof adapter.configure === "function") {
                 formOpenAdapter = Object.freeze(adapter);
+                if (enabled) activateFormOpen();
             }
             return formOpenAdapter;
         },
@@ -963,19 +979,44 @@
         pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; return status(); },
         resume() { paused = false; schedule(); return status(); },
         async clearOfficialCache() { runtimeEpoch += 1; await removeAllOfficial(contextSnapshot(false)); return status(); },
-        configure(options = {}) { if (options.enabled === true) { return enable(); } if (options.enabled === false) { if (runtimeReady()) { try { window.localStorage.removeItem(persistedFlagKey()); } catch (_) {} } return disable(); } return status(); },
+        configure(options = {}) {
+            if (options.enabled === true) {
+                if (runtimeReady()) {
+                    try { window.localStorage.removeItem(disabledFlagKey()); } catch (_) {}
+                }
+                return enable();
+            }
+            if (options.enabled === false) {
+                if (runtimeReady()) {
+                    try {
+                        window.localStorage.removeItem(persistedFlagKey());
+                        window.localStorage.setItem(disabledFlagKey(), "1");
+                    } catch (_) {}
+                }
+                return disable();
+            }
+            return status();
+        },
         _markOpen(name, value = true) { if (value) { openOrders.add(name); touchOrder(name); } else openOrders.delete(name); },
     };
     namespace.dcoCache = Object.freeze(api);
 
     function initializeFromLifecycle() {
-        if (!runtimeReady()) return null;
+        if (!runtimeReady()) {
+            if (!autoInitRetryTimer && autoInitRetryCount < 50) {
+                autoInitRetryCount += 1;
+                autoInitRetryTimer = setTimeout(() => {
+                    autoInitRetryTimer = null;
+                    initializeFromLifecycle();
+                }, 100);
+            }
+            return null;
+        }
+        autoInitRetryCount = 0;
         const contextKey = scopeKey();
         if (autoInitContextKey === contextKey) return autoInitPromise;
         autoInitContextKey = contextKey;
-        let persisted = false;
-        try { persisted = window.localStorage.getItem(persistedFlagKey()) === "1"; } catch (_) { /* default disabled */ }
-        autoInitPromise = (persisted || bootstrapEnabled ? enable() : status()).catch(() => status());
+        autoInitPromise = (explicitlyDisabled() ? status() : enable()).catch(() => status());
         return autoInitPromise;
     }
 
@@ -984,6 +1025,10 @@
         lifecycleBound = true;
         if (window.jQuery && typeof window.jQuery === "function") {
             window.jQuery(document).on("app_ready.almdinaDcoCache", initializeFromLifecycle);
+            // app_ready is the first lifecycle point at which Desk, boot and
+            // session context are guaranteed. Do not auto-enable while app
+            // assets are still being evaluated.
+            return;
         }
         initializeFromLifecycle();
     }

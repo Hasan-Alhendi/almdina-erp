@@ -1,7 +1,7 @@
 # 19 — فتح طلب القص من النسخة المحلية
 
 > **Status:** Canonical for the DCO official-cache form open path  
-> **Flag:** معطل افتراضيًا لكل موقع ومستخدم
+> **التفعيل:** تلقائي للمستخدم المسجل ذي سياق الموقع والصلاحية؛ يمكن تعطيله صراحةً لأغراض الصيانة
 
 عندما يكون Desk مفتوحًا وطلب القص مخزنًا وموارد النموذج جاهزة، فتح **نموذج** طلب القص يقرأ لقطة IndexedDB ثم يمرّرها إلى دورة حياة `FormFactory.render` الأصلية قبل اكتمال التحقق من السيرفر. نجاح قراءة IndexedDB أو `hydrate` لا يُسجَّل عرضًا. العرض يُسجَّل فقط بعد اكتمال `refresh` دون استثناء، وتطابق `docname` مع الطلب المطلوب، واكتمال رسم الحقول في دورة Frappe غير المتزامنة.
 
@@ -20,12 +20,9 @@
 
 النسخة غير المتحقق منها تُعرض للقراءة. بعد تطابق الإصدار والبصمة تُستعاد صلاحيات السيرفر. اختلاف الإصدار يبقي النسخة المحلية ظاهرة حتى تصل اللقطة الجديدة. سحب القراءة يحذف النسخة المحلية. انقطاع الشبكة ليس سحب صلاحية.
 
-التفعيل من Console بعد فتح Desk:
+للتشخيص أو الصيانة فقط يمكن قراءة الحالة من Console:
 
 ```js
-await almdina.dcoCache.configure({ enabled: true });
-await almdina.dcoCache.formOpen.configure({ enabled: true });
-await almdina.dcoCache.formOpen.prepareResources();
 await almdina.dcoCache.formOpen.diagnostics();
 ```
 
