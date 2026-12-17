@@ -3,7 +3,11 @@
 > **Status:** Canonical for the DCO official-cache form open path  
 > **Flag:** معطل افتراضيًا لكل موقع ومستخدم
 
-عندما يكون Desk مفتوحًا وطلب القص مخزنًا، فتح **نموذج** طلب القص يقرأ لقطة IndexedDB ويعرضها قبل اكتمال التحقق من السيرفر. هذا المسار خاص بـ `Form/Door Cutting Order/<name>` عبر `FormFactory.show_doc` لطلب القص فقط. `frappe.call` و`frappe.model.with_doc` وقوائم Frappe وبقية الصفحات تبقى على تنفيذها الأصلي.
+عندما يكون Desk مفتوحًا وطلب القص مخزنًا وموارد النموذج جاهزة، فتح **نموذج** طلب القص يقرأ لقطة IndexedDB ثم يمرّرها إلى دورة حياة `FormFactory.render` الأصلية قبل اكتمال التحقق من السيرفر. نجاح قراءة IndexedDB أو `hydrate` لا يُسجَّل عرضًا. العرض يُسجَّل فقط بعد اكتمال `refresh` دون استثناء، وتطابق `docname` مع الطلب المطلوب، واكتمال رسم الحقول في دورة Frappe غير المتزامنة.
+
+`FormFactory` المحلي يعيد `super.show_doc` لكل DocType غير طلب القص. `frappe.call` و`frappe.model.with_doc` وقوائم Frappe وبقية الصفحات تبقى على تنفيذها الأصلي. لا يُحمَّل `door_cutting_order_form.bundle.js` ضمن `app_include_js`. عند تفعيل الفتح المحلي يُنفَّذ الـbundle في الخلفية بعد جاهزية Desk عبر `AlmdinaDcoFormAssetBootstrap.load({ announce: false })`. رابط `preload` ليس تنفيذًا. `frappe.require` يَحلّ أيضًا عند فشل الشبكة، لذلك الجاهزية هي `AlmdinaDcoFormBundle.ready` فقط.
+
+قبل `refresh(name)` تُكمَل `grid_pagination` إذا كان النموذج مهيأً والجداول لم تُرسم بعد. `FrappeForm.switch_doc` يستدعي `grid_pagination.go_to_page` قبل تعيين `docname`. استدعاء `refresh` في هذه الحالة يرمي ويستبقي ترويسة الطلب السابق. إذا تعذر تجهيز الموارد أو فشل العرض، تُخفى حقول النموذج السابق وتظهر حالة فشل مع إعادة محاولة، ولا تُمنح الكتابة.
 
 موارد التبويبات تُطلب صراحة عبر `almdina.dcoCache.formOpen.readResource` من شاشات الملاحظات ودورة الطلب وخطة القص ومرحلة التنفيذ والملفات التشغيلية والتكلفة. التخزين المسبق والمزامنة يستمران خارج النموذج. السيرفر يبقى مرجع الصلاحيات والحفظ والاعتماد. لا يوجد Service Worker، ولا يُفترض أن يعمل Desk بعد إغلاق المتصفح دون اتصال.
 
@@ -19,9 +23,10 @@
 التفعيل من Console بعد فتح Desk:
 
 ```js
+await almdina.dcoCache.configure({ enabled: true });
 await almdina.dcoCache.formOpen.configure({ enabled: true });
-await almdina.dcoCache.formOpen.status();
+await almdina.dcoCache.formOpen.prepareResources();
 await almdina.dcoCache.formOpen.diagnostics();
 ```
 
-`diagnostics()` يذكر مصدر الفتح واكتمال الموارد والأزمنة، ولا يتضمن حقول الطلب أو التكاليف.
+`diagnostics().open` يذكر الطلب المطلوب والطلب المعروض فعليًا، وآخر مرحلة (`open_requested` حتى `local_form_visible` ثم `server_validation_started` / `server_validation_completed`)، وجاهزية metadata والـbundle، وسبب الفشل، وهل عرض النموذج انتظر الشبكة. لا يتضمن حقول الطلب أو التكاليف. `last_reason: "disabled"` لا يبقى بعد التفعيل.

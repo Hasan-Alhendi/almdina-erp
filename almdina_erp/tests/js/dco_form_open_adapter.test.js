@@ -22,7 +22,11 @@ function boot(options = {}) {
     const cacheConfigure = [];
     const locals = {};
     const docinfo = {};
-    const state = { calls, multi, networkGets, withDoc, rendered, reads, router, cacheConfigure, stopped: false, releaseRead: null };
+    const state = {
+        calls, multi, networkGets, withDoc, rendered, reads, router, cacheConfigure,
+        stopped: false, releaseRead: null, refreshCount: 0, failRefresh: Boolean(options.failRefresh),
+        asyncPresentation: Boolean(options.asyncPresentation),
+    };
     let releaseValidation = null;
     const frappe = {
         boot: { sitename: "site1.local" },
@@ -141,37 +145,88 @@ function boot(options = {}) {
         setTimeout, clearTimeout,
     });
     vm.runInContext(`
-        frappe.views = {
-            FormFactory: class FormFactory {
-                show() {
-                    const route = frappe.get_route();
-                    const pageName = frappe.get_route_str();
-                    if (frappe.pages && frappe.pages[pageName]) return;
-                    return this.show_doc(route);
-                }
-                show_doc(route) {
-                    const doctype = route[1];
-                    const name = route.slice(2).join("/");
-                    const doc = locals[doctype] && locals[doctype][name];
-                    const info = frappe.model.get_docinfo(doctype, name);
-                    const fresh = doc && doc.__last_sync_on && (Date.now() - new Date(doc.__last_sync_on).getTime()) < 5000;
-                    if (doc && info && (doc.__islocal || fresh)) {
-                        this.render(doctype, name);
-                        return;
-                    }
-                    return this.fetch_and_render(doctype, name, doctype);
-                }
-                fetch_and_render(doctype, name) {
-                    return frappe.model.with_doc(doctype, name, () => this.render(doctype, name), () => {});
-                }
-                render(doctype, name) {
-                    state.rendered.push(name);
-                    const doc = locals[doctype] && locals[doctype][name];
-                    window.cur_frm = { doctype, doc, refresh() {}, disable_save() {} };
-                }
-                clear_attachment_preview_state() {}
+        frappe.views = { formview: {} };
+        frappe.views.FormFactory = class FormFactory {
+            show() {
+                const route = frappe.get_route();
+                const pageName = frappe.get_route_str();
+                if (frappe.pages && frappe.pages[pageName]) return;
+                return this.show_doc(route);
             }
+            show_doc(route) {
+                const doctype = route[1];
+                const name = route.slice(2).join("/");
+                const doc = locals[doctype] && locals[doctype][name];
+                const info = frappe.model.get_docinfo(doctype, name);
+                const fresh = doc && doc.__last_sync_on && (Date.now() - new Date(doc.__last_sync_on).getTime()) < 5000;
+                if (doc && info && (doc.__islocal || fresh)) {
+                    this.render(doctype, name);
+                    return;
+                }
+                return this.fetch_and_render(doctype, name, doctype);
+            }
+            fetch_and_render(doctype, name) {
+                return frappe.model.with_doc(doctype, name, () => this.render(doctype, name), () => {});
+            }
+            render(doctype, name) {
+                const page = frappe.views.formview[doctype] || (frappe.views.formview[doctype] = { frm: createForm(doctype) });
+                page.frm.refresh(name);
+                state.rendered.push(name);
+                window.cur_frm = page.frm;
+            }
+            clear_attachment_preview_state() {}
         };
+        function createForm(doctype) {
+            return {
+                doctype,
+                docname: "",
+                doc: null,
+                setup_done: false,
+                grids: [],
+                opendocs: {},
+                disable_save() {},
+                enable_save() {},
+                refresh(docname) {
+                    state.refreshCount += 1;
+                    if (state.failRefresh) {
+                        throw new TypeError("Cannot read properties of undefined (reading 'go_to_page')");
+                    }
+                    if (docname) this.switch_doc(docname);
+                    this.doc = locals[doctype] && locals[doctype][this.docname];
+                    window.cur_frm = this;
+                    if (this.docname && !this.setup_done) {
+                        this.setup_done = true;
+                        this.grids = [{
+                            grid: {
+                                data: null,
+                                wrapper: null,
+                                grid_pagination: null,
+                                make() {
+                                    this.wrapper = {};
+                                    this.grid_pagination = { go_to_page() {} };
+                                },
+                            },
+                        }];
+                    }
+                    if (state.asyncPresentation) {
+                        this.script_manager = this.script_manager || {};
+                        setTimeout(() => {
+                            this.__almdina_dco_fields_generation = this.__almdina_dco_switch_generation;
+                            this.grids.forEach((table) => {
+                                if (table.grid && !table.grid.grid_pagination) table.grid.make();
+                            });
+                        }, 0);
+                    }
+                },
+                switch_doc(docname) {
+                    this.grids.forEach((grid_obj) => {
+                        grid_obj.grid.visible_columns = null;
+                        grid_obj.grid.grid_pagination.go_to_page(1, true);
+                    });
+                    this.docname = docname;
+                },
+            };
+        }
     `, context);
     const originalCall = frappe.call;
     const originalWithDoc = frappe.model.with_doc;
@@ -185,6 +240,7 @@ function boot(options = {}) {
         cache,
         originalCall,
         originalWithDoc,
+        window: windowObject,
         release: () => releaseValidation && releaseValidation(),
         factory() { return new frappe.views.FormFactory(); },
     };
@@ -225,6 +281,36 @@ function leave(harness, route) {
     harness.frappe.get_route = () => route;
     harness.state.router.forEach((handler) => handler());
 }
+
+test("the installed Frappe form calls go_to_page before it changes docname", (t) => {
+    const formPath = path.resolve(__dirname, "../../../../frappe/frappe/public/js/frappe/form/form.js");
+    if (!fs.existsSync(formPath)) {
+        t.skip("Frappe source is not checked out beside this app");
+        return;
+    }
+    const formSource = fs.readFileSync(formPath, "utf8");
+    const gridSource = fs.readFileSync(
+        path.resolve(__dirname, "../../../../frappe/frappe/public/js/frappe/form/grid.js"),
+        "utf8"
+    );
+    const tableSource = fs.readFileSync(
+        path.resolve(__dirname, "../../../../frappe/frappe/public/js/frappe/form/controls/table.js"),
+        "utf8"
+    );
+    const switchStart = formSource.indexOf("switch_doc(docname) {");
+    const switchDoc = formSource.slice(switchStart, formSource.indexOf("check_reload()", switchStart));
+    const paginationCall = switchDoc.indexOf("grid_pagination.go_to_page");
+    const docnameAssignment = switchDoc.indexOf("this.docname = docname");
+    assert.ok(paginationCall > 0);
+    assert.ok(docnameAssignment > paginationCall);
+    assert.match(gridSource, /!this\.wrapper && this\.make\(\)/);
+    assert.match(gridSource, /this\.grid_pagination = new GridPagination/);
+    assert.match(tableSource, /this\.grid = new Grid\(/);
+    assert.ok(source.includes("prepareGridsForDocumentSwitch"));
+    assert.ok(source.indexOf("prepareGridsForDocumentSwitch(frm)") < source.indexOf("factory.render(layoutName, name)"));
+    assert.equal(source.includes("model.with_doc ="), false);
+    assert.equal(source.includes("api.call ="), false);
+});
 
 test("the adapter does not replace Frappe call or with_doc", () => {
     assert.equal(source.includes("installCallGuard"), false);
@@ -442,6 +528,122 @@ test("offline validation keeps the local order", async () => {
     assert.equal(diagnostics.last_source, "offline_snapshot");
     assert.equal(diagnostics.last_reason, "offline");
     assert.equal(harness.state.networkGets.length, 0);
+});
+
+test("opening one stored order then another then the first keeps each document identity", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: true });
+    const factory = harness.factory();
+    for (const name of ["DCO-1", "DCO-2", "DCO-1"]) {
+        harness.frappe.get_route = () => ["Form", "Door Cutting Order", name];
+        await factory.show_doc(["Form", "Door Cutting Order", name]);
+        assert.equal(harness.frappe.views.formview["Door Cutting Order"].frm.docname, name);
+        assert.equal(harness.frappe.views.formview["Door Cutting Order"].frm.doc.name, name);
+        assert.equal(harness.state.rendered.at(-1), name);
+    }
+    assert.equal(harness.state.networkGets.length, 0);
+    const open = (await harness.api.diagnostics()).open;
+    assert.equal(open.requested_name, "DCO-1");
+    assert.equal(open.displayed_name, "DCO-1");
+    assert.equal(open.last_completed_stage, "server_validation_started");
+    assert.equal(open.blocking_network, false);
+});
+
+test("a refresh that throws go_to_page is not recorded as a visible local form", async () => {
+    const harness = boot({ failRefresh: true });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.equal(harness.state.rendered.length, 0);
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.last_source, null);
+    assert.equal(diagnostics.open.last_completed_stage, "form_render_failed");
+    assert.equal(diagnostics.open.failure_detail, "grid_pagination_missing");
+    assert.equal(diagnostics.open.displayed_name === "DCO-1" && diagnostics.last_source === "local_snapshot", false);
+});
+
+test("local open waits for the form bundle and does not render when it fails", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    let started = 0;
+    harness.window.AlmdinaDcoFormAssetBootstrap = {
+        load() {
+            started += 1;
+            return Promise.reject(new Error("Door Cutting Order form bundle did not become ready"));
+        },
+    };
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.equal(started, 1);
+    assert.equal(harness.state.rendered.length, 0);
+    assert.equal(harness.state.networkGets.length, 0);
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.open.last_completed_stage, "form_resources_failed");
+    assert.equal(diagnostics.open.failure_reason, "form_resources_unavailable");
+    assert.equal(diagnostics.open.form_bundle_ready, false);
+    assert.equal(diagnostics.last_source, null);
+});
+
+test("local open does not render before the form bundle is ready", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    let releaseBundle;
+    harness.window.AlmdinaDcoFormAssetBootstrap = {
+        load() {
+            return new Promise((resolve) => { releaseBundle = resolve; });
+        },
+    };
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(harness.state.rendered.length, 0);
+    harness.window.AlmdinaDcoFormBundle = Object.freeze({ ready: true });
+    releaseBundle(true);
+    await opened;
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.open.form_bundle_ready, true);
+    assert.equal(diagnostics.open.last_completed_stage, "server_validation_started");
+    assert.equal(diagnostics.last_source, "local_snapshot");
+    assert.equal(harness.state.refreshCount, 1);
+});
+
+test("an async form lifecycle is not marked visible before its refresh paint", async () => {
+    const harness = boot({ asyncPresentation: true });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    let settled = false;
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]).then(() => { settled = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    assert.equal((await harness.api.diagnostics()).last_source, null);
+    await opened;
+    assert.equal(settled, true);
+    assert.equal((await harness.api.diagnostics()).last_source, "local_snapshot");
+    assert.equal(harness.frappe.views.formview["Door Cutting Order"].frm.docname, "DCO-1");
+});
+
+test("an uncached offline order reports a missing local copy instead of calling getdoc", async () => {
+    const harness = boot({ local: null, online: false });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-9"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-9"]);
+    assert.equal(harness.state.networkGets.length, 0);
+    assert.equal(harness.state.withDoc.length, 0);
+    assert.equal(harness.state.rendered.length, 0);
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.open.failure_reason, "no_local_snapshot");
+    assert.equal(diagnostics.last_source, null);
+});
+
+test("enabling local-first clears a stale disabled reason", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: false });
+    assert.equal((await harness.api.diagnostics()).last_reason, "disabled");
+    await harness.api.configure({ enabled: true });
+    assert.notEqual((await harness.api.diagnostics()).last_reason, "disabled");
 });
 
 test("prefetch is not stopped when the user is on the list", async () => {

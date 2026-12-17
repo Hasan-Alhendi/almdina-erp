@@ -4823,4 +4823,8 @@ You are viewing a locally saved copy. The order may have changed since the last 
 A newer copy is available — updating,توجد بيانات أحدث — جارٍ التحديث
 Updating access to this order,جارٍ تحديث صلاحية عرض هذا الطلب
 This view is not available in the local copy,هذه البيانات غير متاحة في النسخة المحلية
+Unable to open this order,تعذر فتح هذا الطلب
+The saved copy of this order is on this device, but the form is not ready to show it. Reconnect and try again.,النسخة المحفوظة من هذا الطلب موجودة على هذا الجهاز، لكن النموذج غير جاهز لعرضها. أعد الاتصال ثم حاول مرة أخرى.
+No saved copy of this order is available on this device.,لا توجد نسخة محفوظة من هذا الطلب على هذا الجهاز.
+The saved copy of this order could not be shown. Try again.,تعذر عرض النسخة المحفوظة من هذا الطلب. حاول مرة أخرى.
 Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية

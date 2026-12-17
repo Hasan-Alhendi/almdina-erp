@@ -61,9 +61,15 @@
         });
     }
 
-    function load() {
+    let pendingAnnounce = false;
+
+    function load(options) {
+        const announce = !options || options.announce !== false;
         if (isReady()) return Promise.resolve(true);
-        if (pending) return pending;
+        if (pending) {
+            pendingAnnounce = pendingAnnounce || announce;
+            return pending;
+        }
 
         const diagnostics = window.AlmdinaDcoFormAssetPreloader;
         if (diagnostics && typeof diagnostics._recordLoadAttempt === "function") diagnostics._recordLoadAttempt();
@@ -74,9 +80,12 @@
             return Promise.reject(new Error("Frappe asset loader is unavailable"));
         }
 
+        pendingAnnounce = announce;
         pending = Promise.resolve(current.require(BUNDLE))
             .then(() => {
                 if (isReady()) return true;
+                // Frappe resolves script.onerror, then marks the URL executed.
+                // A resolved require is not evidence the bundle ran.
                 forgetFailedAsset();
                 throw new Error("Door Cutting Order form bundle did not become ready");
             })
@@ -87,8 +96,10 @@
                 return value;
             })
             .catch(error => {
+                const shouldAnnounce = pendingAnnounce;
                 pending = null;
-                notifyFailure();
+                pendingAnnounce = false;
+                if (shouldAnnounce) notifyFailure();
                 throw error;
             });
         return pending;
