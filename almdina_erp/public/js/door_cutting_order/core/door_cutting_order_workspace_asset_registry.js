@@ -114,6 +114,12 @@
         );
     }
 
+    function missingGlobals(feature) {
+        return feature
+            ? feature.readyGlobals.filter(name => !window[name])
+            : [];
+    }
+
     function finishPlanPresentation(name) {
         if (name !== "plan") return;
         // The asset group can finish with SourcePresentation evaluated before
@@ -162,6 +168,13 @@
         return null;
     }
 
+    function invalidatePendingGroup(assets) {
+        const frontend = window.AlmdinaFrontend;
+        if (frontend && typeof frontend.invalidateAssetGroup === "function") {
+            frontend.invalidateAssetGroup(assets);
+        }
+    }
+
     function loadTracked(requireAssets, assets) {
         const failed = new Set();
         const doc = window.document;
@@ -170,17 +183,23 @@
             ? runtime.assets.bundled_asset(path)
             : path;
         const paths = new Set((assets || []).map(path => String(bundled(path))));
+        const sameAssetPath = (left, right) => {
+            try {
+                const base = window.location?.href || window.location?.origin || "http://localhost";
+                return new URL(left, base).pathname === new URL(right, base).pathname;
+            } catch (_error) {
+                return String(left) === String(right);
+            }
+        };
         const onError = event => {
             const script = event && event.target;
             const source = String(script && script.src || "");
             if (!source) return;
             for (const path of paths) {
                 try {
-                    const target = new URL(path, window.location?.href || window.location?.origin || "http://localhost");
-                    const loaded = new URL(source, target.href);
                     // Frappe appends a version query to raw assets; the asset
                     // identity is its normalized path, not that cache-busting key.
-                    if (target.pathname === loaded.pathname) {
+                    if (sameAssetPath(path, source)) {
                         failed.add(path);
                         break;
                     }
@@ -191,10 +210,14 @@
         const cleanup = () => {
             if (doc && typeof doc.removeEventListener === "function") doc.removeEventListener("error", onError, true);
             if (!failed.size || !runtime?.assets || !Array.isArray(runtime.assets._executed)) return;
-            runtime.assets._executed = runtime.assets._executed.filter(item => !failed.has(String(item)));
+            runtime.assets._executed = runtime.assets._executed.filter(item =>
+                !Array.from(failed).some(path => sameAssetPath(path, item))
+            );
             if (doc && typeof doc.querySelectorAll === "function") {
                 doc.querySelectorAll("script[src]").forEach(script => {
-                    if (failed.has(String(script.src || ""))) script.remove();
+                    if (Array.from(failed).some(path => sameAssetPath(path, script.src || ""))) {
+                        script.remove();
+                    }
                 });
             }
         };
@@ -246,13 +269,21 @@
             .then(() => {
                 finishPlanPresentation(name);
                 if (!globalsReady(feature)) {
-                    throw new Error(`DCO ${name} workspace assets did not initialize completely`);
+                    const missing = missingGlobals(feature);
+                    const error = new Error(
+                        `DCO ${name} workspace assets did not initialize completely: ${missing.join(", ") || "unknown"}`
+                    );
+                    error.code = "workspace_assets_incomplete";
+                    error.missing_globals = missing;
+                    throw error;
                 }
                 record.phase = "ready";
                 emit(name, "loaded");
                 return true;
             })
             .catch(error => {
+                invalidatePendingGroup(baseAssets);
+                if (name === "plan") invalidatePendingGroup([previewEditAsset]);
                 record.phase = "failed";
                 record.last_failure = String(error?.message || error || "asset_load_failed");
                 emit(name, "failed", error);
@@ -285,6 +316,7 @@
                 last_attempt_at: record.last_attempt_at,
                 last_failure: record.last_failure || null,
                 ready: globalsReady(FEATURES[name]),
+                missing_globals: missingGlobals(FEATURES[name]),
                 loading: pending.has(name),
             }];
         }));

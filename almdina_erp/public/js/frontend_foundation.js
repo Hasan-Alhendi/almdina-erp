@@ -245,6 +245,16 @@
         return pending;
     }
 
+    // Feature-local loaders may discover a resolved-but-uninitialized group
+    // after frappe.require() has completed. They need to release only this
+    // deduplicated flight so a later attempt can call Frappe again. Successful
+    // asset execution remains owned by Frappe's asset manager.
+    function invalidateAssetGroup(items) {
+        const key = normalizeAssets(items).join("\n");
+        if (!key) return false;
+        return pendingAssetGroups.delete(key);
+    }
+
     function createLatestRequestGate() {
         let generation = 0;
 
@@ -386,6 +396,7 @@
         normalizeError,
         ownedRpc,
         requireAssets,
+        invalidateAssetGroup,
         createLatestRequestGate,
         createLifecycleScope,
         ensureStylesheet,
