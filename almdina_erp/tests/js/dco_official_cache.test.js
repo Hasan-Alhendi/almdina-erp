@@ -89,11 +89,12 @@ function sharedLocalStorage(seed = {}) {
     };
 }
 
-function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {}, sharedStorage = null, online = true } = {}) {
+function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boot = { sitename: "site1.local" }, user = "user@example.com", storageEntries = {}, sharedStorage = null, online = true, fetch = undefined } = {}) {
     const listeners = new Map();
     const storage = sharedStorage || new Map(Object.entries(storageEntries));
     const realtimeHandlers = new Map();
     const lifecycleHandlers = new Map();
+    const callLog = [];
     const window = {
         almdina: {},
         __ALMDINA_DCO_CACHE_ENABLED__: false,
@@ -111,6 +112,7 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boo
             boot, session: { user },
             get_route() { return route; },
             call({ method, args, callback, error }) {
+                callLog.push(method);
                 Promise.resolve().then(() => {
                     const key = method.split(".").pop();
                     if (calls[key]) return calls[key](args || {});
@@ -125,6 +127,8 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boo
     window.indexedDB = indexedDB;
     const context = {
         window,
+        fetch,
+        Uint8Array,
         navigator: { onLine: online },
         document: { hidden: true, addEventListener() {}, removeEventListener() {} },
         TextEncoder,
@@ -136,7 +140,7 @@ function load({ indexedDB = null, calls = {}, onRealtime = null, route = [], boo
     };
     vm.runInNewContext(source, context, { filename: "door_cutting_order_cache.js" });
     if (onRealtime) onRealtime((message) => realtimeHandlers.get("list_update")?.(message));
-    return { cache: window.almdina.dcoCache, db: indexedDB && indexedDB.db, window, triggerAppReady() { return lifecycleHandlers.get("app_ready.almdinaDcoCache")?.(); } };
+    return { cache: window.almdina.dcoCache, db: indexedDB && indexedDB.db, window, callLog, triggerAppReady() { return lifecycleHandlers.get("app_ready.almdinaDcoCache")?.(); } };
 }
 
 test("official cache stays inert and status is read-only while disabled", async () => {
@@ -652,6 +656,111 @@ test("official DXF files stay out of recovery storage and follow plan identity",
     assert.equal(status.dxf_file_count, 0);
     assert.equal(status.dxf_bytes, 0);
     assert.equal(db.stores.has("official_order_payloads"), true);
+});
+
+test("order storage copies an existing DXF file and ignores a missing one", async () => {
+    const fetched = [];
+    const original = new Uint8Array([48, 10, 83, 69, 67, 84, 73, 79, 78]);
+    const order = (name, exportDxf, file) => ({
+        name,
+        modified: "2026-12-15 10:00:00",
+        cache_revision: 1,
+        resources: {
+            plan_workspace: {
+                capabilities: { export_dxf: exportDxf },
+                plans: {
+                    uploaded_draft: {
+                        name: `${name}-PLAN`,
+                        revision: 2,
+                        modified: "2026-12-15 09:00:00",
+                        dxf: { file },
+                    },
+                    system_draft: {
+                        name: `${name}-SYS`,
+                        revision: 1,
+                        modified: "2026-12-15 08:00:00",
+                        dxf: { file: "" },
+                    },
+                },
+            },
+        },
+    });
+    const indexedDB = fakeIndexedDb(4, {
+        official_order_metadata: [],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+    });
+    const { cache, callLog } = load({
+        indexedDB,
+        fetch: async (url) => {
+            fetched.push(url);
+            if (url === "/private/files/missing.dxf") return { ok: false, headers: { get: () => "" }, arrayBuffer: async () => new ArrayBuffer(0) };
+            if (url === "/private/files/page.dxf") return { ok: true, headers: { get: () => "text/html" }, arrayBuffer: async () => new TextEncoder().encode("<html>").buffer };
+            return { ok: true, headers: { get: () => "application/dxf" }, arrayBuffer: async () => original.buffer.slice(0) };
+        },
+        calls: {
+            get_order_cache_candidates: () => [
+                { name: "DCO-FILE" },
+                { name: "DCO-MISSING" },
+                { name: "DCO-HTML" },
+                { name: "DCO-READ" },
+            ],
+            get_order_cache_batch: ({ order_names }) => ({
+                orders: order_names.map((name) => {
+                    if (name === "DCO-FILE") return order(name, true, "/private/files/plan.dxf");
+                    if (name === "DCO-MISSING") return order(name, true, "/private/files/missing.dxf");
+                    if (name === "DCO-HTML") return order(name, true, "/private/files/page.dxf");
+                    return order(name, false, "https://example.invalid/private/files/secret.dxf");
+                }),
+                unavailable: [],
+                permission_fingerprint: "fp",
+                projection_version: 5,
+            }),
+            check_order_cache_versions: ({ local_versions }) => ({
+                unchanged: local_versions.map((row) => row.name),
+                changed: [],
+                unavailable: [],
+                permission_fingerprint: "fp",
+                projection_version: 5,
+            }),
+        },
+    });
+    await cache.configure({ enabled: true });
+    const identity = {
+        plan_revision: 2,
+        plan_modified: "2026-12-15 09:00:00",
+        plan_source: "Custom",
+        permission_fingerprint: "fp",
+        export_authorized: true,
+    };
+    let stored = null;
+    for (let attempt = 0; attempt < 40 && !(stored && fetched.includes("/private/files/page.dxf")); attempt += 1) {
+        stored = await cache.readOfficialDxf({ ...identity, order_name: "DCO-FILE", plan_name: "DCO-FILE-PLAN" });
+        if (!(stored && fetched.includes("/private/files/page.dxf"))) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(stored.filename, "plan.dxf");
+    assert.equal(stored.file_url, "/private/files/plan.dxf");
+    assert.equal(stored.kind, "original_upload");
+    assert.deepEqual(Array.from(stored.content), Array.from(original));
+    assert.equal(fetched.includes("/private/files/plan.dxf"), true);
+    assert.equal(fetched.includes("/private/files/missing.dxf"), true);
+    assert.equal(fetched.includes("/private/files/page.dxf"), true);
+    assert.equal(fetched.some((url) => url.includes("secret") || url.includes("example")), false);
+    assert.equal(await cache.readOfficialDxf({ ...identity, order_name: "DCO-MISSING", plan_name: "DCO-MISSING-PLAN" }), null);
+    assert.equal(await cache.readOfficialDxf({ ...identity, order_name: "DCO-HTML", plan_name: "DCO-HTML-PLAN" }), null);
+    assert.equal(await cache.readOfficialDxf({ ...identity, order_name: "DCO-READ", plan_name: "DCO-READ-PLAN" }), null);
+    for (const name of ["DCO-FILE", "DCO-MISSING", "DCO-HTML", "DCO-READ"]) {
+        assert.equal((await cache.inspect(name)).payload_present, true);
+    }
+    assert.equal(callLog.some((method) => /dxf_export_service|get_validated_dxf_plan|normalize_dxf_for_autocad|download_uploaded_dxf/.test(method)), false);
+    const planCount = fetched.filter((url) => url === "/private/files/plan.dxf").length;
+    const missingCount = fetched.filter((url) => url === "/private/files/missing.dxf").length;
+    await cache.disable();
+    await cache.configure({ enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(fetched.filter((url) => url === "/private/files/plan.dxf").length, planCount);
+    assert.equal(fetched.filter((url) => url === "/private/files/missing.dxf").length, missingCount);
+    assert.equal(planCount, 1);
 });
 
 test("unrelated realtime events do not create pending entries for uncached orders", async () => {

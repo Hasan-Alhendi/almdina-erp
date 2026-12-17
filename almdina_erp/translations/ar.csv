@@ -4830,6 +4830,5 @@ The saved copy of this order could not be shown. Try again.,تعذر عرض ال
 Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية
 DXF export is not permitted,تصدير DXF غير مسموح
 Reading this order does not allow DXF export.,عرض هذا الطلب لا يمنح صلاحية تصدير DXF.
-No verified DXF file is stored for this plan,لا يوجد ملف DXF تم التحقق منه لهذه الخطة
-"Connect to prepare the official DXF, then try again. An approximate file was not created.",اتصل بالشبكة لتجهيز ملف DXF الرسمي ثم حاول مرة أخرى. لم يتم إنشاء ملف تقريبي.
-This DXF is the last copy verified while connected.,ملف DXF هذا هو آخر نسخة تم التحقق منها أثناء الاتصال.
+DXF file unavailable,ملف DXF غير متوفر
+The cutting plan file is not available on this device. Connect to the internet to download the file.,ملف خطة القص غير متوفر محلياً. يرجى الاتصال بالإنترنت لتنزيل الملف.

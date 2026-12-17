@@ -82,9 +82,16 @@ class FrontendAssetLoadingContractTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         offline = export.split("function exportOrderDxf", 1)[1].split("frappe.provide", 1)[0]
         self.assertIn("navigator.onLine === false", offline)
-        self.assertLess(offline.index("serveStoredDxf"), offline.index("produceOrderDxf"))
+        self.assertLess(offline.index("serveStoredDxf"), offline.index("fetchValidatedPlan"))
+        self.assertNotIn("prepareOneOfficialDxf", export)
+        self.assertNotIn("produceOrderDxf", export)
+        self.assertNotIn("__almdinaOfficialDxfPrep", export)
         self.assertIn('FILE_STORE = "official_dxf_files"', cache)
         self.assertIn("export_authorized !== true", cache)
+        self.assertIn("storeExistingDxfFiles", cache)
+        self.assertNotIn("get_validated_dxf_plan", cache)
+        self.assertNotIn("normalize_dxf_for_autocad", cache)
+        self.assertNotIn("download_uploaded_dxf", cache)
         self.assertNotIn("eval(", export)
         self.assertNotIn("buildDxf(", offline)
 

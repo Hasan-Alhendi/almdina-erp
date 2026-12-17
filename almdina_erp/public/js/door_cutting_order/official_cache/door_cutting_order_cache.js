@@ -541,6 +541,7 @@
                 plan_source: source,
                 permission_fingerprint: record.permission_fingerprint || null,
                 filename: String(record.filename || ""),
+                file_url: String(record.file_url || ""),
                 content: bytes,
                 byte_length: byteLength,
                 kind: record.kind === "original_upload" ? "original_upload" : "normalized",
@@ -578,6 +579,7 @@
         }
         return {
             filename: row.filename,
+            file_url: row.file_url || "",
             content: row.content,
             byte_length: Number(row.byte_length || 0),
             kind: row.kind,
@@ -674,6 +676,103 @@
             });
         } catch (_) { /* cache diagnostics must not affect form navigation */ }
     }
+    const STORED_DXF_SURFACES = Object.freeze([
+        ["system_draft", "System"],
+        ["approved", "Approved"],
+        ["uploaded_draft", "Custom"],
+        ["board_editor_draft", "BoardEditor"],
+    ]);
+    const dxfQueue = [];
+    const dxfQueued = new Set();
+    const dxfAttempted = new Set();
+    let dxfDrain = null;
+
+    function storedDxfUrl(value) {
+        const url = String(value || "").trim();
+        if (!url || url.includes("..") || url.includes("://") || url.includes("\\")) return "";
+        const path = url.split("?")[0].split("#")[0];
+        if (!/^\/(?:private\/)?files\/[^/]+\.dxf$/i.test(path)) return "";
+        return path;
+    }
+    function storedDxfFilename(url) {
+        const base = String(url || "").split("/").pop() || "cutting-plan.dxf";
+        try { return decodeURIComponent(base); } catch (_) { return base; }
+    }
+    function queueStoredDxf(name, refresh = false) {
+        const normalized = String(name || "").trim();
+        if (!normalized) return;
+        if (refresh) {
+            const prefix = `${normalized}::`;
+            for (const key of dxfAttempted) if (key.startsWith(prefix)) dxfAttempted.delete(key);
+        }
+        if (dxfQueued.has(normalized)) return;
+        dxfQueued.add(normalized);
+        dxfQueue.push(normalized);
+        if (!dxfDrain) dxfDrain = drainStoredDxf();
+    }
+    async function drainStoredDxf() {
+        try {
+            while (dxfQueue.length) {
+                if (!online || !enabled || paused) break;
+                const name = dxfQueue.shift();
+                dxfQueued.delete(name);
+                try { await storeExistingDxfFiles(name); } catch (_) { /* a missing file is not an order-cache failure */ }
+            }
+        } finally {
+            dxfDrain = null;
+            if (dxfQueue.length && online && enabled && !paused) dxfDrain = drainStoredDxf();
+            else if (!online || !enabled || paused) {
+                dxfQueue.length = 0;
+                dxfQueued.clear();
+            }
+        }
+    }
+    async function storeExistingDxfFiles(orderName) {
+        if (!online || typeof fetch !== "function") return;
+        const local = await readOfficial(orderName);
+        const workspace = local && local.payload && local.payload.resources && local.payload.resources.plan_workspace;
+        const plans = workspace && workspace.plans;
+        if (!plans || !workspace.capabilities || workspace.capabilities.export_dxf !== true) return;
+        const fingerprint = local.metadata && local.metadata.permission_fingerprint;
+        for (const [key, source] of STORED_DXF_SURFACES) {
+            const plan = plans[key];
+            const fileUrl = storedDxfUrl(plan && plan.dxf && plan.dxf.file);
+            if (!plan || !plan.name || !fileUrl) continue;
+            const query = {
+                order_name: orderName,
+                plan_name: plan.name,
+                plan_revision: plan.revision,
+                plan_modified: plan.modified || "",
+                plan_source: source,
+                permission_fingerprint: fingerprint,
+                export_authorized: true,
+            };
+            const existing = await readOfficialDxf(query);
+            if (existing && existing.content && existing.file_url === fileUrl) continue;
+            const attemptKey = `${orderName}::${fileUrl}`;
+            if (dxfAttempted.has(attemptKey)) continue;
+            dxfAttempted.add(attemptKey);
+            let response = null;
+            try {
+                response = await fetch(fileUrl, { credentials: "same-origin", cache: "no-store" });
+            } catch (_) {
+                continue;
+            }
+            if (!response || !response.ok) continue;
+            const type = String(response.headers && response.headers.get ? response.headers.get("content-type") || "" : "").toLowerCase();
+            if (type.includes("text/html") || type.includes("application/json")) continue;
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            if (!bytes.byteLength) continue;
+            await putOfficialDxf({
+                ...query,
+                filename: storedDxfFilename(fileUrl),
+                file_url: fileUrl,
+                content: bytes,
+                byte_length: bytes.byteLength,
+                kind: "original_upload",
+            }).catch(() => {});
+        }
+    }
     async function saveBatch(names) {
         if (!online || paused || backoffActive() || !names.length || activeFetches >= CONFIG.concurrency) return false;
         activeFetches += 1;
@@ -740,6 +839,7 @@
                 const entry = pending.get(name);
                 if (entry && Number(entry.generation || 0) > processedGeneration) return;
                 if (currentGeneration === processedGeneration) pending.delete(name);
+                queueStoredDxf(name, true);
             });
             if (!unresolvedNames.length && (storedNames.size || (response && response.unavailable && response.unavailable.length))) {
                 retryCount = 0; nextRetryAt = null; lastErrorCode = null;
@@ -898,6 +998,11 @@
             const result = await saveBatch(names.slice(offset, offset + CONFIG.batchSize));
             if (result === false) break;
         }
+        try {
+            (await records()).forEach((row) => {
+                if (row && row.payload_present && !row.permission_invalidated) queueStoredDxf(row.name);
+            });
+        } catch (_) { /* file collection must not interrupt order prefetch */ }
     }
     function schedule() {
         if (periodicTimer || !enabled || paused || document.hidden) return;
