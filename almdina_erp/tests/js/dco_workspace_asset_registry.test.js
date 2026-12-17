@@ -127,6 +127,10 @@ class CustomEvent {
     assert.equal(installed, 2,
         "a cached ready asset group must repair a renderer replaced after source presentation");
     assert.equal(calls.length, 2, "loaded Plan assets must remain cached by ready globals");
+    assert.equal(await registry.ensure("plan", { force: true }), true,
+        "retry requests must not execute an already-ready Plan group again");
+    assert.equal(calls.length, 2);
+    assert.equal(registry.diagnostics().plan.phase, "ready");
 
     const costOne = registry.ensureForTab("cost_tab");
     const costTwo = registry.ensure("cost");
@@ -157,6 +161,7 @@ class CustomEvent {
     flights[3].resolve(calls[3]);
     assert.equal(await costRetry, true);
     assert.equal(registry.isLoaded("cost"), true);
+    assert.equal(registry.diagnostics().cost.attempts, 2);
 
     const phases = events
         .filter(event => event.type === "almdina:workspace-assets-status")

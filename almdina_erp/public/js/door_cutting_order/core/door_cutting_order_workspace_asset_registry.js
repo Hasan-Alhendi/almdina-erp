@@ -5,6 +5,7 @@
 
     const ASSET_ROOT = "/assets/almdina_erp/js/door_cutting_order";
     const pending = new Map();
+    const states = new Map();
 
     const FEATURES = Object.freeze({
         plan: Object.freeze({
@@ -138,6 +139,18 @@
         }));
     }
 
+    function state(featureName) {
+        if (!states.has(featureName)) {
+            states.set(featureName, {
+                phase: "idle",
+                attempts: 0,
+                last_attempt_at: null,
+                last_failure: "",
+            });
+        }
+        return states.get(featureName);
+    }
+
     function loader() {
         const frontend = window.AlmdinaFrontend;
         if (frontend && typeof frontend.requireAssets === "function") {
@@ -149,11 +162,61 @@
         return null;
     }
 
+    function loadTracked(requireAssets, assets) {
+        const failed = new Set();
+        const doc = window.document;
+        const runtime = window.frappe;
+        const bundled = path => runtime?.assets?.bundled_asset
+            ? runtime.assets.bundled_asset(path)
+            : path;
+        const paths = new Set((assets || []).map(path => String(bundled(path))));
+        const onError = event => {
+            const script = event && event.target;
+            const source = String(script && script.src || "");
+            if (!source) return;
+            for (const path of paths) {
+                try {
+                    const target = new URL(path, window.location?.href || window.location?.origin || "http://localhost");
+                    const loaded = new URL(source, target.href);
+                    // Frappe appends a version query to raw assets; the asset
+                    // identity is its normalized path, not that cache-busting key.
+                    if (target.pathname === loaded.pathname) {
+                        failed.add(path);
+                        break;
+                    }
+                } catch (_error) { /* ignore malformed unrelated asset URLs */ }
+            }
+        };
+        if (doc && typeof doc.addEventListener === "function") doc.addEventListener("error", onError, true);
+        const cleanup = () => {
+            if (doc && typeof doc.removeEventListener === "function") doc.removeEventListener("error", onError, true);
+            if (!failed.size || !runtime?.assets || !Array.isArray(runtime.assets._executed)) return;
+            runtime.assets._executed = runtime.assets._executed.filter(item => !failed.has(String(item)));
+            if (doc && typeof doc.querySelectorAll === "function") {
+                doc.querySelectorAll("script[src]").forEach(script => {
+                    if (failed.has(String(script.src || ""))) script.remove();
+                });
+            }
+        };
+        let flight;
+        try {
+            flight = requireAssets(assets);
+        } catch (error) {
+            cleanup();
+            return Promise.reject(error);
+        }
+        // Return the loader's original promise so existing callers retain the
+        // same concurrency/microtask contract; cleanup is observational only.
+        Promise.resolve(flight).then(cleanup, cleanup);
+        return flight;
+    }
+
     function ensure(featureName, options = {}) {
         const name = String(featureName || "").trim();
         const feature = descriptor(name);
         if (!feature) return Promise.resolve(false);
-        if (!options.force && globalsReady(feature)) {
+        if (globalsReady(feature)) {
+            state(name).phase = "ready";
             finishPlanPresentation(name);
             return Promise.resolve(true);
         }
@@ -164,6 +227,11 @@
             return Promise.reject(new Error("DCO workspace asset loader is unavailable"));
         }
 
+        const record = state(name);
+        record.phase = "loading";
+        record.attempts += 1;
+        record.last_attempt_at = new Date().toISOString();
+        record.last_failure = "";
         emit(name, "loading");
         // The Preview Save adapter decorates the legacy Plan coordinator adapter.
         // A parallel asset batch may execute the decorator too early, leaving
@@ -173,17 +241,20 @@
         const baseAssets = name === "plan"
             ? feature.assets.filter(asset => asset !== previewEditAsset)
             : feature.assets;
-        const operation = Promise.resolve(requireAssets(baseAssets))
-            .then(() => name === "plan" ? requireAssets([previewEditAsset]) : null)
+        const operation = loadTracked(requireAssets, baseAssets)
+            .then(() => name === "plan" ? loadTracked(requireAssets, [previewEditAsset]) : null)
             .then(() => {
                 finishPlanPresentation(name);
                 if (!globalsReady(feature)) {
                     throw new Error(`DCO ${name} workspace assets did not initialize completely`);
                 }
+                record.phase = "ready";
                 emit(name, "loaded");
                 return true;
             })
             .catch(error => {
+                record.phase = "failed";
+                record.last_failure = String(error?.message || error || "asset_load_failed");
                 emit(name, "failed", error);
                 throw error;
             })
@@ -205,6 +276,30 @@
         return feature ? feature.assets.slice() : [];
     }
 
+    function diagnostics() {
+        return Object.fromEntries(Object.keys(FEATURES).map(name => {
+            const record = state(name);
+            return [name, {
+                phase: record.phase,
+                attempts: record.attempts,
+                last_attempt_at: record.last_attempt_at,
+                last_failure: record.last_failure || null,
+                ready: globalsReady(FEATURES[name]),
+                loading: pending.has(name),
+            }];
+        }));
+    }
+
+    function prepare(options = {}) {
+        const names = Array.isArray(options.features) && options.features.length
+            ? options.features
+            : Object.keys(FEATURES);
+        return Promise.all(names.map(name => ensure(name).then(
+            () => ({ feature: name, ok: true }),
+            error => ({ feature: name, ok: false, error: String(error?.message || error || "asset_load_failed") })
+        ))).then(results => ({ results, diagnostics: diagnostics() }));
+    }
+
     window.AlmdinaDcoWorkspaceAssetRegistry = Object.freeze({
         activationFields,
         assetsFor,
@@ -212,5 +307,7 @@
         ensureForTab,
         featureForTab,
         isLoaded,
+        diagnostics,
+        prepare,
     });
 })();

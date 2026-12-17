@@ -82,6 +82,7 @@
     const activeSnapshots = new Map();
     const resourceSync = new Map();
     const readFlights = new Map();
+    let connectionRetryInstalled = false;
     const clock = () => window.performance?.now?.() || Date.now();
 
     function current() { return window.frappe || (typeof frappe !== "undefined" ? frappe : null); }
@@ -168,11 +169,24 @@
             retries: 0,
         };
     }
-    function dirtyDocument(name) {
+    function dirtyDocumentReason(name) {
         const frm = window.cur_frm;
-        if (!frm || frm.doctype !== DOCTYPE || String(frm.doc?.name || "") !== name) return false;
-        if (typeof frm.is_dirty === "function" && frm.is_dirty()) return true;
-        return Boolean(frm.__almdina_edit_session_abandoned || frm.__almdina_recovery_restore_in_progress || frm.doc?.__unsaved);
+        if (!frm || frm.doctype !== DOCTYPE || String(frm.doc?.name || "") !== name) return "";
+        if (frm.__almdina_recovery_restore_in_progress) return "recovery_restore_in_progress";
+        if (frm.doc?.__unsaved) return "unsaved_document";
+        if (typeof frm.is_dirty === "function" && frm.is_dirty()) return "frappe_dirty";
+        // This is a lifecycle marker set when a cached Form instance leaves the
+        // route. It is not proof that the current document contains edits. Once
+        // Frappe reports a clean form, the official snapshot may safely reopen.
+        return "";
+    }
+    function dirtyDocument(name) {
+        const reason = dirtyDocumentReason(name);
+        if (reason) {
+            lastReason = reason;
+            return true;
+        }
+        return false;
     }
     function callMethod(method, args) {
         metrics.network_rpc_open += 1;
@@ -661,10 +675,26 @@
             for (let attempt = 0; attempt < 5 && enabled; attempt += 1) {
                 try {
                     await ensureFormResources();
+                    const registry = window.AlmdinaDcoWorkspaceAssetRegistry;
+                    if (registry && typeof registry.prepare === "function") {
+                        // Workspace assets are explicitly best-effort background
+                        // work. A failed Plan/Cost asset must never gate the base
+                        // form or list navigation.
+                        const prepared = await registry.prepare();
+                        const failed = prepared?.results?.filter(item => !item.ok) || [];
+                        if (failed.length) {
+                            throw Object.assign(
+                                new Error("DCO workspace assets did not initialize completely"),
+                                { code: "workspace_assets", failed }
+                            );
+                        }
+                    }
                     if (!openState.requested_name) setStage("form_resources_ready");
                     return true;
                 } catch (error) {
-                    openState.failure_detail = "form_bundle";
+                    openState.failure_detail = error?.code === "workspace_assets"
+                        ? "workspace_assets"
+                        : "form_bundle";
                     if (!openState.requested_name) {
                         openState.failure_reason = "form_resources_unavailable";
                         setStage("form_resources_failed");
@@ -686,6 +716,12 @@
         if (jq && !jq.__almdinaDcoFormWarmup) {
             jq.__almdinaDcoFormWarmup = true;
             jq(window.document).on("app_ready.almdinaDcoFormWarmup", run);
+        }
+        if (!connectionRetryInstalled && typeof window.addEventListener === "function") {
+            connectionRetryInstalled = true;
+            window.addEventListener("online", () => {
+                if (enabled) warmupResources();
+            });
         }
     }
     function layoutNameFor(route) {
@@ -1112,12 +1148,16 @@
         const displayed = frm ? String(frm.docname || frm.doc?.name || "") : "";
         const metadataPresent = metadataReady || Boolean(documentLocals()?.DocType?.[DOCTYPE]);
         const bundleReady = formBundleReady();
+        const registry = window.AlmdinaDcoWorkspaceAssetRegistry;
         return Promise.resolve({
             enabled,
             last_status: lastStatus,
             last_reason: enabled && lastReason === "disabled" ? null : lastReason,
             last_source: lastSource,
             completeness: lastCompleteness,
+            workspace_assets: registry && typeof registry.diagnostics === "function"
+                ? registry.diagnostics()
+                : {},
             metrics: { ...metrics },
             open: {
                 requested_name: openState.requested_name,
@@ -1133,6 +1173,7 @@
                 last_completed_stage: openState.stage,
                 failure_reason: openState.failure_reason || null,
                 failure_detail: openState.failure_detail || null,
+                dirty_document_reason: dirtyDocumentReason(openState.requested_name) || null,
                 server_validation: openState.server_validation,
                 blocking_network: openState.blocking_network,
                 indexeddb_read_ms: openState.indexeddb_read_ms,

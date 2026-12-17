@@ -30,3 +30,7 @@ await almdina.dcoCache.formOpen.diagnostics();
 ```
 
 `diagnostics().open` يذكر الطلب المطلوب والطلب المعروض فعليًا، وآخر مرحلة (`open_requested` حتى `local_form_visible` ثم `server_validation_started` / `server_validation_completed`)، وجاهزية metadata والـbundle، وسبب الفشل، وهل عرض النموذج انتظر الشبكة. لا يتضمن حقول الطلب أو التكاليف. `last_reason: "disabled"` لا يبقى بعد التفعيل.
+
+عند تفعيل Local-First يبدأ `formOpen.prepareResources()` تجهيز حزم العرض الخاصة بخطة القص والتكلفة والملفات التشغيلية في الخلفية بعد جاهزية Desk. هذا التجهيز لا يحجب فتح النموذج الأساسي أو قائمة الطلبات، ولا يُنفَّذ عند تعطيل الميزة. سجل كل حزمة يميز `idle` و`loading` و`ready` و`failed`، ويوحد الطلبات المتزامنة، ويحرر المحاولة الفاشلة لإعادة المحاولة المحدودة عند عودة الاتصال أو من زر التبويب. نجاح `frappe.require` أو preload وحده لا يسجل الجاهزية؛ يلزم تحقق globals الخاصة بواجهة العرض.
+
+`diagnostics()` يعرض `workspace_assets` لكل حزمة مع المرحلة، عدد المحاولات، وقت آخر محاولة، آخر فشل، وحالة التحميل. كما يوضح `open.dirty_document_reason` السبب المحدد لتجاوز الفتح المحلي (`recovery_restore_in_progress` أو `unsaved_document` أو `frappe_dirty`). علامة `__almdina_edit_session_abandoned` وحدها أثر دورة حياة Form cached ولا تُعامل كتعديل غير محفوظ عندما يثبت Frappe أن المستند نظيف.

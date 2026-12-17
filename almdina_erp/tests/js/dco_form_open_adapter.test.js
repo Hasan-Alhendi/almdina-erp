@@ -489,6 +489,25 @@ test("a dirty order and a lost read permission keep the previous safety behavior
     assert.deepEqual(routed, ["List", "Door Cutting Order"]);
 });
 
+test("a clean cached Form with an abandoned edit marker can reopen locally", async () => {
+    const harness = boot({
+        frm: {
+            doctype: "Door Cutting Order",
+            doc: { name: "DCO-1", __unsaved: 0 },
+            __almdina_edit_session_abandoned: true,
+            is_dirty: () => false,
+        },
+    });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.equal(harness.state.networkGets.length, 0);
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.metrics.dirty_document_bypasses, 0);
+    assert.equal(diagnostics.open.dirty_document_reason, null);
+});
+
 test("a changed server copy still replaces the visible snapshot only after it arrives", async () => {
     const replacement = {
         name: "DCO-1",
