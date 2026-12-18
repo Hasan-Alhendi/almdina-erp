@@ -18,20 +18,20 @@ def ordered_worker(task):
     pending = {}
     evidence = {}
 
-    def defer(command, engine, expanded, raw, incumbent, trim, decision, settings, seconds, *, formation_seeds):
+    def defer(command, engine, expanded, raw, incumbent, trim, settings, seconds, *, formation_seeds):
         pending["raw"] = raw
         pending["seconds"] = seconds
         return [], {"stop": "research_deferred_until_after_pattern"}
 
-    def pattern_then_alns(command, engine, expanded, seeds, incumbent, trim, decision, settings, seconds,
+    def pattern_then_alns(command, engine, expanded, seeds, incumbent, trim, settings, seconds,
                           formation_seeds, *, corner_only=False):
-        first, pattern_info = pattern(command, engine, expanded, seeds, incumbent, trim, decision, settings,
+        first, pattern_info = pattern(command, engine, expanded, seeds, incumbent, trim, settings,
                                       seconds, formation_seeds, corner_only=corner_only)
         ranked = [(incumbent, pending["raw"]), *first]
         keys = final_system_sort_keys([s for s, _ in ranked])
         best = min(range(len(keys)), key=keys.__getitem__)
         selected, raw = ranked[best]
-        additional, alns_info = alns(command, engine, expanded, raw, selected, trim, decision,
+        additional, alns_info = alns(command, engine, expanded, raw, selected, trim,
                                      settings, pending["seconds"], formation_seeds=None)
         evidence.update(pattern=pattern_info, alns=alns_info, alns_start="pattern" if best else "native")
         return [*first, *additional], dict(pattern_info, deferred_alns=alns_info)
@@ -59,7 +59,7 @@ def multi_seed_worker(task):
             native.extend(deepcopy(plan.get("smart_candidates", [])))
             return plan
 
-    def multiple(command, engine, expanded, raw, incumbent, trim, decision, settings, seconds, *, formation_seeds):
+    def multiple(command, engine, expanded, raw, incumbent, trim, settings, seconds, *, formation_seeds):
         # Keep the actual Application head seed first, then up to two distinct native finals.
         portfolio = {geometry_signature(raw): raw}
         for seed in native:
@@ -68,7 +68,7 @@ def multi_seed_worker(task):
                 break
         additions, stages = [], []
         for seed in portfolio.values():
-            proposals, stats = alns(command, engine, expanded, seed, incumbent, trim, decision,
+            proposals, stats = alns(command, engine, expanded, seed, incumbent, trim,
                                     settings, seconds / len(portfolio), formation_seeds=formation_seeds)
             additions.extend(proposals)
             stages.append(stats)

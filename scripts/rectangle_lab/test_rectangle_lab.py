@@ -19,6 +19,33 @@ def rectangle_case():
                 (("P0001", 15, 4000, 2000, 1), ("P0002", 16, 4000, 2000, 1)))
 
 
+@pytest.mark.parametrize("policy", ["ordered_worker", "multi_seed_worker"])
+def test_research_adapters_use_the_mandatory_trim_application_contract(policy):
+    from dataclasses import asdict
+    from scripts.rectangle_lab import policies
+
+    task = dict(
+        engine_root=str(run.ROOT),
+        settings=asdict(Settings(native=.2, alignment=0, alns=.1, pattern=.1, corner=0)),
+        identity=dict(input="synthetic-policy-contract", trace=False),
+        case=dict(profile="MASAR_RECTANGLE_V1", order="26-00001", requested=2,
+                  board=dict(length_cm="10", width_cm="8", stock_quantity=3,
+                             trim_mm_each_side="3", kerf_mm="5"),
+                  pieces=[dict(label="P0001", source_idx=1, length_cm="4", width_cm="2",
+                               qty=2, allow_rotation=True)]),
+    )
+    result = getattr(policies, policy)(task)
+    assert result["status"] == "valid"
+    assert result["selected"]["valid"]
+    assert all(candidate["valid"] for candidate in result["candidates"])
+    assert len(result["selected"]["mapping"]) == 2
+    if policy == "ordered_worker":
+        assert {"pattern", "alns", "alns_start"} <= result["experiment"].keys()
+    else:
+        assert result["experiment"]["seed_count"] >= 1
+        assert result["experiment"]["alns_stages"]
+
+
 def test_rotated_non_square_board_and_identity():
     case = rectangle_case()
     expanded = [dict(id=index, source_piece_no=index, copy_no=1, piece_instance_id=f"P{index:04}:1")
