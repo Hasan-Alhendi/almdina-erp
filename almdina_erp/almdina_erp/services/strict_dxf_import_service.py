@@ -39,7 +39,7 @@ from almdina_erp.almdina_erp.domain.cutting.regular_machining_orientation import
 )
 from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import (
     DxfAppliedTrimError,
-    apply_adaptive_trim_to_fixed_dxf_layout,
+    apply_mandatory_trim_to_fixed_dxf_layout,
 )
 from almdina_erp.almdina_erp.domain.cutting.manufacturing_requirements import (
     ManufacturingRequirementsError,
@@ -2176,7 +2176,7 @@ def parse_production_dxf(
         raise annotated from exc
 
     try:
-        snapshot = apply_adaptive_trim_to_fixed_dxf_layout(
+        snapshot = apply_mandatory_trim_to_fixed_dxf_layout(
             snapshot,
             preferred_trim_mm=settings.preferred_trim_mm,
         )

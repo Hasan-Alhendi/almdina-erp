@@ -5,6 +5,7 @@ from copy import deepcopy
 from typing import Any, Callable
 
 from .primitives import num, rects_have_clearance
+from .evaluation import validate_plan
 
 Packer = Callable[..., dict[str, Any]]
 _TOLERANCE = 1e-6
@@ -29,7 +30,7 @@ def pack_with_stable_kerf(
     arrangement still fits with a larger gap. Packing once at zero kerf and
     then separating that arrangement preserves door order. The direct kerf
     pack remains the result when separation would add a board or leave a piece
-    unplaced.
+    unplaced, provided that Direct has valid geometry and exact inventory.
 
     The optional research callback receives detached raw Direct/Expanded copies
     only when Expanded wins. It does not select or evaluate either candidate.
@@ -38,8 +39,13 @@ def pack_with_stable_kerf(
     kerf = max(0.0, num(kerf_cm))
     direct = packer(deepcopy(pieces), board_w_cm, board_h_cm, kerf, *args)
     trace_event('candidate',plan=direct,source='direct_kerf',reason='raw_packer_result')
+    direct_errors = validate_plan(direct, pieces, board_w_cm, board_h_cm,
+                                  kerf_cm=kerf, allow_unplaced=True)
+    if direct_errors:
+        trace_event('candidate', plan=direct, source='direct_kerf', status='rejected',
+                    reason='invalid_packing_geometry_or_inventory', errors=direct_errors)
     if kerf <= _TOLERANCE:
-        return direct
+        return direct if not direct_errors else {"sheets": [], "unplaced": deepcopy(pieces)}
 
     base = packer(deepcopy(pieces), board_w_cm, board_h_cm, 0.0, *args)
     trace_event('candidate',plan=base,source='zero_kerf_scaffold',reason='intermediate_not_manufacturing_plan')
@@ -49,15 +55,28 @@ def pack_with_stable_kerf(
         board_w_cm=board_w_cm,
         board_h_cm=board_h_cm,
     )
-    if expanded is not None and _placement_quality(expanded) <= _placement_quality(direct):
+    expanded_errors = (validate_plan(expanded, pieces, board_w_cm, board_h_cm,
+                                     kerf_cm=kerf, allow_unplaced=True)
+                       if expanded is not None else [])
+    if expanded_errors:
+        trace_event('candidate', plan=expanded, source='expanded_kerf', status='rejected',
+                    reason='invalid_packing_geometry_or_inventory', errors=expanded_errors)
+    if expanded is not None and not expanded_errors and (
+            direct_errors or _placement_quality(expanded) <= _placement_quality(direct)):
         if trace_enabled():
-            trace_event('candidate',plan=expanded,status='selected',reason='expanded_placement_quality_lte_direct',
-                direct_key=_placement_quality(direct),expanded_key=_placement_quality(expanded))
+            trace_event('candidate',plan=expanded,status='selected',reason=(
+                'valid_expanded_replaces_invalid_direct' if direct_errors else 'expanded_placement_quality_lte_direct'),
+                direct_key=_placement_quality(direct),expanded_key=_placement_quality(expanded),
+                direct_valid=not direct_errors)
         if discarded_direct_callback is not None:
             # Research-only observation: callbacks cannot mutate the chosen plan.
             # These are raw packer coordinates; evaluate each copy once later.
             discarded_direct_callback(deepcopy(direct), deepcopy(expanded))
         return expanded
+    if direct_errors:
+        # No malformed layout escapes into search ranking. Preserve every
+        # requested instance in the failure payload for application validation.
+        return {"sheets": [], "unplaced": deepcopy(pieces)}
     trace_event('candidate',plan=direct,status='selected',reason='expansion_failed_or_worse_placement_quality')
     return direct
 

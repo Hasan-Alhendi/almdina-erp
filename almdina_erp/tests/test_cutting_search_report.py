@@ -195,6 +195,19 @@ def test_report_messages_have_official_arabic_translations():
         assert catalog[message] != message, message
 
 
+@pytest.mark.parametrize("arabic", [False, True])
+def test_packing_safety_reasons_use_translated_report_labels(arabic):
+    from almdina_erp.almdina_erp.presentation.cutting.search_report_html import (
+        CODE_MESSAGES, _arabic_catalog, render_search_report,
+    )
+    catalog = _arabic_catalog()
+    translate = (lambda text: catalog.get(text, text)) if arabic else str
+    markup = render_search_report(SearchReport().export(), translate=translate)
+    for code in ("invalid_packing_geometry_or_inventory", "valid_expanded_replaces_invalid_direct"):
+        message = translate(CODE_MESSAGES[code])
+        assert json.dumps(code) + ":" + json.dumps(message, ensure_ascii=False) in markup
+
+
 def test_elapsed_deadline_is_not_invented_as_the_cause_of_a_return():
     @traced("returns_normally")
     def normal(*, deadline):

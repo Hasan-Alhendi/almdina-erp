@@ -244,11 +244,11 @@ def _fixed_dxf_snapshot(*positions_mm):
 
 def test_fixed_dxf_applied_trim_uses_the_same_mandatory_minimum_on_each_sheet():
     from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import (
-        apply_adaptive_trim_to_fixed_dxf_layout,
+        apply_mandatory_trim_to_fixed_dxf_layout,
     )
 
     physical = _fixed_dxf_snapshot((5, 10), (10, 10), (10, 5))
-    result = apply_adaptive_trim_to_fixed_dxf_layout(physical, preferred_trim_mm=5)
+    result = apply_mandatory_trim_to_fixed_dxf_layout(physical, preferred_trim_mm=5)
     actual = [
         (s["applied_trim_width_cm"], s["applied_trim_length_cm"])
         for s in result["sheets"]
@@ -264,13 +264,13 @@ def test_fixed_dxf_applied_trim_uses_the_same_mandatory_minimum_on_each_sheet():
 
 def test_fixed_dxf_rejects_material_inside_less_than_the_requested_minimum():
     from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import (
-        apply_adaptive_trim_to_fixed_dxf_layout,
+        apply_mandatory_trim_to_fixed_dxf_layout,
     )
 
     # The uploaded layout is fixed; 1.995 mm cannot satisfy a 5 mm minimum.
     from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import DxfAppliedTrimError
     with pytest.raises(DxfAppliedTrimError):
-        apply_adaptive_trim_to_fixed_dxf_layout(
+        apply_mandatory_trim_to_fixed_dxf_layout(
             _fixed_dxf_snapshot((1.995, 10)), preferred_trim_mm=5,
         )
 

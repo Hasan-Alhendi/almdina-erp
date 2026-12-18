@@ -27,6 +27,8 @@ jobs:
       - name: Check observation, authorization, offline UI and protected contracts
         run: |
           python -m pytest -q \
+            almdina_erp/tests/test_skyline_geometric_safety.py \
+            almdina_erp/tests/test_search_deadline_retention.py \
             almdina_erp/tests/test_cutting_search_report.py \
             almdina_erp/tests/test_cutting_search_report_access.py \
             almdina_erp/tests/test_cutting_search_report_browser.py \

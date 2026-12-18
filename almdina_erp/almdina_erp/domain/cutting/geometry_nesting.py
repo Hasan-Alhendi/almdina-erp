@@ -332,7 +332,9 @@ def geometry_first_candidates(baseline,pieces,width,height,kerf,*,machine_type,
             if candidate is None:
                 diagnostic['reasons']['cannot_repack']=diagnostic['reasons'].get('cannot_repack',0)+1
                 continue
-            if validate_plan(candidate,pieces,width,height,kerf_cm=kerf,deadline_monotonic=deadline) or placement_permission_errors(
+            # _pack() returned a complete plan; finish its proof atomically.
+            # The loop guard still prevents starting the next packing at expiry.
+            if validate_plan(candidate,pieces,width,height,kerf_cm=kerf) or placement_permission_errors(
                     candidate,pieces,mirroring_allowed=mirroring_allowed):
                 diagnostic['reasons']['validation_or_permission']=diagnostic['reasons'].get('validation_or_permission',0)+1
                 continue

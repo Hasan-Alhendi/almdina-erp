@@ -1043,7 +1043,6 @@ def test_final_system_gallery_ranks_real_toolpath_above_border_estimate(monkeypa
     )
     from almdina_erp.almdina_erp.domain.cutting import plan_search, final_cut_line_alignment
 
-    monkeypatch.setattr(app, "realize_sheet_edge_trim", lambda *args, **kwargs: None)
     monkeypatch.setattr(plan_search, "compact_regular_final",
                         lambda plan, *args, **kwargs: plan)
     monkeypatch.setattr(final_cut_line_alignment, "align_regular_cut_lines",
@@ -1200,24 +1199,31 @@ def test_completed_valid_alignment_is_not_lost_when_the_next_trial_expires(monke
     assert diagnostic['accepted'] >= 1
 
 
-def test_invalid_centering_is_rolled_back_before_alignment_not_after_it(monkeypatch):
+def test_invalid_final_positioning_preserves_the_valid_aligned_gallery(monkeypatch):
     from almdina_erp.almdina_erp.application.cutting import optimize_order_plan as app
     from almdina_erp.almdina_erp.domain.cutting import final_cut_line_alignment as align
     engine = TwoRowsEngine()
-    def invalid_center(sheets, **kwargs):
-        sheets[0]['pieces'][1]['y'] = 19.9
+    from almdina_erp.almdina_erp.domain.cutting import final_sheet_positioning as positioning
+    actual_position = positioning.position_final_sheets
+    def invalid_position(*args, **kwargs):
+        plan, diagnostics = actual_position(*args, **kwargs)
+        a, b = plan['sheets'][0]['pieces']
+        b.update(x=a['x'], y=a['y'])
+        return plan, diagnostics
     received = []
     actual_align = align.align_regular_cut_lines
     def inspect(plan, sources, width, height, kerf, **kwargs):
         received.append(validate_plan(plan, sources, width, height, kerf_cm=kerf))
         return actual_align(plan, sources, width, height, kerf, **kwargs)
-    monkeypatch.setattr(app, 'realize_sheet_edge_trim', invalid_center)
+    monkeypatch.setattr(positioning, 'position_final_sheets', invalid_position)
     monkeypatch.setattr(align, 'align_regular_cut_lines', inspect)
     outcome = app.optimize_order_plan(OptimizeOrderPlanCommand(
         'centering-boundary', 'same-input', BoardGeometry(100, 100, 0, .5),
         OptimizerOptions('smart', 'CNC Router', 10, 40, 30, 30, .09),
         (dict(width_cm=20, length_cm=20, qty=2),)), engine=engine)
     assert received and all(not errors for errors in received)
+    assert all(s['reason'] == 'FINAL_VALIDATION_ROLLBACK'
+               for s in outcome.snapshot['final_sheet_positioning']['sheets'])
     assert outcome.snapshot['validation']['is_valid']
     a,b = outcome.snapshot['sheets'][0]['pieces']
     assert a['x'] == pytest.approx(b['x'])

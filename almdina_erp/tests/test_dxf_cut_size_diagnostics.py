@@ -24,6 +24,40 @@ from almdina_erp.almdina_erp.services.strict_dxf_import_service import (
 from decimal import Decimal
 
 
+class TestForbiddenRotationMatching(unittest.TestCase):
+    def test_minimum_cost_and_ambiguous_identities_match_exhaustive_oracle(self) -> None:
+        from itertools import permutations, product
+        from almdina_erp.almdina_erp.domain.cutting.dxf_topology import (
+            _minimum_cost_assignment, _optimal_assignment_edges,
+        )
+
+        for size in (1, 2, 3):
+            assignments = list(permutations(range(size)))
+            for values in product((None, 0, 1), repeat=size * size):
+                costs = [values[row * size:(row + 1) * size] for row in range(size)]
+                feasible = [
+                    (sum(costs[row][column] for row, column in enumerate(assignment)), assignment)
+                    for assignment in assignments
+                    if all(costs[row][column] is not None for row, column in enumerate(assignment))
+                ]
+                solved = _minimum_cost_assignment(costs)
+                if not feasible:
+                    self.assertIsNone(solved, costs)
+                    continue
+                optimum = min(cost for cost, _ in feasible)
+                self.assertIsNotNone(solved, costs)
+                total, assignment, row_potential, column_potential = solved
+                self.assertEqual(total, optimum, costs)
+                self.assertIn((total, assignment), feasible, costs)
+                expected_edges = {
+                    (row, column)
+                    for cost, matching in feasible if cost == optimum
+                    for row, column in enumerate(matching)
+                }
+                edges, _ = _optimal_assignment_edges(costs, assignment, row_potential, column_potential)
+                self.assertEqual(edges, expected_edges, costs)
+
+
 def _present_error(error: DxfImportError) -> str:
     from almdina_erp.almdina_erp.presentation.cutting.dxf_error_presenter import present_issues_as_strings
 

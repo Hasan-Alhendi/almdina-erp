@@ -204,7 +204,7 @@ def test_canonicalize_accepts_overlay_on_regular_piece():
 
 def test_sanitize_keeps_addon_overlays_inside_after_applied_trim():
     from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import (
-        apply_adaptive_trim_to_fixed_dxf_layout,
+        apply_mandatory_trim_to_fixed_dxf_layout,
     )
 
     snapshot = {
@@ -252,7 +252,7 @@ def test_sanitize_keeps_addon_overlays_inside_after_applied_trim():
             }
         ],
     }
-    trimmed = apply_adaptive_trim_to_fixed_dxf_layout(snapshot, preferred_trim_mm=5.0)
+    trimmed = apply_mandatory_trim_to_fixed_dxf_layout(snapshot, preferred_trim_mm=5.0)
     sanitized = sanitize_plan_snapshot(trimmed)
     overlay = sanitized["sheets"][0]["pieces"][0]["overlays"][0]
     assert overlay["kind"] == "liner"

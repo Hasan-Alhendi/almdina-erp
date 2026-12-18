@@ -472,9 +472,6 @@ def _nest_glass_openings(
         candidate["used_area_m2"] = used_area
         candidate["total_board_area_m2"] = board_area
         candidate["waste_area_m2"] = max(0.0, board_area - used_area)
-        expired = _expired(None)
-        if expired is not None:
-            return None, "budget"
         candidate = enrich_plan_metrics(
             candidate,
             str(candidate.get("method_key") or method_key),
@@ -489,7 +486,6 @@ def _nest_glass_openings(
             board_w_cm,
             board_h_cm,
             kerf_cm=kerf_cm,
-            deadline_monotonic=started + budget,
         )
         if errors == [VALIDATION_DEADLINE_EXCEEDED]:
             return None, "budget"

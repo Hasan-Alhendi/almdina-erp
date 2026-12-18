@@ -286,8 +286,6 @@ def best_rigid_translation(
         ranked.append((rank, dx, dy))
     if not ranked:
         return None
-    if deadline is not None and time.monotonic() >= deadline:
-        return None
     ranked.sort(key=lambda item: item[0])
     if not occupied:
         best_rank, dx, dy = ranked[0]
@@ -1204,7 +1202,6 @@ def _geometry_ok(
         board_w_cm,
         board_h_cm,
         kerf_cm=kerf_cm,
-        deadline_monotonic=deadline,
     ):
         return False
     if placement_permission_errors(plan, pieces, mirroring_allowed=mirroring_allowed):

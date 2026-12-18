@@ -288,7 +288,7 @@ def _candidate_rejection(
         return None, seated, "compose_incomplete"
     if _glass_nest_links(plan) != _glass_nest_links(candidate):
         return None, seated, "glass_links"
-    if validate_plan(candidate, pieces, board_w_cm, board_h_cm, kerf_cm=kerf_cm, deadline_monotonic=deadline):
+    if validate_plan(candidate, pieces, board_w_cm, board_h_cm, kerf_cm=kerf_cm):
         return None, seated, "validation"
     if placement_permission_errors(
         candidate,

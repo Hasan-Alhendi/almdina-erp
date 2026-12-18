@@ -135,14 +135,13 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
     beam, seen = [], set()
     def offer(candidate):
         diagnostics['joint_candidates_generated'] += 1
-        if time.monotonic() >= deadline:
-            rejected['deadline'] += 1
-            return
         export_rejection = manufacturing_export_rejection(candidate)
         if export_rejection:
             rejected[export_rejection] += 1
             return
-        errors = validate_plan(candidate, pieces, width, height, kerf_cm=kerf, deadline_monotonic=deadline)
+        # complete() guards the start. Finish the full proof of its in-flight
+        # result even when generation consumed the remaining cooperative budget.
+        errors = validate_plan(candidate, pieces, width, height, kerf_cm=kerf)
         if errors:
             rejected['geometry_or_identity'] += 1
             return

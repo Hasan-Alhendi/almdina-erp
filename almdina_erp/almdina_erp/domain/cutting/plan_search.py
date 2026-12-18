@@ -278,7 +278,7 @@ def improve_same_count_layout(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
                 machine_type=machine_type, mirroring_allowed=mirroring_allowed, metric_kwargs=metric_kwargs,
                 enrich_plan_metrics=enrich_plan_metrics, validate_plan=validate_plan,
                 permission_errors=placement_permission_errors, is_better=_candidate_is_better, deadline=deadline)
-            if accepted is not None and time.monotonic() < deadline:
+            if accepted is not None:
                 best = accepted
     return best
 
@@ -309,7 +309,7 @@ def improve_board_regrouping(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
             metric_kwargs=metric_kwargs, enrich_plan_metrics=enrich_plan_metrics,
             validate_plan=validate_plan, permission_errors=placement_permission_errors,
             is_better=_candidate_is_better, deadline=deadline)
-        if accepted is not None and time.monotonic() < deadline:
+        if accepted is not None:
             best = accepted
             if candidate_callback is not None:
                 candidate_callback(best)
@@ -382,8 +382,6 @@ def _regrouped_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, d
                 candidate["sheets"] = kept + replacements
                 for number, sheet in enumerate(candidate["sheets"], 1):
                     sheet["sheet_no"] = number
-                if time.monotonic() >= deadline:
-                    return
                 yield candidate
 
 
@@ -719,7 +717,6 @@ def _accept_candidate(
         board_w_cm,
         board_h_cm,
         kerf_cm=kerf_cm,
-        deadline_monotonic=deadline,
     ):
         trace_event('candidate',plan=enriched,status='rejected',reason='validation_failed')
         return None
