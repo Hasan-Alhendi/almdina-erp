@@ -28,7 +28,7 @@ const cases = [
         file: "../../almdina_erp/page/factory_production_settings/factory_production_settings.js",
         page: "factory-production-settings",
         controller: "AlmdinaFactoryProductionSettingsController",
-        featureModuleCount: 12,
+        featureModuleCount: 13,
         modulePrefix: "/assets/almdina_erp/js/factory_production_settings/",
         sharedModules: [DESIGN_SYSTEM_MODULE],
     },
@@ -145,6 +145,7 @@ async function simulateCachedFoundation(config) {
         assert.ok(batch.includes("/assets/almdina_erp/js/factory_production_settings/backup_panel.js"));
         assert.ok(batch.includes("/assets/almdina_erp/js/factory_production_settings/cnc_presets.js"));
         assert.ok(batch.includes("/assets/almdina_erp/js/factory_production_settings/cnc_machines.js"));
+        assert.ok(batch.includes("/assets/almdina_erp/js/factory_production_settings/cnc_operation_defaults.js"));
     }
 
     const approvedSharedModules = new Set(config.sharedModules);
