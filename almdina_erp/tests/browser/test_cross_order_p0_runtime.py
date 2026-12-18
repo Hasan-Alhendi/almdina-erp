@@ -1416,7 +1416,10 @@ def test_recovery_new_saved_intersection():
             )
             recovery_dialog.wait_for(state="visible", timeout=15000)
             recovery_dialog.locator('[data-cost-recovery-action="delete"]').click()
-            page.locator(".modal.show .btn-primary").last.click()
+            confirmation = page.locator(".modal.show").filter(
+                has_text="Delete this local cost draft permanently?"
+            )
+            confirmation.get_by_role("button", name="Yes", exact=True).click()
             recovery_dialog.wait_for(state="hidden", timeout=15000)
             mark_step("cost_local_draft_explicitly_deleted")
             cost_toolbar.locator('.dco-tab-edit-start').click()
