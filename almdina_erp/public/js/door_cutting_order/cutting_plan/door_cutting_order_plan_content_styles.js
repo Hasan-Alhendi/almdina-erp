@@ -798,7 +798,7 @@
         .dco-board-focus .dco-board-original-edge {
             position:static;
             color:#8a5a00;
-            font-family:Tahoma,Arial,sans-serif;
+            font-family:var(--alm-font-family-ui);
             font-size:9px;
             font-weight:700;
             line-height:1.15;

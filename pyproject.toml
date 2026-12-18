@@ -16,6 +16,8 @@ dependencies = [
 [project.optional-dependencies]
 test = [
     "pytest>=9.0,<10",
+    "fonttools[woff]>=4.50,<5",
+    "pymupdf>=1.24,<2",
 ]
 
 [build-system]

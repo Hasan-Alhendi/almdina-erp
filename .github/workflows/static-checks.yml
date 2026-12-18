@@ -102,6 +102,7 @@ jobs:
             almdina_erp.tests.test_frontend_lifecycle_standard_contract \
             almdina_erp.tests.test_frontend_foundation_contract \
             almdina_erp.tests.test_design_system_contract \
+            almdina_erp.tests.test_typography_foundation_contract \
             almdina_erp.tests.test_a5_workspace_state_foundation \
             almdina_erp.tests.test_workspace_freshness_architecture \
             almdina_erp.tests.test_dco_local_recovery_architecture

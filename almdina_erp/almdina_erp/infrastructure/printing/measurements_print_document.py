@@ -53,12 +53,15 @@ PRINT_IDENTITY_DEFAULTS = {
 }
 
 PRINT_ASSET_ROOT = Path(__file__).resolve().parents[3] / "public"
-PRINT_FONT_SPECS = (
-    ("IBM Plex Sans Arabic", "IBMPlexSansArabic-Regular.ttf", "400"),
-    ("IBM Plex Sans Arabic", "IBMPlexSansArabic-SemiBold.ttf", "600"),
-    ("IBM Plex Sans Arabic", "IBMPlexSansArabic-Bold.ttf", "700"),
-    ("Inter", "Inter-Variable.ttf", "100 900"),
+_PRINT_FONT_MANIFEST = json.loads(
+    (PRINT_ASSET_ROOT / "fonts" / "masar-print" / "manifest.json").read_text(encoding="utf-8")
 )
+PRINT_FONT_SPECS = tuple(
+    (item["family"], item["file"], item["weight"])
+    for item in _PRINT_FONT_MANIFEST["faces"]
+)
+PRINT_FONT_STACK = str(_PRINT_FONT_MANIFEST["familyStack"])
+PRINT_SVG_FONT_FAMILY = str(_PRINT_FONT_MANIFEST["svgFamily"])
 
 
 @lru_cache(maxsize=1)
@@ -88,7 +91,7 @@ MEASUREMENTS_PRINT_CSS = """
 /* Reserve a footer band on every page, including intermediate pages. */
 @page{size:A4 portrait;margin:6mm 6mm 15mm}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:rtl;font-family:Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif}
+html,body{margin:0;padding:0;background:#fff;color:#0d223b;direction:rtl;font-family:__PRINT_FONT_STACK__}
 .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
 body{padding:0;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 .dco-unified-print-header{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(42mm,.62fr);align-items:start;gap:5mm;padding-bottom:1.5mm;margin-bottom:1.6mm;border-bottom:.9pt solid #0062fc}
@@ -197,6 +200,8 @@ body{padding:0;font-size:8.1pt;line-height:1.28;-webkit-print-color-adjust:exact
 @media print{a{color:inherit;text-decoration:none}}
 """
 MEASUREMENTS_PRINT_CSS = MEASUREMENTS_PRINT_CSS.replace(
+    "__PRINT_FONT_STACK__", PRINT_FONT_STACK
+).replace(
     "background:#d00000;-webkit-print-color-adjust:exact;print-color-adjust:exact",
     f"background:{DEFAULT_EDGE_MARK_COLOR};-webkit-print-color-adjust:exact;print-color-adjust:exact",
     1,
@@ -592,7 +597,8 @@ def _documentation_svg(payload: Mapping[str, Any], label: str) -> str:
             position = element.get("position") if isinstance(element.get("position"), Mapping) else {}
             marks.append(
                 f'<text x="{_number(position.get("xMm"))}" y="{_number(position.get("yMm"))}" '
-                f'direction="rtl" text-anchor="end" font-size="24" fill="{_esc(stroke)}">'
+                f'direction="rtl" text-anchor="end" font-family="{PRINT_SVG_FONT_FAMILY}" '
+                f'font-size="24" fill="{_esc(stroke)}">'
                 f'{_esc(element.get("text"))}</text>'
             )
     if not marks:
@@ -674,7 +680,7 @@ def _corner_dimension_labels_svg(
         parts.append(
             f'<text data-dco-remaining-axis="{_esc(anchor["axis"])}" '
             f'x="{_number(anchor["x"])}" y="{_number(anchor["y"])}" text-anchor="middle" '
-            'dominant-baseline="middle" direction="ltr" font-family="Tahoma,Arial,sans-serif" '
+            f'dominant-baseline="middle" direction="ltr" font-family="{PRINT_SVG_FONT_FAMILY}" '
             f'font-size="{font_size}" font-weight="800" fill="#172033">{_esc(text)}</text>'
         )
     return "".join(parts)
@@ -1003,7 +1009,7 @@ def _page_footer_css(direction: str, translator: Any = None, language: str = "")
     return f"""
 @page{{
     @bottom-left{{{logo}width:30%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-    @bottom-right{{content:{copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:{direction};text-align:right;font:400 7pt/1.35 Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;color:#64748b}}
+    @bottom-right{{content:{copy};width:70%;border-top:.45pt solid #d3dce8;margin-bottom:3mm;padding-top:1mm;vertical-align:middle;white-space:pre-line;direction:{direction};text-align:right;font:400 7pt/1.35 {PRINT_FONT_STACK};color:#64748b}}
 }}
 @media print{{.footer{{display:none}}}}
 """
