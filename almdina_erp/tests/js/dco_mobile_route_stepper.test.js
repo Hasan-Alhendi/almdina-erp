@@ -61,6 +61,8 @@ function loadProductionUx() {
             return text;
         },
     });
+    fakeWindow.__ = context.__;
+    vm.runInContext(source("almdina_locale.js"), context);
     vm.runInContext(
         source("door_cutting_order/production/shop_floor_order_ux.js"),
         context

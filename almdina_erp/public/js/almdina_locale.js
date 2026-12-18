@@ -53,6 +53,20 @@
         return replacements === undefined ? translator(message) : translator(message, replacements);
     }
 
+    // Older DCO documents and toolbar buttons can contain these stored labels.
+    // Resolve them to message IDs at the presentation boundary.
+    const LEGACY_DCO_MESSAGE_IDS = new Map([
+        ["بدء العمل", "Start work"],
+        ["قيد العمل", "Work in progress"],
+        ["مكتمل", "Completed"],
+        ["بحاجة للعمل", "Needs work"],
+    ]);
+
+    function legacyDcoMessageId(value) {
+        const text = String(value == null ? "" : value).trim();
+        return LEGACY_DCO_MESSAGE_IDS.get(text) || text;
+    }
+
     // Domain optimizer labels are stored as composed message IDs. Translate the
     // known prefix and the remainder through Frappe; this is not a catalog.
     const COMPOSED_LABEL_PREFIXES = ["Auto Pro اختار: ", "بحث معمق اختار: ", "Auto اختار: "];
@@ -86,6 +100,7 @@
         isRTL,
         translate,
         translateLabel,
+        legacyDcoMessageId,
         context,
     });
 })();

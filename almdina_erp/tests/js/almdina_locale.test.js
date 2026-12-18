@@ -97,3 +97,9 @@ assert.equal(delegated.translate("Piece {0}", ["12"]), "مترجم");
 assert.deepEqual(JSON.parse(JSON.stringify(seen)), { message: "Piece {0}", replacements: ["12"] });
 
 console.log("Almdina locale context simulation passed");
+
+assert.equal(arabic.legacyDcoMessageId("بدء العمل"), "Start work");
+assert.equal(french.legacyDcoMessageId("قيد العمل"), "Work in progress");
+assert.equal(french.legacyDcoMessageId("مكتمل"), "Completed");
+assert.equal(french.legacyDcoMessageId("بحاجة للعمل"), "Needs work");
+assert.equal(french.legacyDcoMessageId("Pending"), "Pending");

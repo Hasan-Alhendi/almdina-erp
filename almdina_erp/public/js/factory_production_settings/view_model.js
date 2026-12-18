@@ -24,6 +24,12 @@
             );
         }
 
+        function canManageCnc(current) {
+            return Boolean(current?.permissions && (
+                current.permissions.can_manage_cnc || sectionEditable(current, "cnc")
+            ));
+        }
+
         function canManageWhatsAppSession(current) {
             return Boolean(current && current.permissions && current.permissions.can_manage_whatsapp_session);
         }
@@ -185,14 +191,7 @@
             const machines = Array.isArray(current.cnc_machines) ? current.cnc_machines : [];
             const profiles = Array.isArray(current.cnc_machining_profiles) ? current.cnc_machining_profiles : [];
             return {
-                editable: Boolean(
-                    current
-                    && current.permissions
-                    && (
-                        current.permissions.can_manage_cnc
-                        || sectionEditable(current, "cnc")
-                    )
-                ),
+                editable: canManageCnc(current),
                 defaultsEditable: sectionEditable(current, "cnc_operation_defaults"),
                 presetCount: presets.length,
                 machineCount: machines.length,
@@ -239,6 +238,7 @@
         return Object.freeze({
             values,
             sectionEditable,
+            canManageCnc,
             canManageWhatsAppSession,
             canManageBackups,
             canRestoreBackups,
