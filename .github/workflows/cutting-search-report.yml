@@ -30,6 +30,8 @@ jobs:
             scripts/rectangle_lab/test_rectangle_lab.py \
             almdina_erp/tests/test_skyline_geometric_safety.py \
             almdina_erp/tests/test_search_deadline_retention.py \
+            'almdina_erp/tests/test_joint_nesting.py::test_joint_portfolio_json_reload_exports_and_strictly_imports[P4-mixed]' \
+            'almdina_erp/tests/test_advanced_cutting_optimizer.py::test_real_243_smart_discovers_three_boards_without_reference_seeds[0.1]' \
             almdina_erp/tests/test_cutting_search_report.py \
             almdina_erp/tests/test_cutting_search_report_access.py \
             almdina_erp/tests/test_cutting_search_report_browser.py \
