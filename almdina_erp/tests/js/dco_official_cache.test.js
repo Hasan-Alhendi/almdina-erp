@@ -782,16 +782,84 @@ test("unrelated realtime events do not create pending entries for uncached order
     assert.equal(db.stores.get("official_order_invalidations").size, 0);
 });
 
+test("offline restart preserves ready flags and does not extend access expiry", async () => {
+    const scopeKey = "site1.local::user%40example.com";
+    const expiresAt = "2026-12-21T00:00:00.000Z";
+    const verifiedAt = "2026-12-14T00:00:00.000Z";
+    const indexedDB = fakeIndexedDb(5, {
+        official_order_metadata: [
+            {
+                cache_key: `${scopeKey}::__offline_access_context__`,
+                scope_key: scopeKey,
+                origin: "",
+                site: "site1.local",
+                user: "user@example.com",
+                name: "__offline_access_context__",
+                offline_context: true,
+                projection_version: 5,
+                access_token: "old-token",
+                expires_at: expiresAt,
+                verified_online_at: verifiedAt,
+                service_worker_ready: true,
+                assets_ready: true,
+            },
+            {
+                cache_key: "origin::__offline_active_context__",
+                scope_key: scopeKey,
+                origin: "",
+                name: "__offline_active_context__",
+                offline_active_context: true,
+                access_token: "old-token",
+                expires_at: expiresAt,
+            },
+        ],
+        official_order_payloads: [],
+        official_order_invalidations: [],
+        official_dxf_files: [],
+    });
+    const { cache, db } = load({ indexedDB, online: false });
+    await cache.configure({ enabled: true });
+    const row = db.stores.get("official_order_metadata").get(`${scopeKey}::__offline_access_context__`);
+    assert.equal(row.expires_at, expiresAt);
+    assert.equal(row.verified_online_at, verifiedAt);
+    assert.equal(row.service_worker_ready, true);
+    assert.equal(row.assets_ready, true);
+    const status = await cache.offlineContextStatus();
+    assert.equal(status.valid, true);
+});
+
+test("successful online verification may renew offline access expiry", async () => {
+    const { cache, db } = load({
+        indexedDB: fakeIndexedDb(5, {
+            official_order_metadata: [],
+            official_order_payloads: [],
+            official_order_invalidations: [],
+            official_dxf_files: [],
+        }),
+        calls: { get_order_cache_candidates: () => [] },
+    });
+    await cache.configure({ enabled: true });
+    const row = [...db.stores.get("official_order_metadata").values()].find((item) => item.offline_context === true);
+    assert.ok(row);
+    assert.ok(Date.parse(row.expires_at) > Date.now());
+    assert.equal((await cache.offlineContextStatus()).valid, true);
+});
+
 test("a late response cannot resurrect a payload after scope invalidation", async () => {
     const indexedDB = fakeIndexedDb();
     let release;
+    let markBatchRequested;
     const batch = new Promise((resolve) => { release = resolve; });
+    const batchRequested = new Promise((resolve) => { markBatchRequested = resolve; });
     const { cache } = load({ indexedDB, calls: {
         get_order_cache_candidates: () => [{ name: "DCO-1" }],
-        get_order_cache_batch: () => batch,
+        get_order_cache_batch: () => {
+            markBatchRequested();
+            return batch;
+        },
     }});
     const enabling = cache.configure({ enabled: true });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await batchRequested;
     await cache.clearOfficialCache();
     release({ availability: "available", scope_denied: false, orders: [{ name: "DCO-1", modified: "2026-12-15 10:00:00", cache_revision: 1 }], unavailable: [], permission_fingerprint: "fp", projection_version: 5 });
     await enabling;

@@ -244,12 +244,54 @@
         return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)))
             .then((rows) => rows.filter((row) => row && row.offline_context !== true && row.offline_active_context !== true));
     }
+    async function readStoredOfflineContext(context = contextSnapshot(false)) {
+        if (!context || !context.scopeKey) return { row: null, active: null };
+        try {
+            const key = `${context.scopeKey}::${OFFLINE_CONTEXT_NAME}`;
+            const activeKey = `origin::${OFFLINE_ACTIVE_CONTEXT_NAME}`;
+            const [row, active] = await transaction([META_STORE], "readonly", (stores) => Promise.all([
+                request(stores[META_STORE].get(key)), request(stores[META_STORE].get(activeKey)),
+            ]));
+            return { row: row || null, active: active || null };
+        } catch (_) {
+            return { row: null, active: null };
+        }
+    }
+    function storedContextUnexpired(row, active) {
+        return Boolean(row && row.offline_context === true
+            && Date.parse(row.expires_at || "") > now()
+            && active?.offline_active_context === true
+            && Date.parse(active.expires_at || "") > now());
+    }
     async function persistOfflineContext(context = contextSnapshot(false), extras = {}) {
         if (!contextValid(context)) return false;
         const key = `${context.scopeKey}::${OFFLINE_CONTEXT_NAME}`;
         const activeKey = `origin::${OFFLINE_ACTIVE_CONTEXT_NAME}`;
         const timestamp = new Date().toISOString();
+        const stored = await readStoredOfflineContext(context);
+        const existing = stored.row;
+        const renew = extras.renew_verified_access === true;
+        const expiresAt = extras.expires_at
+            || (renew ? new Date(now() + CONFIG.retentionMs).toISOString() : null)
+            || existing?.expires_at
+            || null;
+        if (!expiresAt) return false;
+        if (!renew && Date.parse(expiresAt) <= now()) return false;
+        const verifiedOnlineAt = extras.verified_online_at
+            || (renew ? timestamp : existing?.verified_online_at)
+            || null;
+        if (!verifiedOnlineAt) return false;
         const accessToken = `${tabId}:${runtimeEpoch}:${context.scopeKey}`;
+        const serviceWorkerReady = extras.service_worker_ready === true
+            ? true
+            : extras.service_worker_ready === false
+                ? false
+                : existing?.service_worker_ready === true;
+        const assetsReady = extras.assets_ready === true
+            ? true
+            : extras.assets_ready === false
+                ? false
+                : existing?.assets_ready === true;
         await transaction([META_STORE], "readwrite", (stores) => {
             stores[META_STORE].put({
                 cache_key: key,
@@ -262,14 +304,14 @@
                 schema_version: 2,
                 projection_version: PROJECTION_VERSION,
                 offline_context: true,
-                verified_online_at: extras.verified_online_at || timestamp,
-                expires_at: extras.expires_at || new Date(now() + CONFIG.retentionMs).toISOString(),
-                permission_fingerprint: extras.permission_fingerprint || context.permissionFingerprint || null,
+                verified_online_at: verifiedOnlineAt,
+                expires_at: expiresAt,
+                permission_fingerprint: extras.permission_fingerprint || existing?.permission_fingerprint || context.permissionFingerprint || null,
                 runtime_epoch: runtimeEpoch,
                 access_token: accessToken,
-                service_worker_ready: extras.service_worker_ready === true,
-                assets_ready: extras.assets_ready === true,
-                last_successful_sync_at: extras.last_successful_sync_at || lastVersionCheck || timestamp,
+                service_worker_ready: serviceWorkerReady,
+                assets_ready: assetsReady,
+                last_successful_sync_at: extras.last_successful_sync_at || (renew ? (lastVersionCheck || timestamp) : (existing?.last_successful_sync_at || lastVersionCheck || timestamp)),
             });
             stores[META_STORE].put({
                 cache_key: activeKey,
@@ -278,7 +320,7 @@
                 name: OFFLINE_ACTIVE_CONTEXT_NAME,
                 offline_active_context: true,
                 access_token: accessToken,
-                expires_at: extras.expires_at || new Date(now() + CONFIG.retentionMs).toISOString(),
+                expires_at: expiresAt,
             });
         });
         return true;
@@ -1182,9 +1224,26 @@
                 await openDb();
                 await restorePending(context);
                 if (!contextValid(context)) return status();
+                const stored = await readStoredOfflineContext(context);
+                if (storedContextUnexpired(stored.row, stored.active)
+                    && stored.row.scope_key === context.scopeKey
+                    && stored.row.site === context.site
+                    && stored.row.user === context.user) {
+                    await persistOfflineContext(context, {
+                        service_worker_ready: stored.row.service_worker_ready === true,
+                        assets_ready: stored.row.assets_ready === true,
+                    });
+                }
                 await checkVersions();
                 await prefetch();
-                await persistOfflineContext(context, { service_worker_ready: false, assets_ready: false });
+                if (httpReachable === true) {
+                    const latest = await readStoredOfflineContext(context);
+                    await persistOfflineContext(context, {
+                        renew_verified_access: true,
+                        service_worker_ready: latest.row?.service_worker_ready === true,
+                        assets_ready: latest.row?.assets_ready === true,
+                    });
+                }
             } finally {
                 earlyRealtime.clear();
                 if (enabled && contextValid(context)) { schedule(); startLeadershipHeartbeat(); }

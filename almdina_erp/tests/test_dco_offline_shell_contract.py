@@ -53,8 +53,19 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "almdina-dco-runtime-v4" in bootstrap
     assert "metadata_cached" in bootstrap
     assert "list_settings_cached" in bootstrap
+    assert "app_ready.almdinaDcoOffline" in bootstrap
+    assert "frappe?.app" in bootstrap
+    assert "ensurePrepared" in bootstrap
+    assert "diagnostics" in bootstrap
+    assert "official_cache_not_ready" in bootstrap
+    assert "dco_route" in bootstrap
+    assert 'window.addEventListener("online"' in bootstrap
+    assert "prepareInFlight" in bootstrap
     assert "dco-offline-shell" not in bootstrap
     assert "window.location.replace" not in bootstrap
+    cache = (ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_cache.js").read_text(encoding="utf-8")
+    assert "renew_verified_access" in cache
+    assert "storedContextUnexpired" in cache
     route = (ROOT / "public/js/dco_offline_route.js").read_text(encoding="utf-8")
     assert "/view/" in route or 'parts[0].toLowerCase() === "view"' in route
     assert "deskDocumentKey" in route

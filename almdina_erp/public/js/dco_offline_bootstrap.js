@@ -138,10 +138,16 @@
         );
     }
 
+    function deskDocumentUrl() {
+        if (window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) {
+            return window.location.href;
+        }
+        return `${window.location.origin}/desk/almdina-erp/door-cutting-order/view/list`;
+    }
+
     async function persistDeskDocument(scope) {
-        if (!window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) return false;
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
-        const response = await fetch(window.location.href, { credentials: "same-origin", cache: "no-store" });
+        const response = await fetch(deskDocumentUrl(), { credentials: "same-origin", cache: "no-store" });
         if (!response || !response.ok) return false;
         const html = await response.text();
         if (!html.includes("frappe.boot") || !html.includes(scope.site) || !html.includes(scope.user)) return false;
@@ -170,12 +176,11 @@
     }
 
     async function cacheDeskDocument(worker, scope) {
-        if (!window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) return false;
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const stored = await persistDeskDocument(scope).catch(() => false);
         const result = await postWorkerMessage(worker, {
             type: "DCO_CACHE_DESK",
-            url: window.location.href,
+            url: deskDocumentUrl(),
             site: scope.site,
             user: scope.user,
         });
@@ -193,8 +198,138 @@
         return navigator.serviceWorker.controller || registration.active || null;
     }
 
-    async function prepare() {
-        if (!navigator.serviceWorker || !window.isSecureContext) return { supported: false };
+    const RETRY_DELAYS_MS = Object.freeze([400, 800, 1600, 3200, 6400, 8000]);
+    const MAX_AUTO_ATTEMPTS = 16;
+    let prepareInFlight = null;
+    let retryTimer = null;
+    let autoAttempts = 0;
+    let lastTrigger = null;
+    let lastResult = null;
+    let lastReasons = [];
+    let lifecycleBound = false;
+    let routeBound = false;
+    let deskStartBound = false;
+
+    function sleep(ms) {
+        return new Promise((resolve) => window.setTimeout(resolve, ms));
+    }
+
+    function deskSessionReady() {
+        const scope = currentScope();
+        return Boolean(window.frappe?.boot && scope.site && scope.user && scope.user !== "Guest");
+    }
+
+    function currentPath() {
+        if (window.frappe?.get_route) {
+            try {
+                const route = window.frappe.get_route() || [];
+                if (route[0] === "List" && route[1] === "Door Cutting Order") return true;
+                if (route[0] === "Form" && route[1] === "Door Cutting Order") return true;
+            } catch (_) { /* fall through to the URL matcher */ }
+        }
+        return Boolean(window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname));
+    }
+
+    function failureReasons(result) {
+        if (!result) return ["prepare_not_run"];
+        if (result.supported === false) return ["service_worker_unsupported"];
+        const reasons = [];
+        if (result.failed) reasons.push(result.reason || "prepare_threw");
+        if (result.waiting_for) reasons.push(result.waiting_for);
+        if (result.activated === false) reasons.push("service_worker_not_activated");
+        if (result.controlled === false) reasons.push("service_worker_not_controlling");
+        if (result.desk_cached === false && result.desk_stored === false) reasons.push("desk_document_not_stored");
+        if (result.metadata_cached === false) reasons.push("doctype_metadata_not_cached");
+        if (result.list_settings_cached === false) reasons.push("list_settings_not_cached");
+        if (result.assets_cached === false) reasons.push("runtime_assets_not_cached");
+        if (result.context_valid === false) reasons.push(result.context_reason || "offline_context_invalid");
+        if (!result.ready && !reasons.length) reasons.push("prepare_incomplete");
+        return [...new Set(reasons)];
+    }
+
+    async function officialCacheState() {
+        const cacheApi = window.almdina?.dcoCache;
+        if (!cacheApi?.status || !cacheApi?.offlineContextStatus) {
+            return { enabled: false, context: { valid: false, reason: "official_cache_unavailable" } };
+        }
+        const status = await cacheApi.status();
+        const context = await cacheApi.offlineContextStatus();
+        return { enabled: status?.enabled === true, context };
+    }
+
+    async function inspectDurableReady() {
+        if (!navigator.serviceWorker || !window.isSecureContext) {
+            return { ready: false, reasons: ["service_worker_unsupported"] };
+        }
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!scope.site || !scope.user || scope.user === "Guest" || !routeApi?.deskDocumentKey) {
+            return { ready: false, reasons: ["desk_session_unavailable"] };
+        }
+        const cacheState = await officialCacheState();
+        const cache = await caches.open(CACHE_NAME);
+        const required = [
+            ...LOGICAL_BUNDLES.map(resolvedBundle).filter(Boolean),
+            "/assets/almdina_erp/js/dco_offline_route.js",
+        ];
+        const assetsCached = required.length
+            ? (await Promise.all(required.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)))).every(Boolean)
+            : false;
+        const deskCached = Boolean(await cache.match(routeApi.deskDocumentKey(scope.site, scope.user)));
+        const metadataCached = (
+            await Promise.all(META_DOCTYPES.map((doctype) => cache.match(routeApi.doctypeMetaKey(scope.site, scope.user, doctype)).then(Boolean)))
+        ).every(Boolean);
+        const listSettingsCached = Boolean(await cache.match(routeApi.listSettingsKey(scope.site, scope.user)));
+        const registration = await navigator.serviceWorker.getRegistration("/");
+        const activated = Boolean(registration?.active && registration.active.state === "activated");
+        const controlled = Boolean(navigator.serviceWorker.controller);
+        const ready = Boolean(
+            cacheState.enabled
+            && cacheState.context?.valid
+            && activated
+            && controlled
+            && assetsCached
+            && deskCached
+            && metadataCached
+            && listSettingsCached,
+        );
+        const result = {
+            supported: true,
+            controlled,
+            activated,
+            desk_cached: deskCached,
+            desk_stored: deskCached,
+            metadata_cached: metadataCached,
+            list_settings_cached: listSettingsCached,
+            assets_cached: assetsCached,
+            context_valid: cacheState.context?.valid === true,
+            context_reason: cacheState.context?.reason || (cacheState.enabled ? null : "official_cache_disabled"),
+            ready,
+            durable: true,
+        };
+        return { ready, reasons: failureReasons(result), result };
+    }
+
+    async function runPrepare() {
+        if (!navigator.serviceWorker || !window.isSecureContext) {
+            return { supported: false, ready: false, waiting_for: "service_worker_unsupported" };
+        }
+        if (!deskSessionReady()) {
+            return { supported: true, ready: false, waiting_for: "desk_session_unavailable" };
+        }
+        const cacheState = await officialCacheState();
+        if (!cacheState.enabled) {
+            return { supported: true, ready: false, waiting_for: "official_cache_not_ready", context_valid: false, context_reason: "official_cache_disabled" };
+        }
+        if (!cacheState.context?.valid) {
+            return {
+                supported: true,
+                ready: false,
+                waiting_for: "offline_context_not_ready",
+                context_valid: false,
+                context_reason: cacheState.context?.reason || "offline_context_missing_or_expired",
+            };
+        }
         try {
             const registration = await navigator.serviceWorker.register(SW_URL, { scope: "/" });
             await registration.update().catch(() => {});
@@ -203,32 +338,38 @@
             const scope = currentScope();
             const assets = collectRuntimeAssets();
             if (worker) worker.postMessage({ type: "DCO_PRECACHE", assets, site: scope.site, user: scope.user });
-            const deskStored = await cacheDeskDocument(worker, scope);
+            const online = navigator.onLine !== false;
+            let deskStored = false;
+            if (online) {
+                deskStored = await cacheDeskDocument(worker, scope);
+            }
             const routeApi = window.AlmdinaDcoOfflineRoute;
-            await Promise.allSettled(META_DOCTYPES.map(async (doctype) => {
-                const response = await fetch(metaUrl(doctype), {
-                    credentials: "same-origin",
-                    headers: { Accept: "application/json" },
-                });
-                if (routeApi?.doctypeMetaKey) {
-                    await persistJson(routeApi.doctypeMetaKey(scope.site, scope.user, doctype), response);
-                }
-            }));
-            try {
-                const settingsResponse = await fetch("/api/method/frappe.desk.listview.get_list_settings", {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: {
-                        Accept: "application/json",
-                        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                        "X-Frappe-CSRF-Token": window.frappe?.csrf_token || "",
-                    },
-                    body: "doctype=Door%20Cutting%20Order",
-                });
-                if (routeApi?.listSettingsKey) {
-                    await persistJson(routeApi.listSettingsKey(scope.site, scope.user), settingsResponse);
-                }
-            } catch (_) { /* offline prepare keeps the previously stored settings */ }
+            if (online) {
+                await Promise.allSettled(META_DOCTYPES.map(async (doctype) => {
+                    const response = await fetch(metaUrl(doctype), {
+                        credentials: "same-origin",
+                        headers: { Accept: "application/json" },
+                    });
+                    if (routeApi?.doctypeMetaKey) {
+                        await persistJson(routeApi.doctypeMetaKey(scope.site, scope.user, doctype), response);
+                    }
+                }));
+                try {
+                    const settingsResponse = await fetch("/api/method/frappe.desk.listview.get_list_settings", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: {
+                            Accept: "application/json",
+                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                            "X-Frappe-CSRF-Token": window.frappe?.csrf_token || "",
+                        },
+                        body: "doctype=Door%20Cutting%20Order",
+                    });
+                    if (routeApi?.listSettingsKey) {
+                        await persistJson(routeApi.listSettingsKey(scope.site, scope.user), settingsResponse);
+                    }
+                } catch (_) { /* offline prepare keeps the previously stored settings */ }
+            }
             const cache = await caches.open(CACHE_NAME);
             const required = [
                 ...LOGICAL_BUNDLES.map(resolvedBundle).filter(Boolean),
@@ -251,7 +392,7 @@
             const context = window.almdina?.dcoCache?.offlineContextStatus
                 ? await window.almdina.dcoCache.offlineContextStatus()
                 : { valid: false, reason: "official_cache_unavailable" };
-            const ready = Boolean(activated && controlled && cacheReady && context.valid && deskStored);
+            const ready = Boolean(activated && controlled && cacheReady && context.valid && (deskStored || deskCached));
             if (ready && window.almdina?.dcoCache?.persistOfflineContext) {
                 await window.almdina.dcoCache.persistOfflineContext({
                     service_worker_ready: true,
@@ -263,31 +404,137 @@
                 controlled,
                 activated,
                 desk_cached: deskCached,
-                desk_stored: deskStored,
+                desk_stored: deskStored || deskCached,
                 metadata_cached: metadataCached,
                 list_settings_cached: listSettingsCached,
                 assets_cached: assetState.complete,
                 context_valid: context.valid,
+                context_reason: context.reason || null,
                 ready,
                 state: registration.active?.state || "installing",
             };
         } catch (error) {
-            return { supported: true, failed: true, reason: String(error?.message || error) };
+            return { supported: true, failed: true, ready: false, reason: String(error?.message || error) };
         }
     }
 
-    window.AlmdinaDcoOffline = Object.freeze({ prepare, translate, cacheName: CACHE_NAME });
+    function prepare() {
+        if (prepareInFlight) return prepareInFlight;
+        prepareInFlight = runPrepare().then((result) => {
+            lastResult = result;
+            lastReasons = failureReasons(result);
+            return result;
+        }).finally(() => { prepareInFlight = null; });
+        return prepareInFlight;
+    }
+
+    function clearRetry() {
+        if (retryTimer) {
+            window.clearTimeout(retryTimer);
+            retryTimer = null;
+        }
+    }
+
+    function scheduleRetry(trigger) {
+        if (retryTimer || autoAttempts >= MAX_AUTO_ATTEMPTS) return;
+        const delay = RETRY_DELAYS_MS[Math.min(autoAttempts, RETRY_DELAYS_MS.length - 1)];
+        retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            ensurePrepared(trigger || "retry");
+        }, delay);
+    }
+
+    async function ensurePrepared(trigger = "manual") {
+        lastTrigger = trigger;
+        if (!deskSessionReady()) {
+            lastReasons = ["desk_session_unavailable"];
+            scheduleRetry(trigger);
+            return { ready: false, waiting_for: "desk_session_unavailable", reasons: lastReasons };
+        }
+        const durable = await inspectDurableReady();
+        if (durable.ready) {
+            autoAttempts = 0;
+            clearRetry();
+            lastResult = durable.result;
+            lastReasons = [];
+            if (window.almdina?.dcoCache?.persistOfflineContext) {
+                await window.almdina.dcoCache.persistOfflineContext({
+                    service_worker_ready: true,
+                    assets_ready: true,
+                });
+            }
+            return durable.result;
+        }
+        autoAttempts += 1;
+        const result = await prepare();
+        lastReasons = failureReasons(result);
+        if (result?.ready) {
+            autoAttempts = 0;
+            clearRetry();
+            return result;
+        }
+        scheduleRetry(trigger);
+        return { ...result, reasons: lastReasons, attempts: autoAttempts, trigger };
+    }
+
+    function diagnostics() {
+        return {
+            ready: Boolean(lastResult?.ready),
+            in_flight: Boolean(prepareInFlight),
+            attempts: autoAttempts,
+            last_trigger: lastTrigger,
+            last_reasons: lastReasons.slice(),
+            last_result: lastResult,
+            online: navigator.onLine !== false,
+            desk_session_ready: deskSessionReady(),
+            on_dco_surface: currentPath(),
+            cache_name: CACHE_NAME,
+        };
+    }
+
+    function bindRoutePrepare() {
+        if (routeBound) return;
+        routeBound = true;
+        const onRoute = () => {
+            if (!currentPath()) return;
+            if (lastResult?.ready) return;
+            ensurePrepared("dco_route");
+        };
+        if (window.frappe?.router && typeof window.frappe.router.on === "function") {
+            window.frappe.router.on("change", onRoute);
+        }
+        window.addEventListener("online", () => {
+            autoAttempts = 0;
+            ensurePrepared("online");
+        });
+    }
+
+    function startWhenDeskReady() {
+        if (deskStartBound) return;
+        deskStartBound = true;
+        bindRoutePrepare();
+        ensurePrepared("app_ready");
+    }
+
+    window.AlmdinaDcoOffline = Object.freeze({
+        prepare,
+        ensurePrepared,
+        diagnostics,
+        translate,
+        cacheName: CACHE_NAME,
+    });
+
     const start = () => {
-        const run = () => { prepare(); };
-        if (window.frappe?.boot) {
-            run();
-            return;
-        }
+        if (lifecycleBound) return;
+        lifecycleBound = true;
         if (window.jQuery) {
-            window.jQuery(document).on("app_ready.almdinaDcoOffline", run);
+            window.jQuery(document).on("app_ready.almdinaDcoOffline", startWhenDeskReady);
+            // Late script evaluation after Desk already finished startup.
+            if (window.frappe?.app && deskSessionReady()) startWhenDeskReady();
             return;
         }
-        run();
+        if (deskSessionReady()) startWhenDeskReady();
+        else scheduleRetry("boot");
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();
