@@ -1,0 +1,32 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_dco_offline_worker_is_narrow_and_network_first_for_navigation():
+    worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
+    assert "DCO_NAVIGATION" in worker
+    assert "request.mode === \"navigate\"" in worker
+    assert "response.status === 401 || response.status === 403" in worker
+    assert "fetch(request).then" in worker
+    assert "api/" not in worker
+
+
+def test_offline_shell_reads_only_official_stores_and_has_access_expiry():
+    shell = (ROOT / "public/js/dco_offline_shell.js").read_text(encoding="utf-8")
+    assert 'official_order_metadata' in shell
+    assert 'official_order_payloads' in shell
+    assert 'official_dxf_files' in shell
+    assert '__offline_access_context__' in shell
+    assert 'Date.parse(row.expires_at || "") > Date.now()' in shell
+    assert 'permission_invalidated' in shell
+    assert 'resources.costs' in shell
+
+
+def test_bootstrap_registers_and_precaches_dco_shell_without_api_interception():
+    bootstrap = (ROOT / "public/js/dco_offline_bootstrap.js").read_text(encoding="utf-8")
+    assert 'navigator.serviceWorker.register(SW_URL, { scope: "/" })' in bootstrap
+    assert 'DCO_PRECACHE' in bootstrap
+    assert 'persistOfflineContext' in bootstrap
+    assert 'frappe.call' not in bootstrap

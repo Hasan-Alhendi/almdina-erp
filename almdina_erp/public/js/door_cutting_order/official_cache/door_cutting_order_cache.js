@@ -24,6 +24,7 @@
     const INVALIDATION_STORE = "official_order_invalidations";
     const FILE_STORE = "official_dxf_files";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
+    const OFFLINE_CONTEXT_NAME = "__offline_access_context__";
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -239,7 +240,35 @@
 
     async function records(context = contextSnapshot()) {
         if (!contextValid(context)) return [];
-        return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)));
+        return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)))
+            .then((rows) => rows.filter((row) => row && row.offline_context !== true));
+    }
+    async function persistOfflineContext(context = contextSnapshot(false), extras = {}) {
+        if (!contextValid(context)) return false;
+        const key = `${context.scopeKey}::${OFFLINE_CONTEXT_NAME}`;
+        const timestamp = new Date().toISOString();
+        await transaction([META_STORE], "readwrite", (stores) => {
+            stores[META_STORE].put({
+                cache_key: key,
+                scope_key: context.scopeKey,
+                origin: window.location && window.location.origin || "",
+                site: context.site,
+                user: context.user,
+                doctype: DOCTYPE,
+                name: OFFLINE_CONTEXT_NAME,
+                schema_version: 2,
+                projection_version: PROJECTION_VERSION,
+                offline_context: true,
+                verified_online_at: extras.verified_online_at || timestamp,
+                expires_at: extras.expires_at || new Date(now() + CONFIG.retentionMs).toISOString(),
+                permission_fingerprint: extras.permission_fingerprint || context.permissionFingerprint || null,
+                runtime_epoch: runtimeEpoch,
+                service_worker_ready: extras.service_worker_ready === true,
+                assets_ready: extras.assets_ready === true,
+                last_successful_sync_at: extras.last_successful_sync_at || lastVersionCheck || timestamp,
+            });
+        });
+        return true;
     }
     async function readOfficial(name) {
         const orderName = String(name || "").trim();
@@ -435,6 +464,18 @@
             pending.clear();
             return true;
         });
+    }
+    async function purgeScopeStorage(scopeKeyValue) {
+        if (!scopeKeyValue) return;
+        try {
+            await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE, FILE_STORE], "readwrite", async (stores) => {
+                const rows = await request(stores[META_STORE].index("scope_key").getAll(scopeKeyValue));
+                const payloads = await request(stores[PAYLOAD_STORE].index("scope_key").getAll(scopeKeyValue));
+                const invalidations = await request(stores[INVALIDATION_STORE].index("scope_key").getAll(scopeKeyValue));
+                const files = await request(stores[FILE_STORE].index("scope_key").getAll(scopeKeyValue));
+                [...rows, ...payloads, ...invalidations, ...files].forEach((row) => stores[row && row.name === OFFLINE_CONTEXT_NAME ? META_STORE : (rows.includes(row) ? META_STORE : payloads.includes(row) ? PAYLOAD_STORE : invalidations.includes(row) ? INVALIDATION_STORE : FILE_STORE)].delete(row.cache_key));
+            });
+        } catch (_) { /* logout cleanup is best effort; the expiry fence remains */ }
     }
     async function handleScopeDenied(context) {
         if (!contextValid(context)) return false;
@@ -1107,6 +1148,7 @@
                 if (!contextValid(context)) return status();
                 await checkVersions();
                 await prefetch();
+                await persistOfflineContext(context, { service_worker_ready: false, assets_ready: false });
             } finally {
                 earlyRealtime.clear();
                 if (enabled && contextValid(context)) { schedule(); startLeadershipHeartbeat(); }
@@ -1216,6 +1258,7 @@
         },
         get formOpen() { return formOpenAdapter; },
         async list() { return records(); },
+        async persistOfflineContext(extras = {}) { return persistOfflineContext(contextSnapshot(false), extras); },
         async inspect(name) { return (await records()).find((row) => row.name === String(name || "").trim()) || null; },
         async readOfficial(name) { return readOfficial(name); },
         async commitSnapshot(payload, extras) { return commitSnapshot(payload, extras); },
@@ -1254,6 +1297,11 @@
 
     function initializeFromLifecycle() {
         if (!runtimeReady()) {
+            if (autoInitContextKey) {
+                const previous = autoInitContextKey;
+                autoInitContextKey = null;
+                purgeScopeStorage(previous).catch(() => {});
+            }
             if (!autoInitRetryTimer && autoInitRetryCount < 50) {
                 autoInitRetryCount += 1;
                 autoInitRetryTimer = setTimeout(() => {
@@ -1265,6 +1313,7 @@
         }
         autoInitRetryCount = 0;
         const contextKey = scopeKey();
+        if (autoInitContextKey && autoInitContextKey !== contextKey) purgeScopeStorage(autoInitContextKey).catch(() => {});
         if (autoInitContextKey === contextKey) return autoInitPromise;
         autoInitContextKey = contextKey;
         autoInitPromise = (explicitlyDisabled() ? status() : enable()).catch(() => status());

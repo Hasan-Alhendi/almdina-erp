@@ -37,6 +37,7 @@ app_include_css_sources = [
     # inherit page direction so the checkbox stays at the logical start, and
     # isolate only ID text as LTR.
     "/assets/almdina_erp/css/door_cutting_order_list_rtl_subject.css?v=2",
+    "/assets/almdina_erp/css/dco_offline_shell.css?v=1",
     "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=e7d1caa06943",
     "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
     "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
@@ -70,6 +71,9 @@ app_include_js_sources = [
     # or write/submit.
     "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=1",
     "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js",
+    # DCO-only offline navigation bootstrap. It registers the root-scoped
+    # worker exposed by www/ and never intercepts Frappe API calls.
+    "/assets/almdina_erp/js/dco_offline_bootstrap.js",
     "/assets/almdina_erp/js/almdina_ui.js?v=2",
     "/assets/almdina_erp/js/notes/notes_panel.js",
     "/assets/almdina_erp/js/notes/notes_dco_list_integration.js?v=14",
