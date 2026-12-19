@@ -16,6 +16,7 @@ RENDERER = MODULE_ROOT / "renderer.js"
 INTERACTIONS = MODULE_ROOT / "interactions.js"
 DIALOGS = MODULE_ROOT / "dialogs.js"
 CONTROLLER = MODULE_ROOT / "controller.js"
+OPERATION_DEFAULTS = MODULE_ROOT / "cnc_operation_defaults.js"
 CSS = ROOT / "public" / "css" / "factory_production_settings.css"
 
 
@@ -201,6 +202,25 @@ class FactoryProductionSettingsFrontendArchitectureTest(unittest.TestCase):
         self.assertNotIn("production_settings_service", self.controller)
         self.assertNotIn(".html(", self.controller)
         self.assertNotIn("aps-section", self.controller)
+
+    def test_operation_defaults_own_their_editor_and_request_lifecycle(self) -> None:
+        source = OPERATION_DEFAULTS.read_text(encoding="utf-8")
+        for marker in (
+            'sectionEditable(state.current, "cnc_operation_defaults")',
+            "activeGeneration()",
+            "isCurrentGeneration(generation)",
+            "api.updateSettings(",
+            "store.lifecycle.track(",
+            "[data-operation-default]",
+        ):
+            self.assertIn(marker, source)
+        self.assertNotIn("frappe.call(", source)
+        for page in (
+            PAGE,
+            ROOT / "almdina_erp" / "page" / "cnc_operational_files" / "cnc_operational_files.js",
+        ):
+            assets = page.read_text(encoding="utf-8")
+            self.assertLess(assets.index("cnc_operation_defaults.js"), assets.index("controller.js"))
 
     def test_renderer_uses_central_design_system_for_buttons(self) -> None:
         self.assertIn('class="almdina-ui aps-shell alm-page alm-page--admin"', self.renderer)

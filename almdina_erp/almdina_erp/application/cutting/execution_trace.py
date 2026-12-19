@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from almdina_erp.almdina_erp.domain.cutting.adaptive_trim import AdaptiveTrimDecision
+from almdina_erp.almdina_erp.domain.cutting.applied_trim import AppliedTrim
 from almdina_erp.almdina_erp.domain.cutting.plan_settings import PlanSettings
 from almdina_erp.almdina_erp.domain.orders.costing import round_value
 
@@ -17,7 +17,7 @@ class CuttingExecutionTrace:
     """Immutable evidence of one completed Cutting Plan optimizer execution.
 
     The trace is built exactly once from canonical PlanSettings, the real
-    Adaptive Trim decision, and the real final optimizer outcome. Preview and
+    mandatory physical inset, and the real final optimizer outcome. Preview and
     Commit persist its serialized snapshot representation without rebuilding it.
     """
 
@@ -28,11 +28,8 @@ class CuttingExecutionTrace:
     requested_kerf_mm: float
     requested_preferred_trim_mm: float
     requested_time_limit_sec: float
-    adaptive_trim_applied: bool
-    adaptive_trim_reason: str
     applied_width_trim_mm: float
     applied_length_trim_mm: float
-    relaxed_axes: tuple[str, ...]
     preferred_unplaced_count: int
     preferred_board_count: int
     applied_unplaced_count: int
@@ -64,12 +61,13 @@ class CuttingExecutionTrace:
                 "preferred_trim_mm": self.requested_preferred_trim_mm,
                 "optimization_time_limit_sec": self.requested_time_limit_sec,
             },
+            # Historical wire key retained for snapshot readers; no relaxation policy.
             "adaptive_trim": {
-                "applied": self.adaptive_trim_applied,
-                "reason": self.adaptive_trim_reason,
+                "applied": False,
+                "reason": "preferred_retained",
                 "applied_width_trim_mm": self.applied_width_trim_mm,
                 "applied_length_trim_mm": self.applied_length_trim_mm,
-                "relaxed_axes": list(self.relaxed_axes),
+                "relaxed_axes": [],
                 "preferred_quality": {
                     "unplaced_count": self.preferred_unplaced_count,
                     "board_count": self.preferred_board_count,
@@ -100,7 +98,7 @@ class CuttingExecutionTrace:
 def build_cutting_execution_trace(
     *,
     plan_settings: PlanSettings,
-    trim_decision: AdaptiveTrimDecision,
+    applied_trim: AppliedTrim,
     optimizer_outcome: Mapping[str, Any],
     engine_version: str,
 ) -> CuttingExecutionTrace:
@@ -114,15 +112,12 @@ def build_cutting_execution_trace(
         requested_kerf_mm=float(plan_settings.kerf_mm),
         requested_preferred_trim_mm=float(plan_settings.preferred_trim_mm),
         requested_time_limit_sec=float(plan_settings.optimization_time_limit_sec),
-        adaptive_trim_applied=bool(trim_decision.relaxed_axes),
-        adaptive_trim_reason=trim_decision.reason,
-        applied_width_trim_mm=round_value(trim_decision.applied.width_trim_cm * 10, 2),
-        applied_length_trim_mm=round_value(trim_decision.applied.length_trim_cm * 10, 2),
-        relaxed_axes=tuple(trim_decision.relaxed_axes),
-        preferred_unplaced_count=int(trim_decision.preferred_quality.unplaced_count),
-        preferred_board_count=int(trim_decision.preferred_quality.board_count),
-        applied_unplaced_count=int(trim_decision.applied_quality.unplaced_count),
-        applied_board_count=int(trim_decision.applied_quality.board_count),
+        applied_width_trim_mm=round_value(applied_trim.width_trim_cm * 10, 2),
+        applied_length_trim_mm=round_value(applied_trim.length_trim_cm * 10, 2),
+        preferred_unplaced_count=len(optimizer_outcome.get("unplaced") or []),
+        preferred_board_count=len(optimizer_outcome.get("sheets") or []),
+        applied_unplaced_count=len(optimizer_outcome.get("unplaced") or []),
+        applied_board_count=len(optimizer_outcome.get("sheets") or []),
         optimizer_selected_mode=plan_settings.optimization_mode,
         optimizer_machine_type=plan_settings.machine_type,
         optimizer_kerf_mm=float(plan_settings.kerf_mm),

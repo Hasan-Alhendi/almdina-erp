@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .search_trace import traced, trace_event, trace_enabled
 
 import hashlib
 import json
@@ -119,6 +120,7 @@ def order_pieces(
     return items
 
 
+@traced('_run_preordered_method', kind='attempt')
 def _run_preordered_method(
     ordered_pieces: list[dict[str, Any]],
     original_pieces: list[dict[str, Any]],
@@ -357,15 +359,47 @@ def _candidate_methods(machine_type: str) -> tuple[str, ...]:
     return tuple(PACKING_OPTIONS[1:])
 
 
+def _packing_candidate_is_safe(
+    candidate: dict[str, Any], pieces: list[dict[str, Any]],
+    board_w_cm: float, board_h_cm: float, kerf_cm: float,
+) -> bool:
+    """Eligibility precedes ranking; valid-plan comparison remains unchanged."""
+    errors = validate_plan(candidate, pieces, board_w_cm, board_h_cm,
+                           kerf_cm=kerf_cm, allow_unplaced=True)
+    if errors:
+        trace_event('candidate', plan=candidate, status='rejected',
+                    reason='invalid_packing_geometry_or_inventory', errors=errors)
+    return not errors
+
+
+def _failed_packing(
+    pieces: list[dict[str, Any]], board_w_cm: float, board_h_cm: float,
+    machine_type: str, metric_kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    method = _candidate_methods(machine_type)[0]
+    label, _, _, complexity = METHOD_CONFIGS[method]
+    plan = evaluate_plan(dict(sheets=[], unplaced=deepcopy(pieces)), pieces,
+                         board_w_cm, board_h_cm, label, method, complexity)
+    return enrich_plan_metrics(plan, method, machine_type, **metric_kwargs)
+
+
 def _candidate_is_better(
     candidate: dict[str, Any],
     best: dict[str, Any] | None,
 ) -> bool:
     if best is None:
+        if trace_enabled():
+            trace_event('comparison',plans=[candidate],keys=[tuple(candidate.get('industrial_rank') or ())],
+                comparator='industrial_rank',cutter_center_available=False,reason='first_candidate')
         return True
-    return tuple(candidate.get("industrial_rank") or ()) < tuple(
+    result = tuple(candidate.get("industrial_rank") or ()) < tuple(
         best.get("industrial_rank") or ()
     )
+    if trace_enabled():
+        trace_event('comparison',plans=[candidate,best],
+            keys=[tuple(candidate.get('industrial_rank') or ()),tuple(best.get('industrial_rank') or ())],
+            comparator='industrial_rank',cutter_center_available=False,chosen_candidate_index=0 if result else 1)
+    return result
 
 
 def _seed_for_problem(
@@ -480,6 +514,7 @@ def _local_sequences(
     return sequences
 
 
+@traced('auto_fast')
 def auto_fast(
     pieces: list[dict[str, Any]],
     board_w_cm: float,
@@ -513,18 +548,22 @@ def auto_fast(
             machine_type,
             **metric_kwargs,
         )
+        attempts += 1
+        if not _packing_candidate_is_safe(candidate, pieces, board_w_cm, board_h_cm, kerf_cm):
+            continue
         if _candidate_is_better(candidate, best):
             best = candidate
-        attempts += 1
         if candidate_callback is not None:
             candidate_callback(candidate)
-    assert best is not None
+    if best is None:
+        best = _failed_packing(pieces, board_w_cm, board_h_cm, machine_type, metric_kwargs)
     best["optimization_mode"] = AUTO_FAST
     best["method_label"] = "Auto اختار: " + best["method_label"]
     best["attempts"] = attempts
     return best
 
 
+@traced('auto_pro')
 def auto_pro(
     pieces: list[dict[str, Any]],
     board_w_cm: float,
@@ -564,10 +603,13 @@ def auto_pro(
                 **metric_kwargs,
             )
             attempts += 1
+            if not _packing_candidate_is_safe(candidate, pieces, board_w_cm, board_h_cm, kerf_cm):
+                continue
             if _candidate_is_better(candidate, best):
                 best = candidate
 
-    assert best is not None
+    if best is None:
+        best = _failed_packing(pieces, board_w_cm, board_h_cm, machine_type, metric_kwargs)
     local_methods = [best["method_key"]] + [
         method for method in methods if method != best["method_key"]
     ][:3]
@@ -590,6 +632,8 @@ def auto_pro(
                 **metric_kwargs,
             )
             attempts += 1
+            if not _packing_candidate_is_safe(candidate, pieces, board_w_cm, board_h_cm, kerf_cm):
+                continue
             if _candidate_is_better(candidate, best):
                 best = candidate
 
@@ -599,6 +643,7 @@ def auto_pro(
     return best
 
 
+@traced('deep_search')
 def deep_search(
     pieces: list[dict[str, Any]],
     board_w_cm: float,
@@ -627,6 +672,8 @@ def deep_search(
         **metric_kwargs,
     )
     attempts = int(best.get("attempts") or 0)
+    if not _packing_candidate_is_safe(best, pieces, board_w_cm, board_h_cm, kerf_cm):
+        best = _failed_packing(pieces, board_w_cm, board_h_cm, machine_type, metric_kwargs)
     methods = _candidate_methods(machine_type)
     rng = random.Random(
         _seed_for_problem(pieces, board_w_cm, board_h_cm, kerf_cm)
@@ -673,6 +720,8 @@ def deep_search(
             **metric_kwargs,
         )
         attempts += 1
+        if not _packing_candidate_is_safe(candidate, pieces, board_w_cm, board_h_cm, kerf_cm):
+            continue
         if _candidate_is_better(candidate, best):
             best = candidate
             if candidate_callback is not None:
@@ -697,6 +746,7 @@ def _cp_sat_available() -> bool:
         return False
 
 
+@traced('_solve_cp_sat', kind='attempt')
 def _solve_cp_sat(
     pieces: list[dict[str, Any]],
     board_w_cm: float,
@@ -922,6 +972,7 @@ def _solve_cp_sat(
     return plan
 
 
+@traced('optimal_search')
 def optimal_search(
     pieces: list[dict[str, Any]],
     board_w_cm: float,
@@ -1024,6 +1075,7 @@ def _layout_signature(plan: dict[str, Any]) -> str:
     return geometry_signature(plan)
 
 
+@traced('smart_search')
 def smart_search(
     pieces: list[dict[str, Any]], board_w_cm: float, board_h_cm: float,
     kerf_cm: float, machine_type: str = "Auto", time_limit_sec: float = 10.0,
@@ -1066,24 +1118,32 @@ def smart_search(
         from .plan_portfolio import manufacturing_export_rejection
         rejection = manufacturing_export_rejection(candidate)
         if rejection:
+            trace_event('candidate',plan=candidate,status='rejected',reason=rejection)
             rejected_finals[rejection] = rejected_finals.get(rejection,0)+1
             return
         if validate_plan(candidate,pieces,board_w_cm,board_h_cm,kerf_cm=kerf_cm) or placement_permission_errors(
             candidate,pieces,mirroring_allowed=mirroring_allowed):
             rejected_finals['validation_or_permission'] = rejected_finals.get('validation_or_permission',0)+1
+            trace_event('candidate',plan=candidate,status='rejected',reason='validation_or_permission')
             return
         if research is not None:
             research.observe_valid(candidate)
         signature = _layout_signature(candidate)
         rank=tuple(candidate['industrial_rank'])
         accepted_ranks[signature] = min(accepted_ranks.get(signature,rank),rank)
+        before = list(finals) if trace_enabled() else None
         existing = next((p for p in finals if _layout_signature(p)==signature),None)
         if existing is not None:
             if not _candidate_is_better(candidate,existing):
+                trace_event('candidate',plan=candidate,status='duplicate',reason='duplicate_geometry_not_better')
                 return
             finals.remove(existing)
+        proposal_event_seq = trace_event('candidate',plan=candidate,status='offered',reason='portfolio_offer')
         finals.append(candidate)
         finals[:] = retain_diverse_finals(finals)
+        if before is not None:
+            trace_event('gallery',before=before,after=finals,reason='industrial_rank_with_same_board_nesting_coverage',
+                proposal_event_seq=proposal_event_seq)
         if machine_type in {"Auto", "CNC Router"} and regular_board_floor_proven(
             finals[0], pieces, board_w_cm, board_h_cm
         ):
@@ -1109,6 +1169,7 @@ def smart_search(
                         deadline_monotonic=(deadline if research.policy.schedule or research.policy.templates else None))
                    if research is not None else {}), **capture, **metric_kwargs))
     completed, attempts, trials = 0, int(seed.get('attempts') or 0), 0
+    @traced('smart_search.finish', kind='attempt')
     def finish(raw, share):
         nonlocal completed
         end = min(deadline,time.monotonic()+max(0,share))
@@ -1161,19 +1222,26 @@ def smart_search(
             rng.shuffle(sequence)
             yield f'seeded_restart_{index}',sequence
     batch = []
+    @traced('smart_search.finish_batch')
     def finish_batch():
         nonlocal late_completions
         if not batch:
             return
         batch.sort(key=lambda p:tuple(p['industrial_rank']))
+        if trace_enabled():
+            trace_event('comparison',plans=batch,keys=[tuple(p['industrial_rank']) for p in batch],
+                comparator='industrial_rank',cutter_center_available=False,reason='batch_seed_ranking')
         # Retain diversity even when the second seed has a worse rectangle rank.
         choices = [batch[0]]
         if len(batch)>1:
             choices.append(batch[-1] if any(p.get('piece_type') in {'Glass','L-Shaped Corner','Clipped Corner'} for p in pieces)
                            else batch[min(1,len(batch)-1)])
-        for raw in choices:
+        for choice_index,raw in enumerate(choices):
             if completed>=8 or time.monotonic()>=deadline:
+                for pending in choices[choice_index:]:
+                    trace_event('candidate',plan=pending,status='not_promoted',reason='completion_limit' if completed>=8 else 'deadline')
                 break
+            trace_event('candidate',plan=raw,status='promoted',reason='batch_leader_or_diverse_second')
             finished = finish(raw,max(0,deadline-time.monotonic())/max(2,16-completed))
             coverage = nesting_coverage(finished)
             shape_signature = _layout_signature(finished)
@@ -1188,6 +1256,17 @@ def smart_search(
                 offer(enrich_plan_metrics(late,str(late.get('method_key') or ''),machine_type,**metric_kwargs))
                 completed_topologies.add(shape_signature)
                 late_completions+=1
+        if trace_enabled():
+            for raw in batch:
+                if all(raw is not choice for choice in choices):
+                    trace_event('candidate',plan=raw,status='not_promoted',reason='batch_shortlist_limit',
+                        selection_rule='industrial_leader_and_diverse_second',
+                        selected_geometry=[_layout_signature(p) for p in choices])
+        if time.monotonic() >= deadline:
+            # These packings already completed before the next attempt was
+            # stopped. Retain eligible results without starting post-passes.
+            for raw in batch:
+                offer(raw)
         batch.clear()
     for index,(name,sequence) in enumerate(sequences()):
         selected = [methods[0]] if name.startswith('dimension_cycle_') else list(dict.fromkeys(
@@ -1197,13 +1276,17 @@ def smart_search(
                 break
             signature = packing_signature(method,sequence)
             if signature in seen_orders:
+                trace_event('skipped_attempt',reason='duplicate_packing_order',method_key=method,ordering_strategy=name)
                 continue
             seen_orders.add(signature)
             raw = _run_preordered_method(sequence,pieces,board_w_cm,board_h_cm,kerf_cm,method,name,**capture)
             trials += 1
             attempts += 1
+            if not _packing_candidate_is_safe(raw, pieces, board_w_cm, board_h_cm, kerf_cm):
+                continue
             signature = _layout_signature(raw)
             if signature in seen_layouts:
+                trace_event('candidate',plan=raw,status='duplicate',reason='duplicate_raw_geometry')
                 continue
             seen_layouts.add(signature)
             ranked_raw = enrich_plan_metrics(raw,method,machine_type,**metric_kwargs)
@@ -1240,7 +1323,7 @@ def smart_search(
         repaired = improve_same_count_layout(finals[0], pieces, board_w_cm, board_h_cm, kerf_cm,
             machine_type=machine_type, mirroring_allowed=mirroring_allowed,
             metric_kwargs=metric_kwargs, deadline=overall_deadline)
-        if repaired is not finals[0] and time.monotonic() < overall_deadline:
+        if repaired is not finals[0]:
             offer(repaired)
     # Opt-in research only: adoption gates have not passed. Run after all
     # native work and offer each completed winner before trying another.
@@ -1287,6 +1370,9 @@ def smart_search(
             boards_before_after=[len(initial['sheets']), len(best['sheets'])])
         best['smart_search']['joint'] = joint_diagnostics
     best['smart_candidates'] = [dict(p) for p in finals]
+    trace_event('stage_stop',reason='deadline' if time.monotonic()>=overall_deadline else (
+        'completion_limit' if completed>=8 else 'search_limits_or_exhausted'),
+        completed=completed,packing_trials=trials,attempts=attempts)
     if research is not None:
         nominee = research.nominee(finals)
         best['smart_research_candidates'] = [nominee] if nominee is not None else []
@@ -1295,6 +1381,7 @@ def smart_search(
     return best
 
 
+@traced('optimize_plan')
 def optimize_plan(
     pieces: list[dict[str, Any]],
     board_w_cm: float,
@@ -1387,6 +1474,7 @@ def optimize_plan(
     )
 
 
+@traced('_finish_plan_search')
 def _finish_plan_search(
     baseline: dict[str, Any], pieces: list[dict[str, Any]],
     board_w_cm: float, board_h_cm: float, kerf_cm: float,
@@ -1476,7 +1564,9 @@ def _finish_plan_search(
         # inside Glass guests. Keep a proven earlier stage; legacy modes and
         # all export/import contracts remain intact.
         from .plan_portfolio import manufacturing_export_rejection
-        if require_importable_geometry and manufacturing_export_rejection(candidate):
+        rejection = manufacturing_export_rejection(candidate) if require_importable_geometry else None
+        if rejection:
+            trace_event('candidate',plan=candidate,status='rejected',reason=rejection)
             continue
         candidate = enrich_plan_metrics(
             candidate,
@@ -1510,6 +1600,7 @@ def _finish_plan_search(
         # Keep post-pass behavior on an exact industrial tie, never at a cost
         # in boards, reusable offcut, or manufacturing complexity.
         if best is not None and _candidate_is_better(best, candidate):
+            trace_event('candidate',plan=candidate,status='not_selected',reason='industrial_rank')
             continue
         # A no-op post-pass may change diagnostics but shares every input to
         # both validators with the already proven best layout.
@@ -1524,10 +1615,11 @@ def _finish_plan_search(
             pieces,
             mirroring_allowed=mirroring_allowed,
         )):
+            trace_event('candidate',plan=candidate,status='rejected',reason='validation_or_permission')
             continue
         best = candidate
     # Keep the original failure payload when no complete valid plan exists;
-    # callers need it for Adaptive Trim probes and explicit validation errors.
+    # callers need it for explicit validation errors.
     return best if best is not None else baseline
 
 

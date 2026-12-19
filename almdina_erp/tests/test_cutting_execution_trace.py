@@ -19,12 +19,9 @@ from almdina_erp.almdina_erp.application.cutting.optimize_order_plan import (
 from almdina_erp.almdina_erp.application.cutting.plan_preview_session import (
     CuttingPlanPreviewSession,
 )
-from almdina_erp.almdina_erp.domain.cutting.adaptive_trim import (
-    AdaptiveTrimDecision,
-    AppliedTrim,
-    PlanQuality,
-)
+from almdina_erp.almdina_erp.domain.cutting.applied_trim import AppliedTrim
 from almdina_erp.almdina_erp.domain.cutting.plan_settings import normalize_plan_settings
+
 
 
 class TraceEngine:
@@ -88,15 +85,10 @@ class TestCuttingExecutionTrace(unittest.TestCase):
             kerf_mm=0,
             preferred_trim_mm=5,
         )
-        decision = AdaptiveTrimDecision(
-            preferred=AppliedTrim(0.5, 0.5),
-            applied=AppliedTrim(0.5, 0.3),
-            preferred_quality=PlanQuality(0, 2),
-            applied_quality=PlanQuality(0, 1),
-        )
+        trim = AppliedTrim(0.5, 0.5)
         trace = build_cutting_execution_trace(
             plan_settings=settings,
-            trim_decision=decision,
+            applied_trim=trim,
             optimizer_outcome={
                 "optimization_mode": "Auto Pro",
                 "method_key": "MaxRects-BSSF",
@@ -123,11 +115,11 @@ class TestCuttingExecutionTrace(unittest.TestCase):
         self.assertEqual(snapshot["requested"]["kerf_mm"], 0)
         self.assertEqual(snapshot["requested"]["preferred_trim_mm"], 5)
         self.assertEqual(snapshot["requested"]["optimization_time_limit_sec"], 17)
-        self.assertTrue(snapshot["adaptive_trim"]["applied"])
-        self.assertEqual(snapshot["adaptive_trim"]["reason"], "avoided_extra_board")
+        self.assertFalse(snapshot["adaptive_trim"]["applied"])
+        self.assertEqual(snapshot["adaptive_trim"]["reason"], "preferred_retained")
         self.assertEqual(snapshot["adaptive_trim"]["applied_width_trim_mm"], 5)
-        self.assertEqual(snapshot["adaptive_trim"]["applied_length_trim_mm"], 3)
-        self.assertEqual(snapshot["adaptive_trim"]["relaxed_axes"], ["length"])
+        self.assertEqual(snapshot["adaptive_trim"]["applied_length_trim_mm"], 5)
+        self.assertEqual(snapshot["adaptive_trim"]["relaxed_axes"], [])
         self.assertEqual(snapshot["optimizer"]["selected_mode"], "auto_pro")
         self.assertEqual(snapshot["optimizer"]["machine_type"], "Panel Saw")
         self.assertEqual(snapshot["optimizer"]["kerf_mm"], 0)
@@ -146,15 +138,10 @@ class TestCuttingExecutionTrace(unittest.TestCase):
             kerf_mm=3,
             preferred_trim_mm=5,
         )
-        decision = AdaptiveTrimDecision(
-            preferred=AppliedTrim(0.5, 0.5),
-            applied=AppliedTrim(0.5, 0.5),
-            preferred_quality=PlanQuality(0, 1),
-            applied_quality=PlanQuality(0, 1),
-        )
+        trim = AppliedTrim(0.5, 0.5)
         trace = build_cutting_execution_trace(
             plan_settings=settings,
-            trim_decision=decision,
+            applied_trim=trim,
             optimizer_outcome={
                 "optimization_mode": "Auto Pro",
                 "method_key": "MaxRects-BSSF",
@@ -243,29 +230,6 @@ class TestCuttingExecutionTrace(unittest.TestCase):
         self.assertIn("margin_policy", snapshot)
         self.assertIn("applied_trim_width_cm", snapshot)
         self.assertIn("applied_trim_length_cm", snapshot)
-
-    def test_adaptive_trim_reason_distinguishes_feasibility_and_board_reduction(self) -> None:
-        feasibility = AdaptiveTrimDecision(
-            preferred=AppliedTrim(0.5, 0.5),
-            applied=AppliedTrim(0.5, 0.0),
-            preferred_quality=PlanQuality(1, 0),
-            applied_quality=PlanQuality(0, 1),
-        )
-        boards = AdaptiveTrimDecision(
-            preferred=AppliedTrim(0.5, 0.5),
-            applied=AppliedTrim(0.5, 0.3),
-            preferred_quality=PlanQuality(0, 2),
-            applied_quality=PlanQuality(0, 1),
-        )
-        retained = AdaptiveTrimDecision(
-            preferred=AppliedTrim(0.5, 0.5),
-            applied=AppliedTrim(0.5, 0.5),
-            preferred_quality=PlanQuality(0, 1),
-            applied_quality=PlanQuality(0, 1),
-        )
-        self.assertEqual(feasibility.reason, "improved_feasibility")
-        self.assertEqual(boards.reason, "avoided_extra_board")
-        self.assertEqual(retained.reason, "preferred_retained")
 
     def test_preview_session_freezes_exact_trace_inside_exact_snapshot(self) -> None:
         trace = {

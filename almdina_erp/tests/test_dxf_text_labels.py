@@ -10,7 +10,7 @@ import pytest
 ezdxf = pytest.importorskip("ezdxf")
 
 from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import (
-    apply_adaptive_trim_to_fixed_dxf_layout,
+    apply_mandatory_trim_to_fixed_dxf_layout,
 )
 from almdina_erp.almdina_erp.domain.cutting.dxf_geometry_snapshot import (
     DxfGeometrySnapshotError,
@@ -202,7 +202,7 @@ def test_canonicalize_and_applied_trim_shift_text_labels():
     }
     canonical = canonicalize_snapshot_geometries(snapshot)
     assert canonical["sheets"][0]["text_labels"][0]["text"] == "1"
-    trimmed = apply_adaptive_trim_to_fixed_dxf_layout(canonical, preferred_trim_mm=5.0)
+    trimmed = apply_mandatory_trim_to_fixed_dxf_layout(canonical, preferred_trim_mm=5.0)
     label = trimmed["sheets"][0]["text_labels"][0]
     assert label["x_mm"] == pytest.approx(95.0)
     assert label["y_mm"] == pytest.approx(195.0)

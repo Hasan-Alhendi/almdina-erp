@@ -3,11 +3,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from almdina_erp.almdina_erp.domain.cutting.adaptive_trim import (
-    AdaptiveTrimDecision,
+from almdina_erp.almdina_erp.domain.cutting.applied_trim import (
     AppliedTrim,
-    PlanQuality,
-    TRIM_PRECISION_CM,
 )
 
 
@@ -33,7 +30,7 @@ def _minimum_violation(snapshot: dict[str, Any], trim: AppliedTrim) -> dict[str,
             }
             for edge, actual_mm in gaps.items():
                 required_mm = (trim.width_trim_cm if edge in {"left", "right"} else trim.length_trim_cm) * 10
-                if actual_mm < required_mm - 1e-6:
+                if actual_mm < required_mm - 1e-7:
                     return {
                         "sheet_no": sheet_no,
                         "edge": edge,
@@ -51,33 +48,6 @@ def _number(value: Any) -> float:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _piece_fits(piece: dict[str, Any], *, full_w: float, full_h: float, trim: AppliedTrim) -> bool:
-    x = _number(piece.get("x"))
-    y = _number(piece.get("y"))
-    w = _number(piece.get("w"))
-    h = _number(piece.get("h"))
-    # Keep trim feasibility aligned with persisted-export boundary precision.
-    # The old 0.01 mm allowance could select a trim larger than the material gap.
-    tolerance = 1e-8
-    return (
-        x >= trim.width_trim_cm - tolerance
-        and y >= trim.length_trim_cm - tolerance
-        and x + w <= full_w - trim.width_trim_cm + tolerance
-        and y + h <= full_h - trim.length_trim_cm + tolerance
-    )
-
-
-def _quality(snapshot: dict[str, Any], trim: AppliedTrim) -> PlanQuality:
-    failures = 0
-    sheets = snapshot.get("sheets") or []
-    for sheet in sheets:
-        full_w = _number(sheet.get("full_width_cm") or snapshot.get("full_board_width_cm"))
-        full_h = _number(sheet.get("full_length_cm") or snapshot.get("full_board_length_cm"))
-        for piece in sheet.get("pieces") or []:
-            failures += 0 if _piece_fits(piece, full_w=full_w, full_h=full_h, trim=trim) else 1
-    return PlanQuality(unplaced_count=failures, board_count=len(sheets))
 
 
 def _shift_points(points: Any, *, dx_mm: float, dy_mm: float) -> Any:
@@ -113,58 +83,36 @@ def _shift_overlay_geometry(geometry: Any, *, dx_mm: float, dy_mm: float) -> Any
     return shifted
 
 
-def _trim_policy(*, preferred: AppliedTrim, decision: AdaptiveTrimDecision) -> dict[str, Any]:
+def _trim_policy(trim: AppliedTrim) -> dict[str, Any]:
     return {
-        "mode": decision.mode,
+        "mode": "mandatory",
         "policy": "mandatory_minimum_v1",
-        "preferred_trim_mm": round(preferred.width_trim_cm * 10.0, 2),
-        "applied_width_trim_mm": round(decision.applied.width_trim_cm * 10.0, 2),
-        "applied_length_trim_mm": round(decision.applied.length_trim_cm * 10.0, 2),
-        "relaxed_axes": list(decision.relaxed_axes),
-        "precision_mm": round(TRIM_PRECISION_CM * 10.0, 2),
-        "preferred_quality": {
-            "unplaced_count": decision.preferred_quality.unplaced_count,
-            "board_count": decision.preferred_quality.board_count,
-        },
-        "applied_quality": {
-            "unplaced_count": decision.applied_quality.unplaced_count,
-            "board_count": decision.applied_quality.board_count,
-        },
+        "preferred_trim_mm": round(trim.width_trim_cm * 10, 2),
+        "applied_width_trim_mm": round(trim.width_trim_cm * 10, 2),
+        "applied_length_trim_mm": round(trim.length_trim_cm * 10, 2),
+        "relaxed_axes": [],
     }
 
 
-def apply_adaptive_trim_to_fixed_dxf_layout(
+def apply_mandatory_trim_to_fixed_dxf_layout(
     snapshot: dict[str, Any],
     *,
     preferred_trim_mm: float,
 ) -> dict[str, Any]:
-    """Resolve ALMADINA-138 Applied Trim for an already validated physical DXF layout.
+    """Validate mandatory trim on fixed physical DXF geometry, then change frame.
 
-    The imported layout is fixed: no optimizer is rerun and no geometry is
-    repacked. Candidate trims are evaluated only against each piece's physical
-    position inside its physical board. Physical board bounds therefore remain
-    absolute; adaptive trim can only relax the preferred usable inset.
+    Uploaded layouts are immutable evidence: no relaxation, translation or repack
+    may make an out-of-inset layout appear valid.
     """
     preferred_cm = max(0.0, _number(preferred_trim_mm)) / 10.0
-    preferred = AppliedTrim(preferred_cm, preferred_cm)
-    preferred_quality = _quality(snapshot, preferred)
-    # Uploaded layouts are immutable evidence. Validate them against the
-    # requested minimum; never relax the margin or move an invalid layout to
-    # make it appear valid.
-    decision = AdaptiveTrimDecision(
-        preferred=preferred,
-        applied=preferred,
-        preferred_quality=preferred_quality,
-        applied_quality=preferred_quality,
-    )
-    if decision.applied_quality.unplaced_count:
+    applied = AppliedTrim(preferred_cm, preferred_cm)
+    violation = _minimum_violation(snapshot, applied)
+    if violation is not None:
         raise DxfAppliedTrimError(
-            "dxf_layout_exceeds_physical_board_or_applied_trim",
-            details=_minimum_violation(snapshot, preferred) or {},
+            "dxf_layout_exceeds_physical_board_or_applied_trim", details=violation,
         )
 
     result = deepcopy(snapshot)
-    applied = decision.applied
     full_w = _number(result.get("full_board_width_cm"))
     full_h = _number(result.get("full_board_length_cm"))
     usable_w = applied.usable_width_cm(full_width_cm=full_w)
@@ -177,9 +125,9 @@ def apply_adaptive_trim_to_fixed_dxf_layout(
     result["trim_cm"] = preferred_cm
     result["applied_trim_width_cm"] = applied.width_trim_cm
     result["applied_trim_length_cm"] = applied.length_trim_cm
-    result["trim_policy"] = _trim_policy(preferred=preferred, decision=decision)
+    result["trim_policy"] = _trim_policy(applied)
     result["margin_policy"] = {
-        "mode": decision.mode,
+        "mode": "mandatory",
         "preferred_margin_mm": round(preferred_cm * 10.0, 2),
         "left_mm": round(applied.width_trim_cm * 10.0, 2),
         "right_mm": round(applied.width_trim_cm * 10.0, 2),
@@ -189,26 +137,7 @@ def apply_adaptive_trim_to_fixed_dxf_layout(
     }
 
     for sheet in result.get("sheets") or []:
-        # A tight board cannot discard the preferred trim of a different board.
-        # Resolve each fixed physical layout independently; never repack pieces.
-        single_sheet = {
-            "sheets": [sheet],
-            "full_board_width_cm": full_w,
-            "full_board_length_cm": full_h,
-        }
-        sheet_quality = _quality(single_sheet, preferred)
-        sheet_decision = AdaptiveTrimDecision(
-            preferred=preferred,
-            applied=preferred,
-            preferred_quality=sheet_quality,
-            applied_quality=sheet_quality,
-        )
-        if sheet_decision.applied_quality.unplaced_count:
-            raise DxfAppliedTrimError(
-                "dxf_layout_exceeds_physical_board_or_applied_trim",
-                details=_minimum_violation(single_sheet, preferred) or {},
-            )
-        sheet_applied = sheet_decision.applied
+        sheet_applied = applied
         sheet["applied_trim_width_cm"] = sheet_applied.width_trim_cm
         sheet["applied_trim_length_cm"] = sheet_applied.length_trim_cm
         sheet_full_w = _number(sheet.get("full_width_cm") or full_w)
@@ -252,5 +181,5 @@ def apply_adaptive_trim_to_fixed_dxf_layout(
 
 __all__ = [
     "DxfAppliedTrimError",
-    "apply_adaptive_trim_to_fixed_dxf_layout",
+    "apply_mandatory_trim_to_fixed_dxf_layout",
 ]

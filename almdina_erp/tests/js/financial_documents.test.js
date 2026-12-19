@@ -85,6 +85,13 @@ function load() {
                 id: "",
                 style: {},
                 srcdoc: "",
+                contentDocument: {
+                    querySelectorAll() { return []; },
+                    fonts: {
+                        load() { return Promise.resolve([]); },
+                        check() { return true; },
+                    },
+                },
                 setAttribute() {},
                 remove() {},
                 contentWindow: {

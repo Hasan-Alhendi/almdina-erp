@@ -113,7 +113,8 @@ def test_recalculation_button_uses_preview_session_without_full_document_plan_sa
     assert "RECALCULATE_METHOD" in plan_api
     assert "AlmdinaPlanWorkspaceAPI" in controls
     assert "AlmdinaPlanPreviewSession" in controls
-    assert "await previews.preview(frm, settings)" in controls
+    assert "await previews.preview(frm, settings, {" in controls
+    assert "recordSearchDetails: traceOptions?.orderName === frm.doc.name && traceOptions.enabled === true" in controls
     assert "transport.recalculate(frm.doc.name, settings)" not in controls
     assert "frappe.call" not in controls
     assert "frm.reload_doc" not in controls

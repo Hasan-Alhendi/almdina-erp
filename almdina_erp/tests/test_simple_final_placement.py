@@ -239,7 +239,6 @@ def test_native_gallery_positions_only_selected_plans_after_alignment(monkeypatc
         return real_align(*args,**kwargs)
     monkeypatch.setattr(positioning,"position_final_sheets",position)
     monkeypatch.setattr(alignment,"align_regular_cut_lines",align)
-    monkeypatch.setattr(app,"realize_sheet_edge_trim",lambda *args,**kwargs: pytest.fail("early centering"))
     command=native_command("26-00347")
     outcome=app.optimize_order_plan(command,engine=DomainCuttingEngineAdapter())
     selected=outcome.candidate_snapshots or (outcome.snapshot,)
@@ -256,9 +255,7 @@ def test_captured_final_snapshot_actual_dxf_strict_reimport(tmp_path,order):
     plan,sources=captured_plan(order)
     command=native_command(order)
     trim=app.AppliedTrim(0,0)
-    quality=app.PlanQuality(0,len(plan["sheets"]))
-    decision=app.AdaptiveTrimDecision(trim,trim,quality,quality)
-    outcome=app._snapshot_outcome(command,DomainCuttingEngineAdapter(),plan,sources,trim,decision,
+    outcome=app._snapshot_outcome(command,DomainCuttingEngineAdapter(),plan,sources,trim,
         app._canonical_trace_settings(command),final_positioning=True)
     data=order_data(order)
     assert_snapshot_dxf_roundtrip(tmp_path,outcome,rows=data["order_rows"],edge_profiles=data["edge_profiles"])

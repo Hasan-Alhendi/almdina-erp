@@ -70,7 +70,6 @@
         ["Return to draft", 35],
         ["إرجاع لمرحلة سابقة", 36],
         ["نسخ الطلب", 70],
-        ["بدء العمل", 89],
         ["Start work", 89],
         ["إلغاء الطلب", 90],
         ["Cancel Order", 90],
@@ -113,7 +112,9 @@
 
     function buttonOrder(label) {
         if (LEGACY_BUTTON_ORDER.has(label)) return LEGACY_BUTTON_ORDER.get(label);
-        const active = ACTIVE_BUTTON_ORDER.find(([messageId]) => matchesTranslated(label, messageId));
+        const locale = window.AlmdinaLocale;
+        const messageId = locale?.legacyDcoMessageId ? locale.legacyDcoMessageId(label) : label;
+        const active = ACTIVE_BUTTON_ORDER.find(([id]) => messageId === id || matchesTranslated(label, id));
         return active ? active[1] : undefined;
     }
 
