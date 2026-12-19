@@ -4832,3 +4832,4 @@ DXF export is not permitted,تصدير DXF غير مسموح
 Reading this order does not allow DXF export.,عرض هذا الطلب لا يمنح صلاحية تصدير DXF.
 DXF file unavailable,ملف DXF غير متوفر
 The cutting plan file is not available on this device. Connect to the internet to download the file.,ملف خطة القص غير متوفر محلياً. يرجى الاتصال بالإنترنت لتنزيل الملف.
+"Local copy — {0} cached orders; this is not the server total.","نسخة محلية — {0} طلبات مخزّنة؛ هذا ليس إجمالي السيرفر."

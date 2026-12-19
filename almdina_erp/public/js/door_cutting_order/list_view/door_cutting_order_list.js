@@ -1933,58 +1933,121 @@
         if (indicator) indicator.textContent = translate("Local copy — {0} cached orders; this is not the server total.", [count]);
     }
 
+    async function waitForOfficialCache() {
+        for (let attempt = 0; attempt < 80; attempt += 1) {
+            const cache = window.almdina && window.almdina.dcoCache;
+            if (cache && typeof cache.status === "function") {
+                try {
+                    const state = await cache.status();
+                    if (state && state.enabled) return cache;
+                } catch (_) { /* cache boot can lag behind the first offline list paint */ }
+            }
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return window.almdina && window.almdina.dcoCache;
+    }
+
     async function loadLocalList(listview) {
-        const cache = window.almdina && window.almdina.dcoCache;
+        const cache = await waitForOfficialCache();
         if (!cache || typeof cache.list !== "function" || typeof cache.readOfficial !== "function") return false;
-        const metadata = await cache.list();
-        const records = await Promise.all((metadata || [])
-            .filter(row => row && row.payload_present && !row.permission_invalidated)
-            .map(async row => ({ metadata: row, payload: (await cache.readOfficial(row.name))?.payload })));
-        const available = records.filter(record => record.payload);
-        const rows = localListRows(listview, available);
+        const metadata = (await cache.list() || [])
+            .filter(row => row && row.payload_present && !row.permission_invalidated);
         const pageLength = Math.max(1, Number(listview.page_length || listview.selected_page_count || 20));
         const start = Math.max(0, Number(listview.start || 0));
-        const loaded = rows.slice(0, start + pageLength);
+        const needed = start + pageLength;
+        const searchField = listview?.page?.fields_dict?.name;
+        const search = String(searchField && typeof searchField.get_value === "function" ? searchField.get_value() : "").trim();
+        const filters = typeof listview?.get_filters_for_args === "function" ? listview.get_filters_for_args() : [];
+        const requiresPayloadScan = Boolean(search || (filters || []).length);
+        const candidates = requiresPayloadScan ? metadata : metadata.slice().sort((left, right) => (
+            String(right?.server_modified || "").localeCompare(String(left?.server_modified || ""))
+        )).slice(0, needed);
+        const records = [];
+        const batchSize = 10;
+        for (let index = 0; index < candidates.length && (requiresPayloadScan ? records.length < needed : true); index += batchSize) {
+            const batch = candidates.slice(index, index + batchSize);
+            const loaded = await Promise.all(batch.map(async row => ({
+                metadata: row,
+                payload: (await cache.readOfficial(row.name))?.payload,
+            })));
+            loaded.forEach(record => {
+                if (!record.payload) return;
+                if (!requiresPayloadScan || localListRows(listview, [record]).length) records.push(record);
+            });
+            if (requiresPayloadScan && records.length >= needed) break;
+        }
+        const rows = localListRows(listview, records);
+        const loaded = rows.slice(0, needed);
         listview._dcoOfflineMode = true;
         listview._dcoOfflineRows = rows;
         listview.data = loaded;
-        listview.total_count = rows.length;
+        listview.total_count = requiresPayloadScan ? rows.length : metadata.length;
         listview.start = 0;
-        listview.toggle_result_area();
+        if (listview.$result) listview.toggle_result_area();
         listview.before_render();
         listview.render();
         listview.after_render();
-        listview.set_result_height();
+        if (typeof listview.set_result_height === "function") listview.set_result_height();
         if (listview.$paging_area) {
             listview.$paging_area.toggle(Boolean(loaded.length));
-            listview.$paging_area.find(".btn-more").toggle(loaded.length < rows.length);
+            const total = requiresPayloadScan ? rows.length : metadata.length;
+            listview.$paging_area.find(".btn-more").toggle(loaded.length < total);
         }
-        listview.freeze(false);
-        localListIndicator(listview, rows.length);
+        if (typeof listview.freeze === "function") listview.freeze(false);
+        localListIndicator(listview, requiresPayloadScan ? rows.length : metadata.length);
         installListRuntime(listview);
         schedulePresentation(listview);
         return true;
     }
 
+    function runDcoOfflineAwareRefresh(listview, originalRefresh, args) {
+        if (!listview || listview.doctype !== METHODS.doctype) {
+            return originalRefresh.apply(listview, args);
+        }
+        listview._dcoOfflineMode = false;
+        if (navigator.onLine === false) return loadLocalList(listview);
+        return Promise.resolve(originalRefresh.apply(listview, args)).then(result => {
+            rootNode(listview)?.querySelector(".dco-local-list-indicator")?.remove();
+            return result;
+        }).catch(error =>
+            loadLocalList(listview).then(usedLocal => {
+                if (usedLocal) return undefined;
+                throw error;
+            })
+        );
+    }
+
+    function bindOfflineListRefresh(listview) {
+        if (!listview || listview.doctype !== METHODS.doctype || listview.__almdinaDcoOfflineRefreshBound) return;
+        const originalRefresh = (listview.refresh_now || listview.refresh || function () {}).bind(listview);
+        const wrapped = function dcoOfflineAwareRefreshNow(...args) {
+            return runDcoOfflineAwareRefresh(listview, originalRefresh, args);
+        };
+        listview.refresh_now = wrapped;
+        listview.refresh = (frappe.utils && typeof frappe.utils.throttle === "function")
+            ? frappe.utils.throttle(wrapped, 1000)
+            : wrapped;
+        listview.__almdinaDcoOfflineRefreshBound = true;
+    }
+
     function installOfflineListRuntime() {
         const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
-        if (!prototype || prototype.__almdinaDcoOfflineListInstalled) return;
-        const originalRefresh = prototype.refresh;
-        prototype.refresh = function dcoOfflineAwareRefresh(...args) {
-            if (this.doctype !== METHODS.doctype) return originalRefresh.apply(this, args);
-            this._dcoOfflineMode = false;
-            if (navigator.onLine === false) return loadLocalList(this);
-            return Promise.resolve(originalRefresh.apply(this, args)).then(result => {
-                rootNode(this)?.querySelector(".dco-local-list-indicator")?.remove();
-                return result;
-            }).catch(error =>
-                loadLocalList(this).then(usedLocal => {
-                    if (usedLocal) return undefined;
-                    throw error;
-                })
-            );
-        };
-        prototype.__almdinaDcoOfflineListInstalled = true;
+        if (prototype && !prototype.__almdinaDcoOfflineListInstalled) {
+            const originalRefresh = prototype.refresh;
+            prototype.refresh = function dcoOfflineAwareRefresh(...args) {
+                return runDcoOfflineAwareRefresh(this, originalRefresh.bind(this), args);
+            };
+            prototype.__almdinaDcoOfflineListInstalled = true;
+        }
+        const current = window.cur_list;
+        if (current && current.doctype === METHODS.doctype) {
+            bindOfflineListRefresh(current);
+            if (navigator.onLine === false && current.$result && !(current.data && current.data.length)) {
+                Promise.resolve(
+                    typeof current.refresh_now === "function" ? current.refresh_now() : current.refresh()
+                ).catch(() => {});
+            }
+        }
     }
 
     installOfflineListRuntime();
@@ -2039,8 +2102,12 @@
         }),
         onload(listview) {
             if (typeof originalOnload === "function") originalOnload(listview);
+            bindOfflineListRefresh(listview);
             installListRuntime(listview);
             schedulePresentation(listview);
+            if (navigator.onLine === false) {
+                Promise.resolve(loadLocalList(listview)).catch(() => {});
+            }
         },
         refresh(listview) {
             if (typeof originalRefresh === "function") originalRefresh(listview);

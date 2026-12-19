@@ -9,24 +9,36 @@
 
 قبل `refresh(name)` تُكمَل `grid_pagination` إذا كان النموذج مهيأً والجداول لم تُرسم بعد. `FrappeForm.switch_doc` يستدعي `grid_pagination.go_to_page` قبل تعيين `docname`. استدعاء `refresh` في هذه الحالة يرمي ويستبقي ترويسة الطلب السابق. إذا تعذر تجهيز الموارد أو فشل العرض، تُخفى حقول النموذج السابق وتظهر حالة فشل مع إعادة محاولة، ولا تُمنح الكتابة.
 
-موارد التبويبات تُطلب صراحة عبر `almdina.dcoCache.formOpen.readResource` من شاشات الملاحظات ودورة الطلب وخطة القص ومرحلة التنفيذ والملفات التشغيلية والتكلفة. التخزين المسبق والمزامنة يستمران خارج النموذج. السيرفر يبقى مرجع الصلاحيات والحفظ والاعتماد. يوجد Service Worker محدود النطاق خاص بمسارات DCO فقط؛ لا يعترض Frappe API ولا يجعل Desk العام Offline.
+موارد التبويبات تُطلب صراحة عبر `almdina.dcoCache.formOpen.readResource` من شاشات الملاحظات ودورة الطلب وخطة القص ومرحلة التنفيذ والملفات التشغيلية والتكلفة. التخزين المسبق والمزامنة يستمران خارج النموذج. السيرفر يبقى مرجع الصلاحيات والحفظ والاعتماد. يوجد Service Worker محدود النطاق خاص بمسارات DCO فقط؛ لا يصمم واجهة ولا يجعل Desk العام Offline.
 
-## Offline navigation shell
+## تشغيل Desk الأصلي دون اتصال
 
 يسجل `dco_offline_bootstrap.js` العامل `/dco-service-worker.js` تحت نطاق الجذر
 حتى يستطيع اعتراض إعادة تحميل مسار DCO الفعلي
-`/desk/almdina-erp/door-cutting-order[/:order_name]` وإرجاع `/dco-offline-shell.html` عند فشل
-الشبكة. سياسة التنقل Network First: استجابة `401/403` لا تستبدل ببيانات محلية،
-وجميع المسارات غير الخاصة بـDCO تمرر إلى الشبكة دون اعتراض. الموارد الثابتة
-المحددة الخاصة بـDCO تُجهز في Cache Storage، بينما تبقى الطلبات واللقطات وملفات
-DXF في المخازن الرسمية `official_order_metadata` و`official_order_payloads` و
-`official_order_invalidations` و`official_dxf_files`.
+`/desk/almdina-erp/door-cutting-order[/:order_name]` وإرجاع مستند Frappe Desk الأصلي المخزّن
+مسبقًا عند فشل الشبكة. العامل لا يعيد صفحة بديلة ولا يعيد رسم القائمة أو النموذج.
+سياسة التنقل Network First: استجابة `401/403` لا تستبدل بالنسخة المحلية،
+وجميع المسارات غير الخاصة بـDCO تمرر إلى الشبكة دون اعتراض.
+
+أثناء الاتصال يُحفظ مستند Desk بعد حذف `frappe.csrf_token`، وتُجهَّز ملفات
+JavaScript وCSS والخطوط والأيقونات اللازمة لإقلاع Desk وقائمة الطلب ونموذجه،
+بما فيها حزم العرض `door_cutting_order_form.bundle.js` و
+`door_cutting_order_plan_display.bundle.js` و
+`door_cutting_order_cost_display.bundle.js`. طلب `getdoctype` و`get_list_settings` الخاصان بهذه الأسطح
+يُحفظان لإعادة استخدامهما دون اتصال. الطلبات واللقطات وملفات DXF تبقى في المخازن
+الرسمية `official_order_metadata` و`official_order_payloads` و
+`official_order_invalidations` و`official_dxf_files`. إصدار Cache Storage الحالي
+`almdina-dco-runtime-v3`، ويُحذف كاش الواجهة البديلة القديم بعد تفعيل العامل الجديد
+دون المساس بـIndexedDB.
+
+بعد إقلاع Desk الأصلي دون اتصال تستخدم قائمة الطلبات `ListView` الأصلي مع صفوف
+المخزن المحلي المصرح به، ويستخدم النموذج `FormFactory` و`FormView` الأصليين عبر
+مسار Local First. أثناء الاتصال تبقى القائمة والنموذج على السيرفر كما كانا.
 
 يسجل الكاش سياق وصول مؤقتًا باسم `__offline_access_context__` مع مؤشر نشط
 `__offline_active_context__` داخل metadata، مرتبطين بالموقع والمستخدم والبصمة ووقت انتهاء واضح، ولا يحفظ Cookie أو CSRF أو
-سر جلسة. يرفض الـShell العرض عند غياب السياق أو انتهاء صلاحيته أو وجود إبطال
-محلي. تغيير المستخدم أو تسجيل الخروج يمسح نطاق المستخدم السابق عند عودة دورة
-الحياة، ولا يعتمد الـShell على اسم مستخدم في LocalStorage وحده.
+سر جلسة. تغيير المستخدم أو تسجيل الخروج يمسح نطاق المستخدم السابق عند عودة دورة
+الحياة.
 
 اللقطة ليست نسخة حرفية من `getdoc`. هي ظرف يفصل:
 

@@ -505,6 +505,14 @@
     function canLocalOpen(name) {
         return Boolean(enabled && name && name.indexOf("new-") !== 0 && !guestUser(scope().user));
     }
+    async function waitUntilEnabled() {
+        if (enabled) return true;
+        for (let attempt = 0; attempt < 80; attempt += 1) {
+            if (enabled) return true;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return enabled;
+    }
     function setStage(stage) {
         openState.stage = stage;
     }
@@ -829,6 +837,11 @@
                 const activeRoute = route || [];
                 const name = activeRoute.slice(2).join("/");
                 const renamed = current()?.model?.new_names;
+                if (activeRoute[1] === DOCTYPE && name && name.indexOf("new-") !== 0 && !enabled && !online()) {
+                    return waitUntilEnabled().then((ready) => (
+                        ready ? this.show_doc(activeRoute) : super.show_doc(activeRoute)
+                    ));
+                }
                 if (activeRoute[1] !== DOCTYPE || !canLocalOpen(name) || (renamed && renamed[name])) {
                     return super.show_doc(activeRoute);
                 }
