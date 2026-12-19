@@ -25,6 +25,7 @@
     const FILE_STORE = "official_dxf_files";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
     const OFFLINE_CONTEXT_NAME = "__offline_access_context__";
+    const OFFLINE_ACTIVE_CONTEXT_NAME = "__offline_active_context__";
     const API = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.";
     const DOCTYPE = "Door Cutting Order";
 
@@ -241,12 +242,14 @@
     async function records(context = contextSnapshot()) {
         if (!contextValid(context)) return [];
         return transaction([META_STORE], "readonly", (stores) => request(stores[META_STORE].index("scope_key").getAll(context.scopeKey)))
-            .then((rows) => rows.filter((row) => row && row.offline_context !== true));
+            .then((rows) => rows.filter((row) => row && row.offline_context !== true && row.offline_active_context !== true));
     }
     async function persistOfflineContext(context = contextSnapshot(false), extras = {}) {
         if (!contextValid(context)) return false;
         const key = `${context.scopeKey}::${OFFLINE_CONTEXT_NAME}`;
+        const activeKey = `origin::${OFFLINE_ACTIVE_CONTEXT_NAME}`;
         const timestamp = new Date().toISOString();
+        const accessToken = `${tabId}:${runtimeEpoch}:${context.scopeKey}`;
         await transaction([META_STORE], "readwrite", (stores) => {
             stores[META_STORE].put({
                 cache_key: key,
@@ -263,12 +266,45 @@
                 expires_at: extras.expires_at || new Date(now() + CONFIG.retentionMs).toISOString(),
                 permission_fingerprint: extras.permission_fingerprint || context.permissionFingerprint || null,
                 runtime_epoch: runtimeEpoch,
+                access_token: accessToken,
                 service_worker_ready: extras.service_worker_ready === true,
                 assets_ready: extras.assets_ready === true,
                 last_successful_sync_at: extras.last_successful_sync_at || lastVersionCheck || timestamp,
             });
+            stores[META_STORE].put({
+                cache_key: activeKey,
+                scope_key: context.scopeKey,
+                origin: window.location && window.location.origin || "",
+                name: OFFLINE_ACTIVE_CONTEXT_NAME,
+                offline_active_context: true,
+                access_token: accessToken,
+                expires_at: extras.expires_at || new Date(now() + CONFIG.retentionMs).toISOString(),
+            });
         });
         return true;
+    }
+    async function offlineContextStatus(context = contextSnapshot(false)) {
+        if (!contextValid(context)) return { valid: false, reason: "runtime_context_unavailable" };
+        try {
+            const key = `${context.scopeKey}::${OFFLINE_CONTEXT_NAME}`;
+            const activeKey = `origin::${OFFLINE_ACTIVE_CONTEXT_NAME}`;
+            const rows = await transaction([META_STORE], "readonly", (stores) => Promise.all([
+                request(stores[META_STORE].get(key)), request(stores[META_STORE].get(activeKey)),
+            ]));
+            const [row, active] = rows;
+            const valid = Boolean(row && row.offline_context === true
+                && row.origin === (window.location && window.location.origin || "")
+                && Number(row.projection_version) === PROJECTION_VERSION
+                && Date.parse(row.expires_at || "") > now()
+                && active?.offline_active_context === true
+                && active.origin === row.origin
+                && active.scope_key === row.scope_key
+                && active.access_token === row.access_token
+                && Date.parse(active.expires_at || "") > now());
+            return { valid, reason: valid ? null : "offline_context_missing_or_expired", expires_at: row?.expires_at || null };
+        } catch (_) {
+            return { valid: false, reason: "offline_context_unreadable" };
+        }
     }
     async function readOfficial(name) {
         const orderName = String(name || "").trim();
@@ -1259,6 +1295,7 @@
         get formOpen() { return formOpenAdapter; },
         async list() { return records(); },
         async persistOfflineContext(extras = {}) { return persistOfflineContext(contextSnapshot(false), extras); },
+        async offlineContextStatus() { return offlineContextStatus(contextSnapshot(false)); },
         async inspect(name) { return (await records()).find((row) => row.name === String(name || "").trim()) || null; },
         async readOfficial(name) { return readOfficial(name); },
         async commitSnapshot(payload, extras) { return commitSnapshot(payload, extras); },

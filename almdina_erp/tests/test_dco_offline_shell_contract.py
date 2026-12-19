@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_dco_offline_worker_is_narrow_and_network_first_for_navigation():
     worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
     assert "DCO_NAVIGATION" in worker
+    assert "dco_offline_route.js" in worker
+    assert "almdina-dco-shell-v2" in worker
     assert "request.mode === \"navigate\"" in worker
     assert "response.status === 401 || response.status === 403" in worker
     assert "fetch(request).then" in worker
@@ -30,3 +32,15 @@ def test_bootstrap_registers_and_precaches_dco_shell_without_api_interception():
     assert 'DCO_PRECACHE' in bootstrap
     assert 'persistOfflineContext' in bootstrap
     assert 'frappe.call' not in bootstrap
+    assert 'offlineContextStatus' in bootstrap
+    assert 'registration.update()' in bootstrap
+
+
+def test_offline_shell_uses_structured_plan_and_cost_presenters():
+    shell = (ROOT / "public/js/dco_offline_shell.js").read_text(encoding="utf-8")
+    assert "renderPlan" in shell
+    assert "renderCost" in shell
+    assert "dco-offline-board" in shell
+    assert "dco-offline-cost-card" in shell
+    assert "JSON.stringify(resources.plan_workspace" not in shell
+    assert "JSON.stringify(costs" not in shell

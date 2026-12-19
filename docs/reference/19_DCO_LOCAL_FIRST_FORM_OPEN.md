@@ -14,15 +14,16 @@
 ## Offline navigation shell
 
 يسجل `dco_offline_bootstrap.js` العامل `/dco-service-worker.js` تحت نطاق الجذر
-حتى يستطيع اعتراض إعادة تحميل مسار DCO وإرجاع `/dco-offline-shell.html` عند فشل
+حتى يستطيع اعتراض إعادة تحميل مسار DCO الفعلي
+`/desk/almdina-erp/door-cutting-order[/:order_name]` وإرجاع `/dco-offline-shell.html` عند فشل
 الشبكة. سياسة التنقل Network First: استجابة `401/403` لا تستبدل ببيانات محلية،
 وجميع المسارات غير الخاصة بـDCO تمرر إلى الشبكة دون اعتراض. الموارد الثابتة
 المحددة الخاصة بـDCO تُجهز في Cache Storage، بينما تبقى الطلبات واللقطات وملفات
 DXF في المخازن الرسمية `official_order_metadata` و`official_order_payloads` و
 `official_order_invalidations` و`official_dxf_files`.
 
-يسجل الكاش سياق وصول مؤقتًا باسم `__offline_access_context__` داخل metadata،
-مرتبطًا بالموقع والمستخدم والبصمة ووقت انتهاء واضح، ولا يحفظ Cookie أو CSRF أو
+يسجل الكاش سياق وصول مؤقتًا باسم `__offline_access_context__` مع مؤشر نشط
+`__offline_active_context__` داخل metadata، مرتبطين بالموقع والمستخدم والبصمة ووقت انتهاء واضح، ولا يحفظ Cookie أو CSRF أو
 سر جلسة. يرفض الـShell العرض عند غياب السياق أو انتهاء صلاحيته أو وجود إبطال
 محلي. تغيير المستخدم أو تسجيل الخروج يمسح نطاق المستخدم السابق عند عودة دورة
 الحياة، ولا يعتمد الـShell على اسم مستخدم في LocalStorage وحده.
