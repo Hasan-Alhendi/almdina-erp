@@ -34,6 +34,16 @@ def test_bootstrap_registers_and_precaches_dco_shell_without_api_interception():
     assert 'frappe.call' not in bootstrap
     assert 'offlineContextStatus' in bootstrap
     assert 'registration.update()' in bootstrap
+    assert 'window.location.replace(SHELL_URL)' not in bootstrap
+
+
+def test_native_dco_list_is_the_only_listview_offline_fallback():
+    list_view = (ROOT / "public/js/door_cutting_order/list_view/door_cutting_order_list.js").read_text(encoding="utf-8")
+    assert "frappe.views.ListView.prototype" in list_view
+    assert "if (this.doctype !== METHODS.doctype) return originalRefresh.apply(this, args);" in list_view
+    assert "listview.render();" in list_view
+    assert "listview.after_render();" in list_view
+    assert "loadLocalList(this).then" in list_view
 
 
 def test_offline_shell_uses_structured_plan_and_cost_presenters():

@@ -395,5 +395,14 @@
     .dco-order-list .filter-section > .filter-selector .filter-x-button:hover {
         background-color: var(--alm-surface-muted, #f4f6f8) !important;
     }
+
+    .dco-order-list .dco-local-list-indicator {
+        margin: 0 0 8px;
+        padding: 6px 10px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--border-radius, 8px);
+        background: var(--control-bg);
+        color: var(--text-muted);
+    }
 }
 /* rtl:end:ignore */

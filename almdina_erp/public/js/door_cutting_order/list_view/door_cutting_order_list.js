@@ -1882,6 +1882,113 @@
         listview._dcoRowsObserverInstalled = true;
     }
 
+    function localFilterMatch(row, filter) {
+        if (!Array.isArray(filter) || filter.length < 4) return true;
+        const field = String(filter[1] || "").trim();
+        const operator = String(filter[2] || "=").toLowerCase();
+        const expected = String(filter[3] ?? "").trim().toLowerCase();
+        const actual = String((row && row[field]) ?? "").trim().toLowerCase();
+        if (operator === "like") return actual.includes(expected.replace(/^%|%$/g, ""));
+        if (operator === "in") return expected.split(",").map(value => value.trim()).includes(actual);
+        if (operator === "not set") return !actual;
+        if (operator === "!=") return actual !== expected;
+        return actual === expected;
+    }
+
+    function localListRows(listview, records) {
+        const rows = (records || []).map(record => {
+            const document = record && record.payload && (record.payload.document || record.payload);
+            return document && record.metadata && record.metadata.name
+                ? { ...document, doctype: METHODS.doctype, name: record.metadata.name }
+                : null;
+        }).filter(Boolean);
+        const searchField = listview?.page?.fields_dict?.name;
+        const search = String(searchField && typeof searchField.get_value === "function" ? searchField.get_value() : "").trim().toLowerCase();
+        const filters = typeof listview?.get_filters_for_args === "function" ? listview.get_filters_for_args() : [];
+        const filtered = rows.filter(row => {
+            if (search && !String(row.name || "").toLowerCase().includes(search)) return false;
+            return filters.every(filter => localFilterMatch(row, filter));
+        });
+        const field = String(listview.sort_by || "modified").split(" ")[0];
+        const descending = String(listview.sort_order || "desc").toLowerCase() === "desc";
+        filtered.sort((left, right) => {
+            const a = left && left[field] != null ? left[field] : "";
+            const b = right && right[field] != null ? right[field] : "";
+            const result = String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+            return descending ? -result : result;
+        });
+        return filtered;
+    }
+
+    function localListIndicator(listview, count) {
+        const root = rootNode(listview);
+        if (!root) return;
+        let indicator = root.querySelector(".dco-local-list-indicator");
+        if (!indicator) {
+            indicator = document.createElement("div");
+            indicator.className = "dco-local-list-indicator text-muted small mb-2";
+            const target = root.querySelector(".page-form") || root.querySelector(".list-row-container") || root.firstChild;
+            if (target && target.parentNode) target.parentNode.insertBefore(indicator, target);
+        }
+        if (indicator) indicator.textContent = translate("Local copy — {0} cached orders; this is not the server total.", [count]);
+    }
+
+    async function loadLocalList(listview) {
+        const cache = window.almdina && window.almdina.dcoCache;
+        if (!cache || typeof cache.list !== "function" || typeof cache.readOfficial !== "function") return false;
+        const metadata = await cache.list();
+        const records = await Promise.all((metadata || [])
+            .filter(row => row && row.payload_present && !row.permission_invalidated)
+            .map(async row => ({ metadata: row, payload: (await cache.readOfficial(row.name))?.payload })));
+        const available = records.filter(record => record.payload);
+        const rows = localListRows(listview, available);
+        const pageLength = Math.max(1, Number(listview.page_length || listview.selected_page_count || 20));
+        const start = Math.max(0, Number(listview.start || 0));
+        const loaded = rows.slice(0, start + pageLength);
+        listview._dcoOfflineMode = true;
+        listview._dcoOfflineRows = rows;
+        listview.data = loaded;
+        listview.total_count = rows.length;
+        listview.start = 0;
+        listview.toggle_result_area();
+        listview.before_render();
+        listview.render();
+        listview.after_render();
+        listview.set_result_height();
+        if (listview.$paging_area) {
+            listview.$paging_area.toggle(Boolean(loaded.length));
+            listview.$paging_area.find(".btn-more").toggle(loaded.length < rows.length);
+        }
+        listview.freeze(false);
+        localListIndicator(listview, rows.length);
+        installListRuntime(listview);
+        schedulePresentation(listview);
+        return true;
+    }
+
+    function installOfflineListRuntime() {
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        if (!prototype || prototype.__almdinaDcoOfflineListInstalled) return;
+        const originalRefresh = prototype.refresh;
+        prototype.refresh = function dcoOfflineAwareRefresh(...args) {
+            if (this.doctype !== METHODS.doctype) return originalRefresh.apply(this, args);
+            this._dcoOfflineMode = false;
+            if (navigator.onLine === false) return loadLocalList(this);
+            return Promise.resolve(originalRefresh.apply(this, args)).then(result => {
+                rootNode(this)?.querySelector(".dco-local-list-indicator")?.remove();
+                return result;
+            }).catch(error =>
+                loadLocalList(this).then(usedLocal => {
+                    if (usedLocal) return undefined;
+                    throw error;
+                })
+            );
+        };
+        prototype.__almdinaDcoOfflineListInstalled = true;
+    }
+
+    installOfflineListRuntime();
+
     function installListRuntime(listview) {
         const root = rootNode(listview);
         if (root) root.classList.add("dco-order-list");
@@ -1957,6 +2064,8 @@
         isPhoneLayout,
         kanbanCardFields,
         installCombinedSearch,
+        localFilterMatch,
+        localListRows,
         applyPriceApprovalScopeFilter,
         installOverviewDefaultSort,
         isOverviewDefaultSortActive,

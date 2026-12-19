@@ -58,11 +58,9 @@
     const start = () => {
         if (window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) {
             prepare();
-            if (navigator.onLine === false && window.AlmdinaDcoOfflineRoute.isListPath(window.location.pathname)) window.location.replace(SHELL_URL);
         } else if (window.almdina?.dcoCache) prepare();
     };
     window.addEventListener("offline", () => {
-        if (window.AlmdinaDcoOfflineRoute?.isListPath(window.location.pathname)) window.location.replace(SHELL_URL);
     });
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();
