@@ -1,14 +1,25 @@
-importScripts("/assets/almdina_erp/js/dco_offline_route.js");
+importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=4");
 
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const RUNTIME_CACHE = `almdina-dco-runtime-${CACHE_VERSION}`;
-const DESK_DOCUMENT = "/__almdina_dco_desk_document__";
+const CACHE_DB_NAME = "almdina_erp_dco_order_cache";
+const META_STORE = "official_order_metadata";
+const OFFLINE_CONTEXT_NAME = "__offline_access_context__";
+const OFFLINE_ACTIVE_CONTEXT_NAME = "__offline_active_context__";
+const PROJECTION_VERSION = 5;
 const DOCTYPE_META_PATH = "/api/method/frappe.desk.form.load.getdoctype";
 const LIST_SETTINGS_PATH = "/api/method/frappe.desk.listview.get_list_settings";
-const LIST_SETTINGS_CACHE = "/__almdina_dco_list_settings__";
-const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js"];
+const META_DOCTYPES = Object.freeze([
+    "Door Cutting Order",
+    "Door Cutting Order Detail",
+    "List View Settings",
+]);
+const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=4"];
 
-const DCO_NAVIGATION = (pathname) => Boolean(self.AlmdinaDcoOfflineRoute?.isDcoPath(pathname));
+let runtimeScope = null;
+
+const routeApi = () => self.AlmdinaDcoOfflineRoute || {};
+const DCO_NAVIGATION = (pathname) => Boolean(routeApi().isDcoPath?.(pathname));
 
 function isSameOrigin(url) {
     return url.origin === self.location.origin;
@@ -20,6 +31,14 @@ function isAssetRequest(url) {
 
 function isDoctypeMetaRequest(url) {
     return isSameOrigin(url) && url.pathname === DOCTYPE_META_PATH;
+}
+
+function requestDoctype(url) {
+    return String(url.searchParams.get("doctype") || "").trim();
+}
+
+function isDcoMetaDoctype(doctype) {
+    return META_DOCTYPES.includes(doctype);
 }
 
 function referrerPath(request) {
@@ -41,15 +60,196 @@ function sanitizeDeskHtml(html) {
     );
 }
 
+function parseBoot(html) {
+    const marker = "frappe.boot = ";
+    const start = String(html || "").indexOf(marker);
+    if (start < 0) return null;
+    const jsonStart = start + marker.length;
+    if (html[jsonStart] !== "{") return null;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let index = jsonStart; index < html.length; index += 1) {
+        const character = html[index];
+        if (inString) {
+            if (escape) escape = false;
+            else if (character === "\\") escape = true;
+            else if (character === "\"") inString = false;
+            continue;
+        }
+        if (character === "\"") inString = true;
+        else if (character === "{") depth += 1;
+        else if (character === "}") {
+            depth -= 1;
+            if (depth === 0) {
+                try { return JSON.parse(html.slice(jsonStart, index + 1)); }
+                catch (_) { return null; }
+            }
+        }
+    }
+    return null;
+}
+
+function deskIdentity(html) {
+    const boot = parseBoot(html);
+    const site = String(boot?.sitename || boot?.site || boot?.site_name || "").trim();
+    const userValue = boot?.user;
+    const user = String((userValue && userValue.name) || userValue || "").trim();
+    if (!site || !user || user === "Guest") return null;
+    return { site, user };
+}
+
+function identitiesMatch(left, right) {
+    return Boolean(
+        left && right
+        && left.site === right.site
+        && left.user === right.user,
+    );
+}
+
 function isCacheableDeskResponse(response) {
     if (!response || !response.ok) return false;
     const type = String(response.headers.get("content-type") || "");
     return type.includes("text/html");
 }
 
-async function cacheSanitizedDesk(response) {
+function offlineDenied(message) {
+    return new Response(message, {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+}
+
+function requestValue(request) {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function openExistingCacheDb() {
+    if (typeof indexedDB === "undefined") return null;
+    if (typeof indexedDB.databases === "function") {
+        try {
+            const databases = await indexedDB.databases();
+            if (!databases.some((database) => database && database.name === CACHE_DB_NAME)) return null;
+        } catch (_) {
+            return null;
+        }
+    }
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            resolve(value);
+        };
+        let openRequest;
+        try {
+            openRequest = indexedDB.open(CACHE_DB_NAME);
+        } catch (_) {
+            finish(null);
+            return;
+        }
+        openRequest.onupgradeneeded = () => {
+            try { openRequest.transaction.abort(); } catch (_) { /* fail closed without creating stores */ }
+            finish(null);
+        };
+        openRequest.onsuccess = () => {
+            if (settled) {
+                try { openRequest.result.close(); } catch (_) { /* ignore */ }
+                return;
+            }
+            finish(openRequest.result);
+        };
+        openRequest.onerror = () => finish(null);
+    });
+}
+
+async function openExistingCacheDbSafe() {
+    const db = await openExistingCacheDb();
+    if (db) return db;
+    if (typeof indexedDB === "undefined") return null;
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            resolve(value);
+        };
+        let openRequest;
+        try { openRequest = indexedDB.open(CACHE_DB_NAME); }
+        catch (_) { finish(null); return; }
+        openRequest.onupgradeneeded = () => {
+            try { openRequest.transaction.abort(); } catch (_) { /* do not create a new cache database */ }
+            finish(null);
+        };
+        openRequest.onsuccess = () => {
+            if (settled) {
+                try { openRequest.result.close(); } catch (_) { /* ignore */ }
+                return;
+            }
+            finish(openRequest.result);
+        };
+        openRequest.onerror = () => finish(null);
+    });
+}
+
+async function readOfflineIdentity({ requireReady = false } = {}) {
+    const db = await openExistingCacheDbSafe();
+    if (!db) return null;
+    try {
+        if (!db.objectStoreNames.contains(META_STORE)) return null;
+        const store = db.transaction(META_STORE, "readonly").objectStore(META_STORE);
+        const active = await requestValue(store.get(`origin::${OFFLINE_ACTIVE_CONTEXT_NAME}`));
+        if (!active || active.offline_active_context !== true) return null;
+        if (active.origin !== self.location.origin) return null;
+        if (!(Date.parse(active.expires_at || "") > Date.now())) return null;
+        const row = await requestValue(store.get(`${active.scope_key}::${OFFLINE_CONTEXT_NAME}`));
+        if (!row || row.offline_context !== true) return null;
+        if (row.origin !== active.origin || row.scope_key !== active.scope_key) return null;
+        if (row.access_token !== active.access_token) return null;
+        if (!(Date.parse(row.expires_at || "") > Date.now())) return null;
+        if (Number(row.projection_version) !== PROJECTION_VERSION) return null;
+        const site = String(row.site || "").trim();
+        const user = String(row.user || "").trim();
+        if (!site || !user || user === "Guest") return null;
+        if (requireReady && (row.assets_ready !== true || row.service_worker_ready !== true)) return null;
+        return {
+            site,
+            user,
+            scope_key: row.scope_key,
+            origin: row.origin,
+            assets_ready: row.assets_ready === true,
+            service_worker_ready: row.service_worker_ready === true,
+        };
+    } catch (_) {
+        return null;
+    } finally {
+        try { db.close(); } catch (_) { /* ignore */ }
+    }
+}
+
+async function currentScope() {
+    if (runtimeScope?.site && runtimeScope?.user && runtimeScope.user !== "Guest") return runtimeScope;
+    return readOfflineIdentity({ requireReady: false });
+}
+
+function rememberScope(data) {
+    const site = String(data?.site || "").trim();
+    const user = String(data?.user || "").trim();
+    if (!site || !user || user === "Guest") return;
+    runtimeScope = { site, user };
+}
+
+async function cacheSanitizedDesk(response, expected) {
     const html = await response.clone().text();
-    if (!html.includes("frappe.boot")) return;
+    if (!html.includes("frappe.boot")) return false;
+    const identity = deskIdentity(html);
+    if (!identity) return false;
+    if (expected && !identitiesMatch(identity, expected)) return false;
+    const scope = expected || await currentScope() || identity;
+    if (!identitiesMatch(identity, scope)) return false;
     const sanitized = new Response(sanitizeDeskHtml(html), {
         status: 200,
         statusText: "OK",
@@ -57,10 +257,35 @@ async function cacheSanitizedDesk(response) {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
             "X-Almdina-Dco-Desk-Document": "1",
+            "X-Almdina-Dco-Site": identity.site,
+            "X-Almdina-Dco-User": identity.user,
         },
     });
     const cache = await caches.open(RUNTIME_CACHE);
-    await cache.put(DESK_DOCUMENT, sanitized);
+    await cache.put(routeApi().deskDocumentKey(identity.site, identity.user), sanitized);
+    return true;
+}
+
+async function cacheDeskFromUrl(url, expected) {
+    let parsed;
+    try { parsed = new URL(url, self.location.origin); }
+    catch (_) { return false; }
+    if (!isSameOrigin(parsed) || !DCO_NAVIGATION(parsed.pathname)) return false;
+    const response = await fetch(parsed.href, { credentials: "include", cache: "no-store" });
+    if (response.status === 401 || response.status === 403) return false;
+    if (!isCacheableDeskResponse(response)) return false;
+    return cacheSanitizedDesk(response, expected);
+}
+
+async function matchScopedDesk(context) {
+    if (!context) return null;
+    const cache = await caches.open(RUNTIME_CACHE);
+    const cached = await cache.match(routeApi().deskDocumentKey(context.site, context.user));
+    if (!cached) return null;
+    const html = await cached.clone().text();
+    const identity = deskIdentity(html);
+    if (!identitiesMatch(identity, context)) return null;
+    return cached;
 }
 
 async function matchAsset(request) {
@@ -73,6 +298,42 @@ async function putIfOk(request, response) {
     if (!response || !response.ok) return;
     const cache = await caches.open(RUNTIME_CACHE);
     await cache.put(request, response.clone());
+}
+
+async function cacheDoctypeMeta(request, response) {
+    if (!response || !response.ok) return;
+    const url = new URL(request.url);
+    const doctype = requestDoctype(url);
+    if (!doctype) return;
+    const cache = await caches.open(RUNTIME_CACHE);
+    await cache.put(request, response.clone());
+    const scope = await currentScope();
+    if (!scope) return;
+    await cache.put(routeApi().doctypeMetaKey(scope.site, scope.user, doctype), response.clone());
+}
+
+async function matchDoctypeMeta(request) {
+    const context = await readOfflineIdentity({ requireReady: false });
+    if (!context) return null;
+    const url = new URL(request.url);
+    const doctype = requestDoctype(url);
+    if (!doctype) return null;
+    const cache = await caches.open(RUNTIME_CACHE);
+    const scoped = await cache.match(routeApi().doctypeMetaKey(context.site, context.user, doctype));
+    if (scoped) return scoped;
+    const exact = await cache.match(request);
+    if (exact) return exact;
+    const keys = await cache.keys();
+    for (const cachedRequest of keys) {
+        let cachedUrl;
+        try { cachedUrl = new URL(cachedRequest.url); }
+        catch (_) { continue; }
+        if (cachedUrl.pathname !== DOCTYPE_META_PATH) continue;
+        if (requestDoctype(cachedUrl) !== doctype) continue;
+        const cached = await cache.match(cachedRequest);
+        if (cached) return cached;
+    }
+    return null;
 }
 
 async function networkFirst(request, fallback) {
@@ -109,39 +370,75 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+    rememberScope(event.data);
     if (event.data?.type === "SKIP_WAITING") {
         event.waitUntil(self.skipWaiting());
         return;
     }
-    if (event.data?.type !== "DCO_PRECACHE") return;
-    const assets = Array.isArray(event.data.assets) ? event.data.assets : [];
-    event.waitUntil(
-        caches.open(RUNTIME_CACHE).then((cache) => Promise.allSettled(
-            [...new Set([...PRECACHE, ...assets])].map((url) => cache.add(url)),
-        )),
-    );
+    if (event.data?.type === "DCO_PRECACHE") {
+        const assets = Array.isArray(event.data.assets) ? event.data.assets : [];
+        event.waitUntil(
+            caches.open(RUNTIME_CACHE).then((cache) => Promise.allSettled(
+                [...new Set([...PRECACHE, ...assets])].map((url) => cache.add(url)),
+            )),
+        );
+        return;
+    }
+    if (event.data?.type !== "DCO_CACHE_DESK") return;
+    const port = event.ports && event.ports[0];
+    event.waitUntil((async () => {
+        let cached = false;
+        try {
+            cached = await cacheDeskFromUrl(event.data.url, {
+                site: String(event.data.site || "").trim(),
+                user: String(event.data.user || "").trim(),
+            });
+        } catch (_) {
+            cached = false;
+        }
+        if (port) port.postMessage({ type: "DCO_CACHE_DESK_RESULT", cached });
+    })());
 });
 
 async function handleListSettings(request) {
     const body = await request.clone().text();
     if (!/Door(?:\+|%20| )Cutting(?:\+|%20| )Order/.test(body)) {
-        return fetch(request);
+        return fetch(request.clone());
     }
+    const headers = new Headers(request.headers || {});
+    headers.delete("content-length");
     try {
-        const response = await fetch(request);
+        const response = await fetch(request.url, {
+            method: "POST",
+            headers,
+            body,
+            credentials: "include",
+            cache: "no-store",
+        });
         if (response && response.ok) {
-            const cache = await caches.open(RUNTIME_CACHE);
-            await cache.put(LIST_SETTINGS_CACHE, response.clone());
+            try {
+                const cache = await caches.open(RUNTIME_CACHE);
+                const scope = await currentScope();
+                if (scope) {
+                    await cache.put(routeApi().listSettingsKey(scope.site, scope.user), response.clone());
+                }
+            } catch (_) { /* keep the live list settings response */ }
+            return response;
         }
+        const cachedAfterError = await cachedListSettings();
+        if (cachedAfterError) return cachedAfterError;
         return response;
     } catch (_) {
-        const cached = await caches.match(LIST_SETTINGS_CACHE);
+        const cached = await cachedListSettings();
         if (cached) return cached;
-        return new Response(JSON.stringify({ message: {} }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-        });
+        return offlineDenied("Door Cutting Order list settings are not available for this offline session.");
     }
+}
+
+async function cachedListSettings() {
+    const context = await readOfflineIdentity({ requireReady: false });
+    if (!context) return null;
+    return caches.match(routeApi().listSettingsKey(context.site, context.user));
 }
 
 self.addEventListener("fetch", (event) => {
@@ -167,12 +464,10 @@ self.addEventListener("fetch", (event) => {
                 }
                 return response;
             } catch (_) {
-                const cached = await caches.match(DESK_DOCUMENT);
+                const context = await readOfflineIdentity({ requireReady: false });
+                const cached = await matchScopedDesk(context);
                 if (cached) return cached;
-                return new Response("Door Cutting Order Desk document is not prepared for offline use.", {
-                    status: 503,
-                    headers: { "Content-Type": "text/plain; charset=utf-8" },
-                });
+                return offlineDenied("Door Cutting Order Desk document is not prepared for offline use.");
             }
         })());
         return;
@@ -183,7 +478,23 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
-    if (isDoctypeMetaRequest(url) && (fromDcoSurface(request) || DCO_NAVIGATION(referrerPath(request)))) {
-        event.respondWith(networkFirst(request, () => caches.match(request, { ignoreSearch: true })));
+    if (isDoctypeMetaRequest(url) && (
+        fromDcoSurface(request)
+        || DCO_NAVIGATION(referrerPath(request))
+        || isDcoMetaDoctype(requestDoctype(url))
+    )) {
+        event.respondWith((async () => {
+            try {
+                const response = await fetch(request);
+                if (response && response.ok) {
+                    try { await cacheDoctypeMeta(request, response); } catch (_) { /* keep the live metadata response */ }
+                }
+                return response;
+            } catch (error) {
+                const cached = await matchDoctypeMeta(request);
+                if (cached) return cached;
+                throw error;
+            }
+        })());
     }
 });

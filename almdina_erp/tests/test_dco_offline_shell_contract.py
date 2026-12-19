@@ -8,16 +8,22 @@ def test_dco_offline_worker_serves_original_desk_document():
     worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
     assert "DCO_NAVIGATION" in worker
     assert "dco_offline_route.js" in worker
-    assert 'CACHE_VERSION = "v3"' in worker
+    assert "dco_offline_route.js?v=4" in worker
+    assert 'CACHE_VERSION = "v4"' in worker
     assert "almdina-dco-runtime-" in worker
     assert "request.mode === \"navigate\"" in worker
     assert "response.status === 401 || response.status === 403" in worker
     assert "frappe.csrf_token" in worker
-    assert "__almdina_dco_desk_document__" in worker
+    assert "deskDocumentKey" in worker
+    assert "DCO_CACHE_DESK" in worker
     assert "dco-offline-shell" not in worker
-    assert "indexedDB" not in worker
+    assert "indexedDB" in worker
+    assert "ignoreSearch: true" in worker
+    assert "matchDoctypeMeta" in worker
+    assert "requestDoctype(cachedUrl) !== doctype" in worker
     assert "frappe.desk.form.load.getdoctype" in worker
     assert "frappe.desk.listview.get_list_settings" in worker
+    assert "readOfflineIdentity" in worker
 
 
 def test_offline_shell_display_files_are_removed():
@@ -42,8 +48,16 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "door_cutting_order_form.bundle.js" in bootstrap
     assert "door_cutting_order_plan_display.bundle.js" in bootstrap
     assert "door_cutting_order_cost_display.bundle.js" in bootstrap
+    assert "DCO_CACHE_DESK" in bootstrap
+    assert "persistDeskDocument" in bootstrap
+    assert "almdina-dco-runtime-v4" in bootstrap
+    assert "metadata_cached" in bootstrap
+    assert "list_settings_cached" in bootstrap
     assert "dco-offline-shell" not in bootstrap
     assert "window.location.replace" not in bootstrap
+    route = (ROOT / "public/js/dco_offline_route.js").read_text(encoding="utf-8")
+    assert "/view/" in route or 'parts[0].toLowerCase() === "view"' in route
+    assert "deskDocumentKey" in route
 
 
 def test_native_dco_list_is_the_only_listview_offline_fallback():

@@ -14,22 +14,32 @@
 ## تشغيل Desk الأصلي دون اتصال
 
 يسجل `dco_offline_bootstrap.js` العامل `/dco-service-worker.js` تحت نطاق الجذر
-حتى يستطيع اعتراض إعادة تحميل مسار DCO الفعلي
-`/desk/almdina-erp/door-cutting-order[/:order_name]` وإرجاع مستند Frappe Desk الأصلي المخزّن
-مسبقًا عند فشل الشبكة. العامل لا يعيد صفحة بديلة ولا يعيد رسم القائمة أو النموذج.
-سياسة التنقل Network First: استجابة `401/403` لا تستبدل بالنسخة المحلية،
-وجميع المسارات غير الخاصة بـDCO تمرر إلى الشبكة دون اعتراض.
+حتى يستطيع اعتراض إعادة تحميل مسارات DCO الفعلية وإرجاع مستند Frappe Desk الأصلي
+المخزّن مسبقًا عند فشل الشبكة. المسارات المعتمدة هي جذر القائمة
+`/desk/almdina-erp/door-cutting-order`، ومسار القائمة الصريح
+`/desk/almdina-erp/door-cutting-order/view/list` وبقية عروض القائمة تحت `view/`،
+ونموذج الطلب `/desk/almdina-erp/door-cutting-order/:order_name`. العامل لا يعيد صفحة
+بديلة ولا يعيد رسم القائمة أو النموذج. سياسة التنقل Network First: استجابة
+`401/403` لا تستبدل بالنسخة المحلية، وجميع المسارات غير الخاصة بـDCO تمرر إلى
+الشبكة دون اعتراض.
 
-أثناء الاتصال يُحفظ مستند Desk بعد حذف `frappe.csrf_token`، وتُجهَّز ملفات
-JavaScript وCSS والخطوط والأيقونات اللازمة لإقلاع Desk وقائمة الطلب ونموذجه،
-بما فيها حزم العرض `door_cutting_order_form.bundle.js` و
-`door_cutting_order_plan_display.bundle.js` و
-`door_cutting_order_cost_display.bundle.js`. طلب `getdoctype` و`get_list_settings` الخاصان بهذه الأسطح
-يُحفظان لإعادة استخدامهما دون اتصال. الطلبات واللقطات وملفات DXF تبقى في المخازن
-الرسمية `official_order_metadata` و`official_order_payloads` و
+أثناء الاتصال يُحفظ مستند Desk بعد حذف `frappe.csrf_token` تحت مفتاح مرتبط بالموقع
+والمستخدم، عبر رسالة `DCO_CACHE_DESK` التي يجلبها العامل ويخزّنها فعليًا قبل إعلان
+الجاهزية. اعتراض التنقل وحده لا يكفي لأن طلب `fetch` من الصفحة ليس
+`request.mode === "navigate"`. تُجهَّز ملفات JavaScript وCSS والخطوط والأيقونات
+اللازمة لإقلاع Desk وقائمة الطلب ونموذجه، بما فيها حزم العرض
+`door_cutting_order_form.bundle.js` و`door_cutting_order_plan_display.bundle.js` و
+`door_cutting_order_cost_display.bundle.js`. طلب `getdoctype` يُحفظ بمفتاح DocType
+والموقع والمستخدم، وتتم المطابقة دون اتصال باسم DocType المطلوب مع تجاهل معامل
+منع التخزين `_` فقط. لا تُستخدم مطابقة `ignoreSearch` لmetadata حتى لا تُعاد بيانات
+DocType مختلف. `get_list_settings` يُحفظ كذلك حسب الموقع والمستخدم. قبل تقديم
+مستند Desk أو metadata أو إعدادات القائمة من التخزين يتحقق العامل من سياق الوصول
+المحلي `__offline_access_context__` / `__offline_active_context__` ويفشل مغلقًا إذا
+كان السياق ناقصًا أو منتهيًا أو غير مطابق للأصل. الطلبات واللقطات وملفات DXF تبقى
+في المخازن الرسمية `official_order_metadata` و`official_order_payloads` و
 `official_order_invalidations` و`official_dxf_files`. إصدار Cache Storage الحالي
-`almdina-dco-runtime-v3`، ويُحذف كاش الواجهة البديلة القديم بعد تفعيل العامل الجديد
-دون المساس بـIndexedDB.
+`almdina-dco-runtime-v4`، ويُحذف كاش التشغيل السابق بعد تفعيل العامل الجديد دون
+المساس بـIndexedDB أو مسودات Recovery.
 
 بعد إقلاع Desk الأصلي دون اتصال تستخدم قائمة الطلبات `ListView` الأصلي مع صفوف
 المخزن المحلي المصرح به، ويستخدم النموذج `FormFactory` و`FormView` الأصليين عبر

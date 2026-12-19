@@ -6,15 +6,88 @@ const vm = require("node:vm");
 const routeSource = fs.readFileSync(path.resolve(__dirname, "../../public/js/dco_offline_route.js"), "utf8");
 const workerSource = fs.readFileSync(path.resolve(__dirname, "../../www/dco-service-worker.js"), "utf8");
 
-function createHarness({ online = true, status = 200, html = "<html>frappe.boot = {}; frappe.csrf_token = \"secret-token\";</html>" } = {}) {
+const DESK_HTML = '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "secret-token";</html>';
+const DESK_KEY = "/__almdina_dco_desk_document__/site1.local/accountant%40gmail.com";
+const LIST_KEY = "/__almdina_dco_list_settings__/site1.local/accountant%40gmail.com";
+const META_DCO = "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/Door%20Cutting%20Order";
+const META_DETAIL = "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/Door%20Cutting%20Order%20Detail";
+const META_LIST = "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/List%20View%20Settings";
+
+function createIndexedDb({ valid = true, ready = true } = {}) {
+    const site = "site1.local";
+    const user = "accountant@gmail.com";
+    const scopeKey = `${encodeURIComponent(site)}::${encodeURIComponent(user)}`;
+    const rows = new Map();
+    if (valid) {
+        const expires = new Date(Date.now() + 86400000).toISOString();
+        rows.set("origin::__offline_active_context__", {
+            cache_key: "origin::__offline_active_context__",
+            offline_active_context: true,
+            origin: "http://localhost:8001",
+            scope_key: scopeKey,
+            access_token: "token",
+            expires_at: expires,
+        });
+        rows.set(`${scopeKey}::__offline_access_context__`, {
+            cache_key: `${scopeKey}::__offline_access_context__`,
+            offline_context: true,
+            origin: "http://localhost:8001",
+            scope_key: scopeKey,
+            site,
+            user,
+            access_token: "token",
+            expires_at: expires,
+            projection_version: 5,
+            assets_ready: ready,
+            service_worker_ready: ready,
+        });
+    }
+    return {
+        databases: async () => [{ name: "almdina_erp_dco_order_cache", version: 5 }],
+        open() {
+            const req = {};
+            queueMicrotask(() => {
+                req.result = {
+                    objectStoreNames: { contains: (name) => name === "official_order_metadata" },
+                    transaction() {
+                        return {
+                            objectStore() {
+                                return {
+                                    get(key) {
+                                        const getReq = { result: rows.get(key) || undefined };
+                                        queueMicrotask(() => getReq.onsuccess && getReq.onsuccess());
+                                        return getReq;
+                                    },
+                                };
+                            },
+                        };
+                    },
+                    close() {},
+                };
+                if (req.onsuccess) req.onsuccess();
+            });
+            return req;
+        },
+    };
+}
+
+function createHarness({
+    online = true,
+    status = 200,
+    html = DESK_HTML,
+    contextValid = true,
+    contextReady = true,
+} = {}) {
     const handlers = {};
     const store = new Map();
     const cache = {
         async match(request, options = {}) {
             const key = typeof request === "string" ? request : request.url;
             if (store.has(key)) return store.get(key).clone();
+            const absolute = key.startsWith("http") ? key : `http://localhost:8001${key}`;
+            if (store.has(absolute)) return store.get(absolute).clone();
             if (options.ignoreSearch) {
-                const pathname = new URL(key, "http://localhost:8001").pathname;
+                const pathname = new URL(absolute, "http://localhost:8001").pathname;
                 for (const [cachedKey, response] of store.entries()) {
                     if (new URL(cachedKey, "http://localhost:8001").pathname === pathname) return response.clone();
                 }
@@ -31,6 +104,9 @@ function createHarness({ online = true, status = 200, html = "<html>frappe.boot 
         async addAll(urls) {
             for (const url of urls) await this.add(url);
         },
+        async keys() {
+            return [...store.keys()].map((url) => ({ url: url.startsWith("http") ? url : `http://localhost:8001${url}` }));
+        },
     };
     const self = {
         addEventListener(name, callback) { handlers[name] = callback; },
@@ -46,15 +122,32 @@ function createHarness({ online = true, status = 200, html = "<html>frappe.boot 
         URL,
         Promise,
         Set,
+        Headers,
         Response,
+        Date,
+        indexedDB: createIndexedDb({ valid: contextValid, ready: contextReady }),
         caches: {
             match: (request, options) => cache.match(request, options),
             open: async () => cache,
-            keys: async () => ["almdina-dco-shell-v2", "almdina-dco-runtime-v3"],
+            keys: async () => ["almdina-dco-shell-v2", "almdina-dco-runtime-v3", "almdina-dco-runtime-v4"],
             delete: async () => true,
         },
-        fetch: async () => {
+        fetch: async (input) => {
             if (!online) throw new Error("offline");
+            const url = typeof input === "string" ? input : input.url;
+            if (String(url).includes("getdoctype")) {
+                const doctype = new URL(url, "http://localhost:8001").searchParams.get("doctype");
+                return new Response(JSON.stringify({ docs: [{ name: doctype }], message: doctype }), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            if (String(url).includes("get_list_settings")) {
+                return new Response(status === 200 ? JSON.stringify({ message: { fields: "[]" } }) : html, {
+                    status,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
             return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
         },
         location: new URL("http://localhost:8001/"),
@@ -82,30 +175,77 @@ async function navigate(harness, pathname) {
     return response;
 }
 
+async function cacheDesk(harness, pathname) {
+    const waits = [];
+    let result;
+    await harness.handlers.message({
+        data: {
+            type: "DCO_CACHE_DESK",
+            url: `http://localhost:8001${pathname}`,
+            site: "site1.local",
+            user: "accountant@gmail.com",
+        },
+        ports: [{ postMessage(value) { result = value; } }],
+        waitUntil(value) { waits.push(value); },
+    });
+    await Promise.all(waits);
+    return result;
+}
+
+async function getMeta(harness, doctype, { onlineReferrer = "/desk/almdina-erp/door-cutting-order/view/list" } = {}) {
+    let pending;
+    const url = `http://localhost:8001/api/method/frappe.desk.form.load.getdoctype?doctype=${encodeURIComponent(doctype)}&with_parent=1&_=123`;
+    await harness.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "cors",
+            url,
+            referrer: `http://localhost:8001${onlineReferrer}`,
+        },
+        respondWith(value) { pending = value; },
+        waitUntil() {},
+    });
+    return pending;
+}
+
 async function main() {
     const online = createHarness({ online: true });
     await online.handlers.install({ waitUntil(value) { return value; } });
-    const live = await navigate(online, "/desk/almdina-erp/door-cutting-order");
+    const live = await navigate(online, "/desk/almdina-erp/door-cutting-order/view/list");
     assert.equal(live.status, 200);
     assert.match(await live.text(), /secret-token/);
-    const cachedDesk = online.store.get("/__almdina_dco_desk_document__");
+    const cachedDesk = online.store.get(DESK_KEY);
     assert.ok(cachedDesk);
     const cachedHtml = await cachedDesk.text();
     assert.match(cachedHtml, /frappe.boot/);
     assert.doesNotMatch(cachedHtml, /secret-token/);
     assert.match(cachedHtml, /frappe.csrf_token = ""/);
+    assert.equal(online.store.has("/__almdina_dco_desk_document__"), false);
+
+    const precache = createHarness({ online: true });
+    const precacheResult = await cacheDesk(precache, "/desk/almdina-erp/door-cutting-order/view/list");
+    assert.equal(precacheResult.cached, true);
+    assert.ok(precache.store.get(DESK_KEY));
 
     const offline = createHarness({ online: false });
-    offline.store.set("/__almdina_dco_desk_document__", new Response(cachedHtml, {
+    offline.store.set(DESK_KEY, new Response(cachedHtml, {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
     }));
-    const list = await navigate(offline, "/desk/almdina-erp/door-cutting-order");
+    const list = await navigate(offline, "/desk/almdina-erp/door-cutting-order/view/list");
     const form = await navigate(offline, "/desk/almdina-erp/door-cutting-order/26-00376");
     assert.equal(list.status, 200);
     assert.equal(form.status, 200);
     assert.match(await list.text(), /frappe.boot/);
     assert.doesNotMatch(await form.clone().text(), /dco-offline-shell/);
+
+    const deniedContext = createHarness({ online: false, contextValid: false });
+    deniedContext.store.set(DESK_KEY, new Response(cachedHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+    }));
+    const blocked = await navigate(deniedContext, "/desk/almdina-erp/door-cutting-order/view/list");
+    assert.equal(blocked.status, 503);
 
     let unrelatedHandled = false;
     offline.handlers.fetch({
@@ -115,16 +255,58 @@ async function main() {
     assert.equal(unrelatedHandled, false);
 
     const denied = createHarness({ online: true, status: 403, html: "denied" });
-    const forbidden = await navigate(denied, "/desk/almdina-erp/door-cutting-order");
+    const forbidden = await navigate(denied, "/desk/almdina-erp/door-cutting-order/view/list");
     assert.equal(forbidden.status, 403);
-    assert.equal(denied.store.has("/__almdina_dco_desk_document__"), false);
+    assert.equal(denied.store.has(DESK_KEY), false);
 
-    const settingsOnline = createHarness({ online: true, html: JSON.stringify({ message: { fields: "[]" } }) });
+    const metaOnline = createHarness({ online: true });
+    await metaOnline.handlers.message({
+        data: { type: "DCO_PRECACHE", assets: [], site: "site1.local", user: "accountant@gmail.com" },
+        waitUntil(value) { return value; },
+    });
+    const liveDetail = await getMeta(metaOnline, "Door Cutting Order Detail");
+    assert.equal(liveDetail.status, 200);
+    assert.match(await liveDetail.text(), /Door Cutting Order Detail/);
+    assert.ok(metaOnline.store.get(META_DETAIL));
+
+    const metaOffline = createHarness({ online: false });
+    metaOffline.store.set(META_LIST, new Response(JSON.stringify({ message: "List View Settings" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    metaOffline.store.set(META_DCO, new Response(JSON.stringify({ message: "Door Cutting Order" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    metaOffline.store.set(
+        "http://localhost:8001/api/method/frappe.desk.form.load.getdoctype?doctype=List%20View%20Settings&with_parent=1",
+        new Response(JSON.stringify({ message: "List View Settings" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+        }),
+    );
+    await assert.rejects(() => getMeta(metaOffline, "Door Cutting Order Detail"));
+    metaOffline.store.set(META_DETAIL, new Response(JSON.stringify({ message: "Door Cutting Order Detail" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    const detailCached = await getMeta(metaOffline, "Door Cutting Order Detail");
+    assert.equal(detailCached.status, 200);
+    const detailBody = await detailCached.text();
+    assert.match(detailBody, /Door Cutting Order Detail/);
+    assert.doesNotMatch(detailBody, /List View Settings/);
+
+    const settingsOnline = createHarness({ online: true });
+    await settingsOnline.handlers.message({
+        data: { type: "DCO_PRECACHE", assets: [], site: "site1.local", user: "accountant@gmail.com" },
+        waitUntil(value) { return value; },
+    });
     let settingsPending;
     await settingsOnline.handlers.fetch({
         request: {
             method: "POST",
             url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings",
+            headers: new Headers(),
             clone() { return this; },
             async text() { return "doctype=Door%20Cutting%20Order"; },
         },
@@ -132,10 +314,10 @@ async function main() {
     });
     const settingsLive = await settingsPending;
     assert.equal(settingsLive.status, 200);
-    assert.ok(settingsOnline.store.get("/__almdina_dco_list_settings__"));
+    assert.ok(settingsOnline.store.get(LIST_KEY));
 
     const settingsOffline = createHarness({ online: false });
-    settingsOffline.store.set("/__almdina_dco_list_settings__", new Response(JSON.stringify({ message: { fields: "[]" } }), {
+    settingsOffline.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
     }));
@@ -144,6 +326,7 @@ async function main() {
         request: {
             method: "POST",
             url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings",
+            headers: new Headers(),
             clone() { return this; },
             async text() { return "doctype=Door%20Cutting%20Order"; },
         },
@@ -152,6 +335,26 @@ async function main() {
     const settingsCached = await offlineSettingsPending;
     assert.equal(settingsCached.status, 200);
     assert.match(await settingsCached.text(), /fields/);
+
+    const settingsCsrf = createHarness({ online: true, status: 400, html: "CSRFTokenError" });
+    settingsCsrf.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    let csrfSettingsPending;
+    await settingsCsrf.handlers.fetch({
+        request: {
+            method: "POST",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return "doctype=Door%20Cutting%20Order"; },
+        },
+        respondWith(value) { csrfSettingsPending = value; },
+    });
+    const settingsFromCache = await csrfSettingsPending;
+    assert.equal(settingsFromCache.status, 200);
+    assert.match(await settingsFromCache.text(), /fields/);
 
     console.log("DCO offline worker route behavior passed");
 }
