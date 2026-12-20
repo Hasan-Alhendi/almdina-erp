@@ -18,7 +18,11 @@ def test_dco_offline_worker_serves_original_desk_document():
     assert "DCO_CACHE_DESK" in worker
     assert "dco-offline-shell" not in worker
     assert "indexedDB" in worker
-    assert "ignoreSearch: true" in worker
+    assert "cacheFirstAsset" in worker
+    assert "storeCurrentAsset" in worker
+    assert "DESK_NETWORK_BUDGET_MS" in worker
+    assert "bufferDeskResponse" in worker
+    assert "response.arrayBuffer()" in worker
     assert "matchDoctypeMeta" in worker
     assert "requestDoctype(cachedUrl) !== doctype" in worker
     assert "frappe.desk.form.load.getdoctype" in worker

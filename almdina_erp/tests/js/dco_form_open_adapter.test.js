@@ -26,6 +26,8 @@ function boot(options = {}) {
         calls, multi, networkGets, withDoc, rendered, reads, router, cacheConfigure,
         stopped: false, releaseRead: null, refreshCount: 0, required: [], failRefresh: Boolean(options.failRefresh),
         asyncPresentation: Boolean(options.asyncPresentation),
+        presentationDelay: Number(options.presentationDelay || 0),
+        delayIdentity: Boolean(options.delayIdentity),
     };
     let releaseValidation = null;
     const frappe = {
@@ -217,7 +219,7 @@ function boot(options = {}) {
                     if (state.failRefresh) {
                         throw new TypeError("Cannot read properties of undefined (reading 'go_to_page')");
                     }
-                    if (docname) this.switch_doc(docname);
+                    if (docname && !state.delayIdentity) this.switch_doc(docname);
                     this.doc = locals[doctype] && locals[doctype][this.docname];
                     window.cur_frm = this;
                     if (this.docname && !this.setup_done) {
@@ -237,11 +239,27 @@ function boot(options = {}) {
                     if (state.asyncPresentation) {
                         this.script_manager = this.script_manager || {};
                         setTimeout(() => {
+                            if (docname && state.delayIdentity) this.switch_doc(docname);
+                            this.doc = locals[doctype] && locals[doctype][this.docname];
+                            if (this.docname && !this.setup_done) {
+                                this.setup_done = true;
+                                this.grids = [{
+                                    grid: {
+                                        data: null,
+                                        wrapper: {},
+                                        grid_pagination: { go_to_page() {} },
+                                        make() {
+                                            this.wrapper = {};
+                                            this.grid_pagination = { go_to_page() {} };
+                                        },
+                                    },
+                                }];
+                            }
                             this.__almdina_dco_fields_generation = this.__almdina_dco_switch_generation;
                             this.grids.forEach((table) => {
                                 if (table.grid && !table.grid.grid_pagination) table.grid.make();
                             });
-                        }, 0);
+                        }, state.presentationDelay || 0);
                     }
                 },
                 switch_doc(docname) {
@@ -756,4 +774,48 @@ test("prefetch is not stopped when the user is on the list", async () => {
     assert.equal(typeof harness.cache.readOfficial, "function");
     assert.equal(typeof harness.cache.configure, "function");
     assert.equal(harness.state.reads.length, 0);
+});
+
+test("a slow async paint is treated as preparation, not a final render failure", async () => {
+    const harness = boot({ asyncPresentation: true, presentationDelay: 4500 });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await new Promise((resolve) => setTimeout(resolve, 4100));
+    const during = await harness.api.diagnostics();
+    assert.equal(during.last_source, null);
+    assert.notEqual(during.open.failure_reason, "form_render_failed");
+    assert.equal(during.open.last_completed_stage, "form_render_started");
+    await opened;
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.last_source, "local_snapshot");
+    assert.equal(diagnostics.open.displayed_name, "DCO-1");
+    assert.equal(diagnostics.open.failure_reason, null);
+});
+
+test("local open waits for document identity instead of failing immediately", async () => {
+    const harness = boot({ asyncPresentation: true, delayIdentity: true, presentationDelay: 30 });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.last_source, "local_snapshot");
+    assert.equal(diagnostics.open.displayed_name, "DCO-1");
+    assert.notEqual(diagnostics.open.failure_reason, "form_identity_mismatch");
+});
+
+test("a late successful paint clears a previous render failure for the same order", async () => {
+    const harness = boot({ asyncPresentation: true, presentationDelay: 40 });
+    await harness.api.configure({ enabled: true });
+    harness.window.AlmdinaDcoFormPresentationOwner = {
+        isReady() { return false; },
+    };
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    harness.window.AlmdinaDcoFormPresentationOwner.isReady = () => true;
+    await opened;
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.open.displayed_name, "DCO-1");
+    assert.equal(diagnostics.last_source, "local_snapshot");
 });

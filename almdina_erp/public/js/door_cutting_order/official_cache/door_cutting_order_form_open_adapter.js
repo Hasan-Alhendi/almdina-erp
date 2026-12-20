@@ -365,6 +365,7 @@
             ".almdina-dco-local-indicator{margin:8px 16px 0;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;background:var(--control-bg,#f4f5f6);color:var(--text-muted,#5b6270);}",
             ".almdina-dco-local-indicator[data-state='offline']{background:var(--yellow-50,#fff7e6);color:var(--text-color,#1f2933);}",
             ".almdina-dco-open-failed .layout-main,.almdina-dco-open-failed .form-layout,.almdina-dco-open-failed .form-dashboard,.almdina-dco-open-failed .form-footer{display:none !important;}",
+            ".almdina-dco-open-preparing .page-head,.almdina-dco-open-preparing .form-tabs-list,.almdina-dco-open-preparing .form-tabs,.almdina-dco-open-preparing .layout-main,.almdina-dco-open-preparing .form-layout{visibility:hidden !important;}",
             ".almdina-dco-open-failure{margin:12px 16px;padding:12px 14px;border-radius:8px;background:var(--red-50,#fff1f0);color:var(--text-color,#1f2933);}",
             ".almdina-dco-open-failure button{margin-top:8px;}",
             "[data-theme='dark'] .almdina-dco-local-indicator{background:var(--control-bg,#1f242b);color:var(--text-muted,#c5cdd8);}",
@@ -535,6 +536,37 @@
         if (!frm) return false;
         return String(frm.docname || "") === name && String(frm.doc?.name || "") === name;
     }
+    function presentationHost(frm) {
+        const wrapper = frm?.page?.wrapper;
+        if (wrapper) {
+            if (wrapper.nodeType) return wrapper;
+            if (wrapper[0] && wrapper[0].nodeType) return wrapper[0];
+        }
+        return hostNode(frm);
+    }
+    function setPreparing(frm, preparing) {
+        const host = presentationHost(frm);
+        if (!host || !host.classList) return;
+        ensureStyle();
+        host.classList.toggle("almdina-dco-open-preparing", Boolean(preparing));
+    }
+    function presentationOwnerReady(frm) {
+        const owner = window.AlmdinaDcoFormPresentationOwner;
+        if (!owner || typeof owner.isReady !== "function") return true;
+        return owner.isReady(frm) === true;
+    }
+    function formPainted(name, generation) {
+        const frm = displayedForm();
+        if (!presentationSettled(name) || !frm) return false;
+        if (frm.__almdina_dco_fields_generation !== generation || !gridsSwitchable(frm)) return false;
+        return presentationOwnerReady(frm);
+    }
+    function identityMismatched(name) {
+        const frm = displayedForm();
+        if (!frm) return false;
+        const shown = String(frm.docname || frm.doc?.name || "");
+        return Boolean(shown && shown !== name);
+    }
     function gridsSwitchable(frm) {
         if (!frm || !frm.setup_done) return false;
         const grids = Array.isArray(frm.grids) ? frm.grids : [];
@@ -573,23 +605,29 @@
     }
     function whenPresented(name, token, generation) {
         const immediate = displayedForm();
-        if (presentationSettled(name) && !usesAsyncFormLifecycle(immediate)) return Promise.resolve(true);
+        if (presentationSettled(name) && !usesAsyncFormLifecycle(immediate)) {
+            setPreparing(immediate, false);
+            return Promise.resolve(true);
+        }
         const started = clock();
+        const HUNG_RENDER_MS = 15000;
         return new Promise((resolve) => {
-            let ticks = 0;
             const tick = () => {
                 if (!currentAttempt(name, token)) {
                     resolve(false);
                     return;
                 }
-                const frm = displayedForm();
-                const painted = Boolean(frm && frm.__almdina_dco_fields_generation === generation && gridsSwitchable(frm));
-                if (presentationSettled(name) && painted) {
+                if (formPainted(name, generation)) {
+                    setPreparing(displayedForm(), false);
                     resolve(true);
                     return;
                 }
-                ticks += 1;
-                if (ticks > 250 || clock() - started > 4000) {
+                if (identityMismatched(name)) {
+                    openState.failure_detail = "form_identity_mismatch";
+                    resolve(false);
+                    return;
+                }
+                if (clock() - started > HUNG_RENDER_MS) {
                     resolve(false);
                     return;
                 }
@@ -597,6 +635,38 @@
             };
             tick();
         });
+    }
+    function watchLatePresentation(name, token, generation, serial) {
+        const tick = () => {
+            if (!currentAttempt(name, token) || serial !== openSerial) return;
+            if (!formPainted(name, generation)) {
+                later(tick, 50);
+                return;
+            }
+            const frm = displayedForm();
+            setPreparing(frm, false);
+            clearOpenFailure(frm);
+            openState.failure_reason = "";
+            openState.failure_detail = "";
+            lastReason = null;
+            lastSource = online() ? "local_snapshot" : "offline_snapshot";
+            lastStatus = lastSource;
+            setStage("form_render_completed");
+            setStage("local_form_visible");
+            renderIndicator(frm, online() ? "checking" : "offline");
+            if (openState.server_validation === "idle") {
+                setStage("server_validation_started");
+                openState.server_validation = "started";
+                const validationStarted = clock();
+                revalidate(name, token, token.metadata || {}).catch(() => {}).finally(() => {
+                    if (token.id !== sequence || orderName() !== name) return;
+                    openState.server_validation_ms += clock() - validationStarted;
+                    if (openState.server_validation === "started") openState.server_validation = "completed";
+                    if (openState.stage === "server_validation_started") setStage("server_validation_completed");
+                });
+            }
+        };
+        later(tick, 50);
     }
     function clearOpenFailure(frm) {
         const host = hostNode(frm);
@@ -790,6 +860,7 @@
         if (frm) {
             prepareGridsForDocumentSwitch(frm);
             clearOpenFailure(frm);
+            setPreparing(frm, true);
             frm.__almdina_dco_switch_generation = generation;
         }
         if (typeof factory.clear_attachment_preview_state === "function") {
@@ -800,15 +871,20 @@
             factory.render(layoutName, name);
         } catch (error) {
             openState.failure_detail = classifyRenderError(error);
+            setPreparing(displayedForm() || frm, false);
             return { ok: false, generation, reason: "form_render_failed" };
         }
         const shown = displayedForm();
-        if (!presentationSettled(name)) {
-            openState.failure_detail = "form_identity_mismatch";
-            return { ok: false, generation, reason: "form_identity_mismatch" };
+        if (shown) {
+            setPreparing(shown, true);
+            if (shown.__almdina_dco_switch_generation !== generation) {
+                shown.__almdina_dco_switch_generation = generation;
+            }
         }
-        if (shown && shown.__almdina_dco_switch_generation !== generation) {
-            shown.__almdina_dco_switch_generation = generation;
+        if (identityMismatched(name)) {
+            openState.failure_detail = "form_identity_mismatch";
+            setPreparing(shown, false);
+            return { ok: false, generation, reason: "form_identity_mismatch" };
         }
         return { ok: true, generation };
     }
@@ -897,7 +973,10 @@
                     const visible = await whenPresented(name, token, presented.generation);
                     if (!currentAttempt(name, token) || serial !== openSerial) return null;
                     if (!visible) {
-                        presentFailure(name, "form_render_failed");
+                        presentFailure(name, openState.failure_detail === "form_identity_mismatch"
+                            ? "form_identity_mismatch"
+                            : "form_render_failed");
+                        watchLatePresentation(name, token, presented.generation, serial);
                         return null;
                     }
                     openState.render_ms += clock() - renderStarted;

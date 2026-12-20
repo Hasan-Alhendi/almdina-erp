@@ -288,16 +288,59 @@ async function matchScopedDesk(context) {
     return cached;
 }
 
-async function matchAsset(request) {
-    const exact = await caches.match(request);
-    if (exact) return exact;
-    return caches.match(request, { ignoreSearch: true });
+async function bufferDeskResponse(response) {
+    // fetch() resolves when headers arrive. On a weak link the Desk HTML body
+    // can still take tens of seconds, so the navigation budget must cover the
+    // complete document before the network response is treated as ready.
+    const body = await response.arrayBuffer();
+    return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+    });
 }
 
-async function putIfOk(request, response) {
+async function matchAsset(request) {
+    const cache = await caches.open(RUNTIME_CACHE);
+    const exact = await cache.match(request);
+    if (exact) return exact;
+    const url = new URL(request.url);
+    const matches = [];
+    for (const cachedRequest of await cache.keys()) {
+        let cachedUrl;
+        try { cachedUrl = new URL(cachedRequest.url); }
+        catch (_) { continue; }
+        if (cachedUrl.pathname === url.pathname) matches.push(cachedRequest);
+    }
+    // One cached copy per pathname keeps the current runtime build from mixing
+    // two JavaScript/CSS versions. Ambiguous leftovers fall through to network.
+    if (matches.length === 1) return cache.match(matches[0]);
+    return null;
+}
+
+async function storeCurrentAsset(request, response) {
     if (!response || !response.ok) return;
     const cache = await caches.open(RUNTIME_CACHE);
+    const url = new URL(request.url);
+    const stale = [];
+    for (const cachedRequest of await cache.keys()) {
+        let cachedUrl;
+        try { cachedUrl = new URL(cachedRequest.url); }
+        catch (_) { continue; }
+        if (cachedUrl.pathname === url.pathname && cachedRequest.url !== request.url) {
+            stale.push(cachedRequest);
+        }
+    }
+    await Promise.all(stale.map((cachedRequest) => cache.delete(cachedRequest)));
     await cache.put(request, response.clone());
+}
+
+async function cacheFirstAsset(request) {
+    const cached = await matchAsset(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    try { await storeCurrentAsset(request, response); } catch (_) { /* keep the live asset response */ }
+    return response;
 }
 
 async function cacheDoctypeMeta(request, response) {
@@ -334,18 +377,6 @@ async function matchDoctypeMeta(request) {
         if (cached) return cached;
     }
     return null;
-}
-
-async function networkFirst(request, fallback) {
-    try {
-        const response = await fetch(request);
-        if (response && response.ok) await putIfOk(request, response);
-        return response;
-    } catch (error) {
-        const cached = await fallback();
-        if (cached) return cached;
-        throw error;
-    }
 }
 
 self.addEventListener("install", (event) => {
@@ -456,25 +487,40 @@ self.addEventListener("fetch", (event) => {
 
     if (request.mode === "navigate" && DCO_NAVIGATION(url.pathname)) {
         event.respondWith((async () => {
-            try {
-                const response = await fetch(request);
-                if (response.status === 401 || response.status === 403) return response;
-                if (isCacheableDeskResponse(response)) {
-                    event.waitUntil(cacheSanitizedDesk(response).catch(() => {}));
+            const networkResult = fetch(request).then(async (response) => {
+                if (response.status === 401 || response.status === 403) {
+                    return { kind: "denied", response };
                 }
-                return response;
-            } catch (_) {
-                const context = await readOfflineIdentity({ requireReady: false });
-                const cached = await matchScopedDesk(context);
-                if (cached) return cached;
-                return offlineDenied("Door Cutting Order Desk document is not prepared for offline use.");
+                const buffered = await bufferDeskResponse(response);
+                if (isCacheableDeskResponse(buffered)) {
+                    event.waitUntil(cacheSanitizedDesk(buffered.clone()).catch(() => {}));
+                }
+                return { kind: "network", response: buffered };
+            }).catch((error) => ({ kind: "error", error }));
+
+            const DESK_NETWORK_BUDGET_MS = 4000;
+            const winner = await Promise.race([
+                networkResult,
+                new Promise((resolve) => setTimeout(() => resolve({ kind: "timeout" }), DESK_NETWORK_BUDGET_MS)),
+            ]);
+            if (winner.kind === "denied" || winner.kind === "network") return winner.response;
+
+            const context = await readOfflineIdentity({ requireReady: false });
+            const cached = await matchScopedDesk(context);
+            if (cached) {
+                event.waitUntil(networkResult.then(() => {}).catch(() => {}));
+                return cached;
             }
+
+            const settled = winner.kind === "timeout" ? await networkResult : winner;
+            if (settled.kind === "denied" || settled.kind === "network") return settled.response;
+            return offlineDenied("Door Cutting Order Desk document is not prepared for offline use.");
         })());
         return;
     }
 
     if (isAssetRequest(url)) {
-        event.respondWith(networkFirst(request, () => matchAsset(request)));
+        event.respondWith(cacheFirstAsset(request));
         return;
     }
 

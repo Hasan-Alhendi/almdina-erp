@@ -77,7 +77,10 @@ function createHarness({
     html = DESK_HTML,
     contextValid = true,
     contextReady = true,
+    networkDelayMs = 0,
+    bodyDelayMs = 0,
 } = {}) {
+    const fetchCalls = [];
     const handlers = {};
     const store = new Map();
     const cache = {
@@ -97,6 +100,10 @@ function createHarness({
         async put(request, response) {
             const key = typeof request === "string" ? request : request.url;
             store.set(key, response);
+        },
+        async delete(request) {
+            const key = typeof request === "string" ? request : request.url;
+            return store.delete(key) || store.delete(key.replace("http://localhost:8001", ""));
         },
         async add(url) {
             store.set(url, new Response(`asset:${url}`, { status: 200 }));
@@ -125,6 +132,8 @@ function createHarness({
         Headers,
         Response,
         Date,
+        setTimeout,
+        clearTimeout,
         indexedDB: createIndexedDb({ valid: contextValid, ready: contextReady }),
         caches: {
             match: (request, options) => cache.match(request, options),
@@ -133,8 +142,10 @@ function createHarness({
             delete: async () => true,
         },
         fetch: async (input) => {
-            if (!online) throw new Error("offline");
             const url = typeof input === "string" ? input : input.url;
+            fetchCalls.push(url);
+            if (networkDelayMs) await new Promise((resolve) => setTimeout(resolve, networkDelayMs));
+            if (!online) throw new Error("offline");
             if (String(url).includes("getdoctype")) {
                 const doctype = new URL(url, "http://localhost:8001").searchParams.get("doctype");
                 return new Response(JSON.stringify({ docs: [{ name: doctype }], message: doctype }), {
@@ -148,13 +159,21 @@ function createHarness({
                     headers: { "Content-Type": "application/json" },
                 });
             }
-            return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+            const response = new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+            if (bodyDelayMs) {
+                const readBody = response.arrayBuffer.bind(response);
+                response.arrayBuffer = async () => {
+                    await new Promise((resolve) => setTimeout(resolve, bodyDelayMs));
+                    return readBody();
+                };
+            }
+            return response;
         },
         location: new URL("http://localhost:8001/"),
     };
     vm.runInNewContext(routeSource, context);
     vm.runInNewContext(workerSource, context);
-    return { handlers, store, cache };
+    return { handlers, store, cache, fetchCalls };
 }
 
 async function navigate(harness, pathname) {
@@ -355,6 +374,131 @@ async function main() {
     const settingsFromCache = await csrfSettingsPending;
     assert.equal(settingsFromCache.status, 200);
     assert.match(await settingsFromCache.text(), /fields/);
+
+    async function getAsset(harness, pathname) {
+        let pending;
+        await harness.handlers.fetch({
+            request: {
+                method: "GET",
+                mode: "cors",
+                url: `http://localhost:8001${pathname}`,
+                referrer: "http://localhost:8001/desk/almdina-erp/door-cutting-order/26-00372",
+            },
+            respondWith(value) { pending = value; },
+            waitUntil() {},
+        });
+        return pending;
+    }
+
+    const cachedAsset = createHarness({ online: true });
+    cachedAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/dist/js/door_cutting_order_form.bundle.MJJKXEDY.js",
+        new Response("cached-form-bundle", { status: 200 }),
+    );
+    const cachedAssetResponse = await getAsset(
+        cachedAsset,
+        "/assets/almdina_erp/dist/js/door_cutting_order_form.bundle.MJJKXEDY.js",
+    );
+    assert.equal(await cachedAssetResponse.text(), "cached-form-bundle");
+    assert.equal(cachedAsset.fetchCalls.length, 0, "cached static assets must not wait for the network");
+
+    const versionedAsset = createHarness({ online: true });
+    versionedAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js?v=1",
+        new Response("owner-v1", { status: 200 }),
+    );
+    const versionedHit = await getAsset(
+        versionedAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js?v=2",
+    );
+    assert.equal(await versionedHit.text(), "owner-v1");
+    assert.equal(versionedAsset.fetchCalls.length, 0);
+
+    const mixedAsset = createHarness({ online: true });
+    mixedAsset.store.set(
+        "http://localhost:8001/assets/app.js?v=1",
+        new Response("old-a", { status: 200 }),
+    );
+    mixedAsset.store.set(
+        "http://localhost:8001/assets/app.js?v=2",
+        new Response("old-b", { status: 200 }),
+    );
+    const mixedResponse = await getAsset(mixedAsset, "/assets/app.js?v=3");
+    assert.equal(await mixedResponse.text(), DESK_HTML);
+    assert.equal(mixedAsset.fetchCalls.length, 1, "ambiguous cached versions must load the current network asset");
+    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=1"), false);
+    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=2"), false);
+    assert.equal(await mixedAsset.store.get("http://localhost:8001/assets/app.js?v=3").text(), DESK_HTML);
+
+    const uncachedAsset = createHarness({ online: true });
+    const liveAsset = await getAsset(uncachedAsset, "/assets/frappe/dist/js/desk.bundle.JPKD4WHS.js");
+    assert.equal(liveAsset.status, 200);
+    assert.equal(uncachedAsset.fetchCalls.length, 1);
+    assert.ok(uncachedAsset.store.get("http://localhost:8001/assets/frappe/dist/js/desk.bundle.JPKD4WHS.js"));
+
+    const apiOnline = createHarness({ online: true });
+    let apiPending;
+    await apiOnline.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "cors",
+            url: "http://localhost:8001/api/method/frappe.client.get?doctype=Door%20Cutting%20Order",
+            referrer: "http://localhost:8001/desk/almdina-erp/door-cutting-order/26-00372",
+        },
+        respondWith() { apiPending = true; },
+        waitUntil() {},
+    });
+    assert.equal(apiPending, undefined, "permissioned API requests must stay on the network path");
+
+    const slowDesk = createHarness({ online: true, networkDelayMs: 4500 });
+    slowDesk.store.set(DESK_KEY, new Response(cachedHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+    }));
+    let slowPending;
+    const slowWaits = [];
+    await slowDesk.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "navigate",
+            url: "http://localhost:8001/desk/almdina-erp/door-cutting-order/26-00372",
+            referrer: "",
+        },
+        respondWith(value) { slowPending = value; },
+        waitUntil(value) { slowWaits.push(value); },
+    });
+    const slowStarted = Date.now();
+    const slowResponse = await slowPending;
+    assert.equal(slowResponse.status, 200);
+    assert.match(await slowResponse.text(), /frappe.boot/);
+    assert.ok(Date.now() - slowStarted < 4500, "weak Desk navigation must not wait for an unbounded network fetch");
+    await Promise.all(slowWaits);
+
+    const slowBody = createHarness({ online: true, bodyDelayMs: 4500 });
+    slowBody.store.set(DESK_KEY, new Response(cachedHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+    }));
+    let slowBodyPending;
+    const slowBodyWaits = [];
+    await slowBody.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "navigate",
+            url: "http://localhost:8001/desk/almdina-erp/door-cutting-order/26-00372",
+            referrer: "",
+        },
+        respondWith(value) { slowBodyPending = value; },
+        waitUntil(value) { slowBodyWaits.push(value); },
+    });
+    const slowBodyStarted = Date.now();
+    const slowBodyResponse = await slowBodyPending;
+    assert.equal(slowBodyResponse.status, 200);
+    const slowBodyHtml = await slowBodyResponse.text();
+    assert.match(slowBodyHtml, /frappe.boot/);
+    assert.doesNotMatch(slowBodyHtml, /secret-token/);
+    assert.ok(Date.now() - slowBodyStarted < 4500, "weak Desk navigation must not wait for a slow document body");
+    await Promise.all(slowBodyWaits);
 
     console.log("DCO offline worker route behavior passed");
 }
