@@ -1895,6 +1895,19 @@
         return actual === expected;
     }
 
+    function localSearchTerm(listview) {
+        const field = searchField(listview);
+        return normalizedTerm(field && typeof field.get_value === "function" ? field.get_value() : "");
+    }
+
+    function localSearchMatch(row, term) {
+        const needle = normalizedTerm(term).toLowerCase();
+        if (!needle) return true;
+        return [row && row.name, row && row.customer].some(value =>
+            String(value || "").trim().toLowerCase().includes(needle)
+        );
+    }
+
     function localListRows(listview, records) {
         const rows = (records || []).map(record => {
             const document = record && record.payload && (record.payload.document || record.payload);
@@ -1902,12 +1915,14 @@
                 ? { ...document, doctype: METHODS.doctype, name: record.metadata.name }
                 : null;
         }).filter(Boolean);
-        const searchField = listview?.page?.fields_dict?.name;
-        const search = String(searchField && typeof searchField.get_value === "function" ? searchField.get_value() : "").trim().toLowerCase();
+        const search = localSearchTerm(listview);
         const filters = typeof listview?.get_filters_for_args === "function" ? listview.get_filters_for_args() : [];
+        const activeFilters = search
+            ? (filters || []).filter(filter => !isNameFilter(filter, METHODS.doctype))
+            : (filters || []);
         const filtered = rows.filter(row => {
-            if (search && !String(row.name || "").toLowerCase().includes(search)) return false;
-            return filters.every(filter => localFilterMatch(row, filter));
+            if (search && !localSearchMatch(row, search)) return false;
+            return activeFilters.every(filter => localFilterMatch(row, filter));
         });
         const field = String(listview.sort_by || "modified").split(" ")[0];
         const descending = String(listview.sort_order || "desc").toLowerCase() === "desc";
@@ -1955,8 +1970,7 @@
         const pageLength = Math.max(1, Number(listview.page_length || listview.selected_page_count || 20));
         const start = Math.max(0, Number(listview.start || 0));
         const needed = start + pageLength;
-        const searchField = listview?.page?.fields_dict?.name;
-        const search = String(searchField && typeof searchField.get_value === "function" ? searchField.get_value() : "").trim();
+        const search = localSearchTerm(listview);
         const filters = typeof listview?.get_filters_for_args === "function" ? listview.get_filters_for_args() : [];
         const requiresPayloadScan = Boolean(search || (filters || []).length);
         const candidates = requiresPayloadScan ? metadata : metadata.slice().sort((left, right) => (
@@ -1964,7 +1978,7 @@
         )).slice(0, needed);
         const records = [];
         const batchSize = 10;
-        for (let index = 0; index < candidates.length && (requiresPayloadScan ? records.length < needed : true); index += batchSize) {
+        for (let index = 0; index < candidates.length; index += batchSize) {
             const batch = candidates.slice(index, index + batchSize);
             const loaded = await Promise.all(batch.map(async row => ({
                 metadata: row,
@@ -1974,7 +1988,6 @@
                 if (!record.payload) return;
                 if (!requiresPayloadScan || localListRows(listview, [record]).length) records.push(record);
             });
-            if (requiresPayloadScan && records.length >= needed) break;
         }
         const rows = localListRows(listview, records);
         const loaded = rows.slice(0, needed);
