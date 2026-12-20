@@ -979,13 +979,26 @@
         const input = field.$input && field.$input.get(0);
         if (input) input.setAttribute("placeholder", __(placeholder));
 
+        const label = wrapper.querySelector(".control-label");
+        if (label && !String(label.textContent || "").trim() && field.df && field.df.label) {
+            label.textContent = __(field.df.label);
+        }
+
         const value = String((frm.doc && frm.doc[fieldname]) || "").trim();
         const display = wrapper.querySelector(".control-value, .like-disabled-input");
         if (!display) return;
-        if (!value && !String(display.textContent || "").trim()) {
+        // Frappe hides empty read-only Small Text and reuses the same control
+        // across orders. Keep the current document's notes visible, and never
+        // leave the previous document's read-only text in place.
+        const status = field.disp_status || (typeof field.get_status === "function" ? field.get_status() : "");
+        const readOnlyDisplay = !input || status === "Read" || status === "None" || Number(field.df && field.df.read_only || 0) === 1;
+        if (readOnlyDisplay) display.classList.remove("hide");
+        if (!value) {
+            if (String(display.textContent || "").trim()) display.textContent = "";
             display.classList.add("dco-empty-display");
             display.setAttribute("data-dco-empty-placeholder", __(placeholder));
         } else {
+            if (String(display.textContent || "").trim() !== value) display.textContent = value;
             display.classList.remove("dco-empty-display");
             display.removeAttribute("data-dco-empty-placeholder");
         }
@@ -1055,7 +1068,17 @@
         if (mirroring && typeof mirroring.schedule === "function") mirroring.schedule(frm);
     }
 
+    function isReady(frm) {
+        const root = formRoot(frm);
+        return Boolean(
+            root
+            && root.classList.contains(ROOT_CLASS)
+            && root.querySelector(".dco-order-intake-card")
+        );
+    }
+
     function schedule(frm) {
+        apply(frm);
         const context = window.AlmdinaDocumentContext;
         if (context && typeof context.scheduleFrame === "function") {
             context.scheduleFrame(frm, "order-tab-layout", () => apply(frm));
@@ -1089,5 +1112,16 @@
         if (frm && frm.doctype === "Door Cutting Order") schedule(frm);
     });
 
-    window.AlmdinaOrderTabLayoutUX = Object.freeze({ apply, schedule });
+    const documentContext = window.AlmdinaDocumentContext;
+    if (documentContext && typeof documentContext.registerSurface === "function") {
+        documentContext.registerSurface("order-tab-layout", {
+            isReady,
+            recover(frm) {
+                apply(frm);
+                return isReady(frm);
+            },
+        });
+    }
+
+    window.AlmdinaOrderTabLayoutUX = Object.freeze({ apply, schedule, isReady });
 })();

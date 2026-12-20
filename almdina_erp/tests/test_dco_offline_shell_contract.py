@@ -75,6 +75,10 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     adapter = (ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js").read_text(encoding="utf-8")
     assert "localPresentationReady" in adapter
     assert "recoverLocalPresentation" in adapter
+    assert "isolateDcoFormEvents" in adapter
+    assert "deferUntilLocalFormVisible" in adapter
+    assert "body.classList.toggle(\"almdina-dco-open-preparing\"" not in adapter
+    assert "frappe.after_server_call" not in adapter
     assert "prepareInFlight" in bootstrap
     assert "dco-offline-shell" not in bootstrap
     assert "window.location.replace" not in bootstrap

@@ -281,6 +281,8 @@ def test_notes_and_edge_color_never_disappear_when_empty() -> None:
     assert "function keepFieldVisible" in layout
     assert 'wrapper.classList.add("dco-keep-empty-field")' in layout
     assert 'wrapper.classList.remove("hide-control")' in layout
+    assert 'display.classList.remove("hide")' in layout
+    assert "label.textContent = __(field.df.label)" in layout
     assert 'wrapper.removeAttribute("hidden")' in layout
     assert 'input.setAttribute("placeholder", __(placeholder))' in layout
     assert "dco-empty-display:empty::before" in layout

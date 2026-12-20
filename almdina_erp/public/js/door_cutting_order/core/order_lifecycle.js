@@ -515,12 +515,21 @@
 
     installGlobalPolicy();
 
+    function scheduleLifecycleContext(frm) {
+        const open = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        if (open && typeof open.deferUntilLocalFormVisible === "function") {
+            open.deferUntilLocalFormVisible(frm, () => loadContext(frm));
+            return;
+        }
+        setTimeout(() => loadContext(frm), 0);
+    }
+
     frappe.ui.form.on("Door Cutting Order", {
         onload_post_render(frm) {
-            setTimeout(() => loadContext(frm), 0);
+            scheduleLifecycleContext(frm);
         },
         refresh(frm) {
-            setTimeout(() => loadContext(frm), 0);
+            scheduleLifecycleContext(frm);
         },
     });
 

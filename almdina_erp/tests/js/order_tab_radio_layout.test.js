@@ -252,6 +252,10 @@ assert.equal(fields.order_cutting_machine.wrapper.parentElement, notes);
 assert.equal(fields.allow_piece_mirroring.wrapper.parentElement, edge);
 assert.equal(source.includes('set_value("order_cutting_machine"'), false);
 assert.equal(source.includes("frm.save"), false);
+assert.equal(source.includes("leave the previous document's read-only text"), true);
+assert.equal(source.includes("display.textContent = \"\""), true);
+assert.equal(source.includes("display.classList.remove(\"hide\")"), true);
+assert.equal(source.includes("label.textContent = __(field.df.label)"), true);
 
 const desktop = source.slice(source.indexOf("@media (min-width: 981px)"), source.indexOf("@media (max-width: 980px)"));
 assert.match(desktop, /\.dco-cutting-machine-row \{[^}]*flex-direction: column !important/);

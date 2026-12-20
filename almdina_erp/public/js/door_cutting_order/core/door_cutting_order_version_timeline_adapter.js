@@ -2745,7 +2745,26 @@
         return sourceNeedsLoad(frm, source);
     }
 
+    function deferSecondaryActivity(frm, resume) {
+        const open = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        if (
+            open
+            && typeof open.isLocalPresentationPending === "function"
+            && open.isLocalPresentationPending(frm)
+            && typeof open.deferUntilLocalFormVisible === "function"
+        ) {
+            return new Promise((resolve) => {
+                open.deferUntilLocalFormVisible(frm, () => {
+                    Promise.resolve(resume()).then(resolve, () => resolve(null));
+                });
+            });
+        }
+        return null;
+    }
+
     function ensureOperationsActivity(frm, options) {
+        const deferred = deferSecondaryActivity(frm, () => ensureOperationsActivity(frm, options));
+        if (deferred) return deferred;
         if (!shouldFetchSource(frm, "ops", options)) {
             return Promise.resolve(frm[OPS_CACHE] || null);
         }
@@ -2762,6 +2781,8 @@
     }
 
     function ensurePlanSettingsActivity(frm, options) {
+        const deferred = deferSecondaryActivity(frm, () => ensurePlanSettingsActivity(frm, options));
+        if (deferred) return deferred;
         if (!shouldFetchSource(frm, "plans", options)) {
             return Promise.resolve(frm[PLAN_SETTINGS_CACHE] || null);
         }

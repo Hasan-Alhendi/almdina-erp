@@ -891,3 +891,52 @@ test("a matching server copy does not refresh the visible form", async () => {
     assert.equal(harness.state.refreshCount, 1);
     assert.equal((await harness.api.diagnostics()).last_source, "local_then_revalidated");
 });
+
+test("DCO form events do not wait for unrelated outstanding AJAX", async () => {
+    const harness = boot();
+    const waits = [];
+    harness.frappe.request = { ajax_count: 2 };
+    harness.frappe.after_server_call = () => {
+        waits.push("wait");
+        return new Promise(() => {});
+    };
+    harness.frappe.run_serially = async (tasks) => {
+        for (const task of tasks) await task();
+    };
+    harness.frappe.get_doc = () => ({});
+    const handlers = {
+        refresh: {
+            new_style: [
+                function first() { return undefined; },
+                function second() { harness.state.refreshCount += 1; },
+            ],
+            old_style: [],
+        },
+    };
+    function ScriptManager() {}
+    ScriptManager.prototype.trigger = function originalTrigger() {
+        waits.push("original");
+        return harness.frappe.after_server_call();
+    };
+    ScriptManager.prototype.get_handlers = function get_handlers(eventName) {
+        return handlers[eventName] || { new_style: [], old_style: [] };
+    };
+    harness.frappe.ui.form.ScriptManager = ScriptManager;
+    await harness.api.configure({ enabled: true });
+    const manager = new ScriptManager();
+    manager.frm = { doctype: "Door Cutting Order", docname: "DCO-1", doc: {}, cscript: {} };
+    await manager.trigger("refresh");
+    assert.deepEqual(waits, []);
+    assert.equal(harness.state.refreshCount, 1);
+
+    manager.frm = { doctype: "Customer", docname: "CUST-1", doc: {}, cscript: {} };
+    const pending = manager.trigger("refresh");
+    assert.deepEqual(waits, ["original", "wait"]);
+    assert.equal(typeof pending.then, "function");
+});
+
+test("preparing state stays on the form host and never hides the desk body", () => {
+    assert.equal(source.includes("body.classList.toggle(\"almdina-dco-open-preparing\""), false);
+    assert.equal(source.includes("body.classList.remove(\"almdina-dco-open-preparing\")"), true);
+    assert.equal(source.includes("deferUntilLocalFormVisible"), true);
+});

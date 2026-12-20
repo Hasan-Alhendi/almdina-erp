@@ -102,6 +102,79 @@
     const clock = () => window.performance?.now?.() || Date.now();
 
     function current() { return window.frappe || (typeof frappe !== "undefined" ? frappe : null); }
+    function isolateDcoFormEvents(api) {
+        const ScriptManager = api?.ui?.form?.ScriptManager
+            || (typeof frappe !== "undefined" ? frappe.ui?.form?.ScriptManager : null);
+        if (!ScriptManager || !ScriptManager.prototype || ScriptManager.prototype.__almdinaDcoLocalEvents) return;
+        const originalTrigger = ScriptManager.prototype.trigger;
+        if (typeof originalTrigger !== "function") return;
+        ScriptManager.prototype.trigger = function triggerDcoLocalEvents(event_name, doctype, name) {
+            if (!this.frm || this.frm.doctype !== DOCTYPE) {
+                return originalTrigger.apply(this, arguments);
+            }
+            // Frappe waits for outstanding AJAX when a handler returns no Promise.
+            // That stalls DCO local paint behind unrelated list/timeline requests.
+            // Keep the wait for other DocTypes; DCO handlers that need their own
+            // request still return that Promise explicitly.
+            const runtime = current() || {};
+            doctype = doctype || this.frm.doctype;
+            name = name || this.frm.docname;
+            const handlers = this.get_handlers(event_name, doctype);
+            this.frm.selected_doc = typeof runtime.get_doc === "function"
+                ? runtime.get_doc(doctype, name)
+                : this.frm.selected_doc;
+            const runner = (_function, is_old_style) => {
+                const result = is_old_style
+                    ? this.frm.cscript[_function](this.frm.doc, doctype, name)
+                    : _function(this.frm, doctype, name);
+                return result && typeof result.then === "function" ? result : Promise.resolve();
+            };
+            const tasks = [];
+            (handlers.new_style || []).forEach((_function) => {
+                if (event_name === "setup") runner(_function, false);
+                else tasks.push(() => runner(_function, false));
+            });
+            (handlers.old_style || []).forEach((_function) => {
+                if (event_name === "setup") runner(_function, true);
+                else tasks.push(() => runner(_function, true));
+            });
+            return typeof runtime.run_serially === "function"
+                ? runtime.run_serially(tasks)
+                : Promise.resolve();
+        };
+        ScriptManager.prototype.__almdinaDcoLocalEvents = true;
+    }
+    function isLocalPresentationPending(frm) {
+        const name = String(frm?.doc?.name || frm?.docname || "");
+        if (!enabled || !name || name.indexOf("new-") === 0) return false;
+        if (openState.requested_name !== name || !openState.local_snapshot) return false;
+        return openState.stage !== "local_form_visible"
+            && openState.stage !== "server_validation_started"
+            && openState.stage !== "server_validation_completed";
+    }
+    function deferUntilLocalFormVisible(frm, callback) {
+        if (typeof callback !== "function") return;
+        if (!isLocalPresentationPending(frm)) {
+            callback(frm);
+            return;
+        }
+        const name = String(frm?.doc?.name || frm?.docname || "");
+        const onVisible = (event) => {
+            const shown = event?.detail?.name;
+            if (shown && name && shown !== name) return;
+            window.removeEventListener("almdina:dco-local-form-visible", onVisible);
+            const currentForm = window.cur_frm;
+            if (!currentForm || String(currentForm.doc?.name || currentForm.docname || "") !== name) return;
+            callback(currentForm);
+        };
+        window.addEventListener("almdina:dco-local-form-visible", onVisible);
+    }
+    function announceLocalFormVisible(frm, name) {
+        if (typeof window.dispatchEvent !== "function") return;
+        window.dispatchEvent(new CustomEvent("almdina:dco-local-form-visible", {
+            detail: { frm, name },
+        }));
+    }
     function phrase(kind) {
         try {
             if (kind === "checking") return __("You are viewing a local copy of this order. Checking for the latest version.");
@@ -430,16 +503,27 @@
     }
     function recoverLocalPresentation(frm) {
         const owner = window.AlmdinaDcoFormPresentationOwner;
+        const layout = window.AlmdinaOrderTabLayoutUX;
+        if (layout && typeof layout.apply === "function") {
+            try { layout.apply(frm); } catch (_error) { /* layout recover must not block field paint */ }
+        }
         if (!frm || !owner || typeof owner.recover !== "function") return true;
         try { return owner.recover(frm, { activate: true }) !== false; }
         catch (_error) { return false; }
     }
+    function localOrderLayoutReady(frm) {
+        const layout = window.AlmdinaOrderTabLayoutUX;
+        if (!layout || typeof layout.isReady !== "function") return true;
+        try { return layout.isReady(frm) === true; }
+        catch (_error) { return false; }
+    }
     function localPresentationReady(frm) {
         const owner = window.AlmdinaDcoFormPresentationOwner;
-        if (!owner || typeof owner.recover !== "function") return true;
         recoverLocalPresentation(frm);
-        if (typeof owner.isReady === "function") return owner.isReady(frm) === true;
-        return true;
+        if (owner && typeof owner.recover === "function" && typeof owner.isReady === "function") {
+            if (owner.isReady(frm) !== true) return false;
+        }
+        return localOrderLayoutReady(frm);
     }
     function rerender(name) {
         const frm = window.cur_frm;
@@ -615,7 +699,7 @@
         const host = presentationHost(frm);
         if (host && host.classList) host.classList.toggle("almdina-dco-open-preparing", active);
         const body = window.document && window.document.body;
-        if (body && body.classList) body.classList.toggle("almdina-dco-open-preparing", active);
+        if (body && body.classList) body.classList.remove("almdina-dco-open-preparing");
     }
     function formPainted(name, generation) {
         const frm = displayedForm();
@@ -725,6 +809,7 @@
             lastStatus = lastSource;
             setStage("form_render_completed");
             setStage("local_form_visible");
+            announceLocalFormVisible(frm, name);
             renderIndicator(frm, "checking");
             if (openState.server_validation === "idle") {
                 setStage("server_validation_started");
@@ -1132,6 +1217,7 @@
                     setStage("local_form_visible");
                     localPresentationReady(displayedForm());
                     setPreparing(displayedForm(), false);
+                    announceLocalFormVisible(displayedForm(), name);
                     renderIndicator(displayedForm(), "checking");
                     if (window.performance?.mark) window.performance.mark("dco-local-snapshot-visible");
                     setStage("server_validation_started");
@@ -1374,6 +1460,7 @@
     function installHooks() {
         const api = current();
         if (!api) return;
+        isolateDcoFormEvents(api);
         installFormFactory(api);
         if (api.ui?.form?.on && !api.ui.form.__almdinaDcoLocalForm) {
             api.ui.form.__almdinaDcoLocalForm = true;
@@ -1514,5 +1601,14 @@
         scheduleResourceWarmup();
     }
     if (!namespace.dcoCache || typeof namespace.dcoCache.registerFormOpen !== "function") return;
-    namespace.dcoCache.registerFormOpen({ configure, status, diagnostics, prepareResources, readResource, isExplicitlyDisabled: explicitlyDisabled });
+    namespace.dcoCache.registerFormOpen({
+        configure,
+        status,
+        diagnostics,
+        prepareResources,
+        readResource,
+        isExplicitlyDisabled: explicitlyDisabled,
+        isLocalPresentationPending,
+        deferUntilLocalFormVisible,
+    });
 })();
