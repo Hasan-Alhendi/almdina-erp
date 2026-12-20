@@ -28,6 +28,8 @@ def test_dco_offline_worker_serves_original_desk_document():
     assert "frappe.desk.form.load.getdoctype" in worker
     assert "frappe.desk.listview.get_list_settings" in worker
     assert "readOfflineIdentity" in worker
+    assert "X-Almdina-Dco-Session-Restore" in worker
+    assert "isSessionRestoreRequest" in worker
 
 
 def test_offline_shell_display_files_are_removed():
@@ -65,6 +67,14 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "dco_route" in bootstrap
     assert 'window.addEventListener("online"' in bootstrap
     assert "DCO_DESK_ACCESS_DENIED" in bootstrap
+    assert "X-Almdina-Dco-Session-Restore" in bootstrap
+    assert "ensureSessionReady" in bootstrap
+    assert "window.frappe.csrf_token = token" in bootstrap
+    assert "localStorage" not in bootstrap
+    assert "indexedDB" not in bootstrap
+    adapter = (ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js").read_text(encoding="utf-8")
+    assert "localPresentationReady" in adapter
+    assert "recoverLocalPresentation" in adapter
     assert "prepareInFlight" in bootstrap
     assert "dco-offline-shell" not in bootstrap
     assert "window.location.replace" not in bootstrap

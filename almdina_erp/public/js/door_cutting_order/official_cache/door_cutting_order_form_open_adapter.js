@@ -428,13 +428,45 @@
         } catch (_error) { /* tab restore must not block the updated document */ }
         if (typeof window.scrollTo === "function") window.scrollTo(state.scrollX || 0, state.scrollY || 0);
     }
+    function recoverLocalPresentation(frm) {
+        const owner = window.AlmdinaDcoFormPresentationOwner;
+        if (!frm || !owner || typeof owner.recover !== "function") return true;
+        try { return owner.recover(frm, { activate: true }) !== false; }
+        catch (_error) { return false; }
+    }
+    function localPresentationReady(frm) {
+        const owner = window.AlmdinaDcoFormPresentationOwner;
+        if (!owner || typeof owner.recover !== "function") return true;
+        recoverLocalPresentation(frm);
+        if (typeof owner.isReady === "function") return owner.isReady(frm) === true;
+        return true;
+    }
     function rerender(name) {
         const frm = window.cur_frm;
         if (!frm || frm.doctype !== DOCTYPE || String(frm.doc?.name || "") !== name) return;
         if (dirtyDocument(name)) return;
         const view = captureFormView();
+        // frm.refresh() rebuilds Frappe chrome. Keep the local form visible and
+        // restore the DCO presentation immediately instead of hiding the form.
+        setPreparing(frm, false);
         if (typeof frm.refresh === "function") frm.refresh();
+        const shown = displayedForm() || frm;
+        localPresentationReady(shown);
         restoreFormView(view);
+        setPreparing(shown, false);
+        if (!localPresentationReady(shown)) {
+            const started = clock();
+            const tick = () => {
+                const currentForm = displayedForm();
+                if (!currentForm || String(currentForm.doc?.name || "") !== name) return;
+                if (localPresentationReady(currentForm) || clock() - started > 15000) {
+                    setPreparing(currentForm, false);
+                    return;
+                }
+                later(tick, 16);
+            };
+            later(tick, 16);
+        }
     }
     function refreshResourceView(name, key) {
         const frm = window.cur_frm;
@@ -578,10 +610,12 @@
         return hostNode(frm);
     }
     function setPreparing(frm, preparing) {
-        const host = presentationHost(frm);
-        if (!host || !host.classList) return;
         ensureStyle();
-        host.classList.toggle("almdina-dco-open-preparing", Boolean(preparing));
+        const active = Boolean(preparing);
+        const host = presentationHost(frm);
+        if (host && host.classList) host.classList.toggle("almdina-dco-open-preparing", active);
+        const body = window.document && window.document.body;
+        if (body && body.classList) body.classList.toggle("almdina-dco-open-preparing", active);
     }
     function formPainted(name, generation) {
         const frm = displayedForm();
@@ -634,7 +668,7 @@
     }
     function whenPresented(name, token, generation) {
         const immediate = displayedForm();
-        if (presentationSettled(name) && !usesAsyncFormLifecycle(immediate)) {
+        if (presentationSettled(name) && !usesAsyncFormLifecycle(immediate) && localPresentationReady(immediate)) {
             setPreparing(immediate, false);
             return Promise.resolve(true);
         }
@@ -647,7 +681,12 @@
                     return;
                 }
                 if (formPainted(name, generation)) {
-                    setPreparing(displayedForm(), false);
+                    const frm = displayedForm();
+                    if (!localPresentationReady(frm)) {
+                        later(tick, 16);
+                        return;
+                    }
+                    setPreparing(frm, false);
                     resolve(true);
                     return;
                 }
@@ -673,6 +712,10 @@
                 return;
             }
             const frm = displayedForm();
+            if (!localPresentationReady(frm)) {
+                later(tick, 50);
+                return;
+            }
             setPreparing(frm, false);
             clearOpenFailure(frm);
             openState.failure_reason = "";
@@ -713,6 +756,7 @@
         else if (reason === "no_local_snapshot") setStage("local_snapshot_missing");
         else setStage("form_render_failed");
         const frm = displayedForm();
+        setPreparing(frm, false);
         const api = current();
         if (api?.container?.change_to) {
             try { api.container.change_to(api.router?.doctype_layout || DOCTYPE); } catch (_error) { /* stay on the current page if Desk has no form container yet */ }
@@ -991,7 +1035,10 @@
                 return Promise.resolve()
                     .then(() => (enabled || explicitlyDisabled() ? true : waitUntilEnabled()))
                     .then(() => hydrateDoctypeFromLocalCache())
-                    .then(() => super.make(activeRoute));
+                    .then(() => {
+                        if (canLocalOpen((activeRoute || []).slice(2).join("/"))) setPreparing(displayedForm(), true);
+                        return super.make(activeRoute);
+                    });
             }
             revisitSavedOrder(activeRoute) {
                 const name = (activeRoute || []).slice(2).join("/");
@@ -1041,6 +1088,7 @@
                 openState.blocking_network = false;
                 openState.payload_bytes = 0;
                 setStage("open_requested");
+                setPreparing(displayedForm(), true);
                 return openFromLocal(name, token).then(async (outcome) => {
                     if (outcome === "stale" || !currentAttempt(name, token) || serial !== openSerial) return null;
                     if (outcome === "resources") {
@@ -1050,6 +1098,7 @@
                     if (outcome !== "hit") {
                         lastSource = "network";
                         openState.blocking_network = true;
+                        setPreparing(displayedForm(), false);
                         const loaded = super.show_doc(activeRoute);
                         persistServerSnapshot(name, token).catch(() => {});
                         return Promise.resolve(loaded).catch(() => {
@@ -1081,6 +1130,8 @@
                     lastReason = null;
                     setStage("form_render_completed");
                     setStage("local_form_visible");
+                    localPresentationReady(displayedForm());
+                    setPreparing(displayedForm(), false);
                     renderIndicator(displayedForm(), "checking");
                     if (window.performance?.mark) window.performance.mark("dco-local-snapshot-visible");
                     setStage("server_validation_started");

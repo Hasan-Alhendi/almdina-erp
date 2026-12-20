@@ -21,8 +21,18 @@ let runtimeScope = null;
 const routeApi = () => self.AlmdinaDcoOfflineRoute || {};
 const DCO_NAVIGATION = (pathname) => Boolean(routeApi().isDcoPath?.(pathname));
 
+const SESSION_RESTORE_HEADER = "X-Almdina-Dco-Session-Restore";
+
 function isSameOrigin(url) {
     return url.origin === self.location.origin;
+}
+
+function isSessionRestoreRequest(request) {
+    try {
+        return request.headers.get(SESSION_RESTORE_HEADER) === "1";
+    } catch (_) {
+        return false;
+    }
 }
 
 function isAssetRequest(url) {
@@ -484,6 +494,11 @@ self.addEventListener("fetch", (event) => {
     }
 
     if (request.method !== "GET") return;
+
+    if (isSessionRestoreRequest(request)) {
+        event.respondWith(fetch(request, { cache: "no-store", credentials: "include" }));
+        return;
+    }
 
     if (request.mode === "navigate" && DCO_NAVIGATION(url.pathname)) {
         event.respondWith((async () => {

@@ -239,6 +239,31 @@ async function main() {
     assert.match(cachedHtml, /frappe.boot/);
     assert.doesNotMatch(cachedHtml, /secret-token/);
     assert.match(cachedHtml, /frappe.csrf_token = ""/);
+    online.store.set(DESK_KEY, new Response(cachedHtml, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+    }));
+    const cachedOnline = await navigate(online, "/desk/almdina-erp/door-cutting-order/view/list");
+    assert.equal(cachedOnline.status, 200);
+    assert.match(await cachedOnline.text(), /frappe.csrf_token = ""/);
+    let restorePending;
+    await online.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "cors",
+            url: "http://localhost:8001/desk/almdina-erp/door-cutting-order/view/list",
+            referrer: "http://localhost:8001/desk/almdina-erp/door-cutting-order/view/list",
+            headers: { get(name) { return String(name).toLowerCase() === "x-almdina-dco-session-restore" ? "1" : null; } },
+        },
+        respondWith(value) { restorePending = value; },
+        waitUntil() {},
+    });
+    const restored = await restorePending;
+    assert.equal(restored.status, 200);
+    assert.match(await restored.text(), /secret-token/);
+    const cachedAfterRestore = await online.store.get(DESK_KEY).text();
+    assert.match(cachedAfterRestore, /frappe.csrf_token = ""/);
+    assert.doesNotMatch(cachedAfterRestore, /secret-token/);
     assert.equal(online.store.has("/__almdina_dco_desk_document__"), false);
 
     const precache = createHarness({ online: true });

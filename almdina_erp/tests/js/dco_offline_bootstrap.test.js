@@ -32,11 +32,36 @@ function createHarness({
     contextValid = false,
     online = true,
     pathname = "/desk",
+    csrfToken = "token",
+    restoreHtml = null,
+    restoreDelayMs = 0,
+    restoreStatus = 200,
 } = {}) {
     const listeners = new Map();
     const jqueryHandlers = new Map();
     const routeHandlers = [];
     const cacheStore = new Map();
+    const fetchCalls = [];
+    const sentRequests = [];
+    class FakeXMLHttpRequest {
+        open(method, url) {
+            this.method = method;
+            this.url = url;
+            this.headers = {};
+        }
+        setRequestHeader(name, value) {
+            const key = String(name || "").toLowerCase();
+            this.headers[key] = this.headers[key] ? `${this.headers[key]}, ${value}` : String(value);
+        }
+        send(body) {
+            this.body = body;
+            this.sent = true;
+            sentRequests.push(this);
+        }
+        abort() {
+            this.aborted = true;
+        }
+    }
     const window = {
         isSecureContext: true,
         location: {
@@ -47,7 +72,7 @@ function createHarness({
         frappe: {
             boot,
             session: { user },
-            csrf_token: "token",
+            csrf_token: csrfToken,
             router: {
                 on(event, callback) { if (event === "change") routeHandlers.push(callback); },
             },
@@ -72,6 +97,12 @@ function createHarness({
         setTimeout: trackedSetTimeout,
         clearTimeout: trackedClearTimeout,
         AlmdinaDcoOfflineRoute: null,
+        XMLHttpRequest: FakeXMLHttpRequest,
+        localStorage: {
+            store: new Map(),
+            setItem(key, value) { this.store.set(String(key), String(value)); },
+            getItem(key) { return this.store.has(String(key)) ? this.store.get(String(key)) : null; },
+        },
     };
     window.jQuery = () => ({
         on(name, callback) { jqueryHandlers.set(name, callback); },
@@ -125,7 +156,26 @@ function createHarness({
                 this.port2 = {};
             }
         },
-        fetch: async () => ({ ok: false, status: 503, clone() { return this; }, async text() { return ""; }, async json() { return {}; } }),
+        XMLHttpRequest: FakeXMLHttpRequest,
+        fetch: async (input, init) => {
+            const url = typeof input === "string" ? input : input && input.url;
+            const headers = new Headers((init && init.headers) || (input && input.headers) || {});
+            fetchCalls.push({ url, method: String((init && init.method) || "GET").toUpperCase(), headers });
+            if (headers.get("X-Almdina-Dco-Session-Restore") === "1") {
+                if (restoreDelayMs) await new Promise((resolve) => setTimeout(resolve, restoreDelayMs));
+                const html = restoreHtml == null
+                    ? '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "live-token";</html>'
+                    : restoreHtml;
+                return {
+                    ok: restoreStatus >= 200 && restoreStatus < 300,
+                    status: restoreStatus,
+                    clone() { return this; },
+                    async text() { return html; },
+                    async json() { return {}; },
+                };
+            }
+            return { ok: false, status: 503, clone() { return this; }, async text() { return ""; }, async json() { return {}; } };
+        },
         setTimeout: trackedSetTimeout,
         clearTimeout: trackedClearTimeout,
         performance: { getEntriesByType() { return []; } },
@@ -134,9 +184,13 @@ function createHarness({
     context.global = window;
     vm.runInNewContext(routeSource, context, { filename: "dco_offline_route.js" });
     window.AlmdinaDcoOfflineRoute = context.window.AlmdinaDcoOfflineRoute || context.AlmdinaDcoOfflineRoute;
+    window.fetch = context.fetch;
     vm.runInNewContext(bootstrapSource, context, { filename: "dco_offline_bootstrap.js" });
     return {
         window,
+        fetchCalls,
+        sentRequests,
+        FakeXMLHttpRequest,
         jqueryHandlers,
         routeHandlers,
         listeners,
@@ -216,4 +270,69 @@ test("diagnostics expose automatic prepare failure reasons", async () => {
     assert.equal(diagnostics.ready, false);
     assert.ok(diagnostics.last_reasons.length > 0);
     assert.equal(typeof diagnostics.last_trigger, "string");
+});
+
+test("empty cached CSRF is restored from a live same-origin Desk document", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    const restored = await harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    assert.equal(restored, true);
+    assert.equal(harness.window.frappe.csrf_token, "live-token");
+    assert.equal(harness.window.AlmdinaDcoOffline.sessionDiagnostics().ready, true);
+    assert.equal(harness.window.localStorage.getItem("csrf_token"), null);
+    const restoreCalls = harness.fetchCalls.filter((call) => call.headers.get("X-Almdina-Dco-Session-Restore") === "1");
+    assert.equal(restoreCalls.length, 1);
+    assert.equal(restoreCalls[0].method, "GET");
+});
+
+test("concurrent session restore calls share one in-flight request", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreDelayMs: 40,
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    const first = harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    const second = harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    await Promise.all([first, second]);
+    const restoreCalls = harness.fetchCalls.filter((call) => call.headers.get("X-Almdina-Dco-Session-Restore") === "1");
+    assert.equal(restoreCalls.length, 1);
+    assert.equal(harness.window.frappe.csrf_token, "live-token");
+});
+
+test("session restore rejects a mismatched user and does not apply the token", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreHtml: '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"other@example.com"}};\nfrappe.csrf_token = "foreign-token";</html>',
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    const restored = await harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    assert.equal(restored, false);
+    assert.equal(harness.window.frappe.csrf_token, "");
+    assert.equal(harness.window.AlmdinaDcoOffline.sessionDiagnostics().state, "user_changed");
+});
+
+test("unsafe same-origin requests wait for CSRF restore and send the live token once", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreDelayMs: 30,
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.reportview.get");
+    xhr.setRequestHeader("X-Frappe-CSRF-Token", "");
+    xhr.send("doctype=Door Cutting Order");
+    assert.equal(harness.sentRequests.length, 0);
+    await harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(harness.sentRequests.length, 1);
+    assert.equal(xhr.headers["x-frappe-csrf-token"], "live-token");
+    const posted = await harness.window.fetch("/api/method/frappe.client.get_list", {
+        method: "POST",
+        headers: { "X-Frappe-CSRF-Token": "" },
+    });
+    assert.equal(posted.status, 503);
+    const writeCall = harness.fetchCalls.find((call) => call.method === "POST");
+    assert.equal(writeCall.headers.get("X-Frappe-CSRF-Token"), "live-token");
 });

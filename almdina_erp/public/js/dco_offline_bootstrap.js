@@ -138,6 +138,297 @@
         );
     }
 
+    const SESSION_RESTORE_HEADER = "X-Almdina-Dco-Session-Restore";
+    const UNSAFE_METHODS = Object.freeze(["POST", "PUT", "PATCH", "DELETE"]);
+    let sessionRestoreFlight = null;
+    let sessionReady = Promise.resolve();
+    let sessionReadyResolve = null;
+    let sessionState = "idle";
+    const rootFetch = typeof window.fetch === "function"
+        ? window.fetch
+        : (typeof fetch === "function" ? fetch : null);
+    let nativeFetch = rootFetch ? rootFetch.bind(window) : null;
+    let requestGateInstalled = false;
+
+    function csrfTokenValue() {
+        return String(window.frappe?.csrf_token || "").trim();
+    }
+
+    function csrfReady() {
+        return Boolean(csrfTokenValue());
+    }
+
+    function markSessionReady() {
+        if (sessionReadyResolve) {
+            sessionReadyResolve();
+            sessionReadyResolve = null;
+        }
+        sessionState = csrfReady() ? "ready" : sessionState;
+    }
+
+    function armSessionWait() {
+        if (csrfReady()) {
+            sessionState = "ready";
+            return;
+        }
+        if (sessionReadyResolve) return;
+        sessionState = "waiting";
+        sessionReady = new Promise((resolve) => {
+            sessionReadyResolve = resolve;
+        });
+    }
+
+    function parseBoot(html) {
+        const marker = "frappe.boot = ";
+        const start = String(html || "").indexOf(marker);
+        if (start < 0) return null;
+        const jsonStart = start + marker.length;
+        if (html[jsonStart] !== "{") return null;
+        let depth = 0;
+        let inString = false;
+        let escape = false;
+        for (let index = jsonStart; index < html.length; index += 1) {
+            const character = html[index];
+            if (inString) {
+                if (escape) escape = false;
+                else if (character === "\\") escape = true;
+                else if (character === "\"") inString = false;
+                continue;
+            }
+            if (character === "\"") inString = true;
+            else if (character === "{") depth += 1;
+            else if (character === "}") {
+                depth -= 1;
+                if (depth === 0) {
+                    try { return JSON.parse(html.slice(jsonStart, index + 1)); }
+                    catch (_) { return null; }
+                }
+            }
+        }
+        return null;
+    }
+
+    function parseCsrfToken(html) {
+        const match = String(html || "").match(/frappe\.csrf_token\s*=\s*(["'])(.*?)\1/);
+        return match ? String(match[2] || "").trim() : "";
+    }
+
+    function bootIdentity(boot) {
+        const site = String(boot?.sitename || boot?.site || boot?.site_name || "").trim();
+        const userValue = boot?.user;
+        const user = String((userValue && userValue.name) || userValue || "").trim();
+        if (!site || !user || user === "Guest") return null;
+        return { site, user };
+    }
+
+    function currentIdentity() {
+        const scope = currentScope();
+        if (!scope.site || !scope.user || scope.user === "Guest") return null;
+        return scope;
+    }
+
+    function identitiesMatch(left, right) {
+        return Boolean(left && right && left.site === right.site && left.user === right.user);
+    }
+
+    function sessionRestoreUrl() {
+        if (window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) {
+            return window.location.href.split("#")[0];
+        }
+        return `${window.location.origin}/desk/almdina-erp/door-cutting-order/view/list`;
+    }
+
+    function handleSessionFailure(status) {
+        sessionState = status === 401 || status === 403 ? "session_expired" : "failed";
+        markSessionReady();
+        if ((status === 401 || status === 403) && window.frappe?.app?.handle_session_expired) {
+            try { window.frappe.app.handle_session_expired(); } catch (_) { /* Desk owns the expiry dialog. */ }
+        }
+    }
+
+    async function restoreSessionFromServer() {
+        const expected = currentIdentity();
+        if (!expected) {
+            sessionState = "identity_unavailable";
+            markSessionReady();
+            return false;
+        }
+        if (!nativeFetch) {
+            sessionState = "failed";
+            markSessionReady();
+            return false;
+        }
+        let response;
+        try {
+            response = await nativeFetch(sessionRestoreUrl(), {
+                method: "GET",
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: {
+                    Accept: "text/html",
+                    [SESSION_RESTORE_HEADER]: "1",
+                },
+            });
+        } catch (_) {
+            sessionState = navigator.onLine === false ? "offline" : "failed";
+            markSessionReady();
+            return false;
+        }
+        if (!response || response.status === 401 || response.status === 403) {
+            handleSessionFailure(response ? response.status : 401);
+            return false;
+        }
+        if (!response.ok) {
+            sessionState = "failed";
+            markSessionReady();
+            return false;
+        }
+        const html = await response.text();
+        const identity = bootIdentity(parseBoot(html));
+        const token = parseCsrfToken(html);
+        const liveUser = String(window.frappe?.session?.user || expected.user || "").trim();
+        if (!identitiesMatch(identity, expected) || liveUser !== expected.user || !token) {
+            sessionState = identity && (!identitiesMatch(identity, expected) || liveUser !== expected.user)
+                ? "user_changed"
+                : "failed";
+            markSessionReady();
+            if (sessionState === "user_changed" && window.frappe?.app) {
+                try {
+                    window.frappe.msgprint({
+                        title: translate("User Changed"),
+                        message: translate("You've logged in as another user from another tab. Refresh this page to continue using system."),
+                    });
+                } catch (_) { /* identity mismatch stays fail-closed without applying a foreign token */ }
+            }
+            return false;
+        }
+        window.frappe.csrf_token = token;
+        sessionState = "ready";
+        markSessionReady();
+        return true;
+    }
+
+    function ensureSessionReady() {
+        if (csrfReady()) {
+            sessionState = "ready";
+            markSessionReady();
+            return Promise.resolve(true);
+        }
+        if (!currentIdentity()) return Promise.resolve(false);
+        armSessionWait();
+        if (!sessionRestoreFlight) {
+            sessionRestoreFlight = restoreSessionFromServer().finally(() => {
+                sessionRestoreFlight = null;
+            });
+        }
+        return sessionRestoreFlight;
+    }
+
+    function isUnsafeMethod(method) {
+        return UNSAFE_METHODS.includes(String(method || "GET").toUpperCase());
+    }
+
+    function requestUrl(input) {
+        try {
+            if (typeof input === "string") return new URL(input, window.location.origin);
+            if (input && typeof input.url === "string") return new URL(input.url, window.location.origin);
+        } catch (_) { /* ignore invalid URLs */ }
+        return null;
+    }
+
+    function isSessionRestoreFetch(input, init) {
+        const headers = new Headers((init && init.headers) || (input && input.headers) || {});
+        return headers.get(SESSION_RESTORE_HEADER) === "1";
+    }
+
+    function csrfHeaderName(name) {
+        return String(name || "").toLowerCase() === "x-frappe-csrf-token";
+    }
+
+    function installRequestGate() {
+        if (requestGateInstalled) return;
+        requestGateInstalled = true;
+        if (nativeFetch) {
+            window.fetch = async function gatedFetch(input, init) {
+                const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
+                const url = requestUrl(input);
+                if (
+                    isUnsafeMethod(method)
+                    && url
+                    && url.origin === window.location.origin
+                    && !isSessionRestoreFetch(input, init)
+                ) {
+                    if (!csrfReady()) {
+                        await ensureSessionReady();
+                        await sessionReady;
+                    }
+                    if (!csrfReady()) {
+                        throw new TypeError("Failed to fetch");
+                    }
+                    const headers = new Headers((init && init.headers) || (input && input.headers) || {});
+                    headers.set("X-Frappe-CSRF-Token", csrfTokenValue());
+                    return nativeFetch(input, Object.assign({}, init || {}, { method, headers }));
+                }
+                return nativeFetch(input, init);
+            };
+        }
+        if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+            const originalOpen = XMLHttpRequest.prototype.open;
+            const originalSend = XMLHttpRequest.prototype.send;
+            const originalSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+            XMLHttpRequest.prototype.open = function gatedOpen(method, url) {
+                this.__almdinaDcoMethod = method;
+                this.__almdinaDcoUrl = url;
+                this.__almdinaDcoCsrfApplied = false;
+                return originalOpen.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.setRequestHeader = function gatedSetHeader(name, value) {
+                // Apply the live token once at send time. Re-setting this header
+                // concatenates values and makes Frappe reject the request.
+                if (csrfHeaderName(name)) return undefined;
+                return originalSetHeader.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.send = function gatedSend(body) {
+                const xhr = this;
+                const method = xhr.__almdinaDcoMethod;
+                let sameOrigin = true;
+                try {
+                    sameOrigin = new URL(xhr.__almdinaDcoUrl, window.location.origin).origin === window.location.origin;
+                } catch (_) { sameOrigin = true; }
+                const finishSend = () => {
+                    if (isUnsafeMethod(method) && sameOrigin) {
+                        if (!csrfReady()) {
+                            try { xhr.abort(); } catch (_) { /* fail closed without sending an empty token */ }
+                            return;
+                        }
+                        if (!xhr.__almdinaDcoCsrfApplied) {
+                            originalSetHeader.call(xhr, "X-Frappe-CSRF-Token", csrfTokenValue());
+                            xhr.__almdinaDcoCsrfApplied = true;
+                        }
+                    }
+                    originalSend.call(xhr, body);
+                };
+                if (!isUnsafeMethod(method) || !sameOrigin || csrfReady()) {
+                    finishSend();
+                    return undefined;
+                }
+                ensureSessionReady().then(() => sessionReady).then(finishSend).catch(() => {
+                    try { xhr.abort(); } catch (_) { /* fail closed */ }
+                });
+                return undefined;
+            };
+        }
+    }
+
+    function sessionDiagnostics() {
+        return {
+            state: sessionState,
+            ready: csrfReady(),
+            restoring: Boolean(sessionRestoreFlight),
+            csrf_present: csrfReady(),
+        };
+    }
+
     function deskDocumentUrl() {
         if (window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) {
             return window.location.href;
@@ -489,6 +780,7 @@
             desk_session_ready: deskSessionReady(),
             on_dco_surface: currentPath(),
             cache_name: CACHE_NAME,
+            session: sessionDiagnostics(),
         };
     }
 
@@ -505,6 +797,7 @@
         }
         window.addEventListener("online", () => {
             autoAttempts = 0;
+            if (!csrfReady()) ensureSessionReady();
             ensurePrepared("online");
         });
     }
@@ -522,7 +815,12 @@
         diagnostics,
         translate,
         cacheName: CACHE_NAME,
+        ensureSessionReady,
+        sessionDiagnostics,
     });
+
+    installRequestGate();
+    if (!csrfReady() && currentIdentity()) ensureSessionReady();
 
     if (navigator.serviceWorker && !window.__almdinaDcoDeskAccessDenied) {
         window.__almdinaDcoDeskAccessDenied = true;

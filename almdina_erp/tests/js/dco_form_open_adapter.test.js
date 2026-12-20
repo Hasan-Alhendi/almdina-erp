@@ -817,11 +817,13 @@ test("local open waits for document identity instead of failing immediately", as
     assert.notEqual(diagnostics.open.failure_reason, "form_identity_mismatch");
 });
 
-test("a painted local form is shown without waiting for presentation chrome", async () => {
+test("a painted local form recovers the DCO presentation before it is shown", async () => {
     const harness = boot({ asyncPresentation: true, presentationDelay: 40 });
     await harness.api.configure({ enabled: true });
+    let recovered = 0;
     harness.window.AlmdinaDcoFormPresentationOwner = {
-        isReady() { return false; },
+        recover() { recovered += 1; return recovered >= 2; },
+        isReady() { return recovered >= 2; },
     };
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
     await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
@@ -829,18 +831,21 @@ test("a painted local form is shown without waiting for presentation chrome", as
     assert.equal(diagnostics.last_source, "local_snapshot");
     assert.equal(diagnostics.open.displayed_name, "DCO-1");
     assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+    assert.ok(recovered >= 2);
 });
 
 test("a late successful paint clears a previous render failure for the same order", async () => {
     const harness = boot({ asyncPresentation: true, presentationDelay: 40 });
     await harness.api.configure({ enabled: true });
+    let ready = false;
     harness.window.AlmdinaDcoFormPresentationOwner = {
-        isReady() { return false; },
+        recover() { return ready; },
+        isReady() { return ready; },
     };
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
     const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
     await new Promise((resolve) => setTimeout(resolve, 80));
-    harness.window.AlmdinaDcoFormPresentationOwner.isReady = () => true;
+    ready = true;
     await opened;
     const diagnostics = await harness.api.diagnostics();
     assert.equal(diagnostics.open.displayed_name, "DCO-1");
