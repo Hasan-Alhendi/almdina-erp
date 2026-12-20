@@ -4818,13 +4818,15 @@ Set an OUT profile in the order operational settings before connecting the perim
 Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech
 The requested cache response is too large.,استجابة التخزين المؤقت المطلوبة كبيرة جداً.
 Local data — verifying,بيانات محلية — جارٍ التحقق
+You are viewing a local copy of this order. Checking for the latest version.,أنت تشاهد نسخة محلية من الطلب، جارٍ التحقق من أحدث نسخة.
+You are viewing a local copy of this order.,أنت تشاهد نسخة محلية من الطلب.
 Data is current,البيانات محدثة
 You are viewing a locally saved copy. The order may have changed since the last sync.,أنت تعرض نسخة محفوظة محلياً، وقد تكون بيانات الطلب تغيرت منذ آخر مزامنة.
 A newer copy is available — updating,توجد بيانات أحدث — جارٍ التحديث
 Updating access to this order,جارٍ تحديث صلاحية عرض هذا الطلب
 This view is not available in the local copy,هذه البيانات غير متاحة في النسخة المحلية
 Unable to open this order,تعذر فتح هذا الطلب
-The saved copy of this order is on this device, but the form is not ready to show it. Reconnect and try again.,النسخة المحفوظة من هذا الطلب موجودة على هذا الجهاز، لكن النموذج غير جاهز لعرضها. أعد الاتصال ثم حاول مرة أخرى.
+"The saved copy of this order is on this device, but the form is not ready to show it. Reconnect and try again.","النسخة المحفوظة من هذا الطلب موجودة على هذا الجهاز، لكن النموذج غير جاهز لعرضها. أعد الاتصال ثم حاول مرة أخرى."
 No saved copy of this order is available on this device.,لا توجد نسخة محفوظة من هذا الطلب على هذا الجهاز.
 The saved copy of this order could not be shown. Try again.,تعذر عرض النسخة المحفوظة من هذا الطلب. حاول مرة أخرى.
 Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية

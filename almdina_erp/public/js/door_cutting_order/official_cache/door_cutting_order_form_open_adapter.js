@@ -16,6 +16,12 @@
     ]);
     const FLAG = "almdina.dco-cache.form-open.enabled";
     const DISABLED_FLAG = "almdina.dco-cache.form-open.disabled";
+    const RUNTIME_CACHE = "almdina-dco-runtime-v4";
+    const META_DOCTYPES = Object.freeze([
+        DOCTYPE,
+        "Door Cutting Order Detail",
+        "List View Settings",
+    ]);
     const VALIDATE = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.validate_order_cache_open";
     const BATCH = "almdina_erp.almdina_erp.services.door_cutting_order_cache_service.get_order_cache_batch";
     const SNAPSHOT_SCHEMA = 1;
@@ -98,9 +104,9 @@
     function current() { return window.frappe || (typeof frappe !== "undefined" ? frappe : null); }
     function phrase(kind) {
         try {
-            if (kind === "checking") return __("Local data — verifying");
+            if (kind === "checking") return __("You are viewing a local copy of this order. Checking for the latest version.");
             if (kind === "fresh") return __("Data is current");
-            if (kind === "offline") return __("You are viewing a locally saved copy. The order may have changed since the last sync.");
+            if (kind === "offline") return __("You are viewing a local copy of this order.");
             if (kind === "updating") return __("A newer copy is available — updating");
             if (kind === "access") return __("Updating access to this order");
             if (kind === "missing") return __("This view is not available in the local copy");
@@ -110,9 +116,9 @@
             if (kind === "form_render_failed" || kind === "form_identity_mismatch") return __("The saved copy of this order could not be shown. Try again.");
             if (kind === "retry") return __("Try again");
         } catch (_error) { /* Translator is optional until Desk finishes booting. */ }
-        if (kind === "checking") return "Local data — verifying";
+        if (kind === "checking") return "You are viewing a local copy of this order. Checking for the latest version.";
         if (kind === "fresh") return "Data is current";
-        if (kind === "offline") return "You are viewing a locally saved copy. The order may have changed since the last sync.";
+        if (kind === "offline") return "You are viewing a local copy of this order.";
         if (kind === "updating") return "A newer copy is available — updating";
         if (kind === "access") return "Updating access to this order";
         if (kind === "missing") return "This view is not available in the local copy";
@@ -155,7 +161,6 @@
         try { return JSON.parse(JSON.stringify(value)); }
         catch (_error) { return value; }
     }
-    function online() { return window.navigator?.onLine !== false; }
     function guestUser(user) { return !user || user === "Guest"; }
     function currentAttempt(name, token) {
         const cache = namespace.dcoCache;
@@ -402,11 +407,34 @@
             }, 2500);
         }
     }
+    function captureFormView() {
+        const frm = window.cur_frm;
+        const tab = frm && typeof frm.get_active_tab === "function" ? frm.get_active_tab() : null;
+        return {
+            tabField: tab && tab.df ? tab.df.fieldname : "",
+            hash: window.location && window.location.hash ? window.location.hash : "",
+            scrollX: window.scrollX || window.pageXOffset || 0,
+            scrollY: window.scrollY || window.pageYOffset || 0,
+        };
+    }
+    function restoreFormView(state) {
+        if (!state) return;
+        const frm = window.cur_frm;
+        try {
+            if (state.tabField && frm && frm.layout && Array.isArray(frm.layout.tabs)) {
+                const tab = frm.layout.tabs.find((item) => item && item.df && item.df.fieldname === state.tabField);
+                if (tab && typeof tab.set_active === "function") tab.set_active();
+            }
+        } catch (_error) { /* tab restore must not block the updated document */ }
+        if (typeof window.scrollTo === "function") window.scrollTo(state.scrollX || 0, state.scrollY || 0);
+    }
     function rerender(name) {
         const frm = window.cur_frm;
         if (!frm || frm.doctype !== DOCTYPE || String(frm.doc?.name || "") !== name) return;
         if (dirtyDocument(name)) return;
+        const view = captureFormView();
         if (typeof frm.refresh === "function") frm.refresh();
+        restoreFormView(view);
     }
     function refreshResourceView(name, key) {
         const frm = window.cur_frm;
@@ -469,7 +497,8 @@
             refreshResourceInBackground(name, key, load, spec.store);
             return Promise.resolve(present(clone(cached)));
         }
-        if (!online()) {
+        const completeness = activeSnapshots.get(name)?.completeness || {};
+        if (completeness[key] === false || completeness[key] === "not_permitted") {
             metrics.missing_local_resource += 1;
             return Promise.reject(Object.assign(new Error("local_resource_missing"), { almdina_local_missing: key }));
         }
@@ -482,11 +511,15 @@
             const data = storedResource(server, spec.store);
             if (data !== undefined && data !== null) rememberResource(name, key, data);
             return server;
+        }).catch((error) => {
+            if (error && (error.almdina_stale || error.almdina_local_missing)) throw error;
+            metrics.missing_local_resource += 1;
+            throw Object.assign(new Error("local_resource_missing"), { almdina_local_missing: key });
         });
     }
     function refreshResourceInBackground(name, key, load, store) {
         const syncKey = `${name}::${key}`;
-        if (!online() || resourceSync.get(syncKey) === "fresh" || readFlights.has(syncKey)) return;
+        if (resourceSync.get(syncKey) === "fresh" || readFlights.has(syncKey)) return;
         readFlights.set(syncKey, true);
         const token = { epoch, sequence, name };
         Promise.resolve().then(() => load()).then((server) => {
@@ -550,16 +583,12 @@
         ensureStyle();
         host.classList.toggle("almdina-dco-open-preparing", Boolean(preparing));
     }
-    function presentationOwnerReady(frm) {
-        const owner = window.AlmdinaDcoFormPresentationOwner;
-        if (!owner || typeof owner.isReady !== "function") return true;
-        return owner.isReady(frm) === true;
-    }
     function formPainted(name, generation) {
         const frm = displayedForm();
         if (!presentationSettled(name) || !frm) return false;
-        if (frm.__almdina_dco_fields_generation !== generation || !gridsSwitchable(frm)) return false;
-        return presentationOwnerReady(frm);
+        // Local-first display waits for the requested document fields, not for
+        // later header/toolbar chrome or secondary permission requests.
+        return frm.__almdina_dco_fields_generation === generation && gridsSwitchable(frm);
     }
     function identityMismatched(name) {
         const frm = displayedForm();
@@ -649,11 +678,11 @@
             openState.failure_reason = "";
             openState.failure_detail = "";
             lastReason = null;
-            lastSource = online() ? "local_snapshot" : "offline_snapshot";
+            lastSource = "local_snapshot";
             lastStatus = lastSource;
             setStage("form_render_completed");
             setStage("local_form_visible");
-            renderIndicator(frm, online() ? "checking" : "offline");
+            renderIndicator(frm, "checking");
             if (openState.server_validation === "idle") {
                 setStage("server_validation_started");
                 openState.server_validation = "started";
@@ -724,29 +753,81 @@
             panel.appendChild(retry);
         } catch (_error) { /* The failure reason remains available in diagnostics. */ }
     }
+    function metaEnvelope(payload) {
+        if (!payload || typeof payload !== "object") return null;
+        if (Array.isArray(payload.docs)) return payload;
+        if (payload.message && Array.isArray(payload.message.docs)) return payload.message;
+        return null;
+    }
+    function applyDoctypeMeta(envelope, doctype) {
+        const api = current();
+        if (!envelope || !api?.model) return false;
+        if (typeof api.model.sync === "function") api.model.sync(envelope);
+        const meta = Array.isArray(envelope.docs) ? envelope.docs[0] : null;
+        if (meta && typeof api.model.init_doctype === "function") api.model.init_doctype(meta);
+        if (envelope.user_settings && api.model.user_settings) {
+            try {
+                api.model.user_settings[doctype] = JSON.parse(envelope.user_settings);
+            } catch (_error) { /* cached user settings are optional for first paint */ }
+        }
+        return Boolean(documentLocals()?.DocType?.[doctype] || api.get_meta?.(doctype));
+    }
+    async function hydrateDoctypeFromLocalCache() {
+        const localsRoot = documentLocals();
+        if (localsRoot?.DocType?.[DOCTYPE]) {
+            metadataReady = true;
+            return true;
+        }
+        if (!window.caches || typeof window.caches.open !== "function") return false;
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const currentScope = scope();
+        if (!routeApi || typeof routeApi.doctypeMetaKey !== "function" || !currentScope.site || guestUser(currentScope.user)) {
+            return false;
+        }
+        try {
+            const cache = await window.caches.open(RUNTIME_CACHE);
+            for (const doctype of META_DOCTYPES) {
+                if (documentLocals()?.DocType?.[doctype]) continue;
+                const cached = await cache.match(routeApi.doctypeMetaKey(currentScope.site, currentScope.user, doctype));
+                if (!cached) continue;
+                applyDoctypeMeta(metaEnvelope(await cached.json()), doctype);
+            }
+        } catch (_error) {
+            return Boolean(documentLocals()?.DocType?.[DOCTYPE]);
+        }
+        const ready = Boolean(documentLocals()?.DocType?.[DOCTYPE]);
+        if (ready) metadataReady = true;
+        return ready;
+    }
     function warmDoctypePromise() {
         const model = current()?.model;
-        if (!model || typeof model.with_doctype !== "function") return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            let settled = false;
-            const finish = (error) => {
-                if (settled) return;
-                settled = true;
-                if (error) reject(error);
-                else resolve();
-            };
-            let returned;
-            try {
-                returned = model.with_doctype(DOCTYPE, () => finish());
-            } catch (error) {
-                finish(error);
-                return;
-            }
-            if (returned && typeof returned.then === "function") {
-                Promise.resolve(returned).then(() => finish(), (error) => finish(error));
-                return;
-            }
-            Promise.resolve().then(() => finish());
+        if (documentLocals()?.DocType?.[DOCTYPE]) {
+            metadataReady = true;
+            return Promise.resolve();
+        }
+        return hydrateDoctypeFromLocalCache().then((ready) => {
+            if (ready || !model || typeof model.with_doctype !== "function") return ready;
+            return new Promise((resolve, reject) => {
+                let settled = false;
+                const finish = (error) => {
+                    if (settled) return;
+                    settled = true;
+                    if (error) reject(error);
+                    else resolve();
+                };
+                let returned;
+                try {
+                    returned = model.with_doctype(DOCTYPE, () => finish());
+                } catch (error) {
+                    finish(error);
+                    return;
+                }
+                if (returned && typeof returned.then === "function") {
+                    Promise.resolve(returned).then(() => finish(), (error) => finish(error));
+                    return;
+                }
+                Promise.resolve().then(() => finish());
+            });
         });
     }
     async function ensureFormLoader() {
@@ -818,7 +899,7 @@
                         openState.failure_reason = "form_resources_unavailable";
                         setStage("form_resources_failed");
                     }
-                    if (!online() || error?.code === "workspace_registry") break;
+                    if (error?.code === "workspace_registry") break;
                     if (error?.code === "form_bundle" && !window.AlmdinaDcoFormAssetBootstrap) break;
                     await wait(delay);
                     delay = Math.min(delay * 2, 8000);
@@ -902,6 +983,16 @@
                 if (existed) this.revisitSavedOrder(activeRoute);
                 return result;
             }
+            make(route) {
+                const activeRoute = route || [];
+                if (activeRoute[1] !== DOCTYPE || typeof super.make !== "function") {
+                    return typeof super.make === "function" ? super.make(route) : undefined;
+                }
+                return Promise.resolve()
+                    .then(() => (enabled || explicitlyDisabled() ? true : waitUntilEnabled()))
+                    .then(() => hydrateDoctypeFromLocalCache())
+                    .then(() => super.make(activeRoute));
+            }
             revisitSavedOrder(activeRoute) {
                 const name = (activeRoute || []).slice(2).join("/");
                 if ((activeRoute || [])[1] !== DOCTYPE || !canLocalOpen(name) || dirtyDocument(name)) return;
@@ -913,7 +1004,7 @@
                 const activeRoute = route || [];
                 const name = activeRoute.slice(2).join("/");
                 const renamed = current()?.model?.new_names;
-                if (activeRoute[1] === DOCTYPE && name && name.indexOf("new-") !== 0 && !enabled && !online()) {
+                if (activeRoute[1] === DOCTYPE && name && name.indexOf("new-") !== 0 && !enabled && !explicitlyDisabled()) {
                     return waitUntilEnabled().then((ready) => (
                         ready ? this.show_doc(activeRoute) : super.show_doc(activeRoute)
                     ));
@@ -923,8 +1014,12 @@
                 }
                 if (dirtyDocument(name)) {
                     metrics.dirty_document_bypasses += 1;
-                    lastSource = "network";
-                    lastReason = "dirty_document";
+                    lastReason = dirtyDocumentReason(name) || "dirty_document";
+                    const frm = displayedForm() || window.cur_frm;
+                    if (frm && frm.doctype === DOCTYPE && String(frm.doc?.name || frm.docname || "") === name) {
+                        lastSource = "local_dirty";
+                        return Promise.resolve(true);
+                    }
                     return super.show_doc(activeRoute);
                 }
                 viewedName = name;
@@ -953,15 +1048,14 @@
                         return null;
                     }
                     if (outcome !== "hit") {
-                        if (!online() && outcome === "miss") {
-                            presentFailure(name, "no_local_snapshot");
-                            return null;
-                        }
                         lastSource = "network";
                         openState.blocking_network = true;
                         const loaded = super.show_doc(activeRoute);
                         persistServerSnapshot(name, token).catch(() => {});
-                        return loaded;
+                        return Promise.resolve(loaded).catch(() => {
+                            presentFailure(name, "no_local_snapshot");
+                            return null;
+                        });
                     }
                     const renderStarted = clock();
                     const presented = presentLocal(this, activeRoute, name);
@@ -982,12 +1076,12 @@
                     openState.render_ms += clock() - renderStarted;
                     metrics.local_visible_ms += clock() - token.started;
                     metrics.reused_payload_bytes += token.payloadBytes || 0;
-                    lastSource = online() ? "local_snapshot" : "offline_snapshot";
+                    lastSource = "local_snapshot";
                     lastStatus = lastSource;
                     lastReason = null;
                     setStage("form_render_completed");
                     setStage("local_form_visible");
-                    renderIndicator(displayedForm(), online() ? "checking" : "offline");
+                    renderIndicator(displayedForm(), "checking");
                     if (window.performance?.mark) window.performance.mark("dco-local-snapshot-visible");
                     setStage("server_validation_started");
                     openState.server_validation = "started";
@@ -1062,8 +1156,8 @@
             }
             lastSource = "offline_snapshot";
             lastStatus = "offline_snapshot";
-            lastReason = online() ? "validation_failed" : "offline";
-            openState.server_validation = online() ? "failed" : "offline";
+            lastReason = "offline";
+            openState.server_validation = "offline";
             renderIndicator(displayedForm(), "offline");
             return;
         }
@@ -1092,7 +1186,7 @@
             if (frm && String(frm.doc?.name || "") === name && result.permissions?.write && typeof frm.enable_save === "function") {
                 frm.enable_save();
             }
-            renderIndicator(frm, "fresh");
+            renderIndicator(frm, null);
             return;
         }
         if (status === "version_mismatch") {
@@ -1111,7 +1205,7 @@
             }, true, "local_then_updated");
             if (applied) {
                 metrics.update_complete_ms += clock() - updateStart;
-                renderIndicator(window.cur_frm, "fresh");
+                renderIndicator(window.cur_frm, null);
             }
             return;
         }
@@ -1135,7 +1229,7 @@
                 permissionFingerprints: batch.permission_fingerprints,
                 projectionVersion: batch.projection_version,
             }, true, "local_then_updated");
-            renderIndicator(window.cur_frm, "fresh");
+            renderIndicator(window.cur_frm, null);
             return;
         }
         if (status === "unavailable" || status === "scope_denied") {
@@ -1271,10 +1365,13 @@
         }
     }
     function warmDoctype() {
-        const api = current();
-        if (api?.model?.with_doctype) {
-            try { api.model.with_doctype(DOCTYPE); } catch (_error) { /* meta warmup must not block opening */ }
-        }
+        hydrateDoctypeFromLocalCache().then((ready) => {
+            if (ready) return;
+            const api = current();
+            if (api?.model?.with_doctype) {
+                try { api.model.with_doctype(DOCTYPE); } catch (_error) { /* meta warmup must not block opening */ }
+            }
+        }).catch(() => {});
     }
     function status() {
         const frm = displayedForm();

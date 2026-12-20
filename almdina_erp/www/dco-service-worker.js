@@ -498,20 +498,28 @@ self.addEventListener("fetch", (event) => {
                 return { kind: "network", response: buffered };
             }).catch((error) => ({ kind: "error", error }));
 
+            const context = await readOfflineIdentity({ requireReady: false });
+            const cached = context ? await matchScopedDesk(context) : null;
+            if (cached) {
+                event.waitUntil(networkResult.then(async (settled) => {
+                    if (settled.kind !== "denied") return;
+                    const windows = await self.clients.matchAll({ type: "window" });
+                    windows.forEach((client) => {
+                        client.postMessage({
+                            type: "DCO_DESK_ACCESS_DENIED",
+                            status: settled.response.status,
+                        });
+                    });
+                }).catch(() => {}));
+                return cached;
+            }
+
             const DESK_NETWORK_BUDGET_MS = 4000;
             const winner = await Promise.race([
                 networkResult,
                 new Promise((resolve) => setTimeout(() => resolve({ kind: "timeout" }), DESK_NETWORK_BUDGET_MS)),
             ]);
             if (winner.kind === "denied" || winner.kind === "network") return winner.response;
-
-            const context = await readOfflineIdentity({ requireReady: false });
-            const cached = await matchScopedDesk(context);
-            if (cached) {
-                event.waitUntil(networkResult.then(() => {}).catch(() => {}));
-                return cached;
-            }
-
             const settled = winner.kind === "timeout" ? await networkResult : winner;
             if (settled.kind === "denied" || settled.kind === "network") return settled.response;
             return offlineDenied("Door Cutting Order Desk document is not prepared for offline use.");
@@ -530,15 +538,22 @@ self.addEventListener("fetch", (event) => {
         || isDcoMetaDoctype(requestDoctype(url))
     )) {
         event.respondWith((async () => {
-            try {
-                const response = await fetch(request);
+            const cached = await matchDoctypeMeta(request);
+            const network = fetch(request).then(async (response) => {
                 if (response && response.ok) {
                     try { await cacheDoctypeMeta(request, response); } catch (_) { /* keep the live metadata response */ }
                 }
                 return response;
+            });
+            if (cached) {
+                event.waitUntil(network.catch(() => {}));
+                return cached;
+            }
+            try {
+                return await network;
             } catch (error) {
-                const cached = await matchDoctypeMeta(request);
-                if (cached) return cached;
+                const fallback = await matchDoctypeMeta(request);
+                if (fallback) return fallback;
                 throw error;
             }
         })());

@@ -86,6 +86,7 @@ function createHarness({
         serviceWorker: {
             controller: { scriptURL: "/dco-service-worker.js", state: "activated" },
             ready: Promise.resolve(),
+            addEventListener() {},
             async register() {
                 return {
                     installing: null,

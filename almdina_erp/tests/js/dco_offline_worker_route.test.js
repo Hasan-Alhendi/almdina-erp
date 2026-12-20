@@ -471,7 +471,7 @@ async function main() {
     const slowResponse = await slowPending;
     assert.equal(slowResponse.status, 200);
     assert.match(await slowResponse.text(), /frappe.boot/);
-    assert.ok(Date.now() - slowStarted < 4500, "weak Desk navigation must not wait for an unbounded network fetch");
+    assert.ok(Date.now() - slowStarted < 1000, "cached Desk navigation must not wait for a slow network fetch");
     await Promise.all(slowWaits);
 
     const slowBody = createHarness({ online: true, bodyDelayMs: 4500 });
@@ -497,8 +497,20 @@ async function main() {
     const slowBodyHtml = await slowBodyResponse.text();
     assert.match(slowBodyHtml, /frappe.boot/);
     assert.doesNotMatch(slowBodyHtml, /secret-token/);
-    assert.ok(Date.now() - slowBodyStarted < 4500, "weak Desk navigation must not wait for a slow document body");
+    assert.ok(Date.now() - slowBodyStarted < 1000, "cached Desk navigation must not wait for a slow document body");
     await Promise.all(slowBodyWaits);
+
+    const cachedMeta = createHarness({ online: true, networkDelayMs: 4500 });
+    cachedMeta.store.set(META_DCO, new Response(JSON.stringify({ docs: [{ name: "Door Cutting Order" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    const metaStarted = Date.now();
+    const metaResponse = await getMeta(cachedMeta, "Door Cutting Order");
+    assert.equal(metaResponse.status, 200);
+    assert.match(await metaResponse.text(), /Door Cutting Order/);
+    assert.ok(Date.now() - metaStarted < 1000, "cached doctype metadata must not wait for a slow network fetch");
+    assert.equal(cachedMeta.fetchCalls.length, 1);
 
     console.log("DCO offline worker route behavior passed");
 }

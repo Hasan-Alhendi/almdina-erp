@@ -524,6 +524,15 @@
         cacheName: CACHE_NAME,
     });
 
+    if (navigator.serviceWorker && !window.__almdinaDcoDeskAccessDenied) {
+        window.__almdinaDcoDeskAccessDenied = true;
+        navigator.serviceWorker.addEventListener("message", (event) => {
+            if (event.data && event.data.type === "DCO_DESK_ACCESS_DENIED") {
+                window.location.reload();
+            }
+        });
+    }
+
     const start = () => {
         if (lifecycleBound) return;
         lifecycleBound = true;

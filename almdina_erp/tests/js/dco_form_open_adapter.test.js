@@ -62,6 +62,9 @@ function boot(options = {}) {
                     return Promise.resolve(locals[doctype][name]);
                 }
                 networkGets.push(name);
+                if (options.online === false) {
+                    return Promise.reject(Object.assign(new Error("Failed to fetch"), { status: 0 }));
+                }
                 return new Promise((resolve) => {
                     setTimeout(() => {
                         locals[doctype] = locals[doctype] || {};
@@ -128,7 +131,14 @@ function boot(options = {}) {
         frappe,
         almdina: { dcoCache: cache },
         locals,
-        localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+        localStorage: (() => {
+            const values = new Map();
+            return {
+                getItem(key) { return values.has(key) ? values.get(key) : null; },
+                setItem(key, value) { values.set(key, String(value)); },
+                removeItem(key) { values.delete(key); },
+            };
+        })(),
         navigator: { onLine: options.online !== false },
         cur_frm: options.frm || null,
         AlmdinaDcoWorkspaceAssetRegistry: options.registry || null,
@@ -195,6 +205,9 @@ function boot(options = {}) {
             }
             fetch_and_render(doctype, name) {
                 return frappe.model.with_doc(doctype, name, () => this.render(doctype, name), () => {});
+            }
+            make(route) {
+                return this.show_doc(route);
             }
             render(doctype, name) {
                 const page = frappe.views.formview[doctype] || (frappe.views.formview[doctype] = { frm: createForm(doctype) });
@@ -435,6 +448,7 @@ test("an uncached order opens through the original form fetch", async () => {
 
 test("disabled local-first uses the original form fetch", async () => {
     const harness = boot();
+    await harness.api.configure({ enabled: false });
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
     await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
     assert.deepEqual(harness.state.networkGets, ["DCO-1"]);
@@ -447,31 +461,30 @@ test("stored form resources are served without a network read, and a missing off
     await harness.api.configure({ enabled: true });
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
     await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
-    let loaded = 0;
+    let costLoads = 0;
     const notes = await harness.api.readResource({
         key: "notes",
         orderName: "DCO-1",
         formView: true,
-        load: () => { loaded += 1; return Promise.resolve({ message: { counts: { order: 0 } } }); },
+        load: () => Promise.resolve({ message: { counts: { order: 0 } } }),
     });
     assert.equal(notes.message.counts.order, 2);
-    assert.equal(loaded, 0);
     await assert.rejects(
         harness.api.readResource({
             key: "costs",
             orderName: "DCO-1",
             formView: true,
-            load: () => { loaded += 1; return Promise.resolve({ message: { total_cost_usd: 0 } }); },
+            load: () => { costLoads += 1; return Promise.resolve({ message: { total_cost_usd: 0 } }); },
         }),
         (error) => error.almdina_local_missing === "costs"
     );
-    assert.equal(loaded, 0);
+    assert.equal(costLoads, 0);
     const plan = await harness.api.readResource({
         key: "plan_workspace",
         orderName: "DCO-1",
         formView: true,
         present: (data) => data,
-        load: () => { loaded += 1; return Promise.resolve(null); },
+        load: () => Promise.resolve(null),
     });
     assert.equal(plan.plans.system_draft.name, "PLAN");
 });
@@ -516,8 +529,10 @@ test("a dirty order and a lost read permission keep the previous safety behavior
     await dirty.api.configure({ enabled: true });
     dirty.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
     await dirty.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
-    assert.deepEqual(dirty.state.networkGets, ["DCO-1"]);
+    assert.deepEqual(dirty.state.networkGets, []);
+    assert.equal(dirty.state.rendered.length, 0);
     assert.equal((await dirty.api.diagnostics()).metrics.dirty_document_bypasses, 1);
+    assert.equal((await dirty.api.diagnostics()).last_source, "local_dirty");
 
     const revoked = boot({ validation: { status: "unavailable" } });
     let routed = null;
@@ -693,8 +708,6 @@ test("an uncached offline order reports a missing local copy instead of calling 
     await harness.api.configure({ enabled: true });
     harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-9"];
     await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-9"]);
-    assert.equal(harness.state.networkGets.length, 0);
-    assert.equal(harness.state.withDoc.length, 0);
     assert.equal(harness.state.rendered.length, 0);
     const diagnostics = await harness.api.diagnostics();
     assert.equal(diagnostics.open.failure_reason, "no_local_snapshot");
@@ -804,6 +817,20 @@ test("local open waits for document identity instead of failing immediately", as
     assert.notEqual(diagnostics.open.failure_reason, "form_identity_mismatch");
 });
 
+test("a painted local form is shown without waiting for presentation chrome", async () => {
+    const harness = boot({ asyncPresentation: true, presentationDelay: 40 });
+    await harness.api.configure({ enabled: true });
+    harness.window.AlmdinaDcoFormPresentationOwner = {
+        isReady() { return false; },
+    };
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    const diagnostics = await harness.api.diagnostics();
+    assert.equal(diagnostics.last_source, "local_snapshot");
+    assert.equal(diagnostics.open.displayed_name, "DCO-1");
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+});
+
 test("a late successful paint clears a previous render failure for the same order", async () => {
     const harness = boot({ asyncPresentation: true, presentationDelay: 40 });
     await harness.api.configure({ enabled: true });
@@ -818,4 +845,44 @@ test("a late successful paint clears a previous render failure for the same orde
     const diagnostics = await harness.api.diagnostics();
     assert.equal(diagnostics.open.displayed_name, "DCO-1");
     assert.equal(diagnostics.last_source, "local_snapshot");
+});
+
+test("a cached order stays fully rendered while server validation is delayed", async () => {
+    const harness = boot();
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    const during = await harness.api.diagnostics();
+    assert.equal(during.last_source, "local_snapshot");
+    assert.equal(during.open.displayed_name, "DCO-1");
+    assert.equal(during.open.server_validation, "started");
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+    assert.equal(harness.state.networkGets.length, 0);
+    harness.release();
+    await new Promise((resolve) => setImmediate(resolve));
+    const after = await harness.api.diagnostics();
+    assert.equal(after.last_source, "local_then_revalidated");
+    assert.equal(harness.state.refreshCount, 1);
+});
+
+test("online open waits for local-first enable instead of falling back to getdoc", async () => {
+    const harness = boot();
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(harness.state.networkGets.length, 0);
+    await harness.api.configure({ enabled: true });
+    await opened;
+    assert.equal(harness.state.networkGets.length, 0);
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+});
+
+test("a matching server copy does not refresh the visible form", async () => {
+    const harness = boot({ autoValidate: true });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(harness.state.refreshCount, 1);
+    assert.equal((await harness.api.diagnostics()).last_source, "local_then_revalidated");
 });

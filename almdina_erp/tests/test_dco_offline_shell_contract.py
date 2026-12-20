@@ -64,6 +64,7 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "official_cache_not_ready" in bootstrap
     assert "dco_route" in bootstrap
     assert 'window.addEventListener("online"' in bootstrap
+    assert "DCO_DESK_ACCESS_DENIED" in bootstrap
     assert "prepareInFlight" in bootstrap
     assert "dco-offline-shell" not in bootstrap
     assert "window.location.replace" not in bootstrap
@@ -93,4 +94,12 @@ def test_form_open_adapter_keeps_original_formfactory():
     adapter = (ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js").read_text(encoding="utf-8")
     assert "class LocalFormFactory extends Base" in adapter
     assert "waitUntilEnabled" in adapter
+    assert "hydrateDoctypeFromLocalCache" in adapter
+    assert "navigator.onLine" not in adapter
+    assert "You are viewing a local copy of this order. Checking for the latest version." in adapter
     assert "dco-offline-shell" not in adapter
+    worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
+    assert "DCO_DESK_ACCESS_DENIED" in worker
+    translations = (ROOT / "translations" / "ar.csv").read_text(encoding="utf-8")
+    assert "أنت تشاهد نسخة محلية من الطلب، جارٍ التحقق من أحدث نسخة." in translations
+    assert "أنت تشاهد نسخة محلية من الطلب." in translations
