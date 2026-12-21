@@ -44,10 +44,16 @@ function createHarness({
     const fetchCalls = [];
     const sentRequests = [];
     class FakeXMLHttpRequest {
+        constructor() {
+            this.readyState = 0;
+            this.status = 0;
+            this.listeners = {};
+        }
         open(method, url) {
             this.method = method;
             this.url = url;
             this.headers = {};
+            this.readyState = 1;
         }
         setRequestHeader(name, value) {
             const key = String(name || "").toLowerCase();
@@ -56,10 +62,24 @@ function createHarness({
         send(body) {
             this.body = body;
             this.sent = true;
+            this.readyState = 4;
+            this.status = 200;
             sentRequests.push(this);
+            if (typeof this.onreadystatechange === "function") this.onreadystatechange();
+            if (typeof this.onloadend === "function") this.onloadend();
         }
         abort() {
             this.aborted = true;
+            if (this.readyState !== 4) this.readyState = 0;
+        }
+        addEventListener(type, callback) {
+            this.listeners[type] = this.listeners[type] || [];
+            this.listeners[type].push(callback);
+        }
+        dispatchEvent(event) {
+            const type = event && event.type;
+            (this.listeners[type] || []).forEach((callback) => callback(event));
+            return true;
         }
     }
     const window = {
@@ -335,4 +355,31 @@ test("unsafe same-origin requests wait for CSRF restore and send the live token 
     assert.equal(posted.status, 503);
     const writeCall = harness.fetchCalls.find((call) => call.method === "POST");
     assert.equal(writeCall.headers.get("X-Frappe-CSRF-Token"), "live-token");
+});
+
+test("failed CSRF restore settles unsafe XHR without sending it", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreStatus: 503,
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    let completed = false;
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState === 4) completed = true;
+    };
+    xhr.open("POST", "/api/method/frappe.client.save");
+    xhr.send("doc=1");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(harness.sentRequests.length, 0);
+    assert.equal(xhr.sent, undefined);
+    assert.equal(xhr.readyState, 4);
+    assert.equal(xhr.status, 0);
+    assert.equal(completed, true);
+    assert.equal(harness.window.AlmdinaDcoOffline.sessionDiagnostics().ready, false);
+
+    const read = new harness.FakeXMLHttpRequest();
+    read.open("GET", "/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order");
+    read.send();
+    assert.equal(read.sent, true, "GET list settings must bypass the CSRF write gate");
 });

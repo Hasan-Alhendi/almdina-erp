@@ -345,6 +345,32 @@
         return String(name || "").toLowerCase() === "x-frappe-csrf-token";
     }
 
+    function settleFailedXhr(xhr) {
+        // abort() before send() leaves Chrome XHR in OPENED with no completion
+        // events, so jQuery/Frappe promises stay pending and ListView init stalls.
+        try { xhr.abort(); } catch (_) { /* fail closed without sending an empty token */ }
+        if (xhr.readyState === 4) return;
+        try {
+            Object.defineProperty(xhr, "readyState", { configurable: true, get() { return 4; } });
+            Object.defineProperty(xhr, "status", { configurable: true, get() { return 0; } });
+            Object.defineProperty(xhr, "statusText", { configurable: true, get() { return "error"; } });
+            Object.defineProperty(xhr, "responseText", { configurable: true, get() { return ""; } });
+        } catch (_) { /* native XHR may already expose these as read-only */ }
+        const fire = (type) => {
+            let event = { type };
+            try { event = new Event(type); } catch (_) { /* environments without Event still notify handlers */ }
+            try { if (typeof xhr.dispatchEvent === "function") xhr.dispatchEvent(event); } catch (_) { /* ignore */ }
+            const handler = xhr[`on${type}`];
+            if (typeof handler === "function") {
+                try { handler.call(xhr, event); } catch (_) { /* ignore listener errors */ }
+            }
+        };
+        fire("readystatechange");
+        fire("abort");
+        fire("error");
+        fire("loadend");
+    }
+
     function installRequestGate() {
         if (requestGateInstalled) return;
         requestGateInstalled = true;
@@ -398,7 +424,7 @@
                 const finishSend = () => {
                     if (isUnsafeMethod(method) && sameOrigin) {
                         if (!csrfReady()) {
-                            try { xhr.abort(); } catch (_) { /* fail closed without sending an empty token */ }
+                            settleFailedXhr(xhr);
                             return;
                         }
                         if (!xhr.__almdinaDcoCsrfApplied) {
@@ -413,7 +439,7 @@
                     return undefined;
                 }
                 ensureSessionReady().then(() => sessionReady).then(finishSend).catch(() => {
-                    try { xhr.abort(); } catch (_) { /* fail closed */ }
+                    settleFailedXhr(xhr);
                 });
                 return undefined;
             };
@@ -646,15 +672,10 @@
                     }
                 }));
                 try {
-                    const settingsResponse = await fetch("/api/method/frappe.desk.listview.get_list_settings", {
-                        method: "POST",
+                    const settingsResponse = await fetch("/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order", {
+                        method: "GET",
                         credentials: "same-origin",
-                        headers: {
-                            Accept: "application/json",
-                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                            "X-Frappe-CSRF-Token": window.frappe?.csrf_token || "",
-                        },
-                        body: "doctype=Door%20Cutting%20Order",
+                        headers: { Accept: "application/json" },
                     });
                     if (routeApi?.listSettingsKey) {
                         await persistJson(routeApi.listSettingsKey(scope.site, scope.user), settingsResponse);

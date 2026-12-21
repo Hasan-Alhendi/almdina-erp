@@ -1962,6 +1962,81 @@
         return window.almdina && window.almdina.dcoCache;
     }
 
+    function isAccessDeniedError(error) {
+        const status = Number(error && (error.status || error.statusCode || (error.xhr && error.xhr.status)));
+        return status === 401 || status === 403;
+    }
+
+    function installDcoListSettingsGet() {
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        if (!prototype || prototype.__almdinaDcoListSettingsGetInstalled) return;
+        const originalGetSettings = prototype.get_list_view_settings;
+        if (typeof originalGetSettings !== "function") return;
+        prototype.get_list_view_settings = function dcoGetListViewSettings() {
+            if (!this || this.doctype !== METHODS.doctype) {
+                return originalGetSettings.apply(this, arguments);
+            }
+            return frappe.call({
+                method: "frappe.desk.listview.get_list_settings",
+                args: { doctype: this.doctype },
+                type: "GET",
+            }).then((doc) => {
+                this.list_view_settings = (doc && doc.message) || {};
+                return this.list_view_settings;
+            }).catch((error) => {
+                if (isAccessDeniedError(error)) throw error;
+                this.list_view_settings = this.list_view_settings || {};
+                return this.list_view_settings;
+            });
+        };
+        prototype.__almdinaDcoListSettingsGetInstalled = true;
+    }
+
+    function installDcoListFilterSetupGuard() {
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        if (!prototype || prototype.__almdinaDcoListFilterSetupInstalled) return;
+        const originalSetup = prototype.setup_list_filter_by;
+        if (typeof originalSetup !== "function") return;
+        prototype.setup_list_filter_by = function dcoSetupListFilterBy() {
+            if (!this || this.doctype !== METHODS.doctype) {
+                return originalSetup.apply(this, arguments);
+            }
+            const db = frappe.db;
+            const originalGetList = db && db.get_list;
+            if (typeof originalGetList === "function") {
+                db.get_list = function dcoListFilterGetList(doctype, args) {
+                    if (doctype !== "List Filter") {
+                        return originalGetList.apply(this, arguments);
+                    }
+                    // Frappe's get_list resolves only from the success callback.
+                    // A failed offline GET otherwise leaves ListView.show() pending
+                    // and the original list never reaches refresh/loadLocalList.
+                    const requestArgs = Object.assign({}, args || {});
+                    requestArgs.doctype = doctype;
+                    if (!requestArgs.fields) requestArgs.fields = ["name"];
+                    if (!("limit" in requestArgs)) requestArgs.limit = 20;
+                    return new Promise((resolve) => {
+                        frappe.call({
+                            method: "frappe.desk.reportview.get_list",
+                            args: requestArgs,
+                            type: "GET",
+                            callback(response) {
+                                resolve((response && response.message) || []);
+                            },
+                            error() {
+                                resolve([]);
+                            },
+                        });
+                    });
+                };
+            }
+            return Promise.resolve(originalSetup.apply(this, arguments)).catch(() => undefined).finally(() => {
+                if (typeof originalGetList === "function") db.get_list = originalGetList;
+            });
+        };
+        prototype.__almdinaDcoListFilterSetupInstalled = true;
+    }
+
     async function loadLocalList(listview) {
         const cache = await waitForOfficialCache();
         if (!cache || typeof cache.list !== "function" || typeof cache.readOfficial !== "function") return false;
@@ -2032,7 +2107,12 @@
 
     function bindOfflineListRefresh(listview) {
         if (!listview || listview.doctype !== METHODS.doctype || listview.__almdinaDcoOfflineRefreshBound) return;
-        const originalRefresh = (listview.refresh_now || listview.refresh || function () {}).bind(listview);
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        const nativeRefresh = prototype && prototype.__almdinaDcoOriginalListRefresh;
+        const originalRefresh = (typeof nativeRefresh === "function"
+            ? nativeRefresh
+            : (listview.refresh_now || listview.refresh || function () {})
+        ).bind(listview);
         const wrapped = function dcoOfflineAwareRefreshNow(...args) {
             return runDcoOfflineAwareRefresh(listview, originalRefresh, args);
         };
@@ -2044,9 +2124,12 @@
     }
 
     function installOfflineListRuntime() {
+        installDcoListSettingsGet();
+        installDcoListFilterSetupGuard();
         const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
         if (prototype && !prototype.__almdinaDcoOfflineListInstalled) {
             const originalRefresh = prototype.refresh;
+            prototype.__almdinaDcoOriginalListRefresh = originalRefresh;
             prototype.refresh = function dcoOfflineAwareRefresh(...args) {
                 return runDcoOfflineAwareRefresh(this, originalRefresh.bind(this), args);
             };

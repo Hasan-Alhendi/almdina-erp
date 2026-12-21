@@ -400,6 +400,89 @@ async function main() {
     assert.equal(settingsFromCache.status, 200);
     assert.match(await settingsFromCache.text(), /fields/);
 
+    const settingsGetOnline = createHarness({ online: true });
+    await settingsGetOnline.handlers.message({
+        data: { type: "DCO_PRECACHE", assets: [], site: "site1.local", user: "accountant@gmail.com" },
+        waitUntil(value) { return value; },
+    });
+    let getSettingsPending;
+    await settingsGetOnline.handlers.fetch({
+        request: {
+            method: "GET",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return ""; },
+        },
+        respondWith(value) { getSettingsPending = value; },
+    });
+    const settingsGetLive = await getSettingsPending;
+    assert.equal(settingsGetLive.status, 200);
+    assert.ok(settingsGetOnline.store.get(LIST_KEY));
+    assert.equal(
+        settingsGetOnline.fetchCalls.some((url) => String(url).includes("doctype=Door%20Cutting%20Order")),
+        true,
+        "GET list settings must reach the network while online",
+    );
+
+    const settingsGetOffline = createHarness({ online: false });
+    settingsGetOffline.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    let getOfflinePending;
+    await settingsGetOffline.handlers.fetch({
+        request: {
+            method: "GET",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return ""; },
+        },
+        respondWith(value) { getOfflinePending = value; },
+    });
+    const settingsGetCached = await getOfflinePending;
+    assert.equal(settingsGetCached.status, 200);
+    assert.match(await settingsGetCached.text(), /fields/);
+
+    const settingsDenied = createHarness({ online: true, status: 403, html: "denied" });
+    settingsDenied.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    let deniedSettingsPending;
+    await settingsDenied.handlers.fetch({
+        request: {
+            method: "GET",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return ""; },
+        },
+        respondWith(value) { deniedSettingsPending = value; },
+    });
+    const settingsDeniedResponse = await deniedSettingsPending;
+    assert.equal(settingsDeniedResponse.status, 403, "explicit access denial must not be replaced by cached list settings");
+
+    const foreignContext = createHarness({ online: false, contextValid: false });
+    foreignContext.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    let foreignPending;
+    await foreignContext.handlers.fetch({
+        request: {
+            method: "GET",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return ""; },
+        },
+        respondWith(value) { foreignPending = value; },
+    });
+    const foreignSettings = await foreignPending;
+    assert.equal(foreignSettings.status, 503, "cached list settings require a valid local access context");
+
     async function getAsset(harness, pathname) {
         let pending;
         await harness.handlers.fetch({

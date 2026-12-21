@@ -27,6 +27,9 @@ def test_dco_offline_worker_serves_original_desk_document():
     assert "requestDoctype(cachedUrl) !== doctype" in worker
     assert "frappe.desk.form.load.getdoctype" in worker
     assert "frappe.desk.listview.get_list_settings" in worker
+    assert "isListSettingsRequest" in worker
+    assert "isExplicitAccessDenial" in worker
+    assert 'method === "GET"' in worker
     assert "readOfflineIdentity" in worker
     assert "X-Almdina-Dco-Session-Restore" in worker
     assert "isSessionRestoreRequest" in worker
@@ -69,6 +72,9 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "DCO_DESK_ACCESS_DENIED" in bootstrap
     assert "X-Almdina-Dco-Session-Restore" in bootstrap
     assert "ensureSessionReady" in bootstrap
+    assert "settleFailedXhr" in bootstrap
+    assert 'method: "GET"' in bootstrap
+    assert "get_list_settings?doctype=Door%20Cutting%20Order" in bootstrap
     assert "window.frappe.csrf_token = token" in bootstrap
     assert "localStorage" not in bootstrap
     assert "indexedDB" not in bootstrap
@@ -94,10 +100,16 @@ def test_native_dco_list_is_the_only_listview_offline_fallback():
     list_view = (ROOT / "public/js/door_cutting_order/list_view/door_cutting_order_list.js").read_text(encoding="utf-8")
     assert "frappe.views.ListView.prototype" in list_view
     assert "bindOfflineListRefresh" in list_view
+    assert "__almdinaDcoOriginalListRefresh" in list_view
     assert "refresh_now" in list_view
     assert "listview.render();" in list_view
     assert "listview.after_render();" in list_view
     assert "loadLocalList(listview)" in list_view
+    assert "installDcoListSettingsGet" in list_view
+    assert "installDcoListFilterSetupGuard" in list_view
+    assert 'type: "GET"' in list_view
+    assert "frappe.desk.listview.get_list_settings" in list_view
+    assert 'doctype !== "List Filter"' in list_view
     assert "waitForOfficialCache" in list_view
     translations = (ROOT / "translations" / "ar.csv").read_text(encoding="utf-8")
     assert "Local copy — {0} cached orders; this is not the server total." in list_view

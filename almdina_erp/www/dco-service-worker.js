@@ -43,6 +43,14 @@ function isDoctypeMetaRequest(url) {
     return isSameOrigin(url) && url.pathname === DOCTYPE_META_PATH;
 }
 
+function isListSettingsRequest(url) {
+    return isSameOrigin(url) && url.pathname === LIST_SETTINGS_PATH;
+}
+
+function isExplicitAccessDenial(response) {
+    return Boolean(response && (response.status === 401 || response.status === 403));
+}
+
 function requestDoctype(url) {
     return String(url.searchParams.get("doctype") || "").trim();
 }
@@ -441,29 +449,51 @@ self.addEventListener("message", (event) => {
     })());
 });
 
-async function handleListSettings(request) {
+async function listSettingsDoctype(request) {
+    const url = new URL(request.url);
+    const fromQuery = String(url.searchParams.get("doctype") || "").trim();
+    if (fromQuery) return fromQuery;
+    if (String(request.method || "GET").toUpperCase() !== "POST") return "";
     const body = await request.clone().text();
-    if (!/Door(?:\+|%20| )Cutting(?:\+|%20| )Order/.test(body)) {
+    try {
+        return String(new URLSearchParams(body).get("doctype") || "").trim();
+    } catch (_) {
+        return /Door(?:\+|%20| )Cutting(?:\+|%20| )Order/.test(body) ? "Door Cutting Order" : "";
+    }
+}
+
+async function cacheListSettings(response) {
+    const cache = await caches.open(RUNTIME_CACHE);
+    const scope = await currentScope();
+    if (!scope) return;
+    await cache.put(routeApi().listSettingsKey(scope.site, scope.user), response.clone());
+}
+
+async function handleListSettings(request) {
+    const doctype = await listSettingsDoctype(request);
+    if (doctype !== "Door Cutting Order") {
         return fetch(request.clone());
     }
-    const headers = new Headers(request.headers || {});
-    headers.delete("content-length");
+    const method = String(request.method || "GET").toUpperCase();
     try {
-        const response = await fetch(request.url, {
-            method: "POST",
-            headers,
-            body,
-            credentials: "include",
-            cache: "no-store",
-        });
+        let response;
+        if (method === "GET") {
+            response = await fetch(request, { credentials: "include", cache: "no-store" });
+        } else {
+            const body = await request.clone().text();
+            const headers = new Headers(request.headers || {});
+            headers.delete("content-length");
+            response = await fetch(request.url, {
+                method: "POST",
+                headers,
+                body,
+                credentials: "include",
+                cache: "no-store",
+            });
+        }
+        if (isExplicitAccessDenial(response)) return response;
         if (response && response.ok) {
-            try {
-                const cache = await caches.open(RUNTIME_CACHE);
-                const scope = await currentScope();
-                if (scope) {
-                    await cache.put(routeApi().listSettingsKey(scope.site, scope.user), response.clone());
-                }
-            } catch (_) { /* keep the live list settings response */ }
+            try { await cacheListSettings(response); } catch (_) { /* keep the live list settings response */ }
             return response;
         }
         const cachedAfterError = await cachedListSettings();
@@ -487,13 +517,18 @@ self.addEventListener("fetch", (event) => {
     const url = new URL(request.url);
 
     if (request.method === "POST") {
-        if (isSameOrigin(url) && url.pathname === LIST_SETTINGS_PATH) {
+        if (isListSettingsRequest(url)) {
             event.respondWith(handleListSettings(request));
         }
         return;
     }
 
     if (request.method !== "GET") return;
+
+    if (isListSettingsRequest(url)) {
+        event.respondWith(handleListSettings(request));
+        return;
+    }
 
     if (isSessionRestoreRequest(request)) {
         event.respondWith(fetch(request, { cache: "no-store", credentials: "include" }));
