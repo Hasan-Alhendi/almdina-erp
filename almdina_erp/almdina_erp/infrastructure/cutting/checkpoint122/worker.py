@@ -2,14 +2,15 @@
 import json
 import sys
 
-from policy122 import optimize
+from settings_policy import optimize_with_settings
 from verify_results import verify_plan
 
 
 def main():
     request = json.load(sys.stdin)
     case = request["case"]
-    plan, _ = optimize(case, float(request["budget"]))
+    plan = optimize_with_settings(case, float(request["budget"]),
+                                  request["machine_type"], int(request["exact_piece_limit"]))
     verify_plan(case, plan)
     json.dump(plan, sys.stdout, allow_nan=False, separators=(",", ":"))
 

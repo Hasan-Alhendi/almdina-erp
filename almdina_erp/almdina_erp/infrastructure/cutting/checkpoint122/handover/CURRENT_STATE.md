@@ -8,3 +8,12 @@ Integration 124: reported preview for edited 334 had 68 Regular pieces but
 retained corner metadata. Removed erroneous corner-position eligibility gate;
 9/9 adapter tests passed, including retained metadata and real-corner rejection.
 Feature flag and true special-shape exclusions retained. No live deployment.
+
+125: user reported successful 7-board live test on modified 334 at 45s with
+124. User prioritizes all settings before adoption, no algorithm quality tuning.
+Local compatibility: Auto/CNC/Panel Saw regular rectangles, configured time
+budget without 30s cap, whole-order exact limit and native machining settings
+pipeline. 14+2 tests passed; four real synthetic app projections validated;
+reconstructed modified 334 7 boards in 19.579s raw gate (assumed archive rotation).
+Not adopted: live setting matrix, export, special geometry, panel-saw addons and
+full suite still need certification.

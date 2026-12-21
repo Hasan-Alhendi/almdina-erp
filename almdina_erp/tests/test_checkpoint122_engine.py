@@ -63,8 +63,8 @@ class CheckpointEngineTest(unittest.TestCase):
         self.assertEqual(plan["smart_search"]["experiment_engine_status"], "fallback")
         self.assertLessEqual(native.call_args.kwargs["time_limit_sec"], 10)
 
-    def test_ineligible_special_or_saw(self):
-        for kind, machine in (("Glass","CNC Router"), ("Regular","Panel Saw")):
+    def test_ineligible_special_or_unknown_machine(self):
+        for kind, machine in (("Glass","CNC Router"), ("Regular","Unknown")):
             self.pieces[0]["piece_type"] = kind
             self.assertFalse(ce.eligible(self.pieces,machine,"Smart Search",10,False,(),0,None))
 
@@ -88,3 +88,93 @@ class CheckpointEngineTest(unittest.TestCase):
         invoke.assert_not_called()
         native.assert_called_once()
         self.assertEqual(plan["smart_search"]["experiment_engine_status"], "skipped_ineligible")
+
+    def test_factory_auto_and_time_and_exact_limit(self):
+        self.options.update(machine_type="Auto", time_limit_sec=120, exact_piece_limit=5)
+        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+             patch.object(ce,"_invoke",return_value=self.result) as invoke:
+            plan=self.engine.optimize(self.pieces,50,60,.3,**self.options)
+        _,budget,machine,limit=invoke.call_args.args
+        self.assertAlmostEqual(budget,84)
+        self.assertEqual((machine,limit),("Auto",5))
+        self.assertEqual(plan["smart_search"]["experiment_engine_status"],"accepted")
+
+    def test_panel_saw_materialization_and_guillotine_proof(self):
+        from almdina_erp.almdina_erp.infrastructure.cutting.guillotine_proof import is_guillotine
+        self.options.update(machine_type="Panel Saw")
+        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+             patch.object(ce,"_invoke",return_value=self.result):
+            plan=self.engine.optimize(self.pieces,50,60,.3,**self.options)
+        self.assertTrue(plan["method_key"].startswith("Guillotine"))
+        self.assertTrue(is_guillotine(plan["sheets"],.3))
+        # Pinwheel (five rectangles) has no full straight separating cut.
+        pinwheel=[dict(x=x,y=y,w=w,h=h) for x,y,w,h in
+                  ((0,0,2,1),(2,0,1,2),(1,2,2,1),(0,1,1,2),(1,1,1,1))]
+        self.assertFalse(is_guillotine([{"pieces":pinwheel}],0))
+
+    def test_native_addon_tools_and_metadata(self):
+        from almdina_erp.almdina_erp.domain.cutting.addon_cutter_rules import assess_piece_addons, resolve_exceptional_groove_layout
+        from almdina_erp.almdina_erp.domain.cutting.tool_diameters import diameters_for_record
+        for prefix, enabled, tool in (("liner","extra_liner","liner_tool_diameter_mm"),
+                 ("back_groove","extra_back_groove","rear_groove_tool_diameter_mm"),
+                 ("recessed_handle","extra_recessed_handle_cutout","handle_recess_tool_diameter_mm")):
+            with self.subTest(tool=tool):
+                source=dict(self.pieces[0],**{enabled:1,prefix+"_reference_side":"Top",
+                         prefix+"_width_cm":.6,prefix+"_offset_cm":1})
+                pieces=[source,self.pieces[1]]
+                with patch.dict(os.environ,{"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+                     patch.object(ce,"_invoke",return_value=self.result):
+                    plan=self.engine.optimize(pieces,50,60,.3,**self.options)
+                self.assertEqual(plan["method_label"],"MASAR Checkpoint 122")
+                piece=next(p for p in plan["sheets"][0]["pieces"] if p["id"]==source["id"])
+                self.assertEqual(piece[enabled],1)
+                safe=diameters_for_record({"kerf_mm":3,tool:5})
+                bad=diameters_for_record({"kerf_mm":3,tool:8})
+                self.assertFalse(assess_piece_addons(source,safe))
+                self.assertTrue(assess_piece_addons(source,bad))
+                _,issues=resolve_exceptional_groove_layout(plan,safe,kerf_cm=.3)
+                self.assertFalse(issues)
+
+    def test_application_settings_roundtrip(self):
+        from almdina_erp.almdina_erp.application.cutting.optimize_order_plan import (
+            BoardGeometry, OptimizeOrderPlanCommand, OptimizerOptions, optimize_order_plan)
+        from almdina_erp.almdina_erp.domain.cutting.plan_settings import EdgeProtectionPolicy
+        from almdina_erp.almdina_erp.domain.orders.cut_dimensions import CutDimensionInput, calculate_cut_dimensions
+        from almdina_erp.almdina_erp.domain.cutting import final_sheet_positioning, final_cut_line_alignment
+        for deduct in (False,True):
+            dims=calculate_cut_dimensions(CutDimensionInput(10,20,edge_long_left=1,
+                                               long_edge_thickness_mm=1,deduct_edge_thickness=deduct))
+            result=dict(self.result,sheets=[[dict(self.result["sheets"][0][0],h=dims.cut_width_cm),
+                                            dict(self.result["sheets"][0][1],h=dims.cut_width_cm)]])
+            opts=OptimizerOptions("smart","Auto",120,5,30,30,.09, max_centerable_edge_gap_cm=7,
+                          alignment_search_budget_sec=3,edge_protection=EdgeProtectionPolicy(15,20))
+            command=OptimizeOrderPlanCommand("test","test",BoardGeometry(50.6,60.6,.3,.3),opts,
+                (dict(piece_instance_id="row",width_cm=dims.cut_width_cm,length_cm=20,
+                      qty=2,allow_rotation=False,piece_type="Regular",deduct_edge_thickness=deduct),))
+            with patch.dict(os.environ,{"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+                 patch.object(ce,"_invoke",return_value=result) as invoke, \
+                 patch.object(final_sheet_positioning,"position_final_sheets",wraps=final_sheet_positioning.position_final_sheets) as position, \
+                 patch.object(final_cut_line_alignment,"align_regular_cut_lines",wraps=final_cut_line_alignment.align_regular_cut_lines) as align:
+                outcome=optimize_order_plan(command,engine=self.engine)
+            case=invoke.call_args.args[0]
+            self.assertEqual(float(case["board"]["width_cm"]),50)
+            self.assertEqual(float(case["board"]["length_cm"]),60)
+            self.assertEqual(float(case["board"]["kerf_mm"]),3)
+            self.assertEqual(float(case["board"]["trim_mm_each_side"]),0)
+            self.assertEqual(float(case["pieces"][0]["width_cm"]),dims.cut_width_cm)
+            self.assertEqual(outcome.snapshot["applied_trim_width_cm"],.3)
+            self.assertEqual(outcome.snapshot["kerf_cm"],.3)
+            self.assertTrue(outcome.snapshot["validation"]["is_valid"])
+            self.assertEqual(position.call_args.kwargs["policy"],EdgeProtectionPolicy(15,20))
+            self.assertEqual(position.call_args.kwargs["center_limit"],7)
+            align.assert_called()
+
+    def test_factory_cutter_defaults_and_lineage(self):
+        from almdina_erp.almdina_erp.domain.cutting.tool_diameters import initial_diameters, diameters_for_record
+        fields={"default_liner_tool_diameter_mm":5,"default_handle_recess_tool_diameter_mm":6,
+                "default_rear_groove_tool_diameter_mm":7}
+        first=initial_diameters(kerf_mm=4,factory=fields)
+        self.assertEqual(tuple(first.values()),(5,6,7))
+        next_plan=initial_diameters(kerf_mm=4,lineage=first,factory={k:9 for k in fields})
+        self.assertEqual(first,next_plan)
+        self.assertEqual(diameters_for_record(dict(first,kerf_mm=4))["kerf_mm"],4)

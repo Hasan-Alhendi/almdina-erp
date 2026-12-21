@@ -70,3 +70,33 @@ create a corner contour. Removed the redundant exclusion for corner position.
 Real corners, L-shaped, glass, explicit special geometry and active add-ons
 remain excluded. Opted-in Smart Search reports experiment_engine_status:
 accepted, skipped_ineligible, or fallback. No status is added when disabled.
+
+### Integration 125 — manufacturing settings compatibility
+Opted-in fresh Smart Search regular rectangles now support Auto, CNC Router and
+Panel Saw. Panel Saw uses only guillotine packing and a separate recursive
+separation proof with kerf; native final validation repeats that proof. Panel
+Saw machining add-ons, true special shapes, mirroring, doubling, offcuts,
+continuations, and sub-three-second budgets still follow the old native path.
+Regular CNC/Auto machining metadata remains attached to each native piece;
+the existing canonical Frappe workspace checks actual stored cutter diameters
+before packing and resolves/checks cutter conflicts afterward. The worker does
+not invent those diameters or perform a second deduction. Full live Frappe
+and DXF certification are still required for all machining combinations.
+
+The configured search allowance is no longer silently capped at 30 s. Keep
+70% for the isolated worker, reserve the remainder for native fallback;
+native projection/alignment remains outside this subprocess deadline. The
+whole-order exact stage is gated by the configured piece limit (independent of
+small-neighborhood exact operations); MILP backend has its own 34-piece
+engineering constraint and may return timeout/no solution. Panel Saw does not
+run unrestricted exact packing. Trace reports effective budget, requested
+machine, exact limit and status. Kerf and trim are native geometry inputs;
+edge deduction precedes packing, centering/edge protection and alignment
+remain the existing native final policy rather than compulsory insets.
+
+Local evidence: 14 adapter tests, 2 worker routing tests; four synthetic real
+worker + native Application projections verified (Auto, CNC, Panel Saw, zero
+Kerf); revised 334 reconstructed from live preview dimensions with archive
+rotation assumption: Auto 45 s configured, 7 boards, 19.579 s, native RAW
+validation empty. No live deployment, 533 regression run or final production
+certification this revision.

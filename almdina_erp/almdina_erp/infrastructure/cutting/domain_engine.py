@@ -50,6 +50,7 @@ class DomainCuttingEngineAdapter:
             candidate = checkpoint_engine.try_optimize(
                 pieces, board_width_cm, board_length_cm, kerf_cm, time_limit_sec,
                 (min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2),
+                machine_type, exact_piece_limit,
             )
             if candidate is not None:
                 return candidate
@@ -84,13 +85,19 @@ class DomainCuttingEngineAdapter:
         board_width_cm: float,
         board_length_cm: float,
     ) -> list[str]:
-        return validate_plan(
+        errors = validate_plan(
             plan,
             pieces,
             board_width_cm,
             board_length_cm,
             kerf_cm=max(0.0, float(plan.get("kerf_cm") or 0)),
         )
+        if (plan.get("method_label") == "MASAR Checkpoint 122"
+                and str(plan.get("method_key") or "").startswith("Guillotine")
+                and not checkpoint_engine.is_guillotine(
+                    plan.get("sheets") or [], max(0.0, float(plan.get("kerf_cm") or 0)))):
+            errors.append("Experimental Panel Saw plan is not guillotine separable.")
+        return errors
 
     def solve_pattern_master(self, columns, demand, max_boards, *, deadline, hint=()):
         from .pattern_solver import solve_pattern_master

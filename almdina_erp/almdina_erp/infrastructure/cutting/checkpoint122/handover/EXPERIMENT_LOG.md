@@ -12,3 +12,10 @@ and metadata; assumed rotation allowed from archived reference (preview does
 not expose permission). With usable 121.4 x 243.4 cm, kerf .5 cm and configured
 30 s, eligible True; real worker returned 8 boards in 19.765 s and native raw
 validation []. Not a live Application projection or equal-budget comparison.
+
+125: 14 adapter + 2 isolated setting tests. Whole-order exact threshold 1 vs
+2 controls a real MILP improvement 2 -> 1 boards. Auto/CNC/Panel Saw and zero
+Kerf synthetic live-worker native app projections all accepted/valid, 1 board.
+Regular addon metadata and factory diameter defaults/lineage checked, widths
+below actual tool diameter rejected by native construction. 334 reconstructed
+from live modified preview: 7 boards in 19.579s, raw gate [] (rotation assumption).

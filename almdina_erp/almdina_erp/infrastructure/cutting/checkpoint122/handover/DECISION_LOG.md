@@ -8,3 +8,10 @@
 can retain dormant corner coordinates without creating a contour. Do not change
 manufacturing rows or bypass native validation. Report opt-in route status
 in smart_search for diagnosis, without pretending fallback is the new engine.
+
+125: Preserve native factory setting ownership and pre/post cutter diameter
+checks. Do not make native protection preference into mandatory trim. Prohibit
+non-guillotine Panel Saw cuts with independent proof; no unrestricted exact
+solver on saw. Whole-order exact threshold is separate from local exact repairs.
+Keep 70% time share with transparent trace and remove absolute 30s cap.
+No true special-shape support or production activation implied.

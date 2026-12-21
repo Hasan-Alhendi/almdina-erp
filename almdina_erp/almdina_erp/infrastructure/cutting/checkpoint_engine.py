@@ -22,6 +22,7 @@ from almdina_erp.almdina_erp.domain.cutting.optimizer import (
 from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import manufacturing_export_rejection
 from almdina_erp.almdina_erp.domain.cutting.primitives import create_sheet, make_placed_piece
 from almdina_erp.almdina_erp.domain.cutting.machining_overlay import MACHINING_ADDONS
+from .guillotine_proof import is_guillotine
 
 LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent / "checkpoint122"
@@ -34,7 +35,7 @@ def enabled():
 def eligible(pieces, machine_type, selected_mode, budget, mirroring_allowed,
              seed_plans, search_round, research_abc):
     return (
-        os.name == "posix" and machine_type == "CNC Router"
+        os.name == "posix" and machine_type in {"Auto", "CNC Router", "Panel Saw"}
         and selected_mode == "Smart Search" and math.isfinite(budget) and budget >= 3
         and not mirroring_allowed and not seed_plans and not search_round
         and research_abc is None and bool(pieces)
@@ -46,8 +47,8 @@ def eligible(pieces, machine_type, selected_mode, budget, mirroring_allowed,
             # retain corner defaults (and stale dimensions after type changes).
             # Those values do not define a contour for a Regular piece.
             and not p.get("extra_double")
-            and not p.get("liner_specs_json")
-            and not any(p.get(a.enabled_field) for a in MACHINING_ADDONS)
+            and (machine_type != "Panel Saw" or (not p.get("liner_specs_json")
+                 and not any(p.get(a.enabled_field) for a in MACHINING_ADDONS)))
             for p in pieces
         )
     )
@@ -74,7 +75,7 @@ def _case(pieces, width, length, kerf):
     }
 
 
-def _invoke(case, budget):
+def _invoke(case, budget, machine_type, exact_piece_limit):
     if not shutil.which("node") or not all(
         os.access(ROOT / "cpp" / name, os.X_OK) for name in ("construct115c", "construct115d")
     ):
@@ -92,7 +93,8 @@ def _invoke(case, budget):
         text=True, env=env, start_new_session=True,
     ) as proc:
         try:
-            out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75)}),
+            out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75),
+                                                  "machine_type": machine_type, "exact_piece_limit": exact_piece_limit}),
                                       timeout=budget)
         except BaseException:
             try:
@@ -106,7 +108,7 @@ def _invoke(case, budget):
     return json.loads(out)
 
 
-def _materialize(result, pieces, width, length, kerf, remnant):
+def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC Router"):
     if (result["requested"] != len(pieces) or result["unplaced"] != 0
             or result["boards"] != len(result["sheets"]) or not result["sheets"]
             or len(result["sheets"]) > len(pieces)):
@@ -133,9 +135,12 @@ def _materialize(result, pieces, width, length, kerf, remnant):
         sheets.append(sheet)
     if byid:
         raise ValueError("missing candidate identity")
+    method = "Guillotine Short Axis" if machine_type == "Panel Saw" else "MaxRects Best Short Side"
+    if machine_type == "Panel Saw" and not is_guillotine(sheets, kerf):
+        raise ValueError("candidate is not guillotine separable")
     raw = evaluate_plan({"sheets": sheets, "unplaced": []}, pieces, width, length,
-                        "MASAR Checkpoint 122", "MaxRects Best Short Side", 3)
-    raw = enrich_plan_metrics(raw, "MaxRects Best Short Side", "CNC Router", *remnant)
+                        "MASAR Checkpoint 122", method, 3)
+    raw = enrich_plan_metrics(raw, method, machine_type, *remnant)
     errors = validate_plan(raw, pieces, width, length, kerf_cm=kerf)
     errors += placement_permission_errors(raw, pieces, mirroring_allowed=False)
     if errors or manufacturing_export_rejection(raw):
@@ -144,15 +149,18 @@ def _materialize(result, pieces, width, length, kerf, remnant):
     return raw
 
 
-def try_optimize(pieces, width, length, kerf, budget, remnant):
+def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exact_piece_limit):
     started = time.monotonic()
     try:
         # Reserve part of the original search allocation for native fallback.
-        candidate_budget = min(30., budget * .7)
-        result = _invoke(_case(pieces, width, length, kerf), candidate_budget)
-        plan = _materialize(result, pieces, width, length, kerf, remnant)
+        candidate_budget = budget * .7
+        result = _invoke(_case(pieces, width, length, kerf), candidate_budget,
+                         machine_type, max(0, int(exact_piece_limit)))
+        plan = _materialize(result, pieces, width, length, kerf, remnant, machine_type)
         plan["smart_search"] = {"experiment_engine": "checkpoint122",
                                 "experiment_engine_status": "accepted",
+                                "experiment_budget_sec": candidate_budget,
+                                "experiment_settings": result.get("settings_trace", {}),
                                 "experiment_seconds": round(time.monotonic()-started, 3)}
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan

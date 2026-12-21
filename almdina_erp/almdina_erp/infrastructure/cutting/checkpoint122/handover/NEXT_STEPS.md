@@ -8,3 +8,11 @@
 smart_search.experiment_engine_status. Authenticate actual rotation permissions
 and run same-input A/B before claiming a board saving. Do not convert actual
 special manufacturing parts to Regular to obtain production plans.
+
+125: on existing TEST Docker image rebuild branch; verify actual factory
+settings matrix (including 5mm distinct cutters with valid/invalid addons,
+Auto/CNC/Panel Saw, trim 0/3, deduction on/off, alignment 0/3, center 0/7,
+protection 0/15/20, exact limit 5 vs other thresholds, 10/120s deadline),
+DXF and saved-plan lifecycle. Preserve live 334 result and test 533.
+No adoption until all required contracts, including unsupported combinations,
+are explicitly certified by user-approved gates.
