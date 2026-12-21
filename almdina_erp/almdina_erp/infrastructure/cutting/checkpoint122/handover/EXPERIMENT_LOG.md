@@ -3,3 +3,12 @@
 - 7/7 adapter tests passed. Real app projection independent validity: 785 11 boards 7.535s; 346 10 boards 8.059s; 470 10 boards 7.439s; 240 22 boards 27.896s (timeout then native fallback).
 - 10s configured search, 0.2s alignment, no extra refinement. No equal-budget comparison or whole-platform latency guarantee.
 - Git push verified; no push workflow runs returned at verification time.
+
+124: user-supplied preview edited order 334: 68 Regular, 8 boards, 34.616 s,
+native MaxRects Bottom Left, no experiment_engine. All 68 carried corner
+position; 8 retained nonzero corner dimensions. 9/9 boundary tests passed.
+Reconstructed 68 expanded rows from the modified preview's original_w/h
+and metadata; assumed rotation allowed from archived reference (preview does
+not expose permission). With usable 121.4 x 243.4 cm, kerf .5 cm and configured
+30 s, eligible True; real worker returned 8 boards in 19.765 s and native raw
+validation []. Not a live Application projection or equal-budget comparison.

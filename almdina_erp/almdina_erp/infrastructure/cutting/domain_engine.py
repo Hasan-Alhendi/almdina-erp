@@ -40,7 +40,9 @@ class DomainCuttingEngineAdapter:
         research_abc: ABCSearchPolicy | None = None,
     ) -> dict[str, Any]:
         selected_mode = require_engine_mode(selected_mode)
-        if checkpoint_engine.enabled() and checkpoint_engine.eligible(
+        experimental_enabled = checkpoint_engine.enabled()
+        experimental_status = "skipped_ineligible"
+        if experimental_enabled and checkpoint_engine.eligible(
             pieces, machine_type, selected_mode, time_limit_sec, mirroring_allowed,
             seed_plans, search_round, research_abc,
         ):
@@ -51,6 +53,7 @@ class DomainCuttingEngineAdapter:
             )
             if candidate is not None:
                 return candidate
+            experimental_status = "fallback"
             time_limit_sec = max(0.0, time_limit_sec - (time.monotonic() - started))
         plan = optimize_plan(
             pieces,
@@ -68,6 +71,9 @@ class DomainCuttingEngineAdapter:
             seed_plans=seed_plans, search_round=search_round,
             **({'research_abc': research_abc} if research_abc is not None else {}),
         )
+        if experimental_enabled and selected_mode == "Smart Search":
+            plan["smart_search"] = dict(plan.get("smart_search") or {})
+            plan["smart_search"]["experiment_engine_status"] = experimental_status
         plan["kerf_cm"] = max(0.0, float(kerf_cm or 0))
         return plan
 

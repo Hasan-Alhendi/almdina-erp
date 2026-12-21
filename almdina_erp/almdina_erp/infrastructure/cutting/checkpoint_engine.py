@@ -42,7 +42,9 @@ def eligible(pieces, machine_type, selected_mode, budget, mirroring_allowed,
             p.get("piece_type") == "Regular"
             and p.get("resource_kind", "FULL_BOARD") == "FULL_BOARD"
             and not p.get("special_shape_geometry_json")
-            and not p.get("clipped_corner_position")
+            # Regular is the canonical geometry discriminator. Native rows
+            # retain corner defaults (and stale dimensions after type changes).
+            # Those values do not define a contour for a Regular piece.
             and not p.get("extra_double")
             and not p.get("liner_specs_json")
             and not any(p.get(a.enabled_field) for a in MACHINING_ADDONS)
@@ -150,6 +152,7 @@ def try_optimize(pieces, width, length, kerf, budget, remnant):
         result = _invoke(_case(pieces, width, length, kerf), candidate_budget)
         plan = _materialize(result, pieces, width, length, kerf, remnant)
         plan["smart_search"] = {"experiment_engine": "checkpoint122",
+                                "experiment_engine_status": "accepted",
                                 "experiment_seconds": round(time.monotonic()-started, 3)}
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan

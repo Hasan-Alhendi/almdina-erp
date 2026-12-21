@@ -61,3 +61,12 @@ Not a head-to-head equal-budget benchmark. 122 cold hard cohort: 127 vs gold
 123 (12 cases); do not claim full superiority or production readiness.
 Next: live isolated test-site replay, profile native fallback latency, validate
 final export/permissions/lifecycle and 533 independent cases before merge.
+
+### Integration 124: regular-row eligibility
+The live preview of edited 334 retained default corner position on 60 Regular
+pieces and stale corner position/dimensions on 8 converted Regular pieces.
+Regular is the native geometry discriminator; retained corner metadata does not
+create a corner contour. Removed the redundant exclusion for corner position.
+Real corners, L-shaped, glass, explicit special geometry and active add-ons
+remain excluded. Opted-in Smart Search reports experiment_engine_status:
+accepted, skipped_ineligible, or fallback. No status is added when disabled.

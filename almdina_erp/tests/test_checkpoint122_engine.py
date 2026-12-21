@@ -58,11 +58,33 @@ class CheckpointEngineTest(unittest.TestCase):
         with patch.dict(os.environ, {"MASAR_NESTING_ENGINE": "checkpoint122"}), \
              patch.object(ce, "_invoke", side_effect=RuntimeError("worker unavailable")), \
              patch("almdina_erp.almdina_erp.infrastructure.cutting.domain_engine.optimize_plan", return_value={}) as native:
-            self.engine.optimize(self.pieces, 50, 60, .3, **self.options)
+            plan = self.engine.optimize(self.pieces, 50, 60, .3, **self.options)
         native.assert_called_once()
+        self.assertEqual(plan["smart_search"]["experiment_engine_status"], "fallback")
         self.assertLessEqual(native.call_args.kwargs["time_limit_sec"], 10)
 
     def test_ineligible_special_or_saw(self):
         for kind, machine in (("Glass","CNC Router"), ("Regular","Panel Saw")):
             self.pieces[0]["piece_type"] = kind
             self.assertFalse(ce.eligible(self.pieces,machine,"Smart Search",10,False,(),0,None))
+
+    def test_regular_accepts_saved_corner_defaults_and_stale_dimensions(self):
+        for piece, position in zip(self.pieces, ("Top Right", "Bottom Left")):
+            piece.update(clipped_corner_position=position, clipped_corner_width_cm=3,
+                         clipped_corner_length_cm=2.6)
+        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE": "checkpoint122"}), \
+             patch.object(ce, "_invoke", return_value=self.result) as invoke:
+            plan = self.engine.optimize(self.pieces, 50, 60, .3, **self.options)
+        invoke.assert_called_once()
+        self.assertEqual(plan["smart_search"]["experiment_engine_status"], "accepted")
+        self.assertEqual(self.engine.validate(plan, self.pieces, 50, 60), [])
+
+    def test_real_corner_still_skips_even_with_empty_corner_metadata(self):
+        self.pieces[0]["piece_type"] = "Clipped Corner"
+        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE": "checkpoint122"}), \
+             patch.object(ce, "_invoke") as invoke, \
+             patch("almdina_erp.almdina_erp.infrastructure.cutting.domain_engine.optimize_plan", return_value={}) as native:
+            plan = self.engine.optimize(self.pieces, 50, 60, .3, **self.options)
+        invoke.assert_not_called()
+        native.assert_called_once()
+        self.assertEqual(plan["smart_search"]["experiment_engine_status"], "skipped_ineligible")
