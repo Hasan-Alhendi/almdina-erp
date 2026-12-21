@@ -92,6 +92,11 @@ class DomainCuttingEngineAdapter:
             board_length_cm,
             kerf_cm=max(0.0, float(plan.get("kerf_cm") or 0)),
         )
+        if plan.get("method_label") == "MASAR Checkpoint 122":
+            errors.extend(checkpoint_engine.corner_errors(plan, pieces))
+            rejection = checkpoint_engine.manufacturing_export_rejection(plan)
+            if rejection:
+                errors.append(f"Experimental manufacturing rejection: {rejection}")
         if (plan.get("method_label") == "MASAR Checkpoint 122"
                 and str(plan.get("method_key") or "").startswith("Guillotine")
                 and not checkpoint_engine.is_guillotine(

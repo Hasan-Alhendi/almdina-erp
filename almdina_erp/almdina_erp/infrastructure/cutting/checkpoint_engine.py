@@ -23,6 +23,7 @@ from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import manufacturing_
 from almdina_erp.almdina_erp.domain.cutting.primitives import create_sheet, make_placed_piece
 from almdina_erp.almdina_erp.domain.cutting.machining_overlay import MACHINING_ADDONS
 from .guillotine_proof import is_guillotine
+from .checkpoint_geometry import supports_envelope, corner_errors, prove_envelope_clearance
 
 LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent / "checkpoint122"
@@ -40,9 +41,8 @@ def eligible(pieces, machine_type, selected_mode, budget, mirroring_allowed,
         and not mirroring_allowed and not seed_plans and not search_round
         and research_abc is None and bool(pieces)
         and all(
-            p.get("piece_type") == "Regular"
+            supports_envelope(p, machine_type)
             and p.get("resource_kind", "FULL_BOARD") == "FULL_BOARD"
-            and not p.get("special_shape_geometry_json")
             # Regular is the canonical geometry discriminator. Native rows
             # retain corner defaults (and stale dimensions after type changes).
             # Those values do not define a contour for a Regular piece.
@@ -135,6 +135,7 @@ def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC
         sheets.append(sheet)
     if byid:
         raise ValueError("missing candidate identity")
+    prove_envelope_clearance(sheets, kerf)
     method = "Guillotine Short Axis" if machine_type == "Panel Saw" else "MaxRects Best Short Side"
     if machine_type == "Panel Saw" and not is_guillotine(sheets, kerf):
         raise ValueError("candidate is not guillotine separable")
@@ -143,6 +144,7 @@ def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC
     raw = enrich_plan_metrics(raw, method, machine_type, *remnant)
     errors = validate_plan(raw, pieces, width, length, kerf_cm=kerf)
     errors += placement_permission_errors(raw, pieces, mirroring_allowed=False)
+    errors += corner_errors(raw, pieces)
     if errors or manufacturing_export_rejection(raw):
         raise ValueError("native manufacturing gate rejected candidate")
     raw["kerf_cm"] = kerf
@@ -161,6 +163,8 @@ def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exa
                                 "experiment_engine_status": "accepted",
                                 "experiment_budget_sec": candidate_budget,
                                 "experiment_settings": result.get("settings_trace", {}),
+                                "geometry_search_model": "outer_envelope",
+                                "corner_pieces": sum(p.get("piece_type") in {"Clipped Corner", "L-Shaped Corner"} for p in pieces),
                                 "experiment_seconds": round(time.monotonic()-started, 3)}
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan

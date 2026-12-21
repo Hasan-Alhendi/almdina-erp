@@ -16,3 +16,8 @@ protection 0/15/20, exact limit 5 vs other thresholds, 10/120s deadline),
 DXF and saved-plan lifecycle. Preserve live 334 result and test 533.
 No adoption until all required contracts, including unsupported combinations,
 are explicitly certified by user-approved gates.
+
+126: deploy feature branch only to TEST, recalculate original 334 with
+45s, CNC, trim=3mm, kerf=5mm, verify accepted trace and DXF corner/edge
+orientation. 30s may still return 8 from the new engine. Certify other
+settings, remaining shape paths and 533-order baseline before adoption.

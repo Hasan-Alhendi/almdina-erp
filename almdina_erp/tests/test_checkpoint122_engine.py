@@ -89,6 +89,57 @@ class CheckpointEngineTest(unittest.TestCase):
         native.assert_called_once()
         self.assertEqual(plan["smart_search"]["experiment_engine_status"], "skipped_ineligible")
 
+    def test_corner_envelope_preserves_contours_and_rotation(self):
+        from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import material_outline_cm
+        from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import polygon_area
+        for kind, count, area in (("Clipped Corner",5,197),("L-Shaped Corner",6,194)):
+            for position in ("Top Left","Top Right","Bottom Left","Bottom Right"):
+                for rotated in (False, True):
+                    with self.subTest(kind=kind,position=position,rotated=rotated):
+                        corner=dict(self.pieces[0],piece_type=kind, allow_rotation=True,
+                                    clipped_corner_position=position, clipped_corner_width_cm=3,
+                                    clipped_corner_length_cm=2,edge_break_only=1)
+                        pieces=[corner,self.pieces[1]]
+                        result=dict(self.result,sheets=[[dict(self.result["sheets"][0][0],
+                            w=10 if rotated else 20,h=20 if rotated else 10),
+                            self.result["sheets"][0][1]]])
+                        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+                             patch.object(ce,"_invoke",return_value=result) as invoke:
+                            plan=self.engine.optimize(pieces,50,60,.3,**self.options)
+                        invoke.assert_called_once()
+                        self.assertEqual(plan["smart_search"]["experiment_engine_status"],"accepted")
+                        self.assertEqual(plan["smart_search"]["corner_pieces"],1)
+                        p=next(p for p in plan["sheets"][0]["pieces"] if p["id"]==corner["id"])
+                        self.assertEqual(p["piece_type"],kind)
+                        self.assertEqual(p["rotated"],rotated)
+                        self.assertEqual(p["clipped_corner_position"],position)
+                        self.assertEqual(p["edge_break_only"],1)
+                        outline=material_outline_cm(p)
+                        self.assertEqual(len(outline),count)
+                        self.assertAlmostEqual(abs(polygon_area(outline)),area)
+                        self.assertFalse(self.engine.validate(plan,pieces,50,60))
+                        # A corrupted final plan must not pass even if its
+                        # rectangular bounding box remains unchanged.
+                        p["piece_type"]="Regular"
+                        self.assertTrue(self.engine.validate(plan,pieces,50,60))
+
+    def test_corner_unsupported_machine_and_invalid_geometry(self):
+        corner=dict(self.pieces[0],piece_type="Clipped Corner",clipped_corner_position="Top Left",
+                    clipped_corner_width_cm=3,clipped_corner_length_cm=2)
+        self.assertTrue(ce.eligible([corner],"CNC Router","Smart Search",10,False,(),0,None))
+        self.assertTrue(ce.eligible([corner],"Auto","Smart Search",10,False,(),0,None))
+        self.assertFalse(ce.eligible([corner],"Panel Saw","Smart Search",10,False,(),0,None))
+        for change in ({"clipped_corner_width_cm":10},{"clipped_corner_length_cm":0},
+                       {"clipped_corner_position":"Unknown"},{"special_shape_geometry_json":"{}"}):
+            self.assertFalse(ce.eligible([dict(corner,**change)],"CNC Router","Smart Search",10,False,(),0,None))
+
+    def test_corner_envelope_overlap_rejected(self):
+        corner=dict(self.pieces[0],piece_type="L-Shaped Corner",clipped_corner_position="Bottom Right",
+                    clipped_corner_width_cm=8,clipped_corner_length_cm=18)
+        self.result["sheets"][0][1].update(x=19)
+        with self.assertRaisesRegex(ValueError,"envelope clearance"):
+            ce._materialize(self.result,[corner,self.pieces[1]],50,60,.3,(30,30,.09))
+
     def test_factory_auto_and_time_and_exact_limit(self):
         self.options.update(machine_type="Auto", time_limit_sec=120, exact_piece_limit=5)
         with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \

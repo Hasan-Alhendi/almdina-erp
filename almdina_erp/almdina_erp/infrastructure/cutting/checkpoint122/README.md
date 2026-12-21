@@ -100,3 +100,24 @@ Kerf); revised 334 reconstructed from live preview dimensions with archive
 rotation assumption: Auto 45 s configured, 7 boards, 19.579 s, native RAW
 validation empty. No live deployment, 533 regression run or final production
 certification this revision.
+
+### Integration 126 — corner manufacturing geometry contract
+For CNC/Auto, valid Clipped Corner and L-Shaped Corner share the same
+outer-envelope search contract as rectangles. Their actual native contour,
+original dimensions, corner metadata, edge bands and rotation are retained.
+A separate geometry boundary proves source contour validity, full-envelope
+kerf separation at the raw worker boundary, and native contour identity/area
+after projection; existing native manufacturing checks remain mandatory.
+This does not reclaim notch space. Panel Saw still rejects nonrectangular
+pieces; Glass, arbitrary Special, mirroring, doubling, offcuts, and
+continuations remain outside this worker's supported domain.
+
+Local reconstructed order 26-00334 from original preview (60 Regular + 8
+Clipped Corner, 68 total, source dimensions and identities; rotation assumed
+from archive), CNC, 122x244cm, trim 3mm, kerf 5mm, exact limit 5, alignment 3s:
+45s configured -> 7 boards, 20.795s end-to-end; 30s configured -> 8 boards,
+20.001s end-to-end. Both accepted by checkpoint122, final validation valid,
+no corner contour errors. This shows 30s is still search-limited, not a
+fallback on corners. Seventeen adapter tests (including 16 corner orientation
+subcases, invalid contours, saw exclusion, kerf and projection tampering).
+Live DXF, factory settings and 533-order benchmark not certified here.

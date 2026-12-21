@@ -17,3 +17,11 @@ pipeline. 14+2 tests passed; four real synthetic app projections validated;
 reconstructed modified 334 7 boards in 19.579s raw gate (assumed archive rotation).
 Not adopted: live setting matrix, export, special geometry, panel-saw addons and
 full suite still need certification.
+
+126 (based on 171d16911367a6d3985152c07d884c2e3b0e1169):
+CNC/Auto clipped and L corners now use a dedicated envelope/contour contract;
+raw/full native projection validates retained manufacturing geometry.
+334 original 68 pieces (8 clipped) reconstructed: 7 boards at 45s
+configured, 20.795s actual; 8 boards at 30s, 20.001s actual. Both accepted
+new engine and all validated; rotation assumed from archive. 17 adapter
+tests pass. No notch-space nesting, Glass or arbitrary polygon support.

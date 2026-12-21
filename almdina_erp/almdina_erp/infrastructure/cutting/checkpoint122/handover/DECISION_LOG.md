@@ -15,3 +15,10 @@ non-guillotine Panel Saw cuts with independent proof; no unrestricted exact
 solver on saw. Whole-order exact threshold is separate from local exact repairs.
 Keep 70% time share with transparent trace and remove absolute 30s cap.
 No true special-shape support or production activation implied.
+
+126: the rectangle backend searches proven full bounding envelopes, not
+manufacturing shape types. Native shape ownership stays authoritative.
+Do not translate corner rows to Regular or reclaim notch space in this backend.
+Source contour, actual contour identity/area and raw envelope clearance
+are separate proofs. Retain native fallback for unsupported shapes/machine
+combinations and keep final native manufacturing validation.

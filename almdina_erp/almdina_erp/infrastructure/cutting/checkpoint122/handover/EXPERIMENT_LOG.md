@@ -19,3 +19,10 @@ Kerf synthetic live-worker native app projections all accepted/valid, 1 board.
 Regular addon metadata and factory diameter defaults/lineage checked, widths
 below actual tool diameter rejected by native construction. 334 reconstructed
 from live modified preview: 7 boards in 19.579s, raw gate [] (rotation assumption).
+
+126: 17 adapter tests passed, including all four corner positions and both
+rotation states for clipped and L-shaped corners. Original 334 reconstructed
+from live preview, CNC 122x244cm, trim=3mm, kerf=5mm, 68 pieces (8 clipped),
+45s configured: 7 boards, 20.795s elapsed, accepted, final validation true.
+30s configured: 8 boards, 20.001s elapsed, accepted, final validation true.
+Both preserve all corner contours; source rotation assumed from archive.
