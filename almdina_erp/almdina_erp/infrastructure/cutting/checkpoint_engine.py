@@ -1,0 +1,158 @@
+"""Opt-in experimental rectangle engine at the existing domain port."""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from decimal import Decimal
+
+from almdina_erp.almdina_erp.domain.cutting.evaluation import (
+    evaluate_plan, placement_permission_errors, validate_plan,
+)
+from almdina_erp.almdina_erp.domain.cutting.optimizer import (
+    _free_rectangles_for_sheet, enrich_plan_metrics,
+)
+from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import manufacturing_export_rejection
+from almdina_erp.almdina_erp.domain.cutting.primitives import create_sheet, make_placed_piece
+from almdina_erp.almdina_erp.domain.cutting.machining_overlay import MACHINING_ADDONS
+
+LOGGER = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parent / "checkpoint122"
+
+
+def enabled():
+    return os.environ.get("MASAR_NESTING_ENGINE") == "checkpoint122"
+
+
+def eligible(pieces, machine_type, selected_mode, budget, mirroring_allowed,
+             seed_plans, search_round, research_abc):
+    return (
+        os.name == "posix" and machine_type == "CNC Router"
+        and selected_mode == "Smart Search" and math.isfinite(budget) and budget >= 3
+        and not mirroring_allowed and not seed_plans and not search_round
+        and research_abc is None and bool(pieces)
+        and all(
+            p.get("piece_type") == "Regular"
+            and p.get("resource_kind", "FULL_BOARD") == "FULL_BOARD"
+            and not p.get("special_shape_geometry_json")
+            and not p.get("clipped_corner_position")
+            and not p.get("extra_double")
+            and not p.get("liner_specs_json")
+            and not any(p.get(a.enabled_field) for a in MACHINING_ADDONS)
+            for p in pieces
+        )
+    )
+
+
+def _precise(value, digits):
+    value = Decimal(str(value))
+    rounded = value.quantize(Decimal(1).scaleb(-digits))
+    if not value.is_finite() or abs(value - rounded) > Decimal("0.00000001"):
+        raise ValueError("unsupported dimension precision")
+    return str(rounded)
+
+
+def _case(pieces, width, length, kerf):
+    # Native Application already removed mandatory trim from both axes.
+    return {
+        "board": {"width_cm": _precise(width, 4), "length_cm": _precise(length, 4),
+                  "kerf_mm": _precise(Decimal(str(kerf)) * 10, 3),
+                  "trim_mm_each_side": 0, "stock_quantity": len(pieces)},
+        "pieces": [{"label": str(i), "width_cm": _precise(p["width_cm"], 4),
+                    "length_cm": _precise(p["length_cm"], 4), "qty": 1,
+                    "allow_rotation": bool(p.get("allow_rotation"))}
+                   for i, p in enumerate(pieces)],
+    }
+
+
+def _invoke(case, budget):
+    if not shutil.which("node") or not all(
+        os.access(ROOT / "cpp" / name, os.X_OK) for name in ("construct115c", "construct115d")
+    ):
+        raise RuntimeError("checkpoint122 helpers not installed")
+    env = dict(os.environ)
+    for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env[key] = "1"
+    # Keep the whole descendant process group within the timeout; the worker's
+    # internal solver deadlines alone are not a wall-clock guarantee.
+    with subprocess.Popen(
+        [os.environ.get("MASAR_NESTING_PYTHON") or sys.executable, "-I", "-c",
+         "import sys,runpy; sys.path.insert(0,sys.argv[1]); runpy.run_path(sys.argv[1]+'/worker.py',run_name='__main__')",
+         str(ROOT)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env=env, start_new_session=True,
+    ) as proc:
+        try:
+            out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75)}),
+                                      timeout=budget)
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise
+        if proc.returncode:
+            raise RuntimeError("checkpoint122 worker failed")
+    return json.loads(out)
+
+
+def _materialize(result, pieces, width, length, kerf, remnant):
+    if (result["requested"] != len(pieces) or result["unplaced"] != 0
+            or result["boards"] != len(result["sheets"]) or not result["sheets"]
+            or len(result["sheets"]) > len(pieces)):
+        raise ValueError("incomplete candidate")
+    byid = {f"{i}:{i}:1": p for i, p in enumerate(pieces)}
+    sheets = []
+    for i, rows in enumerate(result["sheets"], 1):
+        if not rows:
+            raise ValueError("empty candidate sheet")
+        sheet = create_sheet(i, width, length)
+        for p in rows:
+            original = byid.pop(p["id"])
+            w, h = float(p["h"]), float(p["w"])
+            x, y = float(p["y"]), float(p["x"])
+            if not all(map(math.isfinite, (w, h, x, y))):
+                raise ValueError("non-finite candidate geometry")
+            ow, oh = original["width_cm"], original["length_cm"]
+            rotated = not (abs(w-ow) <= 1e-8 and abs(h-oh) <= 1e-8)
+            if rotated and (not original.get("allow_rotation")
+                            or abs(w-oh) > 1e-8 or abs(h-ow) > 1e-8):
+                raise ValueError("candidate dimension or rotation")
+            sheet["pieces"].append(make_placed_piece(original, x, y, w, h, rotated))
+        sheet["free_rects"] = _free_rectangles_for_sheet(sheet)
+        sheets.append(sheet)
+    if byid:
+        raise ValueError("missing candidate identity")
+    raw = evaluate_plan({"sheets": sheets, "unplaced": []}, pieces, width, length,
+                        "MASAR Checkpoint 122", "MaxRects Best Short Side", 3)
+    raw = enrich_plan_metrics(raw, "MaxRects Best Short Side", "CNC Router", *remnant)
+    errors = validate_plan(raw, pieces, width, length, kerf_cm=kerf)
+    errors += placement_permission_errors(raw, pieces, mirroring_allowed=False)
+    if errors or manufacturing_export_rejection(raw):
+        raise ValueError("native manufacturing gate rejected candidate")
+    raw["kerf_cm"] = kerf
+    return raw
+
+
+def try_optimize(pieces, width, length, kerf, budget, remnant):
+    started = time.monotonic()
+    try:
+        # Reserve part of the original search allocation for native fallback.
+        candidate_budget = min(30., budget * .7)
+        result = _invoke(_case(pieces, width, length, kerf), candidate_budget)
+        plan = _materialize(result, pieces, width, length, kerf, remnant)
+        plan["smart_search"] = {"experiment_engine": "checkpoint122",
+                                "experiment_seconds": round(time.monotonic()-started, 3)}
+        LOGGER.info("checkpoint122 candidate accepted by raw native gate")
+        return plan
+    except (OSError, ValueError, ArithmeticError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+        LOGGER.warning("checkpoint122 fallback: %s", type(exc).__name__)
+        return None

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from typing import Any
+import time
+
+from . import checkpoint_engine
 from almdina_erp.almdina_erp.domain.cutting.abc_search import ABCSearchPolicy
 
 from almdina_erp.almdina_erp.domain.cutting import (
@@ -36,12 +39,25 @@ class DomainCuttingEngineAdapter:
         search_round: int = 0,
         research_abc: ABCSearchPolicy | None = None,
     ) -> dict[str, Any]:
+        selected_mode = require_engine_mode(selected_mode)
+        if checkpoint_engine.enabled() and checkpoint_engine.eligible(
+            pieces, machine_type, selected_mode, time_limit_sec, mirroring_allowed,
+            seed_plans, search_round, research_abc,
+        ):
+            started = time.monotonic()
+            candidate = checkpoint_engine.try_optimize(
+                pieces, board_width_cm, board_length_cm, kerf_cm, time_limit_sec,
+                (min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2),
+            )
+            if candidate is not None:
+                return candidate
+            time_limit_sec = max(0.0, time_limit_sec - (time.monotonic() - started))
         plan = optimize_plan(
             pieces,
             board_width_cm,
             board_length_cm,
             kerf_cm,
-            selected_mode=require_engine_mode(selected_mode),
+            selected_mode=selected_mode,
             machine_type=machine_type,
             time_limit_sec=time_limit_sec,
             exact_piece_limit=exact_piece_limit,

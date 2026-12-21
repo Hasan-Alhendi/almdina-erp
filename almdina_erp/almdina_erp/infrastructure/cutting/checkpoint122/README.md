@@ -1,0 +1,63 @@
+# Checkpoint 122 — opt-in MASAR evaluation (integration 123)
+
+Base Develop: 5cf542eaebfaff4dd783fb15b2f330ee96205f2b.
+This is the frozen cold Checkpoint 122 policy source and static import closure,
+not the archived gold 111 layouts. No benchmark input, order IDs, or competitor
+layouts are shipped. The isolated process avoids flat lab imports and solver
+global state in the Frappe process. Do not import these modules from Frappe.
+
+## Test environment only (Linux, Python 3.12)
+From the repository root, using a separate venv:
+```sh
+D=almdina_erp/almdina_erp/infrastructure/cutting/checkpoint122
+python3.12 -m venv /path/to/masar-nesting-venv
+/path/to/masar-nesting-venv/bin/pip install -r "$D/requirements.txt"
+python3 "$D/build_helpers.py"
+PYTHONPATH=. python -m unittest almdina_erp.tests.test_checkpoint122_engine
+```
+Install Node.js and a C++17 compiler on the test host. Build helpers as part of
+test deployment, not in the request lifecycle. Do not commit compiled binaries.
+Set MASAR_NESTING_PYTHON to the absolute venv Python path and
+MASAR_NESTING_ENGINE=checkpoint122 in the test backend/worker environment;
+restart those processes. Trigger a **new** System calculation using Smart
+Search and CNC Router. Existing persisted plans are not migrated. A successful
+candidate shows method label MASAR Checkpoint 122 and smart_search
+experiment_engine=checkpoint122. Unset the flag and restart for rollback.
+Do not set the flag on production. Windows native adapter is deliberately
+ineligible until descendant timeout/cancellation is certified; lab remains
+independent. No app dependencies are changed by this feature.
+
+## Contracts and limits
+- Only fresh regular rectangular full-board CNC Smart Search with no
+  mirroring, special contours, double pieces, or active machining overlays.
+- Native Application already subtracts mandatory trim. Preserve source IDs,
+  orientation permission, kerf, usable board size and metadata. Lab stock is
+  bounded by expanded part count; this port has no stock availability input.
+- Worker independently verifies output, then native raw validation and
+  manufacturing-export gate are applied. Native final alignment/positioning
+  and validation remain authoritative. The normal native final validation
+  rollback remains unchanged.
+- New candidate is primary in eligible opted-in runs; it is NOT compared with
+  a full native incumbent. Native strategy is retained for disabled, unsupported,
+  failed or timed-out runs. Candidate subprocess gets at most 70% of remaining
+  native search budget (cap 30 s); native fallback receives remaining seconds.
+  Process-group timeout is not a whole HTTP or native projection SLA. The single
+  experimental result does not build the native multi-candidate smart gallery.
+- No changes to permissions, persistence, DXF, or UI. No certification of
+  irregular nesting, live lifecycle, stock availability, or all 533 orders.
+
+## Local evidence (Linux, pinned framework-free native snapshot)
+Seven adapter tests passed. Clean C++ build; real policy invoked via isolated
+process with native Application projection and independent verification:
+| Order | Boards | Actual engine | Total seconds |
+|---|---:|---|---:|
+| 26-00785 | 11 | 122 | 7.535 |
+| 26-00346 | 10 | 122 | 8.059 |
+| 26-00470 | 10 | 122 | 7.439 |
+| 26-00240 | 22 | Native fallback after timeout | 27.896 |
+
+Search allowance 10 s, alignment 0.2 s, no additional native refinement.
+Not a head-to-head equal-budget benchmark. 122 cold hard cohort: 127 vs gold
+123 (12 cases); do not claim full superiority or production readiness.
+Next: live isolated test-site replay, profile native fallback latency, validate
+final export/permissions/lifecycle and 533 independent cases before merge.
