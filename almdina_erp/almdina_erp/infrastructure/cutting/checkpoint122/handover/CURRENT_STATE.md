@@ -34,3 +34,10 @@ one undrawn Special blocked by native approval domain rule.
 Automated real worker/Application suite added alongside Frappe approval/export
 suite. Frappe suite syntax checked only; isolated QA site required.
 Glass and live factory certification remain open.
+
+128 (based on e7b0c63df446ca1a7ea5dd7cb8b3fd2e3c9e10de):
+Valid Glass on CNC/Auto supported by full stock envelope with through-opening
+geometry preserved. No hole reclamation. 23 adapter + 13 real worker/Application
++ 2 worker-policy tests passed locally. TC21 now passes at Application level.
+127 server 32/32 passed in 18.261s (reported by user). Live QA approval/export
+and factory persistence not yet run; no production certification.

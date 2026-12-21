@@ -197,6 +197,60 @@ class CheckpointEngineTest(unittest.TestCase):
             self.assertFalse(ce.eligible([dict(source,special_shape_geometry_json=invalid)],
                                         "CNC Router","Smart Search",10,False,(),0,None))
 
+    def test_glass_opening_margins_rotation_and_deduction(self):
+        from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import opening_board_rect
+        for rotated in (False,True):
+            for deduct in (False,True):
+                for individual in (False,True):
+                    with self.subTest(rotated=rotated,deduct=deduct,individual=individual):
+                        fields=dict(glass_margin_mm=20)
+                        if individual:
+                            fields=dict(glass_margin_mode="Individual Sides",glass_margin_top_mm=10,
+                                glass_margin_bottom_mm=20,glass_margin_left_mm=30,glass_margin_right_mm=40)
+                        source=dict(self.pieces[0],piece_type="Glass",allow_rotation=True,
+                            edge_long_left=1,edge_long_thickness_mm=1,deduct_edge_thickness=deduct,**fields)
+                        pieces=[source,self.pieces[1]]
+                        result=dict(self.result,sheets=[[dict(self.result["sheets"][0][0],
+                                w=10 if rotated else 20,h=20 if rotated else 10),self.result["sheets"][0][1]]])
+                        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+                             patch.object(ce,"_invoke",return_value=result):
+                            plan=self.engine.optimize(pieces,50,60,.3,**self.options)
+                        self.assertEqual(plan["smart_search"]["experiment_engine_status"],"accepted")
+                        p=next(p for p in plan["sheets"][0]["pieces"] if p["id"]==source["id"])
+                        hole=opening_board_rect(p)
+                        self.assertIsNotNone(hole)
+                        left,right,top,bottom=(30,40,10,20) if individual else (20,20,20,20)
+                        left-=1 if deduct else 0
+                        dx,dy=(bottom,left) if rotated else (left,top)
+                        width=(200-top-bottom if rotated else 100-left-right)/10
+                        height=(100-left-right if rotated else 200-top-bottom)/10
+                        self.assertAlmostEqual(hole["x"]-p["x"],dx/10)
+                        self.assertAlmostEqual(hole["y"]-p["y"],dy/10)
+                        self.assertAlmostEqual(hole["w"],width)
+                        self.assertAlmostEqual(hole["h"],height)
+                        self.assertFalse(self.engine.validate(plan,pieces,50,60))
+                        p["glass_hole_local_mm"][0][0]+=.1
+                        self.assertTrue(self.engine.validate(plan,pieces,50,60))
+
+    def test_glass_invalid_margin_and_saw_excluded(self):
+        source=dict(self.pieces[0],piece_type="Glass",glass_margin_mm=20)
+        self.assertTrue(ce.eligible([source],"Auto","Smart Search",10,False,(),0,None))
+        self.assertFalse(ce.eligible([source],"Panel Saw","Smart Search",10,False,(),0,None))
+        for fields in ({"glass_margin_mm":0},{"glass_margin_mm":51},{"glass_margin_mm":-1},
+                {"glass_margin_mm":float("nan")},{"glass_margin_mm":1,"edge_long_left":1,
+                 "edge_long_thickness_mm":1},{"glass_margin_mode":"Individual Sides",
+                   "glass_margin_top_mm":20,"glass_margin_bottom_mm":20,"glass_margin_left_mm":0,
+                   "glass_margin_right_mm":20}):
+            self.assertFalse(ce.eligible([dict(source,**fields)],"CNC Router","Smart Search",10,False,(),0,None))
+
+    def test_glass_hole_reserved_no_unapproved_nesting(self):
+        source=dict(self.pieces[0],piece_type="Glass",glass_margin_mm=10)
+        guest=dict(self.pieces[1],width_cm=2,length_cm=3)
+        result=dict(self.result,sheets=[[self.result["sheets"][0][0],
+                   dict(self.result["sheets"][0][1],x=2,y=2,w=3,h=2)]])
+        with self.assertRaisesRegex(ValueError,"envelope clearance"):
+            ce._materialize(result,[source,guest],50,60,.3,(30,30,.09))
+
     def test_factory_auto_and_time_and_exact_limit(self):
         self.options.update(machine_type="Auto", time_limit_sec=120, exact_piece_limit=5)
         with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \

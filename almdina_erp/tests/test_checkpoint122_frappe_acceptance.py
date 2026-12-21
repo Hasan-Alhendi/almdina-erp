@@ -78,10 +78,12 @@ class TestCheckpoint122FrappeAcceptance(FrappeTestCase):
     def test_tc22_23_approved_cut_paths_and_dxf(self):
         import ezdxf
         rows=[dict(width_cm=40,length_cm=70,qty=2,allow_rotation=1)]
-        for kind in ("Regular","Clipped Corner","L-Shaped Corner"):
+        for kind in ("Regular","Clipped Corner","L-Shaped Corner","Glass"):
             with self.subTest(kind=kind):
                 row=dict(width_cm=60,length_cm=80,qty=1,piece_type=kind,allow_rotation=1)
-                if kind!="Regular":
+                if kind=="Glass":
+                    row.update(glass_margin_mm=40)
+                elif kind!="Regular":
                     row.update(clipped_corner_position="Top Left",clipped_corner_width_cm=20,
                                clipped_corner_length_cm=30)
                 order,plan,saved=self._preview_save(rows+[row])
@@ -114,8 +116,7 @@ class TestCheckpoint122FrappeAcceptance(FrappeTestCase):
                     self.assertFalse(dxf.audit().errors)
 
     def test_tc21_glass_new_engine_required(self):
-        # Known gap in 127; the assertion must fail rather than mark fallback
-        # as successful. Once Glass is implemented this becomes a live gate.
+        # The assertion must fail rather than mark fallback as successful.
         self._preview_save([dict(width_cm=60,length_cm=80,qty=1,
                                  piece_type="Glass",glass_margin_mm=40)])
 

@@ -33,3 +33,9 @@ undrawn Special rejected by approval domain gate. Native Application acceptance
 suite covers TC01–20 and TC24 at component level, plus Special.
 Database approval/export and default seeding suite not executed; no live
 certification result.
+
+128: 23 adapter tests, 13 actual worker/Application tests (14.459s),
+2 worker-policy tests passed. Real mixed regular and Glass with uniform and
+individual margins passed in CNC/Auto. Eight orientation/deduction/margin
+subcases; invalid geometry, tampered opening and envelope overlap rejected.
+127 TEST server user output: 32 tests passed, 18.261s.

@@ -27,3 +27,10 @@ from README. Provision separate masar-qa database and execute Frappe suite;
 review sealed CUT_PATH and DXF report. Complete Glass geometry and verify full
 live settings matrix, concurrent DB lifecycle, AutoCAD actual import and 533
 benchmark. No production adoption or merge before gates are met.
+
+128: deploy feature to TEST only and rerun automatic suite (36 methods
+without worker policy suite). Verify actual Glass fresh preview accepted.
+Provision isolated masar-qa site and run Frappe approval/export/defaults
+suite, including Glass. Check AutoCAD actual import, real settings propagation
+and 533 benchmark before adoption. Genuine hole/irregular nesting remains a
+separate optimization phase.

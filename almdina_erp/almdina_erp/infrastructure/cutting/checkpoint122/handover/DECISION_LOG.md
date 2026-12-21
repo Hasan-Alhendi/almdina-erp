@@ -29,3 +29,9 @@ Never invent geometry from blank dimensions. Valid exact native polygons and
 interior contours preserve source metadata and the full envelope, no reclaimed
 space. Acceptance suite opt-in and separate isolated QA site guard; fallback
 is a failed acceptance check, not a successful new-engine run.
+
+128: Use native Glass margin/edge-deduction/rotation contract to retain
+the genuine inner cut ring, independent of the outer-envelope solver.
+Never substitute a solid Regular part, invent a missing margin, or pack a
+guest into a Glass opening in this backend. Keep unsupported saw and invalid
+Glass combinations outside the certified path, and do not modify approval.

@@ -95,6 +95,7 @@ class DomainCuttingEngineAdapter:
         if plan.get("method_label") == "MASAR Checkpoint 122":
             errors.extend(checkpoint_engine.corner_errors(plan, pieces))
             errors.extend(checkpoint_engine.special_errors(plan, pieces, max(0.0, float(plan.get("kerf_cm") or 0))))
+            errors.extend(checkpoint_engine.glass_errors(plan, pieces, max(0.0, float(plan.get("kerf_cm") or 0))))
             rejection = checkpoint_engine.manufacturing_export_rejection(plan)
             if rejection:
                 errors.append(f"Experimental manufacturing rejection: {rejection}")

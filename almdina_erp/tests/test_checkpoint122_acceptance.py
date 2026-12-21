@@ -160,6 +160,25 @@ class TestCheckpoint122Acceptance(unittest.TestCase):
         for field in ("extra_liner","extra_recessed_handle_cutout","extra_back_groove"):
             self.assertEqual(sum(bool(p.get(field)) for p in pieces),1)
 
+    def test_tc21_glass_mixed_and_margin_modes(self):
+        from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import opening_board_rect
+        from almdina_erp.almdina_erp.domain.cutting.primitives import rects_have_clearance
+        rows=[row("regular",40,70,2),
+              row("uniform",60,80,piece_type="Glass",glass_margin_mm=40,allow_rotation=True),
+              row("individual",50,70,piece_type="Glass",glass_margin_mode="Individual Sides",
+                  glass_margin_top_mm=30,glass_margin_bottom_mm=50,glass_margin_left_mm=20,
+                  glass_margin_right_mm=40,allow_rotation=True)]
+        for machine in ("Auto","CNC Router"):
+            with self.subTest(machine=machine):
+                plan=self.calculate(rows,trim=3,machine=machine)
+                self.assertEqual(plan["smart_search"]["glass_pieces"],2)
+                for sheet in plan["sheets"]:
+                    for p in sheet["pieces"]:
+                        if p["piece_type"]=="Glass":
+                            self.assertIsNotNone(opening_board_rect(p))
+                            self.assertTrue(all(rects_have_clearance(p,other,.5)
+                                for other in sheet["pieces"] if other is not p))
+
     def test_special_blank_and_drawn(self):
         rows=[row("a",55,70,2),row("b",60,80,piece_type="Special",allow_rotation=True),
             row("c",60,80,piece_type="Special",special_shape_geometry_json=polygon(),allow_rotation=True)]

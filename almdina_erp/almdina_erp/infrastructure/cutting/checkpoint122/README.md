@@ -148,3 +148,23 @@ intentionally a real failing acceptance gate until Glass is supported.
 Do not interpret skipped tests, policy routing checks or syntax checks as
 production certification. AutoCAD actual import still needs separate Windows
 automation; DXF parser validation is not that same check.
+
+### Integration 128 — Glass through-opening contract
+CNC/Auto valid Glass rows now use the checkpoint outer-envelope search.
+Native record_glass_opening preserves the exact through-cut ring (including
+uniform/individual finished margins, band deduction and quarter-turn).
+Eligibility requires the native opening to be strictly inside its stock
+rectangle and valid; final validation reproves original margin identity,
+local and board-coordinate rings and complete stock clearance. No guest
+nesting into an opening in this backend; invalid/missing margins and Panel
+Saw Glass remain outside its supported domain. Native approval, manufacturing
+export and legacy fallback are unchanged.
+Local evidence: 23 adapter tests, 13 actual worker/Application tests, 2
+worker policy tests all pass. TC21 now executes real CNC and Auto mixed Glass
+requests; independent tests cover eight rotation/deduction/margin subcases,
+invalid margins, tampering, and envelope overlap. Frappe TC22/23 now includes
+Glass approval/sealed CUT_PATH/normalized DXF; syntax checked only, still
+requires isolated QA execution.
+127 server report: 32/32 test methods passed in 18.261s, the two worker-policy
+tests were not part of that server invocation. Injected RuntimeError was
+the intentional fallback regression test, not a live worker failure.
