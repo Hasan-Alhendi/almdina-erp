@@ -26,6 +26,9 @@ jobs:
       - name: Verify final positioning, manufacturing, lifecycle and actual DXF
         run: >-
           python -m pytest -q
+          almdina_erp/tests/test_skyline_geometric_safety.py
+          almdina_erp/tests/test_search_deadline_retention.py
+          almdina_erp/tests/test_dxf_cut_size_diagnostics.py
           almdina_erp/tests/test_simple_final_placement.py
           almdina_erp/tests/test_simple_placement_settings.py
           almdina_erp/tests/test_final_cut_line_alignment.py

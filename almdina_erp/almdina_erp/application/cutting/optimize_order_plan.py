@@ -1,4 +1,5 @@
 from __future__ import annotations
+from almdina_erp.almdina_erp.domain.cutting.search_trace import traced, trace_event, trace_enabled
 
 import math
 from copy import deepcopy
@@ -9,14 +10,8 @@ from typing import Any, Protocol
 from almdina_erp.almdina_erp.application.cutting.execution_trace import (
     build_cutting_execution_trace,
 )
-from almdina_erp.almdina_erp.domain.cutting.adaptive_trim import (
-    AdaptiveTrimDecision,
+from almdina_erp.almdina_erp.domain.cutting.applied_trim import (
     AppliedTrim,
-    PlanQuality,
-    TRIM_PRECISION_CM,
-)
-from almdina_erp.almdina_erp.domain.cutting.sheet_edge_trim import (
-    realize_sheet_edge_trim,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_settings import (
     PlanSettings,
@@ -26,9 +21,6 @@ from almdina_erp.almdina_erp.domain.cutting.plan_settings import (
 from almdina_erp.almdina_erp.domain.cutting.evaluation import placement_permission_errors
 from almdina_erp.almdina_erp.domain.cutting.optimizer import enrich_plan_metrics
 from almdina_erp.almdina_erp.domain.cutting.abc_search import ABCSearchPolicy
-from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import polygon_area
-from almdina_erp.almdina_erp.domain.cutting.glass_opening_dxf import placed_glass_hole_mm
-from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import material_outline_cm
 from almdina_erp.almdina_erp.domain.orders.costing import round_value
 from almdina_erp.almdina_erp.domain.orders.piece_mirroring import piece_mirroring_allowed
 
@@ -134,12 +126,13 @@ class OptimizationOutcome:
     search_seeds: tuple[dict[str, Any], ...] = ()
 
 
+@traced('optimize_order_plan')
 def optimize_order_plan(
     command: OptimizeOrderPlanCommand,
     *,
     engine: CuttingPlanEngine,
 ) -> OptimizationOutcome:
-    """Expand pieces, resolve Adaptive Trim, optimize, validate, and snapshot."""
+    """Expand pieces, optimize within mandatory trim, validate, and snapshot."""
 
     started = time.monotonic()
     board = command.board
@@ -148,29 +141,14 @@ def optimize_order_plan(
     deadline = started + command.optimizer.time_limit_sec
     rows = [dict(row) for row in command.piece_rows]
     expanded = engine.expand_pieces(rows)
-    preferred_trim = AppliedTrim(
+    applied_trim = AppliedTrim(
         width_trim_cm=max(0.0, board.trim_cm),
         length_trim_cm=max(0.0, board.trim_cm),
     )
-
-    def run_for_trim(trim: AppliedTrim) -> dict[str, Any]:
-        return _run_engine(
-            command, engine=engine, pieces=expanded, trim=trim,
-            time_limit_sec=max(0.0, deadline - time.monotonic()) if smart else None,
-        )
-
-    preferred_plan = run_for_trim(preferred_trim)
-    # New plans use the requested trim as a mandatory physical inset.
-    # Do not spend the search budget probing smaller margins.
-    preferred_quality = _plan_quality(preferred_plan)
-    trim_decision = AdaptiveTrimDecision(
-        preferred=preferred_trim,
-        applied=preferred_trim,
-        preferred_quality=preferred_quality,
-        applied_quality=preferred_quality,
+    plan = _run_engine(
+        command, engine=engine, pieces=expanded, trim=applied_trim,
+        time_limit_sec=max(0.0, deadline - time.monotonic()) if smart else None,
     )
-    applied_trim = trim_decision.applied
-    plan = preferred_plan
 
     raw_candidates = plan.pop('smart_candidates', []) if smart else []
     # Internal research nominees never replace native warm finalists before
@@ -189,7 +167,7 @@ def optimize_order_plan(
         # Reserve a fair portion of the shared tail allowance for every
         # displayed candidate, without extending the total elapsed deadline.
         alignment_budget["remaining_candidates"] = max(1, native_count - candidate_index)
-        result = _snapshot_outcome(command,engine,deepcopy(raw),expanded,applied_trim,trim_decision,plan_settings,
+        result = _snapshot_outcome(command,engine,deepcopy(raw),expanded,applied_trim,plan_settings,
                                    alignment_budget=alignment_budget)
         if result.snapshot['validation']['is_valid']:
             if outcome is None:
@@ -199,7 +177,7 @@ def optimize_order_plan(
     if outcome is None:
         # Smart alternatives already own the result when any is valid. Avoid
         # projecting an unused fallback, while still validating every candidate.
-        outcome = _snapshot_outcome(command, engine, deepcopy(plan), expanded, applied_trim, trim_decision, plan_settings,
+        outcome = _snapshot_outcome(command, engine, deepcopy(plan), expanded, applied_trim, plan_settings,
                                     alignment_budget=alignment_budget)
     if smart:
         # Native search uses a cheap placement estimate to bound exploration.
@@ -210,6 +188,7 @@ def optimize_order_plan(
         # Never mix unproven special geometry with exact scores.
         from almdina_erp.almdina_erp.domain.cutting.cut_line_quality import final_system_sort_keys
         keys = final_system_sort_keys(snapshots)
+        native_before = list(snapshots) if trace_enabled() else None
         ranked = [(snapshot, seed) for _, snapshot, seed in
                   sorted(zip(keys, snapshots, raw_seeds), key=lambda item: item[0])]
         snapshots = [snapshot for snapshot, _ in ranked]
@@ -225,6 +204,8 @@ def optimize_order_plan(
                 seen.add(signature)
                 unique.append(snapshot)
         snapshots = unique[:5]
+        if native_before is not None:
+            trace_event('gallery',before=native_before,after=snapshots,reason='native_projection_final_sort_and_dedup')
         # Preserve the completed native gallery, including its full alignment
         # allowance. Refinement has its own *additional*, bounded stage; it
         # never steals discoveries or alignment time from this incumbent.
@@ -238,8 +219,9 @@ def optimize_order_plan(
             if math.isfinite(configured_patterns) and configured_patterns>0 else 0.0)
         formation_seeds = []
         if snapshots and raw_seeds and alns_seconds > 0:
+            gallery_before = list(snapshots) if trace_enabled() else None
             additions, alns_trace = _refine_smart_gallery(command, engine, expanded,
-                raw_seeds[0], snapshots[0], applied_trim, trim_decision, plan_settings, alns_seconds,
+                raw_seeds[0], snapshots[0], applied_trim, plan_settings, alns_seconds,
                 formation_seeds=formation_seeds if pattern_seconds>0 else None)
             if additions:
                 extra_records.extend(additions)
@@ -259,10 +241,13 @@ def optimize_order_plan(
                 # Keep visible seed correspondence first, then remaining native
                 # warm discoveries. Continuation still receives at most five.
                 raw_seeds = [seed for _, seed in selected[:5]] + raw_seeds
+            if gallery_before is not None:
+                trace_event('gallery',before=gallery_before,after=snapshots,reason='after_alns_projection',diagnostics=alns_trace)
         pattern_trace = None
         if snapshots and raw_seeds and pattern_seconds>0:
+            gallery_before = list(snapshots) if trace_enabled() else None
             additions,pattern_trace = _refine_pattern_gallery(command,engine,expanded,raw_seeds,
-                snapshots[0],applied_trim,trim_decision,plan_settings,pattern_seconds,formation_seeds)
+                snapshots[0],applied_trim,plan_settings,pattern_seconds,formation_seeds)
             if additions:
                 extra_records.extend(additions)
                 seed_by_signature = {geometry_signature(s):r for s,r in [*ranked,*extra_records]}
@@ -277,14 +262,17 @@ def optimize_order_plan(
                         selected.append(record)
                 snapshots = [s for s,_ in selected[:5]]
                 raw_seeds = [r for _,r in selected[:5]] + raw_seeds
+            if gallery_before is not None:
+                trace_event('gallery',before=gallery_before,after=snapshots,reason='after_pattern_projection',diagnostics=pattern_trace)
         corner_trace = None
         configured_corners=command.optimizer.corner_search_budget_sec
         corner_seconds=(min(10.0,configured_corners,max(0.,command.optimizer.time_limit_sec))
             if math.isfinite(configured_corners) and configured_corners>0 else 0.)
         if (snapshots and raw_seeds and corner_seconds>0
                 and any(p.get('piece_type') in {'L-Shaped Corner','Clipped Corner'} for p in expanded)):
+            gallery_before = list(snapshots) if trace_enabled() else None
             additions,corner_trace=_refine_pattern_gallery(command,engine,expanded,raw_seeds,
-                snapshots[0],applied_trim,trim_decision,plan_settings,corner_seconds,corner_only=True)
+                snapshots[0],applied_trim,plan_settings,corner_seconds,corner_only=True)
             if additions:
                 extra_records.extend(additions)
                 seed_by_signature={geometry_signature(s):r for s,r in [*ranked,*extra_records]}
@@ -298,6 +286,8 @@ def optimize_order_plan(
                         selected.append(record)
                 snapshots=[s for s,_ in selected[:5]]
                 raw_seeds=[r for _,r in selected[:5]]+raw_seeds
+            if gallery_before is not None:
+                trace_event('gallery',before=gallery_before,after=snapshots,reason='after_corner_projection',diagnostics=corner_trace)
         if snapshots:
             outcome = replace(
                 outcome,
@@ -325,7 +315,7 @@ def optimize_order_plan(
     else:
         visible_seeds = []
     finalized = [_snapshot_outcome(command, engine, deepcopy(snapshot), expanded,
-        applied_trim, trim_decision, plan_settings, final_positioning=True) for snapshot in selected]
+        applied_trim, plan_settings, final_positioning=True) for snapshot in selected]
     if smart and snapshots:
         keys = final_system_sort_keys([item.snapshot for item in finalized])
         records = sorted(zip(keys, finalized, visible_seeds), key=lambda item: item[0])
@@ -347,8 +337,9 @@ def optimize_order_plan(
                    search_seeds=tuple(raw_seeds))
 
 
+@traced('_refine_smart_gallery')
 def _refine_smart_gallery(command, engine, expanded, raw, incumbent, applied_trim,
-                          trim_decision, plan_settings, seconds, *, formation_seeds=None):
+                          plan_settings, seconds, *, formation_seeds=None):
     """One shared refinement deadline, then the existing snapshot/validation port.
 
     Called for a new System calculation only. Saved/uploaded snapshots are never
@@ -387,7 +378,7 @@ def _refine_smart_gallery(command, engine, expanded, raw, incumbent, applied_tri
         alignment_share = (min(.15, configured_alignment) if math.isfinite(configured_alignment)
                            and configured_alignment > 0 else 0.0)
         result = _snapshot_outcome(command, engine, deepcopy(proposal), expanded,
-            applied_trim, trim_decision, plan_settings,
+            applied_trim, plan_settings,
             alignment_budget={"deadline": min(deadline,time.monotonic()+alignment_share),
                               "remaining_candidates": 1})
         if result.snapshot['validation']['is_valid']:
@@ -402,8 +393,9 @@ def _refine_smart_gallery(command, engine, expanded, raw, incumbent, applied_tri
     return additions, summary
 
 
+@traced('_refine_pattern_gallery')
 def _refine_pattern_gallery(command,engine,expanded,seeds,incumbent,applied_trim,
-                            trim_decision,plan_settings,seconds,formation_seeds=(),*,corner_only=False):
+                            plan_settings,seconds,formation_seeds=(),*,corner_only=False):
     from almdina_erp.almdina_erp.domain.cutting.pattern_layout_search import refine_pattern_layout
     from almdina_erp.almdina_erp.domain.cutting.cut_line_quality import final_system_sort_keys
     started = time.monotonic()
@@ -448,7 +440,7 @@ def _refine_pattern_gallery(command,engine,expanded,seeds,incumbent,applied_trim
         share = min(.15,configured) if math.isfinite(configured) and configured>0 else 0.
         try:
             result = _snapshot_outcome(command,engine,deepcopy(proposal),expanded,applied_trim,
-                trim_decision,plan_settings,alignment_budget=dict(deadline=min(deadline,time.monotonic()+share),
+                plan_settings,alignment_budget=dict(deadline=min(deadline,time.monotonic()+share),
                                                                remaining_candidates=1))
         except Exception as error:
             trace.setdefault('projection_errors',[]).append(type(error).__name__)
@@ -464,7 +456,8 @@ def _refine_pattern_gallery(command,engine,expanded,seeds,incumbent,applied_trim
     return additions,trace
 
 
-def _snapshot_outcome(command, engine, plan, expanded, applied_trim, trim_decision, plan_settings, *,
+@traced('_snapshot_outcome')
+def _snapshot_outcome(command, engine, plan, expanded, applied_trim, plan_settings, *,
                       alignment_budget=None, final_positioning=False):
     """One manufacturing snapshot projection for the default and every alternative."""
     board = command.board
@@ -475,7 +468,7 @@ def _snapshot_outcome(command, engine, plan, expanded, applied_trim, trim_decisi
     usable_length_cm = applied_trim.usable_length_cm(
         full_length_cm=board.full_length_cm
     )
-    margin_notes = _build_margin_notes(board, applied_trim)
+    margin_notes: list[str] = []
 
     method_label = str(plan.get("method_label") or "")
 
@@ -590,11 +583,12 @@ def _snapshot_outcome(command, engine, plan, expanded, applied_trim, trim_decisi
 
     trim_policy = _trim_policy_metadata(
         board=board,
-        decision=trim_decision,
+        trim=applied_trim,
+        plan=plan,
     )
     execution_trace = build_cutting_execution_trace(
         plan_settings=plan_settings,
-        trim_decision=trim_decision,
+        applied_trim=applied_trim,
         optimizer_outcome=plan,
         engine_version=command.engine_version,
     )
@@ -633,7 +627,7 @@ def _snapshot_outcome(command, engine, plan, expanded, applied_trim, trim_decisi
         # Compatibility metadata retained for print/DXF/readers that still use
         # the pre-ALMADINA-138 margin vocabulary.
         "margin_policy": {
-            "mode": trim_decision.mode,
+            "mode": "mandatory",
             "preferred_margin_mm": trim_policy["preferred_trim_mm"],
             "left_mm": trim_policy["applied_width_trim_mm"],
             "right_mm": trim_policy["applied_width_trim_mm"],
@@ -743,6 +737,7 @@ def _canonical_trace_settings(command: OptimizeOrderPlanCommand) -> PlanSettings
     )
 
 
+@traced('_run_engine')
 def _run_engine(
     command: OptimizeOrderPlanCommand,
     *,
@@ -772,117 +767,34 @@ def _run_engine(
     )
 
 
-def _physical_board_lower_bound(
-    pieces: list[dict[str, Any]],
-    board: BoardGeometry,
-) -> int:
-    board_area = max(0.0, board.full_width_cm * board.full_length_cm)
-    if board_area <= 0:
-        return 0
-    areas = []
-    for piece in pieces:
-        kind = str(piece.get("piece_type") or "Regular")
-        if kind == "Regular":
-            areas.append(
-                max(0.0, _number(piece.get("width_cm")))
-                * max(0.0, _number(piece.get("length_cm")))
-            )
-            continue
-        # Special source outlines do not certify net material including all
-        # structural holes. Unknown geometry contributes zero, never its box.
-        if kind not in {"L-Shaped Corner", "Clipped Corner", "Glass"}:
-            continue
-        try:
-            outline = material_outline_cm(piece)
-            if outline is None:
-                continue
-            area = polygon_area(outline)
-            if kind == "Glass":
-                hole_mm = placed_glass_hole_mm(piece, rotated=False)
-                if hole_mm is None:
-                    continue
-                area -= polygon_area(hole_mm) / 100  # mm² -> cm²
-            if math.isfinite(area):
-                areas.append(max(0.0, area))
-        except (TypeError, ValueError, OverflowError):
-            continue
-    piece_area = sum(areas)
-    if piece_area:
-        return max(1, math.ceil(piece_area / board_area))
-    return int(any((piece.get("piece_type") or "Regular") != "Regular" for piece in pieces))
-
-
-def _plan_quality(plan: dict[str, Any]) -> PlanQuality:
-    return PlanQuality(
-        unplaced_count=len(plan.get("unplaced") or []),
-        board_count=len(plan.get("sheets") or []),
-    )
-
-
 def _trim_policy_metadata(
     *,
     board: BoardGeometry,
-    decision: AdaptiveTrimDecision,
+    trim: AppliedTrim,
+    plan: dict[str, Any],
 ) -> dict[str, Any]:
     return {
-        "mode": decision.mode,
+        "mode": "mandatory",
         "policy": "mandatory_minimum_v1",
         "preferred_trim_mm": round_value(max(0.0, board.trim_cm) * 10, 2),
         "applied_width_trim_mm": round_value(
-            max(0.0, decision.applied.width_trim_cm) * 10,
+            max(0.0, trim.width_trim_cm) * 10,
             2,
         ),
         "applied_length_trim_mm": round_value(
-            max(0.0, decision.applied.length_trim_cm) * 10,
+            max(0.0, trim.length_trim_cm) * 10,
             2,
         ),
-        "relaxed_axes": list(decision.relaxed_axes),
-        "precision_mm": round_value(TRIM_PRECISION_CM * 10, 2),
+        "relaxed_axes": [],
         "preferred_quality": {
-            "unplaced_count": decision.preferred_quality.unplaced_count,
-            "board_count": decision.preferred_quality.board_count,
+            "unplaced_count": len(plan.get("unplaced") or []),
+            "board_count": len(plan.get("sheets") or []),
         },
         "applied_quality": {
-            "unplaced_count": decision.applied_quality.unplaced_count,
-            "board_count": decision.applied_quality.board_count,
+            "unplaced_count": len(plan.get("unplaced") or []),
+            "board_count": len(plan.get("sheets") or []),
         },
     }
-
-
-def _build_margin_notes(
-    board: BoardGeometry,
-    margins: AppliedTrim,
-) -> list[str]:
-    preferred_mm = round_value(max(0.0, board.trim_cm) * 10, 2)
-    width_mm = round_value(max(0.0, margins.width_trim_cm) * 10, 2)
-    length_mm = round_value(max(0.0, margins.length_trim_cm) * 10, 2)
-    notes: list[str] = []
-
-    if length_mm < preferred_mm:
-        if length_mm <= 0:
-            notes.append(
-                "تم إلغاء هامش التشذيب العلوي والسفلي واستخدام طول اللوح الكامل؛ "
-                "يجب التأكد من استقامة الحافتين قبل التنفيذ."
-            )
-        else:
-            notes.append(
-                f"تم تخفيض هامش التشذيب العلوي والسفلي من {preferred_mm:g} مم "
-                f"إلى {length_mm:g} مم لكل جهة للحفاظ على قياسات القطع المطلوبة."
-            )
-
-    if width_mm < preferred_mm:
-        if width_mm <= 0:
-            notes.append(
-                "تم إلغاء هامش التشذيب الأيمن والأيسر واستخدام عرض اللوح الكامل؛ "
-                "يجب التأكد من استقامة الحافتين قبل التنفيذ."
-            )
-        else:
-            notes.append(
-                f"تم تخفيض هامش التشذيب الأيمن والأيسر من {preferred_mm:g} مم "
-                f"إلى {width_mm:g} مم لكل جهة للحفاظ على قياسات القطع المطلوبة."
-            )
-
-    return notes
 
 
 def summarize_special_shapes(

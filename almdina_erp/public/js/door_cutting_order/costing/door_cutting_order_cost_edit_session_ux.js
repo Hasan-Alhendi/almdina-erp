@@ -430,10 +430,9 @@
         if (costRecovery && typeof costRecovery.blockUntilDecision === "function") {
             const blocked = await costRecovery.blockUntilDecision(frm);
             if (!sessionIsCurrent(frm, sessionContext)) return false;
-            if (blocked) {
-                frappe.msgprint(translate("Restore or delete the local cost draft before editing the cost."));
-                return false;
-            }
+            // Recovery already presents the decision dialog. A second message
+            // would cover its actions and prevent the user from resolving it.
+            if (blocked) return false;
         }
 
         const token = captureDocument(frm);

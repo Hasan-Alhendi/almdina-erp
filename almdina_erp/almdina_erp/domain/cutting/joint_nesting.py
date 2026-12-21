@@ -5,6 +5,7 @@ placements; consolidation still moves proven nests rigidly. No coordinates from
 independent plans are combined and no manufacturing validator is relaxed.
 """
 from __future__ import annotations
+from .search_trace import traced, trace_event, trace_enabled
 
 from collections import Counter
 from copy import deepcopy
@@ -44,6 +45,7 @@ def _glass_ids(plan):
             if p.get('glass_host_piece_id') not in (None, '') for i in (p['id'], p['glass_host_piece_id'])}
 
 
+@traced('complete_shape_candidate')
 def complete_shape_candidate(candidate, pieces, width, height, kerf, *, machine_type,
                              mirroring_allowed, deadline, metric_kwargs, excluded=frozenset()):
     """Complete a proven shape seed without repeating formation enumeration."""
@@ -95,6 +97,7 @@ def _release_guest(plan, piece_id, width, height, kerf, deadline):
     return copied
 
 
+@traced('joint_nesting_candidates')
 def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *,
                              machine_type, mirroring_allowed, deadline, metric_kwargs):
     """Return up to four proven finals and small diagnostics within one deadline."""
@@ -132,14 +135,13 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
     beam, seen = [], set()
     def offer(candidate):
         diagnostics['joint_candidates_generated'] += 1
-        if time.monotonic() >= deadline:
-            rejected['deadline'] += 1
-            return
         export_rejection = manufacturing_export_rejection(candidate)
         if export_rejection:
             rejected[export_rejection] += 1
             return
-        errors = validate_plan(candidate, pieces, width, height, kerf_cm=kerf, deadline_monotonic=deadline)
+        # complete() guards the start. Finish the full proof of its in-flight
+        # result even when generation consumed the remaining cooperative budget.
+        errors = validate_plan(candidate, pieces, width, height, kerf_cm=kerf)
         if errors:
             rejected['geometry_or_identity'] += 1
             return

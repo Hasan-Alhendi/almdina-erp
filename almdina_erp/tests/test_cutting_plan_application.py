@@ -10,7 +10,6 @@ from almdina_erp.almdina_erp.application.cutting.optimize_order_plan import (
     OptimizeOrderPlanCommand,
     OptimizerOptions,
     _centering_worsens_industrial_quality,
-    _physical_board_lower_bound,
     optimize_order_plan,
 )
 from almdina_erp.almdina_erp.application.cutting.plan_reuse import (
@@ -21,11 +20,7 @@ from almdina_erp.almdina_erp.application.cutting.plan_reuse import (
 from almdina_erp.almdina_erp.application.cutting.refresh_plan_metadata import (
     refresh_plan_metadata,
 )
-from almdina_erp.almdina_erp.domain.cutting.adaptive_trim import (
-    AppliedTrim,
-    PlanQuality,
-    resolve_adaptive_trim,
-)
+
 
 
 class FakeCuttingEngine:
@@ -115,8 +110,8 @@ class FakeCuttingEngine:
         return list(self.validation_errors)
 
 
-class AdaptiveTrimGeometryEngine:
-    """Small deterministic geometry engine used only for Adaptive Trim regressions."""
+class MandatoryTrimGeometryEngine:
+    """Small deterministic geometry engine used only for Mandatory Trim regressions."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -252,7 +247,7 @@ class TestOptimizeOrderPlan(unittest.TestCase):
         self.assertEqual(outcome.snapshot["validation"]["errors"], ["Pieces overlap"])
 
 
-class TestAdaptiveTrimBusinessRule(unittest.TestCase):
+class TestMandatoryTrimBusinessRule(unittest.TestCase):
     def test_trim_larger_than_board_capacity_is_not_clamped_to_zero(self) -> None:
         command = self._command((self._piece(1, 1),))
         command = replace(
@@ -264,7 +259,7 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
                 kerf_cm=0,
             ),
         )
-        outcome = optimize_order_plan(command, engine=AdaptiveTrimGeometryEngine())
+        outcome = optimize_order_plan(command, engine=MandatoryTrimGeometryEngine())
 
         self.assertAlmostEqual(outcome.snapshot["usable_board_width_cm"], -0.2)
         self.assertEqual(outcome.snapshot["trim_policy"]["applied_width_trim_mm"], 6)
@@ -315,35 +310,6 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
             result.snapshot, pieces, mirroring_allowed=False,
         ))
 
-    def test_physical_area_bound_preserves_rectangles_and_handles_shapes_conservatively(self) -> None:
-        board = BoardGeometry(40.3, 40.3, 0.1, 0.3)
-        base = {"width_cm": 20, "length_cm": 20, "clipped_corner_position": "Top Right",
-                "clipped_corner_width_cm": 8, "clipped_corner_length_cm": 8}
-        regular = {"width_cm": 10, "length_cm": 10, "piece_type": "Regular"}
-        for kind, expected in (("Regular", 2), ("L-Shaped Corner", 1), ("Clipped Corner", 1)):
-            with self.subTest(kind=kind):
-                pieces = [dict(base, piece_type=kind) for _ in range(4)] + [regular]
-                self.assertEqual(expected, _physical_board_lower_bound(pieces, board))
-        glass = dict(base, piece_type="Glass", glass_margin_mm=20)
-        self.assertEqual(1, _physical_board_lower_bound([glass] * 5, board))
-        self.assertEqual(1, _physical_board_lower_bound([dict(base, piece_type="Glass")] * 5, board))
-        for geometry in (None, "malformed", {"version": 1, "kind": "polygon", "exact": False}):
-            with self.subTest(special_geometry=geometry):
-                special = dict(base, piece_type="Special", special_shape_geometry_json=geometry)
-                self.assertEqual(1, _physical_board_lower_bound([special] * 5, board))
-        broken = dict(base, piece_type="L-Shaped Corner", clipped_corner_width_cm=25)
-        self.assertEqual(1, _physical_board_lower_bound([broken] * 5, board))
-        self.assertEqual(0, _physical_board_lower_bound([], board))
-        self.assertEqual(0, _physical_board_lower_bound([dict(regular, width_cm=0)], board))
-        large_rectangles = [
-            {"width_cm": w, "length_cm": h}
-            for w, h, count in ((50, 90, 36), (30, 70, 36), (22, 40, 48))
-            for _ in range(count)
-        ]
-        self.assertEqual(10, _physical_board_lower_bound(
-            large_rectangles, BoardGeometry(122, 244, 0, 0.3),
-        ))
-
     @staticmethod
     def _piece(width: float, length: float, piece_id: int = 1) -> dict[str, Any]:
         return {
@@ -382,20 +348,20 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
         )
 
     def test_preferred_trim_remains_when_it_already_works(self) -> None:
-        engine = AdaptiveTrimGeometryEngine()
+        engine = MandatoryTrimGeometryEngine()
         outcome = optimize_order_plan(
             self._command((self._piece(30, 100),)),
             engine=engine,
         )
 
-        self.assertEqual(outcome.snapshot["trim_policy"]["mode"], "preferred")
+        self.assertEqual(outcome.snapshot["trim_policy"]["mode"], "mandatory")
         self.assertEqual(outcome.snapshot["trim_policy"]["relaxed_axes"], [])
         self.assertEqual(outcome.snapshot["trim_policy"]["applied_width_trim_mm"], 5)
         self.assertEqual(outcome.snapshot["trim_policy"]["applied_length_trim_mm"], 5)
         self.assertEqual(len(engine.calls), 1)
 
     def test_full_length_piece_keeps_mandatory_trim_with_same_mode_and_kerf(self) -> None:
-        engine = AdaptiveTrimGeometryEngine()
+        engine = MandatoryTrimGeometryEngine()
         outcome = optimize_order_plan(
             self._command((self._piece(30, 244),), mode="maxrects", kerf_cm=0.3),
             engine=engine,
@@ -413,7 +379,7 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
     def test_full_width_piece_keeps_mandatory_trim_on_both_axes(self) -> None:
         outcome = optimize_order_plan(
             self._command((self._piece(122, 30),)),
-            engine=AdaptiveTrimGeometryEngine(),
+            engine=MandatoryTrimGeometryEngine(),
         )
         policy = outcome.snapshot["trim_policy"]
         self.assertEqual(policy["applied_width_trim_mm"], 5)
@@ -424,7 +390,7 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
     def test_full_board_piece_does_not_relax_mandatory_trim(self) -> None:
         outcome = optimize_order_plan(
             self._command((self._piece(122, 244),)),
-            engine=AdaptiveTrimGeometryEngine(),
+            engine=MandatoryTrimGeometryEngine(),
         )
         policy = outcome.snapshot["trim_policy"]
         self.assertEqual(policy["applied_width_trim_mm"], 5)
@@ -432,33 +398,17 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
         self.assertEqual(policy["relaxed_axes"], [])
         self.assertFalse(outcome.snapshot["validation"]["is_valid"])
 
-    def test_largest_feasible_three_mm_trim_is_preserved(self) -> None:
-        preferred = AppliedTrim(0.5, 0.5)
-
-        def evaluate(trim: AppliedTrim) -> PlanQuality:
-            if trim.length_trim_cm <= 0.3 + 1e-9:
-                return PlanQuality(0, 1)
-            return PlanQuality(1, 0)
-
-        first = resolve_adaptive_trim(
-            preferred=preferred,
-            preferred_quality=PlanQuality(1, 0),
-            evaluate=evaluate,
-            has_pieces=True,
-            physical_board_lower_bound=1,
-        )
-        second = resolve_adaptive_trim(
-            preferred=preferred,
-            preferred_quality=PlanQuality(1, 0),
-            evaluate=evaluate,
-            has_pieces=True,
-            physical_board_lower_bound=1,
-        )
-
-        self.assertEqual(first, second)
-        self.assertAlmostEqual(first.applied.width_trim_cm, 0.5)
-        self.assertAlmostEqual(first.applied.length_trim_cm, 0.3)
-        self.assertEqual(first.relaxed_axes, ("length",))
+    def test_mandatory_fractional_trim_never_probes_smaller_insets(self) -> None:
+        for trim_mm in (0, 3, 5, 3.125):
+            with self.subTest(trim_mm=trim_mm):
+                engine = MandatoryTrimGeometryEngine()
+                command = self._command((self._piece(30, 243.5),))
+                command = replace(command, board=replace(command.board, trim_cm=trim_mm / 10))
+                result = optimize_order_plan(command, engine=engine)
+                self.assertEqual(len(engine.calls), 1)
+                self.assertEqual(result.snapshot["applied_trim_width_cm"], trim_mm / 10)
+                self.assertEqual(result.snapshot["applied_trim_length_cm"], trim_mm / 10)
+                self.assertEqual(result.snapshot["validation"]["is_valid"], trim_mm == 0)
 
     def test_four_full_length_30cm_pieces_do_not_bypass_mandatory_trim(self) -> None:
         pieces = tuple(
@@ -467,7 +417,7 @@ class TestAdaptiveTrimBusinessRule(unittest.TestCase):
         )
         outcome = optimize_order_plan(
             self._command(pieces, kerf_cm=0.3),
-            engine=AdaptiveTrimGeometryEngine(),
+            engine=MandatoryTrimGeometryEngine(),
         )
 
         self.assertEqual(outcome.required_boards, 0)
@@ -688,19 +638,26 @@ def test_snapshot_publishes_the_validated_geometry_after_rejected_centering():
     from almdina_erp.almdina_erp.domain.cutting.evaluation import validate_plan
     from almdina_erp.almdina_erp.infrastructure.cutting.domain_engine import domain_cutting_engine
 
-    def unsafe_translation(sheets, **kwargs):
-        first, second = sheets[0]["pieces"]
-        second.update(x=first["x"], y=first["y"])
+    from almdina_erp.almdina_erp.domain.cutting.final_sheet_positioning import position_final_sheets
 
-    with patch("almdina_erp.almdina_erp.application.cutting.optimize_order_plan.realize_sheet_edge_trim",
-               side_effect=unsafe_translation):
+    def unsafe_positioning(*args, **kwargs):
+        plan, report = position_final_sheets(*args, **kwargs)
+        first, second = plan["sheets"][0]["pieces"]
+        second.update(x=first["x"], y=first["y"])
+        return plan, report
+
+    with patch("almdina_erp.almdina_erp.domain.cutting.final_sheet_positioning.position_final_sheets",
+               side_effect=unsafe_positioning) as positioning:
         outcome = optimize_order_plan(OptimizeOrderPlanCommand(
             engine_version="centering-rollback", input_fingerprint="centering-rollback",
             board=BoardGeometry(122, 244, 0, .5),
             optimizer=OptimizerOptions("Auto", "CNC Router", 1, 40, 30, 30, .09),
             piece_rows=({"width_cm": 40, "length_cm": 13.9, "qty": 2},),
         ), engine=domain_cutting_engine)
+    assert positioning.call_count == 1
     assert outcome.snapshot["validation"]["is_valid"]
+    assert all(s["reason"] == "FINAL_VALIDATION_ROLLBACK"
+               for s in outcome.snapshot["final_sheet_positioning"]["sheets"])
     assert not validate_plan(outcome.snapshot, list(outcome.expanded_pieces), 122, 244, kerf_cm=.5)
 
 

@@ -87,7 +87,9 @@ class PrintTypographyContractTest(unittest.TestCase):
         self.assertIn("whenDocumentFontsReady", FINANCIAL.read_text(encoding="utf-8"))
         self.assertIn("if (needsSemibold) jobs.push(['600 12px \"IBM Plex Sans Arabic\"', \"ع\"])", self.theme)
         self.assertIn("setTimeout(() => resolve(facesReady()), 8000)", self.theme)
-        self.assertIn('fonts.check(\'700 12px "IBM Plex Sans Arabic"\',"ع")', self.plan)
+        self.assertIn("JSON.stringify(String.fromCodePoint(0x0639))", self.plan)
+        self.assertIn('fonts.check(\'700 12px "IBM Plex Sans Arabic"\',${arabicSample})', self.plan)
+        self.assertIn('fonts.check("400 12px Inter","A")', self.plan)
         self.assertNotIn('600 12px "IBM Plex Sans Arabic"', self.plan)
         self.assertIn("dco-print-font-failure", self.plan)
         self.assertIn(

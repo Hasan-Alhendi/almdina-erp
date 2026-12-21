@@ -1,11 +1,12 @@
 from __future__ import annotations
+from .search_trace import traced
 
 import math
 import time
 from typing import Any
 
-from .glass_opening_nesting import host_link_errors, layout_pair_fault
-from .primitives import num, present_shop_floor_packing
+from .glass_opening_nesting import host_link_errors, layout_pair_fault, occupancy_outline_cm
+from .primitives import num, present_shop_floor_packing, rects_have_clearance
 
 # Returned alone when an optional validation deadline elapses mid-check.
 VALIDATION_DEADLINE_EXCEEDED = "__validation_deadline_exceeded__"
@@ -37,6 +38,18 @@ def _placement_outline_bounds(
 
 def _angle_matches(left: float, right: float) -> bool:
     return abs((left - right + 180.0) % 360.0 - 180.0) <= 0.05
+
+
+def _clearance_rectangle(piece: dict[str, Any]) -> dict[str, float] | None:
+    """Conservative occupied bounds; a blank reservation includes its whole blank."""
+    if ((piece.get("piece_type") or "Regular") == "Regular"
+            and not piece.get("placement_outline_cm")
+            and not piece.get("special_shape_geometry_json")
+            and not piece.get("blank_reservation_cm")):
+        return {key: num(piece.get(key)) for key in ("x", "y", "w", "h")}
+    outline = occupancy_outline_cm(piece)
+    bounds = _placement_outline_bounds({"placement_outline_cm": outline})
+    return dict(zip(("x", "y", "w", "h"), bounds)) if bounds is not None else None
 
 
 def _void_rotation_matches_piece(
@@ -169,6 +182,7 @@ def _void_rotation_matches_piece(
 
 
 
+@traced('placement_permission_errors')
 def placement_permission_errors(
     plan: dict[str, Any],
     requested_pieces: list[dict[str, Any]],
@@ -250,6 +264,7 @@ def evaluate_plan(
     }
 
 
+@traced('validate_plan')
 def validate_plan(
     plan: dict[str, Any],
     requested_pieces: list[dict[str, Any]],
@@ -259,12 +274,13 @@ def validate_plan(
     *,
     kerf_cm: float = 0.0,
     deadline_monotonic: float | None = None,
+    allow_unplaced: bool = False,
 ) -> list[str]:
     """Independent geometry validator required before a plan can be approved.
 
-    ``deadline_monotonic`` is optional. Nesting uses it so a candidate check
-    cannot ignore the post-pass time budget during O(n²) pair scans. Callers
-    that omit it keep the historical unbounded validation path.
+    Speculative probes may pass ``deadline_monotonic`` to abort an O(n²)
+    pair scan with a failure sentinel. Admission of a completed candidate
+    omits it: its full proof must finish before ranking, even at expiry.
     """
 
     errors: list[str] = []
@@ -277,6 +293,10 @@ def validate_plan(
         for placed in pieces:
             piece_id = int(placed["id"])
             seen[piece_id] = seen.get(piece_id, 0) + 1
+            try:
+                finite_placement = all(math.isfinite(float(placed.get(k))) for k in ("x", "y", "w", "h"))
+            except (TypeError, ValueError, OverflowError):
+                finite_placement = False
             x, y, w, h = map(
                 num,
                 (
@@ -291,7 +311,9 @@ def validate_plan(
             if outline_box is not None:
                 x, y, w, h = outline_box
             if (
-                x < -tolerance
+                not finite_placement
+                or w <= 0 or h <= 0
+                or x < -tolerance
                 or y < -tolerance
                 or x + w > board_w_cm + tolerance
                 or y + h > board_h_cm + tolerance
@@ -304,6 +326,8 @@ def validate_plan(
             if not source:
                 errors.append(f"Unknown piece id {piece_id} exists in plan.")
                 continue
+            if source.get("piece_instance_id") and placed.get("piece_instance_id") != source["piece_instance_id"]:
+                errors.append(f"Unknown piece id {placed.get('piece_instance_id')} exists in plan.")
             allowed = {
                 (
                     num(source["width_cm"]),
@@ -342,6 +366,9 @@ def validate_plan(
             row["_sheet_no"] = sheet.get("sheet_no")
             linked.append(row)
         errors.extend(host_link_errors(linked))
+        # Reuse occupied bounds only inside this validation call. Rebuilding
+        # corner/Glass polygons for every disjoint pair dominates seed packing.
+        clearance_rectangles = [_clearance_rectangle(p) for p in pieces] if required_kerf_cm > 0 else []
         for index, first in enumerate(pieces):
             if (
                 deadline_monotonic is not None
@@ -354,7 +381,7 @@ def validate_plan(
                 "w": num(first["w"]),
                 "h": num(first["h"]),
             }
-            for second in pieces[index + 1 :]:
+            for second_index, second in enumerate(pieces[index + 1 :], index + 1):
                 if (
                     deadline_monotonic is not None
                     and time.monotonic() > deadline_monotonic
@@ -369,6 +396,16 @@ def validate_plan(
                 hosted = first.get("glass_host_piece_id") not in (None, "") or second.get(
                     "glass_host_piece_id"
                 ) not in (None, "")
+                # Separation of occupied bounds proves clearance. Overlapping
+                # bounds, unproven contours, host links and zero-kerf contacts
+                # retain the full original material/nesting validator.
+                if (required_kerf_cm > 0 and not hosted
+                    and clearance_rectangles[index] is not None
+                    and clearance_rectangles[second_index] is not None
+                    and rects_have_clearance(
+                    clearance_rectangles[index], clearance_rectangles[second_index], required_kerf_cm, tolerance)
+                ):
+                    continue
                 fault = layout_pair_fault(
                     first,
                     second,
@@ -397,6 +434,14 @@ def validate_plan(
                         f"{sheet.get('sheet_no')}."
                     )
 
+    # Search may retain a partial packing as failure evidence. Its inventory
+    # must still be exact; an unplaced item cannot conceal a lost/duplicate door.
+    if allow_unplaced:
+        for piece in plan.get("unplaced") or []:
+            piece_id = int(piece["id"])
+            seen[piece_id] = seen.get(piece_id, 0) + 1
+            if piece_id not in expected:
+                errors.append(f"Unknown piece id {piece_id} exists in plan.")
     for piece_id, piece in expected.items():
         count = seen.get(piece_id, 0)
         if count != 1:
@@ -404,7 +449,7 @@ def validate_plan(
                 f"Piece {piece.get('label')} appears {count} times; expected exactly once."
             )
 
-    if plan.get("unplaced"):
+    if plan.get("unplaced") and not allow_unplaced:
         errors.append(f"Plan contains {len(plan['unplaced'])} unplaced piece(s).")
     return errors
 

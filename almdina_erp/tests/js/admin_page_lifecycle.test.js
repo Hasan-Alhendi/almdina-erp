@@ -450,6 +450,7 @@ async function testProductionSettingsLifecycle() {
     };
 
     evaluate(harness, "factory_production_settings/state.js");
+    evaluate(harness, "factory_production_settings/cnc_operation_defaults.js");
     evaluate(harness, "factory_production_settings/controller.js");
     harness.fakeWindow.AlmdinaFactoryProductionSettingsController.mount(harness.wrapper);
 
@@ -796,6 +797,7 @@ async function testProductionSettingsMutationLifecycle() {
     };
 
     evaluate(harness, "factory_production_settings/state.js");
+    evaluate(harness, "factory_production_settings/cnc_operation_defaults.js");
     evaluate(harness, "factory_production_settings/controller.js");
     harness.fakeWindow.AlmdinaFactoryProductionSettingsController.mount(harness.wrapper);
     settingsQueue.requests[0].resolve({ values: { default_kerf_mm: 3 } });

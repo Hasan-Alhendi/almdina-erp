@@ -15,7 +15,31 @@ SHARED_SHELL = ROOT / "public" / "js" / "shared_shell.js"
 MAIN_WORKSPACE = ROOT / "almdina_erp" / "workspace" / "almdina_erp" / "almdina_erp.json"
 
 OPERATIONAL_HIDDEN_FIELDS = {
-    "default_packing_mode","whatsapp_session_id", "whatsapp_session_name"}
+    "default_packing_mode",
+    "whatsapp_session_id",
+    "whatsapp_session_name",
+    "whatsapp_stage_messages",
+    "cnc_default_operational_machine",
+    "cnc_operation_defaults_json",
+    "cnc_operation_defaults_backfill_done",
+}
+CNC_COMPATIBILITY_FIELDS = {
+    "cnc_default_preset_cut_path",
+    "cnc_default_preset_liner",
+    "cnc_default_preset_rear_groove",
+    "cnc_default_preset_handle_recess",
+    "cnc_machine_tool_number",
+    "cnc_machine_spindle_speed_rpm",
+    "cnc_machine_cutting_feed_mm_min",
+    "cnc_machine_plunge_feed_mm_min",
+    "cnc_machine_retract_z_mm",
+    "cnc_machine_distance_mode",
+    "cnc_machine_work_offset",
+    "cnc_machine_example_depth_a_mm",
+    "cnc_machine_example_depth_b_mm",
+    "cnc_machine_profile_production_approved",
+    "cnc_machine_profile_source",
+}
 LEGACY_PRESERVED_FIELDS = {
     "enforce_stock_control",
     "default_warehouse",
@@ -27,7 +51,6 @@ LEGACY_PRESERVED_FIELDS = {
     "min_remnant_area_m2",
     "remnant_cost_policy",
     "remnant_rate_usd_per_m2",
-    "whatsapp_stage_messages",
 }
 
 
@@ -98,7 +121,13 @@ def test_hidden_legacy_values_are_preserved_and_visible_read_only() -> None:
         and int(field.get("hidden") or 0)
     }
 
-    assert hidden_fields - OPERATIONAL_HIDDEN_FIELDS == LEGACY_PRESERVED_FIELDS
+    assert hidden_fields == OPERATIONAL_HIDDEN_FIELDS | CNC_COMPATIBILITY_FIELDS | LEGACY_PRESERVED_FIELDS
+    fields_by_name = {field.get("fieldname"): field for field in _settings_fields()}
+    for fieldname in CNC_COMPATIBILITY_FIELDS:
+        assert int(fields_by_name[fieldname].get("read_only") or 0) == 1
+    assert "cnc_default_operational_machine" in view_model_source
+    assert "cnc_operation_defaults" in view_model_source
+    assert "_WHATSAPP_STAGE_MESSAGES_FIELD" in service_source
     assert "whatsapp_session_id" not in view_model_source
     assert "whatsapp_session_id" not in renderer_source
     assert "whatsapp_session_name" not in view_model_source
@@ -111,7 +140,7 @@ def test_hidden_legacy_values_are_preserved_and_visible_read_only() -> None:
     assert 'data-section="legacy"' not in renderer_source
     for fieldname in LEGACY_PRESERVED_FIELDS:
         assert fieldname in service_source
-    for fieldname in LEGACY_PRESERVED_FIELDS - {"whatsapp_stage_messages"}:
+    for fieldname in LEGACY_PRESERVED_FIELDS:
         assert fieldname in view_model_source
 
 

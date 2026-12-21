@@ -821,7 +821,13 @@ def _minimum_cost_assignment(
                     if reduced_cost < best_slack[column_number]:
                         best_slack[column_number] = reduced_cost
                         previous_column[column_number] = current_column
-                if best_slack[column_number] < delta:
+                # Equal slack permits the same optimal cost. Prefer a free
+                # column instead of walking already matched duplicate copies.
+                if best_slack[column_number] < delta or (
+                    best_slack[column_number] == delta
+                    and column_owner[next_column] != 0
+                    and column_owner[column_number] == 0
+                ):
                     delta = best_slack[column_number]
                     next_column = column_number
             if delta == infinity:

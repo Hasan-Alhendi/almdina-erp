@@ -8,7 +8,7 @@ import ezdxf
 
 from almdina_erp.almdina_erp.domain.cutting.dxf_applied_trim import (
     DxfAppliedTrimError,
-    apply_adaptive_trim_to_fixed_dxf_layout,
+    apply_mandatory_trim_to_fixed_dxf_layout,
 )
 from almdina_erp.almdina_erp.infrastructure.cutting.dxf_reader import (
     DxfReadError,
@@ -208,20 +208,20 @@ class TestAlmadina141AppliedTrim(unittest.TestCase):
         }
 
     def test_preferred_trim_is_retained_when_fixed_layout_fits(self) -> None:
-        result = apply_adaptive_trim_to_fixed_dxf_layout(
+        result = apply_mandatory_trim_to_fixed_dxf_layout(
             self._snapshot(x=1.0, y=1.0, w=20.0, h=30.0),
             preferred_trim_mm=5.0,
         )
 
         self.assertEqual(result["applied_trim_width_cm"], 0.5)
         self.assertEqual(result["applied_trim_length_cm"], 0.5)
-        self.assertEqual(result["trim_policy"]["mode"], "preferred")
+        self.assertEqual(result["trim_policy"]["mode"], "mandatory")
         self.assertAlmostEqual(result["sheets"][0]["pieces"][0]["x"], 0.5)
         self.assertAlmostEqual(result["sheets"][0]["pieces"][0]["y"], 0.5)
 
     def test_only_blocked_axis_is_relaxed_and_refined(self) -> None:
         with self.assertRaises(DxfAppliedTrimError) as caught:
-            apply_adaptive_trim_to_fixed_dxf_layout(
+            apply_mandatory_trim_to_fixed_dxf_layout(
                 self._snapshot(x=0.2, y=1.0, w=20.0, h=30.0),
                 preferred_trim_mm=5.0,
             )
@@ -232,7 +232,7 @@ class TestAlmadina141AppliedTrim(unittest.TestCase):
     def test_physical_layout_is_not_repacked_when_trim_relaxes(self) -> None:
         source = self._snapshot(x=0.0, y=0.0, w=100.0, h=200.0)
         with self.assertRaises(DxfAppliedTrimError):
-            apply_adaptive_trim_to_fixed_dxf_layout(source, preferred_trim_mm=5.0)
+            apply_mandatory_trim_to_fixed_dxf_layout(source, preferred_trim_mm=5.0)
         self.assertEqual(source["sheets"][0]["pieces"][0]["x"], 0.0)
 
     def test_applied_trim_shifts_extra_overlay_paths_with_piece_geometry(self) -> None:
@@ -253,7 +253,7 @@ class TestAlmadina141AppliedTrim(unittest.TestCase):
             }
         ]
 
-        result = apply_adaptive_trim_to_fixed_dxf_layout(snapshot, preferred_trim_mm=5.0)
+        result = apply_mandatory_trim_to_fixed_dxf_layout(snapshot, preferred_trim_mm=5.0)
         overlay_path = result["sheets"][0]["pieces"][0]["overlays"][0]["geometry"]["path"]
         outer = result["sheets"][0]["pieces"][0]["geometry"]["outer"]
 

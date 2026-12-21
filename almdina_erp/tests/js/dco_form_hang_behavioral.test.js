@@ -330,6 +330,7 @@ assert.ok(harness.window.AlmdinaDcoFormPresentationOwner, "presentation owner mu
 
 // New-order lifecycle: many recover passes must not thrash via toggle.
 const newFrm = harness.makeForm("__new__", true);
+assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.activate(newFrm), true);
 harness.storage.clear();
 harness.resetCounts();
 for (let i = 0; i < 12; i += 1) {
@@ -346,6 +347,7 @@ assert.equal(
 
 // Saved-order edit: expanded preference restored once, then stable.
 const editFrm = harness.makeForm("DCO-100", false);
+assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.activate(editFrm), true);
 harness.storage.set(
     `almdina:dco-form-sidebar:v1:${encodeURIComponent("tester@example.com")}:${encodeURIComponent("Door Cutting Order")}`,
     "expanded"
@@ -374,6 +376,7 @@ harness.window.AlmdinaDocumentContext.registerSurface("hang-probe", {
 });
 async function assertSettleBounded() {
     const settleFrm = harness.makeForm("DCO-SETTLE", true);
+    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.activate(settleFrm), true);
     assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(settleFrm), true);
     settleFrm.__hangProbeReady = false;
     harness.resetCounts();

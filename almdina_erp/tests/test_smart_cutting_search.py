@@ -174,9 +174,9 @@ def test_three_board_seed_is_never_replaced_by_a_four_board_seed():
 
 def test_mandatory_trim_skips_trim_probes_without_changing_requested_settings(monkeypatch):
     from almdina_erp.almdina_erp.application.cutting import optimize_order_plan as app
-    from almdina_erp.tests.test_cutting_plan_application import AdaptiveTrimGeometryEngine
+    from almdina_erp.tests.test_cutting_plan_application import MandatoryTrimGeometryEngine
     clock, budgets = [0.0], []
-    class Engine(AdaptiveTrimGeometryEngine):
+    class Engine(MandatoryTrimGeometryEngine):
         def optimize(self, *args, **kwargs):
             budgets.append(kwargs["time_limit_sec"])
             clock[0] += .2

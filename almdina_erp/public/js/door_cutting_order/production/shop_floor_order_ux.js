@@ -458,17 +458,28 @@
 			+ track
 			+ `<div class="dco-route-stepper__facts">`
 			+ factItem(translate("Worker"), currentAssigneeDisplayName(frm.doc.current_assignee))
-			+ factItem(translate("Department status"), frm.doc.department_status || "-", "value", departmentTone)
+			+ factItem(translate("Department status"), departmentStatusLabel(frm.doc.department_status), "value", departmentTone)
 			+ `</div></div>`
 		);
 	}
 
-	function departmentStatusTone(value) {
+	function departmentStatusId(value) {
 		const text = String(value || "").trim();
-		if (text === "قيد العمل") return "progress";
-		if (text === "مكتمل") return "done";
-		if (text === "بحاجة للعمل") return "waiting";
+		const locale = window.AlmdinaLocale;
+		return locale?.legacyDcoMessageId ? locale.legacyDcoMessageId(text) : text;
+	}
+
+	function departmentStatusTone(value) {
+		const status = departmentStatusId(value);
+		if (status === "Work in progress") return "progress";
+		if (status === "Completed") return "done";
+		if (status === "Needs work") return "waiting";
 		return "";
+	}
+
+	function departmentStatusLabel(value) {
+		const id = departmentStatusId(value);
+		return id ? translate(id) : "-";
 	}
 
 	function centerRouteStep(scroller) {
@@ -562,7 +573,7 @@
 					</div>
 					<div class="dco-order-tracking-strip__facts">
 						${factItem(translate("Worker"), currentAssigneeDisplayName(frm.doc.current_assignee))}
-						${factItem(translate("Department status"), frm.doc.department_status || "-")}
+						${factItem(translate("Department status"), departmentStatusLabel(frm.doc.department_status))}
 					</div>
 				</div>
 				${stepperHtml}

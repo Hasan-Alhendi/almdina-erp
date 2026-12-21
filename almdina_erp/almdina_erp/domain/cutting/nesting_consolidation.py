@@ -8,6 +8,7 @@ outlines.
 """
 
 from __future__ import annotations
+from .search_trace import traced, trace_event, trace_enabled
 
 import time
 from collections import defaultdict
@@ -57,6 +58,7 @@ class NestingPlacementGroup:
         return sum(num(piece.get("w")) * num(piece.get("h")) for piece in self.pieces)
 
 
+@traced('consolidate_nested_boards')
 def consolidate_nested_boards(
     plan: dict[str, Any],
     pieces: list[dict[str, Any]],
@@ -283,8 +285,6 @@ def best_rigid_translation(
         rank = _pack_rank(sheet, moved, anchor_x, anchor_y, width, height, kerf_cm, dx, dy)
         ranked.append((rank, dx, dy))
     if not ranked:
-        return None
-    if deadline is not None and time.monotonic() >= deadline:
         return None
     ranked.sort(key=lambda item: item[0])
     if not occupied:
@@ -1202,7 +1202,6 @@ def _geometry_ok(
         board_w_cm,
         board_h_cm,
         kerf_cm=kerf_cm,
-        deadline_monotonic=deadline,
     ):
         return False
     if placement_permission_errors(plan, pieces, mirroring_allowed=mirroring_allowed):

@@ -653,7 +653,9 @@ async function testCancelDeleteStartsFreshCheckpoint() {
     const [saved] = await costRecords(harness, frm);
     assert.ok(saved);
     for (let cycle = 0; cycle < 3; cycle += 1) {
+        const messageCount = harness.messages.length;
         assert.equal(await edit.startEditing(frm), false);
+        assert.equal(harness.messages.length, messageCount, "the recovery dialog must remain unobstructed");
         await harness.dialogs.at(-1).click("continue");
         assert.equal(edit.isEditing(frm), true);
         assert.equal(frm.doc.pieces[0].__almdina_pending_price_raw, "15");
@@ -661,7 +663,9 @@ async function testCancelDeleteStartsFreshCheckpoint() {
         assert.equal(await edit.cancelEditing(frm), true);
         assert.equal((await costRecords(harness, frm))[0].draft_id, saved.draft_id);
     }
+    const messageCount = harness.messages.length;
     assert.equal(await edit.startEditing(frm), false);
+    assert.equal(harness.messages.length, messageCount, "draft deletion must remain accessible");
     await harness.dialogs.at(-1).click("delete");
     await confirms.at(-1).yes();
     assert.equal((await costRecords(harness, frm)).length, 0);

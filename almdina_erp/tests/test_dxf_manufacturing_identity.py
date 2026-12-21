@@ -264,7 +264,7 @@ def test_size_error_guidance_uses_the_actual_outline_layer(
         strict, "_legacy_parse_production_dxf", lambda *a, **kw: snapshot
     )
     monkeypatch.setattr(
-        strict, "apply_adaptive_trim_to_fixed_dxf_layout", lambda snap, **kw: snap
+        strict, "apply_mandatory_trim_to_fixed_dxf_layout", lambda snap, **kw: snap
     )
     with pytest.raises(legacy.DxfImportError) as error:
         strict.parse_production_dxf(

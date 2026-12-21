@@ -18,7 +18,7 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
             <aside class="body-sidebar"><div class="body-sidebar-top"></div></aside>
             <div class="dock"></div>
             <div class="page-container">
-                <div class="page-head"><button class="es-button icon-btn"></button><button class="es-button" data-variant="solid"></button><button class="es-button" data-variant="ghost"></button></div>
+                <div class="page-head"><div class="container"><div class="page-head-content"><button class="es-button icon-btn"></button><button class="es-button" data-variant="solid"></button><button class="es-button" data-variant="ghost"></button></div></div></div>
                 <div class="page-body">
                     <div class="layout-main">
                         <div class="layout-main-section-wrapper">
@@ -96,7 +96,13 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
         )
 
     def theme(value):
-        page.evaluate("value=>document.documentElement.dataset.theme=value", value)
+        page.evaluate("""async value => {
+            document.documentElement.dataset.theme = value;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await Promise.all(document.getAnimations()
+                .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+                .map(animation => animation.finished.catch(() => {})));
+        }""", value)
 
     def light_paints():
         return [paint(".list-subject a", "color"), paint(".alm-toolbar__kicker", "color"),
@@ -112,7 +118,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
                      "rgb(180, 83, 9)", "rgb(180, 83, 9)", "rgb(255, 255, 255)", "rgb(255, 255, 255)"]
     theme("light")
     assert paint(".form-page", "background-color") == "rgb(255, 255, 255)"
-    assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".layout-main-section.form-only", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".layout-main-section:has(.frappe-list)", "background-color") == "rgb(255, 255, 255)"
     assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
     assert paint(".dock", "background-color") == "rgb(23, 32, 51)"
     assert paint(".body-sidebar-top", "background-color") == "rgba(0, 0, 0, 0)"
@@ -121,9 +128,13 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".page-head .es-button:not([data-variant])", "background-color") == "rgb(238, 238, 238)"
     theme("dark")
     page_floor = "rgb(23, 23, 23)"
-    for selector in ("body", ".page-container", ".layout-main-section", ".form-page"):
+    for selector in ("body", ".page-container", ".layout-main-section:has(.frappe-list)", ".layout-main-section.form-only", ".form-page"):
         assert paint(selector, "background-color") == page_floor, selector
-    assert paint(".page-head", "background-color") == "rgb(28, 28, 28)"
+    if width > 600:
+        assert paint(".page-head", "background-color") == "rgba(0, 0, 0, 0)"
+        assert paint(".page-head-content", "background-color") == "rgb(28, 28, 28)"
+    else:
+        assert paint(".page-head", "background-color") == "rgb(28, 28, 28)"
     assert paint(".navbar", "background-color") == "rgb(28, 28, 28)"
     for selector in (".page-body", ".layout-main", ".layout-main-section-wrapper"):
         assert paint(selector, "background-color") == "rgba(0, 0, 0, 0)", selector
@@ -131,7 +142,7 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".list-row-container", "border-bottom-color") == "rgb(48, 48, 48)"
     assert paint(".form-grid", "background-color") == "rgb(28, 28, 28)"
     assert paint(".grid-heading-row", "background-color") == "rgb(32, 32, 32)"
-    assert paint(".grid-body", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".form-grid .grid-body", "background-color") == "rgb(28, 28, 28)"
     assert paint(".datatable .dt-cell:not(.dt-cell--header)", "background-color") == "rgb(28, 28, 28)"
     assert paint(".dt-cell--header", "background-color") == page_floor
     assert paint(".layout-main-section:has(.frappe-list) > .page-form", "background-color") == "rgb(28, 28, 28)"
@@ -158,8 +169,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     assert paint(".alm-toolbar__kicker", "color") == "rgb(96, 165, 250)"
     assert paint(".alm-btn-primary", "background-color") == "rgb(219, 228, 240)"
     assert paint(".frappe-list", "background-color") == "rgb(28, 28, 28)"
-    for selector in (".modal", ".popover"):
-        assert paint(selector, "background-color") == "rgb(34, 38, 45)"
+    assert paint(".modal", "background-color") == "rgb(28, 28, 28)"
+    assert paint(".popover", "background-color") == "rgb(34, 38, 45)"
     for state, ink in ((":not(.is-pending)", "rgb(230, 234, 240)"), (".is-pending", "rgb(251, 191, 36)")):
         selector = f".dco-invoice-total-card{state} .dco-invoice-total-amount"
         assert paint(selector, "background-color") == "rgb(38, 38, 38)"
@@ -188,7 +199,8 @@ def test_shared_theme_switch_and_local_controls(browser, origin, width, directio
     theme("light")
     assert light_paints() == light
     assert paint(".form-page", "background-color") == "rgb(255, 255, 255)"
-    assert paint(".layout-main-section", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".layout-main-section.form-only", "background-color") == "rgb(255, 255, 255)"
+    assert paint(".layout-main-section:has(.frappe-list)", "background-color") == "rgb(255, 255, 255)"
     assert paint(".body-sidebar", "background-color") == "rgb(23, 32, 51)"
     assert paint(".dock", "background-color") == "rgb(23, 32, 51)"
     assert paint(".layout-main-section:has(.frappe-list) > .page-form", "background-color") == "rgb(255, 255, 255)"

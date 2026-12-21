@@ -141,7 +141,7 @@ def test_normal_plan_keeps_preferred_trim_and_has_no_warning():
     assert not snapshot["unplaced"]
     assert snapshot["applied_trim_width_cm"] == 0.5
     assert snapshot["applied_trim_length_cm"] == 0.5
-    assert snapshot["margin_policy"]["mode"] == "preferred"
+    assert snapshot["margin_policy"]["mode"] == "mandatory"
     assert snapshot["margin_notes"] == []
     assert "⚠" not in outcome.packing_score
 
