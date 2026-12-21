@@ -21,3 +21,9 @@ are explicitly certified by user-approved gates.
 45s, CNC, trim=3mm, kerf=5mm, verify accepted trace and DXF corner/edge
 orientation. 30s may still return 8 from the new engine. Certify other
 settings, remaining shape paths and 533-order baseline before adoption.
+
+127: deploy feature branch only to TEST; run no-DB automatic matrix command
+from README. Provision separate masar-qa database and execute Frappe suite;
+review sealed CUT_PATH and DXF report. Complete Glass geometry and verify full
+live settings matrix, concurrent DB lifecycle, AutoCAD actual import and 533
+benchmark. No production adoption or merge before gates are met.

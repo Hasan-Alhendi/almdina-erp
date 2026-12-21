@@ -22,3 +22,10 @@ Do not translate corner rows to Regular or reclaim notch space in this backend.
 Source contour, actual contour identity/area and raw envelope clearance
 are separate proofs. Retain native fallback for unsupported shapes/machine
 combinations and keep final native manufacturing validation.
+
+127: Special blank stock is an approved planning concept, not a manufactured
+contour; preserve the existing approval rejection until exact geometry exists.
+Never invent geometry from blank dimensions. Valid exact native polygons and
+interior contours preserve source metadata and the full envelope, no reclaimed
+space. Acceptance suite opt-in and separate isolated QA site guard; fallback
+is a failed acceptance check, not a successful new-engine run.

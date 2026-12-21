@@ -25,3 +25,12 @@ raw/full native projection validates retained manufacturing geometry.
 configured, 20.795s actual; 8 boards at 30s, 20.001s actual. Both accepted
 new engine and all validated; rotation assumed from archive. 17 adapter
 tests pass. No notch-space nesting, Glass or arbitrary polygon support.
+
+127 (based on db81014d0d7408f4c61530af159a69150e412bee):
+Special stock envelope for CNC/Auto, exact native polygons retained and
+validated; undrawn blank remains calculation-only, native approval gate intact.
+Mixed real worker proof: 4 pieces (2 Special), 1 board, .729s, validation true;
+one undrawn Special blocked by native approval domain rule.
+Automated real worker/Application suite added alongside Frappe approval/export
+suite. Frappe suite syntax checked only; isolated QA site required.
+Glass and live factory certification remain open.

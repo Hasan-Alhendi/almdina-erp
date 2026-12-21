@@ -23,7 +23,7 @@ from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import manufacturing_
 from almdina_erp.almdina_erp.domain.cutting.primitives import create_sheet, make_placed_piece
 from almdina_erp.almdina_erp.domain.cutting.machining_overlay import MACHINING_ADDONS
 from .guillotine_proof import is_guillotine
-from .checkpoint_geometry import supports_envelope, corner_errors, prove_envelope_clearance
+from .checkpoint_geometry import supports_envelope, corner_errors, special_errors, prove_envelope_clearance
 
 LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent / "checkpoint122"
@@ -145,6 +145,7 @@ def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC
     errors = validate_plan(raw, pieces, width, length, kerf_cm=kerf)
     errors += placement_permission_errors(raw, pieces, mirroring_allowed=False)
     errors += corner_errors(raw, pieces)
+    errors += special_errors(raw, pieces, kerf)
     if errors or manufacturing_export_rejection(raw):
         raise ValueError("native manufacturing gate rejected candidate")
     raw["kerf_cm"] = kerf
@@ -165,6 +166,7 @@ def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exa
                                 "experiment_settings": result.get("settings_trace", {}),
                                 "geometry_search_model": "outer_envelope",
                                 "corner_pieces": sum(p.get("piece_type") in {"Clipped Corner", "L-Shaped Corner"} for p in pieces),
+                                "special_pieces": sum(p.get("piece_type") == "Special" for p in pieces),
                                 "experiment_seconds": round(time.monotonic()-started, 3)}
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan

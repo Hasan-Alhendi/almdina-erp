@@ -1,5 +1,6 @@
 """Offline tests of the opt-in native engine boundary (no Frappe required)."""
 import os
+import json
 import unittest
 from unittest.mock import patch
 
@@ -139,6 +140,62 @@ class CheckpointEngineTest(unittest.TestCase):
         self.result["sheets"][0][1].update(x=19)
         with self.assertRaisesRegex(ValueError,"envelope clearance"):
             ce._materialize(self.result,[corner,self.pieces[1]],50,60,.3,(30,30,.09))
+
+    def test_special_blank_calculates_but_native_approval_blocks(self):
+        from almdina_erp.almdina_erp.domain.cutting.system_plan_special_outline import collect_system_plan_special_outline_issues
+        pieces=[dict(self.pieces[0],piece_type="Special"),self.pieces[1]]
+        with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+             patch.object(ce,"_invoke",return_value=self.result):
+            plan=self.engine.optimize(pieces,50,60,.3,**self.options)
+        self.assertEqual(plan["smart_search"]["experiment_engine_status"],"accepted")
+        self.assertEqual(plan["smart_search"]["special_pieces"],1)
+        self.assertFalse(self.engine.validate(plan,pieces,50,60))
+        self.assertEqual(len(collect_system_plan_special_outline_issues(plan)),1)
+        placed=next(p for p in plan["sheets"][0]["pieces"] if p["id"]==pieces[0]["id"])
+        placed["geometry"]={"outer":[[0,0],[100,0],[100,200]]}
+        self.assertTrue(self.engine.validate(plan,pieces,50,60))
+
+    def test_proven_special_polygon_retains_shape_and_offset(self):
+        from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import material_outline_cm
+        from almdina_erp.almdina_erp.domain.cutting.system_plan_special_outline import collect_system_plan_special_outline_issues
+        for rotated in (False,True):
+            for interior in (False,True):
+                points=[[0,0],[10,0],[8,20],[0,20]] if not interior else [[1,2],[9,2],[7,18],[1,18]]
+                payload=dict(version=1,kind="polygon",units="cm",exact=True,
+                             blank_width_cm=10,blank_length_cm=20,points=points,
+                             reservation="blank" if interior else "")
+                source=dict(self.pieces[0],piece_type="Special",allow_rotation=True,
+                            special_shape_geometry_json=json.dumps(payload))
+                pieces=[source,self.pieces[1]]
+                result=dict(self.result,sheets=[[dict(self.result["sheets"][0][0],
+                        w=10 if rotated else 20,h=20 if rotated else 10), self.result["sheets"][0][1]]])
+                with patch.dict(os.environ, {"MASAR_NESTING_ENGINE":"checkpoint122"}), \
+                     patch.object(ce,"_invoke",return_value=result):
+                    plan=self.engine.optimize(pieces,50,60,.3,**self.options)
+                self.assertEqual(plan["smart_search"]["experiment_engine_status"],"accepted")
+                p=next(p for p in plan["sheets"][0]["pieces"] if p["id"]==source["id"])
+                self.assertEqual(p["piece_type"],"Special")
+                self.assertEqual(p["special_shape_geometry_json"],source["special_shape_geometry_json"])
+                self.assertEqual(p["rotated"],rotated)
+                outline=material_outline_cm(p)
+                self.assertEqual(len(outline),4)
+                self.assertFalse(self.engine.validate(plan,pieces,50,60))
+                self.assertFalse(collect_system_plan_special_outline_issues(plan))
+                p["special_shape_geometry_json"]=""
+                self.assertTrue(self.engine.validate(plan,pieces,50,60))
+
+    def test_bad_special_payload_and_saw_rejected(self):
+        source=dict(self.pieces[0],piece_type="Special")
+        self.assertTrue(ce.eligible([source],"Auto","Smart Search",10,False,(),0,None))
+        self.assertFalse(ce.eligible([source],"Panel Saw","Smart Search",10,False,(),0,None))
+        payload=dict(version=1,kind="polygon",units="cm",exact=True,
+                     blank_width_cm=10,blank_length_cm=20,points=[[0,0],[10,0],[8,20],[0,20]])
+        for invalid in ("{}", "broken", json.dumps(dict(payload,exact=False)),
+                        json.dumps(dict(payload,points=[[0,0],[11,0],[8,20],[0,20]])),
+                        json.dumps(dict(payload,points=[[0,0],[10,0],[0,20],[10,20]])),
+                        json.dumps(dict(payload,points=[[0,0],[10,0],[float("nan"),20],[0,20]]))):
+            self.assertFalse(ce.eligible([dict(source,special_shape_geometry_json=invalid)],
+                                        "CNC Router","Smart Search",10,False,(),0,None))
 
     def test_factory_auto_and_time_and_exact_limit(self):
         self.options.update(machine_type="Auto", time_limit_sec=120, exact_piece_limit=5)

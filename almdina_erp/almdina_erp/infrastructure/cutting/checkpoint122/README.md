@@ -121,3 +121,30 @@ no corner contour errors. This shows 30s is still search-limited, not a
 fallback on corners. Seventeen adapter tests (including 16 corner orientation
 subcases, invalid contours, saw exclusion, kerf and projection tampering).
 Live DXF, factory settings and 533-order benchmark not certified here.
+
+### Integration 127 — Special geometry and executable acceptance
+Special doors on CNC/Auto now reserve their full stock rectangle in the
+worker. Native order-local exact polygons retain their cut outline and offset;
+invalid/unrecognized JSON fails closed. Undrawn Special stock can be arranged
+but must still fail the existing System approval gate. Neither the native
+approval service nor any manufacturing rule was changed. Final validation
+checks exact source geometry and full stock clearance. No arbitrary curve or
+hole nesting, Panel Saw Special, mirroring, or Glass support implied.
+
+Automatic acceptance (no database writes, real worker and Application):
+from app root with actual dependencies installed:
+  MASAR_NESTING_ENGINE=checkpoint122 python -m unittest -v almdina_erp.tests.test_checkpoint122_acceptance almdina_erp.tests.test_checkpoint122_engine
+
+The native Application checks exercise TC01–20 and TC24 at component level
+(including input lineage and final policy routing, not all live UI contracts).
+TC24 proves concurrent worker identities, not simultaneous database writes.
+TC21 Glass remains unsupported. TC22–23 (actual save/approve/sealed paths,
+secure exporter/normalizer) and TC25 factory seeding have a separate Frappe
+suite; it was syntax-checked, not run locally. It requires a dedicated installed
+site named masar-qa or masar-qa.* and explicit site opt-in:
+  MASAR_ACCEPTANCE_SITE=masar-qa MASAR_NESTING_ENGINE=checkpoint122 bench --site masar-qa run-tests --app almdina_erp --module almdina_erp.tests.test_checkpoint122_frappe_acceptance
+Do not enable tests on the active factory or shared TEST database. TC21 is
+intentionally a real failing acceptance gate until Glass is supported.
+Do not interpret skipped tests, policy routing checks or syntax checks as
+production certification. AutoCAD actual import still needs separate Windows
+automation; DXF parser validation is not that same check.

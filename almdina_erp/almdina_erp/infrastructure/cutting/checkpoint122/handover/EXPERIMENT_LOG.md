@@ -26,3 +26,10 @@ from live preview, CNC 122x244cm, trim=3mm, kerf=5mm, 68 pieces (8 clipped),
 45s configured: 7 boards, 20.795s elapsed, accepted, final validation true.
 30s configured: 8 boards, 20.001s elapsed, accepted, final validation true.
 Both preserve all corner contours; source rotation assumed from archive.
+
+127: 20 adapter tests + 2 worker policy tests passed. Real mixed regular/Special
+calculation: 1 board, 4 placed, 2 Special, final validation true, 0.729s, one
+undrawn Special rejected by approval domain gate. Native Application acceptance
+suite covers TC01–20 and TC24 at component level, plus Special.
+Database approval/export and default seeding suite not executed; no live
+certification result.
