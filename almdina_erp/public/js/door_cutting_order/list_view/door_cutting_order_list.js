@@ -1962,9 +1962,35 @@
         return window.almdina && window.almdina.dcoCache;
     }
 
+    const LIST_SETTINGS_BUDGET_MS = 800;
+    const LIST_FILTER_BUDGET_MS = 800;
+    const LIST_SERVER_BUDGET_MS = 1500;
+
     function isAccessDeniedError(error) {
         const status = Number(error && (error.status || error.statusCode || (error.xhr && error.xhr.status)));
         return status === 401 || status === 403;
+    }
+
+    function settleWithinBudget(promise, budgetMs, fallback) {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                resolve(typeof fallback === "function" ? fallback() : fallback);
+            }, budgetMs);
+            Promise.resolve(promise).then((value) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(value);
+            }).catch((error) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(error);
+            });
+        });
     }
 
     function installDcoListSettingsGet() {
@@ -1976,17 +2002,26 @@
             if (!this || this.doctype !== METHODS.doctype) {
                 return originalGetSettings.apply(this, arguments);
             }
-            return frappe.call({
+            const listview = this;
+            const request = frappe.call({
                 method: "frappe.desk.listview.get_list_settings",
                 args: { doctype: this.doctype },
                 type: "GET",
             }).then((doc) => {
-                this.list_view_settings = (doc && doc.message) || {};
-                return this.list_view_settings;
+                listview.list_view_settings = (doc && doc.message) || {};
+                return listview.list_view_settings;
             }).catch((error) => {
                 if (isAccessDeniedError(error)) throw error;
-                this.list_view_settings = this.list_view_settings || {};
-                return this.list_view_settings;
+                listview.list_view_settings = listview.list_view_settings || {};
+                return listview.list_view_settings;
+            });
+            return settleWithinBudget(request, LIST_SETTINGS_BUDGET_MS, () => {
+                listview.list_view_settings = listview.list_view_settings || {};
+                return listview.list_view_settings;
+            }).catch((error) => {
+                if (isAccessDeniedError(error)) throw error;
+                listview.list_view_settings = listview.list_view_settings || {};
+                return listview.list_view_settings;
             });
         };
         prototype.__almdinaDcoListSettingsGetInstalled = true;
@@ -2016,15 +2051,28 @@
                     if (!requestArgs.fields) requestArgs.fields = ["name"];
                     if (!("limit" in requestArgs)) requestArgs.limit = 20;
                     return new Promise((resolve) => {
+                        let settled = false;
+                        const finish = (rows) => {
+                            if (settled) return;
+                            settled = true;
+                            resolve(rows);
+                        };
+                        const timer = setTimeout(() => finish([]), LIST_FILTER_BUDGET_MS);
                         frappe.call({
                             method: "frappe.desk.reportview.get_list",
                             args: requestArgs,
                             type: "GET",
                             callback(response) {
-                                resolve((response && response.message) || []);
+                                clearTimeout(timer);
+                                finish((response && response.message) || []);
                             },
-                            error() {
-                                resolve([]);
+                            error(error) {
+                                clearTimeout(timer);
+                                if (isAccessDeniedError(error)) {
+                                    finish([]);
+                                    return;
+                                }
+                                finish([]);
                             },
                         });
                     });
@@ -2066,6 +2114,14 @@
         }
         const rows = localListRows(listview, records);
         const loaded = rows.slice(0, needed);
+        if (listview._dcoListRefreshGeneration && listview._dcoLocalPaintGeneration
+            && listview._dcoLocalPaintGeneration !== listview._dcoListRefreshGeneration) {
+            return false;
+        }
+        if (listview._dcoServerRefreshGeneration
+            && listview._dcoServerRefreshGeneration === listview._dcoListRefreshGeneration) {
+            return false;
+        }
         listview._dcoOfflineMode = true;
         listview._dcoOfflineRows = rows;
         listview.data = loaded;
@@ -2088,21 +2144,132 @@
         return true;
     }
 
+    function isCurrentListRefresh(listview, generation) {
+        if (!listview || listview.doctype !== METHODS.doctype) return false;
+        if (listview._dcoListRefreshGeneration !== generation) return false;
+        if (window.cur_list && window.cur_list !== listview) return false;
+        return true;
+    }
+
+    function listHasLocalRows(listview) {
+        return Boolean(
+            listview
+            && (
+                listview._dcoOfflineMode
+                || (Array.isArray(listview._dcoOfflineRows) && listview._dcoOfflineRows.length)
+            )
+        );
+    }
+
+    function clearLocalListIndicator(listview) {
+        rootNode(listview)?.querySelector(".dco-local-list-indicator")?.remove();
+    }
+
+    function rejectLocalListAfterDenial(listview) {
+        if (!listview) return;
+        listview._dcoOfflineMode = false;
+        listview._dcoOfflineRows = [];
+        listview.data = [];
+        clearLocalListIndicator(listview);
+        if (typeof listview.freeze === "function") listview.freeze(false);
+        if (typeof listview.toggle_result_area === "function") listview.toggle_result_area();
+        if (typeof listview.render === "function") listview.render();
+    }
+
+    async function paintLocalListIfCurrent(listview, generation) {
+        if (!isCurrentListRefresh(listview, generation)) return false;
+        if (listview._dcoServerRefreshGeneration === generation) return false;
+        listview._dcoLocalPaintGeneration = generation;
+        const usedLocal = await loadLocalList(listview);
+        if (!isCurrentListRefresh(listview, generation)) return false;
+        if (listview._dcoServerRefreshGeneration === generation) return false;
+        return usedLocal;
+    }
+
     function runDcoOfflineAwareRefresh(listview, originalRefresh, args) {
         if (!listview || listview.doctype !== METHODS.doctype) {
             return originalRefresh.apply(listview, args);
         }
-        listview._dcoOfflineMode = false;
-        if (navigator.onLine === false) return loadLocalList(listview);
-        return Promise.resolve(originalRefresh.apply(listview, args)).then(result => {
-            rootNode(listview)?.querySelector(".dco-local-list-indicator")?.remove();
-            return result;
-        }).catch(error =>
-            loadLocalList(listview).then(usedLocal => {
-                if (usedLocal) return undefined;
-                throw error;
-            })
-        );
+        const generation = (listview._dcoListRefreshGeneration || 0) + 1;
+        listview._dcoListRefreshGeneration = generation;
+        const refreshIdBefore = listview.refresh_id || 0;
+        const keepLocalVisible = listHasLocalRows(listview);
+        const previousFinish = listview._dcoRefreshFinish;
+        if (typeof previousFinish === "function") previousFinish(true);
+
+        const serverRefresh = Promise.resolve(originalRefresh.apply(listview, args));
+        const clearlyOffline = navigator.onLine === false;
+
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                if (listview._dcoRefreshFinish === finish) listview._dcoRefreshFinish = null;
+                resolve(value);
+            };
+            const fail = (error) => {
+                if (settled) return;
+                settled = true;
+                if (listview._dcoRefreshFinish === finish) listview._dcoRefreshFinish = null;
+                reject(error);
+            };
+            listview._dcoRefreshFinish = finish;
+
+            const showLocal = () => paintLocalListIfCurrent(listview, generation).then((usedLocal) => {
+                if (usedLocal) finish(true);
+                return usedLocal;
+            });
+
+            if (clearlyOffline || keepLocalVisible) {
+                showLocal().catch(() => {});
+            }
+
+            const budgetTimer = setTimeout(() => {
+                if (settled) return;
+                showLocal().catch(() => {});
+            }, clearlyOffline || keepLocalVisible ? 0 : LIST_SERVER_BUDGET_MS);
+
+            serverRefresh.then((result) => {
+                clearTimeout(budgetTimer);
+                if (!isCurrentListRefresh(listview, generation)) {
+                    finish(result);
+                    return;
+                }
+                // Frappe no_change resolves without a new reportview.get.
+                // That is not a server success and must not wipe a local search.
+                if ((listview.refresh_id || 0) === refreshIdBefore) {
+                    showLocal().then((usedLocal) => {
+                        if (!usedLocal && !settled) finish(result);
+                    }).catch(() => {
+                        if (!settled) finish(result);
+                    });
+                    return;
+                }
+                listview._dcoServerRefreshGeneration = generation;
+                listview._dcoOfflineMode = false;
+                listview._dcoOfflineRows = [];
+                clearLocalListIndicator(listview);
+                finish(result);
+            }).catch((error) => {
+                clearTimeout(budgetTimer);
+                if (isAccessDeniedError(error)) {
+                    if (isCurrentListRefresh(listview, generation)) {
+                        rejectLocalListAfterDenial(listview);
+                    }
+                    fail(error);
+                    return;
+                }
+                if (!isCurrentListRefresh(listview, generation)) {
+                    fail(error);
+                    return;
+                }
+                paintLocalListIfCurrent(listview, generation).then((usedLocal) => {
+                    if (usedLocal) finish(true);
+                    else fail(error);
+                }).catch(() => fail(error));
+            });
+        });
     }
 
     function bindOfflineListRefresh(listview) {

@@ -115,6 +115,43 @@ async function main() {
     assert.equal(shared.calls[0].type, "GET");
     assert.equal(shared.calls[0].method, "frappe.desk.listview.get_list_settings");
 
+    const hangingSettings = createHangingSettings();
+    const settingsStarted = Date.now();
+    const hungSettings = await hangingSettings.listview.get_list_view_settings();
+    assert.deepEqual(JSON.parse(JSON.stringify(hungSettings)), {});
+    assert.ok(Date.now() - settingsStarted < 1500, "hung get_list_settings must not block DCO list setup");
+
+    const hangingFilters = createHangingFilterCall();
+    const filterStarted = Date.now();
+    await hangingFilters.listview.setup_list_filter_by();
+    assert.ok(Date.now() - filterStarted < 1500, "hung List Filter GET must not block DCO list setup");
+
+    const hangingRefresh = createHangingServerRefresh({ onLine: true });
+    const refreshStarted = Date.now();
+    await hangingRefresh.listview.refresh();
+    assert.ok(Date.now() - refreshStarted < 2500, "hung server list must fall back to authorized local rows within the short budget");
+    assert.equal(hangingRefresh.listview.data[0].name, "DCO-0007");
+    assert.equal(hangingRefresh.listview._dcoOfflineMode, true);
+
+    const deniedRefresh = createHangingServerRefresh({ onLine: true, deny: true });
+    await assert.rejects(() => deniedRefresh.listview.refresh(), (error) => error.status === 403);
+    assert.equal(deniedRefresh.listview._dcoOfflineMode, false);
+    assert.equal((deniedRefresh.listview.data || []).length, 0);
+
+    const skippedSearch = createSkippedSearchRefresh();
+    await skippedSearch.listview.refresh();
+    assert.equal(skippedSearch.listview.data.length, 2);
+    skippedSearch.listview.page.fields_dict.name.get_value = () => "DCO-0008";
+    const skippedStarted = Date.now();
+    await skippedSearch.listview.refresh();
+    assert.ok(Date.now() - skippedStarted < 1500, "a skipped Frappe refresh must reapply local search without waiting for the server");
+    assert.equal(skippedSearch.listview.data.length, 1);
+    assert.equal(skippedSearch.listview.data[0].name, "DCO-0008");
+    skippedSearch.listview.page.fields_dict.name.get_value = () => "ليلى";
+    await skippedSearch.listview.refresh();
+    assert.equal(skippedSearch.listview.data.length, 1);
+    assert.equal(skippedSearch.listview.data[0].name, "DCO-0008");
+
     console.log("DCO offline list init integration passed");
 }
 
@@ -158,6 +195,198 @@ function createHangingFilterSetup() {
         listview,
         get otherSettled() { return otherSettled; },
     };
+}
+
+function createCacheWindow() {
+    return {
+        setTimeout,
+        clearTimeout,
+        almdina: {
+            dcoCache: {
+                async status() { return { enabled: true }; },
+                async list() {
+                    return [{ name: "DCO-0007", payload_present: true, permission_invalidated: false }];
+                },
+                async readOfficial() {
+                    return {
+                        payload: {
+                            document: { customer: "أحمد", status: "Draft", modified: "2026-02-01" },
+                        },
+                    };
+                },
+            },
+        },
+    };
+}
+
+function createHangingSettings() {
+    class ListView {
+        get_list_view_settings() {
+            return Promise.resolve({});
+        }
+    }
+    const frappe = {
+        listview_settings: {},
+        views: { ListView },
+        call() {
+            return new Promise(() => {});
+        },
+    };
+    const window = { setTimeout, clearTimeout };
+    vm.runInNewContext(listSource, {
+        window,
+        document: undefined,
+        navigator: { onLine: true },
+        frappe,
+        setTimeout,
+        clearTimeout,
+        console,
+    }, { filename: "door_cutting_order_list.js" });
+    const listview = new ListView();
+    listview.doctype = "Door Cutting Order";
+    return { listview };
+}
+
+function createHangingFilterCall() {
+    class ListView {
+        setup_list_filter_by() {
+            return frappe.db.get_list("List Filter", { fields: ["name"] });
+        }
+    }
+    const frappe = {
+        listview_settings: {},
+        views: { ListView },
+        db: {
+            get_list() {
+                return new Promise(() => {});
+            },
+        },
+        call() {
+            return new Promise(() => {});
+        },
+    };
+    const window = { setTimeout, clearTimeout };
+    vm.runInNewContext(listSource, {
+        window,
+        document: undefined,
+        navigator: { onLine: true },
+        frappe,
+        setTimeout,
+        clearTimeout,
+        console,
+    }, { filename: "door_cutting_order_list.js" });
+    const listview = new ListView();
+    listview.doctype = "Door Cutting Order";
+    return { listview };
+}
+
+function createHangingServerRefresh({ onLine = true, deny = false } = {}) {
+    class ListView {
+        refresh() {
+            if (deny) return Promise.reject({ status: 403, statusText: "Forbidden" });
+            this.refresh_id = (this.refresh_id || 0) + 1;
+            return new Promise(() => {});
+        }
+    }
+    const frappe = {
+        listview_settings: {},
+        views: { ListView },
+        call() {
+            return Promise.resolve({ message: {} });
+        },
+    };
+    const window = createCacheWindow();
+    vm.runInNewContext(listSource, {
+        window,
+        document: { createElement() { return { className: "", textContent: "" }; } },
+        navigator: { onLine },
+        frappe,
+        setTimeout,
+        clearTimeout,
+        console,
+    }, { filename: "door_cutting_order_list.js" });
+    const listview = new ListView();
+    listview.doctype = "Door Cutting Order";
+    listview.page_length = 20;
+    listview.start = 0;
+    listview.data = [];
+    listview.$result = null;
+    listview.before_render = () => {};
+    listview.render = () => { listview.rendered = true; };
+    listview.after_render = () => { listview.afterRendered = true; };
+    listview.freeze = () => {};
+    listview.page = { wrapper: null, fields_dict: {} };
+    window.cur_list = listview;
+    return { listview };
+}
+
+function createSkippedSearchRefresh() {
+    let calls = 0;
+    class ListView {
+        refresh() {
+            calls += 1;
+            if (calls === 1) {
+                this.refresh_id = (this.refresh_id || 0) + 1;
+                return new Promise(() => {});
+            }
+            return Promise.resolve();
+        }
+    }
+    const frappe = {
+        listview_settings: {},
+        views: { ListView },
+        call() {
+            return Promise.resolve({ message: {} });
+        },
+    };
+    const window = {
+        setTimeout,
+        clearTimeout,
+        almdina: {
+            dcoCache: {
+                async status() { return { enabled: true }; },
+                async list() {
+                    return [
+                        { name: "DCO-0007", payload_present: true, permission_invalidated: false },
+                        { name: "DCO-0008", payload_present: true, permission_invalidated: false },
+                    ];
+                },
+                async readOfficial(name) {
+                    return {
+                        payload: {
+                            document: {
+                                customer: name === "DCO-0008" ? "ليلى" : "أحمد",
+                                status: "Draft",
+                                modified: "2026-02-01",
+                            },
+                        },
+                    };
+                },
+            },
+        },
+    };
+    vm.runInNewContext(listSource, {
+        window,
+        document: { createElement() { return { className: "", textContent: "" }; } },
+        navigator: { onLine: true },
+        frappe,
+        setTimeout,
+        clearTimeout,
+        console,
+    }, { filename: "door_cutting_order_list.js" });
+    const listview = new ListView();
+    listview.doctype = "Door Cutting Order";
+    listview.page_length = 20;
+    listview.start = 0;
+    listview.data = [];
+    listview.$result = null;
+    listview.before_render = () => {};
+    listview.render = () => { listview.rendered = true; };
+    listview.after_render = () => {};
+    listview.freeze = () => {};
+    listview.page = { wrapper: null, fields_dict: { name: { get_value: () => "" } } };
+    window.cur_list = listview;
+    return { listview };
 }
 
 function createSharedOfflineList() {

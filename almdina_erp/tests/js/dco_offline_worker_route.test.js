@@ -119,7 +119,10 @@ function createHarness({
         addEventListener(name, callback) { handlers[name] = callback; },
         importScripts() {},
         skipWaiting: async () => {},
-        clients: { claim: async () => {} },
+        clients: {
+            claim: async () => {},
+            matchAll: async () => [],
+        },
         location: { origin: "http://localhost:8001" },
     };
     const context = {
@@ -462,7 +465,51 @@ async function main() {
         respondWith(value) { deniedSettingsPending = value; },
     });
     const settingsDeniedResponse = await deniedSettingsPending;
-    assert.equal(settingsDeniedResponse.status, 403, "explicit access denial must not be replaced by cached list settings");
+    assert.equal(settingsDeniedResponse.status, 200, "cached list settings must return immediately when a local copy exists");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+        settingsDenied.fetchCalls.some((url) => String(url).includes("get_list_settings")),
+        true,
+        "cached list settings must still revalidate with the server",
+    );
+
+    const settingsDeniedNoCache = createHarness({ online: true, status: 403, html: "denied" });
+    let deniedNoCachePending;
+    await settingsDeniedNoCache.handlers.fetch({
+        request: {
+            method: "GET",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return ""; },
+        },
+        respondWith(value) { deniedNoCachePending = value; },
+        waitUntil() {},
+    });
+    const settingsDeniedNoCacheResponse = await deniedNoCachePending;
+    assert.equal(settingsDeniedNoCacheResponse.status, 403, "explicit access denial must surface when no cached list settings exist");
+
+    const hangingCachedSettings = createHarness({ online: true, networkDelayMs: 5000 });
+    hangingCachedSettings.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    let hangingSettingsPending;
+    const hangingSettingsStarted = Date.now();
+    await hangingCachedSettings.handlers.fetch({
+        request: {
+            method: "GET",
+            url: "http://localhost:8001/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order",
+            headers: new Headers(),
+            clone() { return this; },
+            async text() { return ""; },
+        },
+        respondWith(value) { hangingSettingsPending = value; },
+        waitUntil() {},
+    });
+    const hangingSettingsResponse = await hangingSettingsPending;
+    assert.equal(hangingSettingsResponse.status, 200);
+    assert.ok(Date.now() - hangingSettingsStarted < 1000, "cached list settings must not wait for a hung network fetch");
 
     const foreignContext = createHarness({ online: false, contextValid: false });
     foreignContext.store.set(LIST_KEY, new Response(JSON.stringify({ message: { fields: "[]" } }), {

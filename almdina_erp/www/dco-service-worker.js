@@ -469,39 +469,71 @@ async function cacheListSettings(response) {
     await cache.put(routeApi().listSettingsKey(scope.site, scope.user), response.clone());
 }
 
-async function handleListSettings(request) {
+async function fetchLiveListSettings(request) {
+    const method = String(request.method || "GET").toUpperCase();
+    if (method === "GET") {
+        return fetch(request, { credentials: "include", cache: "no-store" });
+    }
+    const body = await request.clone().text();
+    const headers = new Headers(request.headers || {});
+    headers.delete("content-length");
+    return fetch(request.url, {
+        method: "POST",
+        headers,
+        body,
+        credentials: "include",
+        cache: "no-store",
+    });
+}
+
+async function notifyListSettingsDenied(status) {
+    const windows = await self.clients.matchAll({ type: "window" });
+    windows.forEach((client) => {
+        client.postMessage({
+            type: "DCO_DESK_ACCESS_DENIED",
+            status,
+        });
+    });
+}
+
+async function revalidateListSettings(request) {
+    try {
+        const response = await fetchLiveListSettings(request);
+        if (isExplicitAccessDenial(response)) {
+            await notifyListSettingsDenied(response.status);
+            return response;
+        }
+        if (response && response.ok) {
+            try { await cacheListSettings(response); } catch (_) { /* keep the previously stored settings */ }
+        }
+        return response;
+    } catch (_) {
+        return null;
+    }
+}
+
+async function handleListSettings(request, event) {
     const doctype = await listSettingsDoctype(request);
     if (doctype !== "Door Cutting Order") {
         return fetch(request.clone());
     }
-    const method = String(request.method || "GET").toUpperCase();
+    const cached = await cachedListSettings();
+    if (cached) {
+        // Local settings must not wait for a hung get_list_settings round-trip.
+        // Revalidate in the background and fail closed if the server later denies access.
+        const revalidate = revalidateListSettings(request.clone());
+        if (event && typeof event.waitUntil === "function") event.waitUntil(revalidate);
+        return cached;
+    }
     try {
-        let response;
-        if (method === "GET") {
-            response = await fetch(request, { credentials: "include", cache: "no-store" });
-        } else {
-            const body = await request.clone().text();
-            const headers = new Headers(request.headers || {});
-            headers.delete("content-length");
-            response = await fetch(request.url, {
-                method: "POST",
-                headers,
-                body,
-                credentials: "include",
-                cache: "no-store",
-            });
-        }
+        const response = await fetchLiveListSettings(request);
         if (isExplicitAccessDenial(response)) return response;
         if (response && response.ok) {
             try { await cacheListSettings(response); } catch (_) { /* keep the live list settings response */ }
             return response;
         }
-        const cachedAfterError = await cachedListSettings();
-        if (cachedAfterError) return cachedAfterError;
         return response;
     } catch (_) {
-        const cached = await cachedListSettings();
-        if (cached) return cached;
         return offlineDenied("Door Cutting Order list settings are not available for this offline session.");
     }
 }
@@ -518,7 +550,7 @@ self.addEventListener("fetch", (event) => {
 
     if (request.method === "POST") {
         if (isListSettingsRequest(url)) {
-            event.respondWith(handleListSettings(request));
+            event.respondWith(handleListSettings(request, event));
         }
         return;
     }
@@ -526,7 +558,7 @@ self.addEventListener("fetch", (event) => {
     if (request.method !== "GET") return;
 
     if (isListSettingsRequest(url)) {
-        event.respondWith(handleListSettings(request));
+        event.respondWith(handleListSettings(request, event));
         return;
     }
 
