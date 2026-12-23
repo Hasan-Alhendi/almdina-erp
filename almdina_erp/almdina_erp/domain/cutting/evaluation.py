@@ -226,6 +226,8 @@ def evaluate_plan(
     method_label: str,
     method_key: str,
     complexity: int = 1,
+    *,
+    present_rectangular_packing: bool = True,
 ) -> dict[str, Any]:
     used_area = sum(num(piece.get("area_m2")) for piece in pieces)
     total_board_area = len(plan["sheets"]) * (board_w_cm * board_h_cm / 10000)
@@ -236,7 +238,8 @@ def evaluate_plan(
         + waste_area * 1000
         + complexity
     )
-    present_shop_floor_packing(plan, board_h_cm=board_h_cm)
+    if present_rectangular_packing:
+        present_shop_floor_packing(plan, board_h_cm=board_h_cm)
     return {
         "method_key": method_key,
         "method_label": method_label,

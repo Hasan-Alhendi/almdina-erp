@@ -343,6 +343,7 @@ def _find_exact_candidate(
     rotated: bool,
     require_rotation_allowed: bool = True,
     piece: dict[str, Any] | None = None,
+    mirroring_allowed: bool | None = None,
 ) -> _ExactCandidateMatch:
     matches: list[int] = []
     for index, candidate in enumerate(unmatched):
@@ -364,7 +365,7 @@ def _find_exact_candidate(
         all(is_corner_cut(unmatched[index]["spec"].piece_type) for index in matches)
         or classify_corner_contour_type(_outer_ring_mm(piece) or ()) is not None
     ):
-        return _unique_corner_contour_candidate(unmatched, matches, piece)
+        return _unique_corner_contour_candidate(unmatched, matches, piece, mirroring_allowed=mirroring_allowed)
     return _ExactCandidateMatch(matches[0])
 
 
@@ -407,6 +408,8 @@ def _unique_corner_contour_candidate(
     unmatched: list[dict[str, Any]],
     matches: list[int],
     piece: dict[str, Any],
+    *,
+    mirroring_allowed: bool | None = None,
 ) -> _ExactCandidateMatch:
     """Pick the one corner row whose full contour matches when outer size does not.
 
@@ -440,11 +443,11 @@ def _unique_corner_contour_candidate(
         first_copy_by_row.setdefault(spec.row_index, index)
 
     identified_rows: list[int] = []
+    admissible_rows: list[int] = []
     for row_index, index in first_copy_by_row.items():
         spec: OrderPieceCutSpec = unmatched[index]["spec"]
         notch_width_cm, notch_length_cm = _contour_notch_cm(spec)
-        match = match_corner_contour(
-            outer,
+        options = dict(
             piece_type=spec.piece_type,
             position=str(spec.clipped_corner_position or ""),
             width_cm=float(spec.cut_width_cm),
@@ -453,11 +456,24 @@ def _unique_corner_contour_candidate(
             cut_length_cm=notch_length_cm,
             edge_bands=_corner_band_tokens(spec),
         )
-        # An ambiguous transform still proves the order-row geometry. The
-        # later edge-binding step owns whether that transform ambiguity is
-        # acceptable for the row's edge-band contract.
-        if match.reason in {"unique", "ambiguous"}:
-            identified_rows.append(row_index)
+        orientations = orientations_explaining_corner_contour(outer, **options)
+        if not orientations:
+            continue
+        # An ambiguous transform can establish geometry, while the later
+        # edge-binding step still owns the edge-band contract.
+        identified_rows.append(row_index)
+        if mirroring_allowed is not None and any(
+            (mirroring_allowed or not mirrored) and (spec.allow_rotation or turns == 0)
+            for mirrored, turns, _ in orientations
+        ):
+            admissible_rows.append(row_index)
+
+    # Distinct chiral rows may both explain an undirected outline if a mirror
+    # is considered. Only an admissible transform can establish identity. If
+    # no permitted row exists, preserve the original matching evidence for the
+    # later forbidden-orientation rejection rather than inventing a row.
+    if admissible_rows:
+        identified_rows = admissible_rows
 
     if len(identified_rows) == 1:
         row_index = identified_rows[0]
@@ -1794,6 +1810,7 @@ def _apply_strict_dimension_contract(
                 actual_h,
                 rotated=False,
                 piece=piece,
+                mirroring_allowed=piece_mirroring_allowed(getattr(order, "allow_piece_mirroring", None)),
             )
             rotated_match = _find_exact_candidate(
                 unmatched,
@@ -1801,6 +1818,7 @@ def _apply_strict_dimension_contract(
                 actual_h,
                 rotated=True,
                 piece=piece,
+                mirroring_allowed=piece_mirroring_allowed(getattr(order, "allow_piece_mirroring", None)),
             )
             ambiguous_rows = tuple(sorted({
                 row_index

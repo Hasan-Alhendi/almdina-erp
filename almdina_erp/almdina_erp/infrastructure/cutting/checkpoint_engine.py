@@ -75,10 +75,14 @@ def _case(pieces, width, length, kerf):
     }
 
 
-def _invoke(case, budget, machine_type, exact_piece_limit):
-    if not shutil.which("node") or not all(
+def worker_available():
+    return os.name == 'posix' and bool(shutil.which("node")) and all(
         os.access(ROOT / "cpp" / name, os.X_OK) for name in ("construct115c", "construct115d")
-    ):
+    )
+
+
+def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=False):
+    if not worker_available():
         raise RuntimeError("checkpoint122 helpers not installed")
     env = dict(os.environ)
     for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
@@ -94,7 +98,8 @@ def _invoke(case, budget, machine_type, exact_piece_limit):
     ) as proc:
         try:
             out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75),
-                                                  "machine_type": machine_type, "exact_piece_limit": exact_piece_limit}),
+                                                  "machine_type": machine_type, "exact_piece_limit": exact_piece_limit,
+                                                  "capture_portfolio": capture_portfolio}),
                                       timeout=budget)
         except BaseException:
             try:

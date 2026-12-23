@@ -10,7 +10,8 @@ def main():
     request = json.load(sys.stdin)
     case = request["case"]
     plan = optimize_with_settings(case, float(request["budget"]),
-                                  request["machine_type"], int(request["exact_piece_limit"]))
+                                  request["machine_type"], int(request["exact_piece_limit"]),
+                                  capture_portfolio=bool(request.get("capture_portfolio")))
     verify_plan(case, plan)
     json.dump(plan, sys.stdout, allow_nan=False, separators=(",", ":"))
 

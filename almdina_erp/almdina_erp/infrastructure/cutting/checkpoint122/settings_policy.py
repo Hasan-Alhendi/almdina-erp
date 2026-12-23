@@ -41,7 +41,7 @@ def _panel(case, budget):
     return serialize(best,len(parts))
 
 
-def optimize_with_settings(case, budget, machine, exact_limit):
+def optimize_with_settings(case, budget, machine, exact_limit, *, capture_portfolio=False):
     if machine not in {"Auto","CNC Router","Panel Saw"} or exact_limit < 0:
         raise ValueError("unsupported machine or exact limit")
     started = perf_counter()
@@ -54,7 +54,17 @@ def optimize_with_settings(case, budget, machine, exact_limit):
     else:
         eligible = len(parts) <= exact_limit
         reserve = budget*.2 if eligible and len(parts) <= 34 else 0
-        result, _ = optimize(case,budget-reserve)
+        result, diagnostics = optimize(case,budget-reserve)
+        if capture_portfolio:
+            initial = diagnostics['initial']
+            trace['portfolio'] = {
+                'lower_bound': diagnostics['lower_bound'],
+                'first_feasible_seconds': diagnostics['first_feasible_seconds'],
+                'constructive_decision': initial.get('decision'),
+                'constructive_boards': initial.get('compiled_boards'),
+                'stages': [{key: stage[key] for key in ('stage','accepted','boards','seconds')}
+                           for stage in diagnostics['stages']],
+            }
         if eligible:
             lb = lower_bound(parts,W,H,K,T)
             remaining = budget-(perf_counter()-started)-.1
