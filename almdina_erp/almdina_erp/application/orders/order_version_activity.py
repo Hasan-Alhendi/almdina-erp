@@ -99,6 +99,133 @@ PARENT_FINANCIAL_FIELDS = frozenset(
     }
 )
 PARENT_EDGE_FIELDS = frozenset({"default_edge_type"})
+PARENT_FINANCIAL_INPUT_FIELDS = frozenset(
+    {
+        "board_rate_usd",
+        "cutting_cost_per_board_usd",
+    }
+)
+PARENT_DIRECT_FIELDS = frozenset(
+    {
+        "customer",
+        "order_date",
+        "order_notes",
+        "order_cutting_machine",
+        "board_description",
+        "board_length_cm",
+        "board_width_cm",
+        "default_edge_type",
+        "edge_color",
+        "allow_piece_mirroring",
+        "board_rate_usd",
+        "cutting_cost_per_board_usd",
+    }
+)
+PARENT_DERIVED_FIELDS = frozenset(
+    {
+        "total_area_m2",
+        "total_edge_meters",
+        "required_boards",
+        "waste_area_m2",
+        "waste_percent",
+        "mdf_cost_usd",
+        "cutting_cost_usd",
+        "edge_cost_usd",
+        "total_cost_usd",
+        "special_shapes_baseline_cost_usd",
+        "special_shapes_estimated_total_usd",
+        "special_shapes_final_total_usd",
+        "extra_addons_total_usd",
+        "customer_quote_total_usd",
+        "customer_quote_status",
+        "material_variance_cost_usd",
+        "actual_cost_usd",
+        "packing_method",
+        "packing_score",
+        "engine_version",
+        "full_board_length_mm",
+        "full_board_width_mm",
+        "important_note_preview",
+        "important_note_comment",
+    }
+)
+CHILD_DIRECT_FIELDS = (
+    USER_DIMENSION_FIELDS
+    | USER_DATA_FIELDS
+    | EDGE_ACTIVITY_FIELDS
+    | ADDON_ACTIVITY_FIELDS
+    | frozenset(
+        {
+            "glass_margin_mm",
+            "glass_margin_mode",
+            "glass_margin_top_mm",
+            "glass_margin_bottom_mm",
+            "glass_margin_right_mm",
+            "glass_margin_left_mm",
+            "clipped_corner_position",
+            "clipped_corner_width_cm",
+            "clipped_corner_length_cm",
+            "special_shape_drawing_json",
+            "special_shape_geometry_json",
+            "special_shape_custom_unit_price_usd",
+            "special_shape_price_note",
+            "clipped_corner_edge_price_note",
+        }
+    )
+)
+CHILD_DUAL_FIELDS = frozenset(
+    {
+        "liner_length_cm",
+        "back_groove_length_cm",
+        "recessed_handle_length_cm",
+    }
+)
+CHILD_FINANCIAL_INPUT_FIELDS = frozenset(
+    {
+        "special_shape_custom_unit_price_usd",
+    }
+)
+CHILD_DERIVED_FIELDS = DERIVED_FIELDS | frozenset(
+    {
+        "piece_no",
+        "piece_instance_id",
+        "edge_type",
+        "edge_rate_usd",
+        "edge_long_rate_usd",
+        "edge_width_rate_usd",
+        "edge_break_rate_usd",
+        "edge_cost_usd",
+        "edge_long_cost_usd",
+        "edge_width_cost_usd",
+        "edge_break_cost_usd",
+        "extra_double_unit_price_usd",
+        "extra_double_total_usd",
+        "extra_full_door_double_unit_price_usd",
+        "extra_full_door_double_total_usd",
+        "extra_liner_unit_price_usd",
+        "extra_liner_total_usd",
+        "extra_back_groove_unit_price_usd",
+        "extra_back_groove_total_usd",
+        "extra_recessed_handle_cutout_unit_price_usd",
+        "extra_recessed_handle_cutout_total_usd",
+        "extra_addons_total_usd",
+        "special_shape_status",
+        "special_shape_drawing_updated_by",
+        "special_shape_drawing_updated_on",
+        "special_shape_estimated_unit_price_usd",
+        "special_shape_final_unit_price_usd",
+        "special_shape_price_status",
+        "special_shape_price_approved_by",
+        "special_shape_price_approved_on",
+        "clipped_corner_edge_price_usd",
+        "clipped_corner_edge_price_status",
+        "clipped_corner_edge_price_set_by",
+        "clipped_corner_edge_price_set_on",
+    }
+)
+CHILD_ADDED_KEEP_FIELDS = CHILD_DIRECT_FIELDS | CHILD_DUAL_FIELDS | frozenset(
+    {"name", "piece_no"}
+)
 
 # Tracking / status fields stripped from Version presentation (auto sync noise).
 PARENT_STRIP_FIELDS = frozenset(
@@ -160,11 +287,12 @@ def _sanitize_change_triplet(
     name = str(fieldname or "").strip()
     if not name or name in PARENT_STRIP_FIELDS:
         return None
-    if name in PARENT_FINANCIAL_FIELDS and not include_financial:
+    financial_visible = PARENT_FINANCIAL_FIELDS | PARENT_FINANCIAL_INPUT_FIELDS | CHILD_FINANCIAL_INPUT_FIELDS
+    if name in financial_visible and not include_financial:
         return None
     if name not in allow:
         return None
-    if _is_sensitive_field(name) and name not in PARENT_FINANCIAL_FIELDS:
+    if _is_sensitive_field(name) and name not in financial_visible and name not in ADDON_ACTIVITY_FIELDS:
         return None
     if isinstance(old, (dict, list)) or isinstance(new, (dict, list)):
         # Keep liner_specs_json as scalar/string only.
@@ -187,11 +315,16 @@ def _sanitize_row_dict(
     out: dict[str, Any] = {}
     for key, value in row.items():
         name = str(key or "").strip()
-        if not name or name not in CHILD_ALLOWLIST:
+        if not name or name not in (CHILD_ALLOWLIST | CHILD_FINANCIAL_INPUT_FIELDS):
             continue
-        if name in PARENT_FINANCIAL_FIELDS and not include_financial:
+        financial_visible = PARENT_FINANCIAL_FIELDS | CHILD_FINANCIAL_INPUT_FIELDS
+        if name in financial_visible and not include_financial:
             continue
-        if _is_sensitive_field(name) and name not in ADDON_ACTIVITY_FIELDS:
+        if (
+            _is_sensitive_field(name)
+            and name not in ADDON_ACTIVITY_FIELDS
+            and name not in CHILD_FINANCIAL_INPUT_FIELDS
+        ):
             continue
         if isinstance(value, (dict, list)) and name != "liner_specs_json":
             continue
@@ -215,7 +348,11 @@ def sanitize_order_version_data(
     parent_allow = (
         PARENT_OPERATIONAL_FIELDS
         | PARENT_EDGE_FIELDS
-        | (PARENT_FINANCIAL_FIELDS if include_financial else frozenset())
+        | (
+            (PARENT_FINANCIAL_FIELDS | PARENT_FINANCIAL_INPUT_FIELDS)
+            if include_financial
+            else frozenset()
+        )
     )
 
     changed: list[list[Any]] = []
@@ -247,8 +384,8 @@ def sanitize_order_version_data(
                 change[0],
                 change[1],
                 change[2],
-                allow=CHILD_ALLOWLIST,
-                include_financial=False,
+                allow=CHILD_ALLOWLIST | CHILD_FINANCIAL_INPUT_FIELDS,
+                include_financial=include_financial,
             )
             if cleaned:
                 field_changes.append(cleaned)
@@ -298,7 +435,11 @@ def classify_order_version_categories(data: dict[str, Any] | None) -> list[str]:
         if not isinstance(entry, (list, tuple)) or not entry:
             continue
         field = str(entry[0] or "")
-        if field in PARENT_OPERATIONAL_FIELDS or field in PARENT_FINANCIAL_FIELDS:
+        if (
+            field in PARENT_OPERATIONAL_FIELDS
+            or field in PARENT_FINANCIAL_FIELDS
+            or field in PARENT_FINANCIAL_INPUT_FIELDS
+        ):
             cats.add(CAT_CALC_COST)
         if field in PARENT_EDGE_FIELDS:
             cats.add(CAT_EDGE_ADDONS)
@@ -318,6 +459,8 @@ def classify_order_version_categories(data: dict[str, Any] | None) -> list[str]:
                 has_piece = True
             if field in EDGE_ACTIVITY_FIELDS or field in ADDON_ACTIVITY_FIELDS:
                 has_edge = True
+            if field in CHILD_FINANCIAL_INPUT_FIELDS:
+                cats.add(CAT_CALC_COST)
         if has_piece:
             cats.add(CAT_PIECES)
         if has_edge:
@@ -352,13 +495,160 @@ def order_version_event_id(version_name: str) -> str:
     return f"dco-version:{str(version_name or '').strip()}"
 
 
+def activity_values_differ(old: Any, new: Any) -> bool:
+    """Return True when two stored/submitted values are not the same business value."""
+
+    if old is None:
+        old = ""
+    if new is None:
+        new = ""
+    if isinstance(old, bool) or isinstance(new, bool):
+        return bool(old) != bool(new)
+    try:
+        if str(old).strip() != "" and str(new).strip() != "":
+            return abs(float(old) - float(new)) > 1e-9
+    except (TypeError, ValueError):
+        pass
+    if isinstance(old, (dict, list)) or isinstance(new, (dict, list)):
+        left = json.dumps(old, ensure_ascii=False, sort_keys=True) if old else ""
+        right = json.dumps(new, ensure_ascii=False, sort_keys=True) if new else ""
+        return left != right
+    return str(old) != str(new)
+
+
+def _keep_direct_change(
+    fieldname: str,
+    old: Any,
+    new: Any,
+    *,
+    submitted: Any,
+    previous: Any,
+    dual_fields: frozenset[str],
+    derived_fields: frozenset[str],
+) -> bool:
+    name = str(fieldname or "").strip()
+    if not name or name in derived_fields or name in PARENT_STRIP_FIELDS:
+        return False
+    if not activity_values_differ(old, new):
+        return False
+    if name in dual_fields:
+        # Dual fields are logged only when the pre-calculation submitted value
+        # actually changed. Recalculation alone must not create an event.
+        return activity_values_differ(previous, submitted)
+    return True
+
+
+def _filter_row_snapshot(row: Any) -> dict[str, Any] | None:
+    if not isinstance(row, dict):
+        return None
+    kept = {
+        key: value
+        for key, value in row.items()
+        if str(key or "") in CHILD_ADDED_KEEP_FIELDS
+    }
+    return kept or None
+
+
+def filter_direct_order_version_data(
+    raw: Any,
+    snapshot: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Keep direct Door Cutting Order edits and drop automatic dependents.
+
+    ``snapshot`` holds previous DB values and the pre-calculation submitted
+    values captured before order validate. Historical Version payloads are not
+    passed through this function.
+    """
+
+    data = parse_version_data(raw)
+    if not data:
+        return None
+    snapshot = snapshot or {}
+    piece_snapshots = snapshot.get("pieces") or {}
+
+    changed: list[list[Any]] = []
+    for entry in data.get("changed") or []:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 3:
+            continue
+        fieldname = str(entry[0] or "").strip()
+        if _keep_direct_change(
+            fieldname,
+            entry[1],
+            entry[2],
+            submitted=entry[2],
+            previous=entry[1],
+            dual_fields=frozenset(),
+            derived_fields=PARENT_DERIVED_FIELDS,
+        ):
+            changed.append([fieldname, entry[1], entry[2]])
+
+    row_changed: list[list[Any]] = []
+    for entry in data.get("row_changed") or []:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 4:
+            continue
+        table = str(entry[0] or "")
+        if table != PIECES_TABLE:
+            continue
+        row_name = str(entry[2] or "")
+        row_snapshot = piece_snapshots.get(row_name) or {}
+        previous_row = row_snapshot.get("previous") or {}
+        submitted_row = row_snapshot.get("submitted") or {}
+        field_changes = []
+        for change in entry[3] or []:
+            if not isinstance(change, (list, tuple)) or len(change) < 3:
+                continue
+            fieldname = str(change[0] or "").strip()
+            if _keep_direct_change(
+                fieldname,
+                change[1],
+                change[2],
+                submitted=submitted_row.get(fieldname, change[2]),
+                previous=previous_row.get(fieldname, change[1]),
+                dual_fields=CHILD_DUAL_FIELDS,
+                derived_fields=CHILD_DERIVED_FIELDS,
+            ):
+                field_changes.append([fieldname, change[1], change[2]])
+        if field_changes:
+            row_changed.append([table, entry[1], entry[2], field_changes])
+
+    added: list[list[Any]] = []
+    for entry in data.get("added") or []:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+            continue
+        if str(entry[0] or "") != PIECES_TABLE:
+            continue
+        row = _filter_row_snapshot(entry[1])
+        if row:
+            added.append([PIECES_TABLE, row])
+
+    removed: list[list[Any]] = []
+    for entry in data.get("removed") or []:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+            continue
+        if str(entry[0] or "") != PIECES_TABLE:
+            continue
+        row = _filter_row_snapshot(entry[1])
+        if row:
+            removed.append([PIECES_TABLE, row])
+
+    filtered = dict(data)
+    filtered["changed"] = changed
+    filtered["row_changed"] = row_changed
+    filtered["added"] = added
+    filtered["removed"] = removed
+    return filtered
+
+
 __all__ = [
     "CAT_CALC_COST",
     "CAT_EDGE_ADDONS",
     "CAT_PIECES",
     "CATEGORY_ALL",
     "CATEGORY_FILTERS",
+    "CHILD_DUAL_FIELDS",
+    "activity_values_differ",
     "classify_order_version_categories",
+    "filter_direct_order_version_data",
     "order_version_event_id",
     "parse_version_data",
     "sanitize_order_version_data",

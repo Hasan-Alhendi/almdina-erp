@@ -190,6 +190,15 @@
         { fieldname: "total_cost_usd", label: "Total planned cost", unit: "USD" },
     ]);
 
+    // Direct financial inputs. Historical Versions may still also carry totals.
+    const FINANCIAL_INPUT_FIELDS = Object.freeze([
+        { fieldname: "board_rate_usd", label: "Board price", unit: "USD" },
+        { fieldname: "cutting_cost_per_board_usd", label: "Cutting charge / board", unit: "USD" },
+    ]);
+    const CHILD_FINANCIAL_INPUT_FIELDS = Object.freeze([
+        "special_shape_custom_unit_price_usd",
+    ]);
+
     // Cutting Plan settings allowlist (Phase 3.2) — fieldnames match Cutting Plan.
     const PLAN_SETTINGS_ACTIVITY_FIELDS = Object.freeze([
         {
@@ -282,6 +291,8 @@
         edge_long_left: "Edge Long Left",
         edge_width_top: "Edge Width Top",
         edge_width_bottom: "Edge Width Bottom",
+        special_shape_custom_unit_price_usd: "Approved Special Unit Price USD",
+        clipped_corner_edge_price_usd: "Clipped Corner Edge Banding Price USD",
     });
 
     const PIECE_TYPE_LABELS = Object.freeze({
@@ -596,6 +607,29 @@
             html: buildGroupedResultHtml(
                 versionDoc,
                 translate("Order cost results were updated"),
+                collected.rows,
+                "receipt",
+                "dco-version-result-activity",
+                { categories: [CAT_CALC_COST], eventId }
+            ),
+            claimed: collected.claimed,
+            categories: [CAT_CALC_COST],
+            event_id: eventId,
+        };
+    }
+
+    function buildFinancialInputMessage(versionDoc, frm, data) {
+        const collected = collectGroupedChanges(data, FINANCIAL_INPUT_FIELDS, (fieldname) =>
+            canShowFinancialField(frm, fieldname)
+        );
+        if (!collected.rows.length) {
+            return { html: null, claimed: [] };
+        }
+        const eventId = `dco-version:${cstr(versionDoc.name)}:cost-input`;
+        return {
+            html: buildGroupedResultHtml(
+                versionDoc,
+                translate("Order cost inputs were updated"),
                 collected.rows,
                 "receipt",
                 "dco-version-result-activity",
@@ -1291,15 +1325,21 @@
             if (!valuesDiffer(pair.oldValue, pair.newValue)) return;
             const bucket = classifyField(fieldname);
             if (bucket === "edge" || bucket === "addon") return;
-            // Piece-level prices stay out of edge/add-on activity; Phase 2 owns costs.
-            if (bucket === "financial" || isFinancialLikeField(fieldname)) return;
-            if (ACTIVITY_CHILD_ALLOWLIST.includes(fieldname)) {
+            // Calculated piece prices stay out; direct financial inputs are shown
+            // only with view_costs.
+            if (CHILD_FINANCIAL_INPUT_FIELDS.includes(fieldname)) {
+                if (!canViewCosts(frm)) return;
+            } else if (bucket === "financial" || isFinancialLikeField(fieldname)) {
+                return;
+            } else if (ACTIVITY_CHILD_ALLOWLIST.includes(fieldname)) {
                 if (!canShowActivityChildField(frm, fieldname)) return;
             } else if (!canShowChildField(frm, fieldname)) {
                 return;
             }
             const row = changeRow(fieldname, pair.oldValue, pair.newValue);
-            if (bucket === "dimension" || bucket === "user") user.push({ fieldname, row, bucket });
+            if (CHILD_FINANCIAL_INPUT_FIELDS.includes(fieldname)) {
+                other.push({ fieldname, row, bucket: "financial" });
+            } else if (bucket === "dimension" || bucket === "user") user.push({ fieldname, row, bucket });
             else if (bucket === "derived") derived.push({ fieldname, row, bucket });
             else other.push({ fieldname, row, bucket });
         });
@@ -2477,8 +2517,13 @@
         }
         if (category === CAT_CALC_COST) {
             const operational = buildOperationalResultMessage(versionDoc, frm, data);
+            const financialInputs = buildFinancialInputMessage(versionDoc, frm, data);
             const financial = buildFinancialResultMessage(versionDoc, frm, data);
-            if ((operational && operational.html) || (financial && financial.html)) {
+            if (
+                (operational && operational.html)
+                || (financialInputs && financialInputs.html)
+                || (financial && financial.html)
+            ) {
                 return true;
             }
         }
@@ -2549,6 +2594,7 @@
             const pieceContents = buildPieceContentsForVersion(versionDoc, frm);
             const defaultEdge = buildDefaultEdgeTypeMessage(versionDoc, frm, data);
             const operational = buildOperationalResultMessage(versionDoc, frm, data);
+            const financialInputs = buildFinancialInputMessage(versionDoc, frm, data);
             const financial = buildFinancialResultMessage(versionDoc, frm, data);
 
             pieceContents.forEach((content) => {
@@ -2582,6 +2628,18 @@
                         makeTimelineItem(event.creation, operational.html, {
                             event_id: eventId,
                             categories: operational.categories || [CAT_CALC_COST],
+                        })
+                    );
+                }
+            }
+            if (financialInputs.html) {
+                const eventId = financialInputs.event_id || `dco-version:${versionName}:cost-input`;
+                if (!seenCards[eventId]) {
+                    seenCards[eventId] = true;
+                    items.push(
+                        makeTimelineItem(event.creation, financialInputs.html, {
+                            event_id: eventId,
+                            categories: financialInputs.categories || [CAT_CALC_COST],
                         })
                     );
                 }
@@ -4044,6 +4102,7 @@
             const pieceContents = buildPieceContentsForVersion(version, frm);
             const defaultEdge = buildDefaultEdgeTypeMessage(version, frm, data);
             const operational = buildOperationalResultMessage(version, frm, data);
+            const financialInputs = buildFinancialInputMessage(version, frm, data);
             const financial = buildFinancialResultMessage(version, frm, data);
 
             // Keep Frappe's native timestamp path (get_timeline_item appends
@@ -4073,6 +4132,14 @@
                     })
                 );
             }
+            if (financialInputs.html) {
+                adapterItems.push(
+                    makeTimelineItem(version.creation, financialInputs.html, {
+                        event_id: financialInputs.event_id,
+                        categories: financialInputs.categories || [CAT_CALC_COST],
+                    })
+                );
+            }
             if (financial.html) {
                 adapterItems.push(
                     makeTimelineItem(version.creation, financial.html, {
@@ -4089,6 +4156,7 @@
             const claimedParentFields = []
                 .concat(defaultEdge.claimed || [])
                 .concat(operational.claimed || [])
+                .concat(financialInputs.claimed || [])
                 .concat(financial.claimed || [])
                 .concat([
                     "approved_plan",
@@ -4213,6 +4281,8 @@
         buildDefaultEdgeTypeMessage,
         buildOperationalResultMessage,
         buildFinancialResultMessage,
+        buildFinancialInputMessage,
+        FINANCIAL_INPUT_FIELDS,
         buildPlanSettingsActivityHtml,
         buildPlanLifecycleActivityHtml,
         buildPlanActivityHtml,

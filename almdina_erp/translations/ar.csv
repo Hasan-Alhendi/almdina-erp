@@ -674,6 +674,7 @@ Updated data for {0} door pieces,تم تعديل بيانات {0} درف
 L-Shaped Corner,زاوية على شكل L
 Order calculation results were updated,تم تحديث نتائج حساب الطلب
 Order cost results were updated,تم تحديث نتائج تكلفة الطلب
+Order cost inputs were updated,تم تعديل مدخلات تكلفة الطلب
 Total door area,إجمالي مساحة الدرف
 Total edge meters,إجمالي أمتار القشاط
 Required boards,عدد الألواح المطلوبة
@@ -832,6 +833,7 @@ Documented,موثقة
 Not Required,غير مطلوب
 Estimated Special Unit Price USD,السعر التقديري للدرفة الخاصة
 Approved Special Unit Price USD,السعر المعتمد للدرفة الخاصة
+Clipped Corner Edge Banding Price USD,سعر قشاط الزاوية المقصوصة
 Final Special Unit Price USD,السعر النهائي للدرفة الخاصة
 Special Shape Price Status,حالة سعر الدرفة الخاصة
 Not Applicable,لا ينطبق

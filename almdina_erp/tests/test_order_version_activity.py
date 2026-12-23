@@ -129,6 +129,7 @@ class TestOrderVersionActivityContracts(FrappeTestCase):
 
         with_cost = sanitize_order_version_data(raw, include_financial=True)
         self.assertIn("mdf_cost_usd", [row[0] for row in with_cost["changed"]])
+        self.assertIn("board_rate_usd", [row[0] for row in with_cost["changed"]])
 
 
 class TestOrderVersionActivityIntegration(FrappeTestCase):

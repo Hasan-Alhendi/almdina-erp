@@ -24,6 +24,7 @@ assert.ok(catalog.includes("Board Length (CM),طول اللوح (سم)"));
 assert.ok(catalog.includes("door piece no. {0},الدرفة رقم {0}"));
 assert.ok(catalog.includes("Order calculation results were updated,تم تحديث نتائج حساب الطلب"));
 assert.ok(catalog.includes("Order cost results were updated,تم تحديث نتائج تكلفة الطلب"));
+assert.ok(catalog.includes("Order cost inputs were updated,تم تعديل مدخلات تكلفة الطلب"));
 assert.ok(catalog.includes("Total door area,إجمالي مساحة الدرف"));
 assert.ok(catalog.includes("Board material cost,تكلفة الألواح"));
 assert.ok(catalog.includes("from {0} to {1}{2},من {0} إلى {1}{2}"));
@@ -1158,19 +1159,22 @@ function financialHtml(changed, sandboxOptions) {
     };
     const items = localApi.augmentVersionTimeline(timeline, original.bind(timeline));
     assert.equal(sawFiltered.row_changed.length, 0);
-    assert.equal(sawFiltered.changed.map((row) => row[0]).sort().join(","), "board_rate_usd,customer");
-    assert.equal(items.length, 4);
+    assert.equal(sawFiltered.changed.map((row) => row[0]).sort().join(","), "customer");
+    assert.equal(items.length, 5);
     assert.equal(items[0].content, "PARENT_LEFTOVER");
     assert.match(items[1].content, /الدرفة رقم 3/);
     assert.match(items[2].content, /تم تحديث نتائج حساب الطلب/);
-    assert.match(items[3].content, /تم تحديث نتائج تكلفة الطلب/);
+    assert.match(items[3].content, /Order cost inputs were updated|تم تعديل مدخلات تكلفة الطلب/);
+    assert.match(items[4].content, /تم تحديث نتائج تكلفة الطلب/);
     assert.equal(items.filter((item) => String(item.content).includes("total_area_m2")).length, 0);
     assert.equal(items.filter((item) => String(item.content).includes("تم تحديث نتائج حساب الطلب")).length, 1);
     assert.equal(items[1].hide_timestamp, undefined);
     assert.equal(items[2].hide_timestamp, undefined);
     assert.equal(items[3].hide_timestamp, undefined);
+    assert.equal(items[4].hide_timestamp, undefined);
     assert.match(items[2].content, /data-icon="calculator"/);
     assert.match(items[3].content, /data-icon="receipt"/);
+    assert.match(items[4].content, /data-icon="receipt"/);
     assert.equal(items.filter((item) => String(item.content).includes("dco-version-activity__footer")).length, 0);
 }
 
