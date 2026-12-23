@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import time
 
 from .machining_overlay import MACHINING_ADDONS
@@ -30,6 +31,32 @@ class FreeBoard:
             used=dict(x=placed.x+x,y=placed.y+y,w=right-x+kerf,h=bottom-y+kerf)
             free=tuple(prune_free_rects([r for rect in free for r in split_free_rect(rect,used)]))
         return FreeBoard((*self.pieces,placed),free)
+
+
+@dataclass(frozen=True, slots=True)
+class RectangleResidual:
+    fixed_boards: tuple[FreeBoard, ...]
+    rectangles: tuple
+
+    def board_floor(self, limits):
+        gap = limits.kerf
+        area = sum((p.variants[0].width+gap)*(p.variants[0].height+gap) for p in self.rectangles)
+        return len(self.fixed_boards)+math.ceil(area/((limits.width+gap)*(limits.height+gap))-EPS)
+
+    def pack(self, limits, cap, deadline, rectangle_packer):
+        sizes = tuple((p.variants[0].width, p.variants[0].height, len(p.variants)>1) for p in self.rectangles)
+        for packing in rectangle_packer(sizes, limits, cap-len(self.fixed_boards), deadline):
+            additional = []
+            for sheet in packing:
+                placed = []
+                for index, x, y, turned in sheet:
+                    variant = self.rectangles[index].variants[0]
+                    if turned:
+                        variant = next(v for v in self.rectangles[index].variants
+                                       if v.width == variant.height and v.height == variant.width)
+                    placed.append(Placement(variant, x, y))
+                additional.append(FreeBoard(tuple(placed), ()))
+            yield (*self.fixed_boards, *additional)
 
 
 def _rect_options(part,board,limits,score,*,four_corners=True):
@@ -66,7 +93,7 @@ def _rank(boards,remaining,limits):
     return difficult,-capacity,sum(len(b.free) for b in boards)
 
 
-def _finish(boards,remaining,cap,limits,deadline,score,stats,*,best_fit,residual_packer=None):
+def _finish(boards,remaining,cap,limits,deadline,score,stats,*,best_fit,residual_packer=None,observe_residual=None):
     boards=list(boards)
     deferred=[]
     for part in remaining:
@@ -105,18 +132,10 @@ def _finish(boards,remaining,cap,limits,deadline,score,stats,*,best_fit,residual
     # Give the residual demand to the rectangle portfolio as a distinct
     # subproblem with a remaining board count, preserving all guest choices.
     stats['residual_parts']+=len(deferred)
-    sizes=tuple((p.variants[0].width,p.variants[0].height,len(p.variants)>1) for p in deferred)
-    for packing in residual_packer(sizes,limits,cap-len(boards),deadline):
-        additional=[]
-        for sheet in packing:
-            placed=[]
-            for index,x,y,turned in sheet:
-                variant=deferred[index].variants[0]
-                if turned:
-                    variant=next(v for v in deferred[index].variants if v.width==variant.height and v.height==variant.width)
-                placed.append(Placement(variant,x,y))
-            additional.append(FreeBoard(tuple(placed),()))
-        yield (*boards,*additional)
+    residual = RectangleResidual(tuple(boards), tuple(deferred))
+    if observe_residual is not None:
+        observe_residual(residual)
+    yield from residual.pack(limits, cap, deadline, residual_packer)
 
 
 def _allocate_restricted_guests(boards, remaining, limits, deadline, stats):
@@ -154,7 +173,7 @@ def _allocate_restricted_guests(boards, remaining, limits, deadline, stats):
     return tuple(boards), list(deferred.values())
 
 
-def construct(parts,limits,cap,deadline,stats,*,mode,shape_options,residual_packer=None):
+def construct(parts,limits,cap,deadline,stats,*,mode,shape_options,residual_packer=None,observe_residual=None):
     """Place structural pieces first, then pack the remaining full demand."""
     def area(p):
         return p.variants[0].width*p.variants[0].height
@@ -217,10 +236,10 @@ def construct(parts,limits,cap,deadline,stats,*,mode,shape_options,residual_pack
             return
         stats['skeletons']+=1
         yield from _finish(state,leftover,cap,limits,deadline,score,stats,best_fit=bool(mode%2),
-                           residual_packer=residual_packer)
+                           residual_packer=residual_packer,observe_residual=observe_residual)
 
 
-def construct_groups(groups,parts,limits,cap,deadline,stats,*,mode,residual_packer=None):
+def construct_groups(groups,parts,limits,cap,deadline,stats,*,mode,residual_packer=None,observe_residual=None):
     """Use alternate rigid interlocks as skeletons, then open their material voids."""
     from .unified_groups import group_placements
 
@@ -276,4 +295,4 @@ def construct_groups(groups,parts,limits,cap,deadline,stats,*,mode,residual_pack
         if mode>=4:
             state, pending = _allocate_restricted_guests(state, pending, limits, deadline, stats)
         yield from _finish(state,pending,cap,limits,deadline,'short' if mode%2==0 else 'area',stats,
-                           best_fit=bool(mode%2),residual_packer=residual_packer)
+                           best_fit=bool(mode%2),residual_packer=residual_packer,observe_residual=observe_residual)

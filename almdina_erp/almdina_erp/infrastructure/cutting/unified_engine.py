@@ -51,11 +51,14 @@ def pack_envelopes(sizes, limits, board_limit, deadline):
         yield coordinates
 
 
-def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_limit):
+def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_limit,observe=None,purpose='envelopes'):
     """Run the established compiled/column/cover/priced/repair portfolio in its worker."""
-    remaining=deadline-time.monotonic()
+    started=time.monotonic()
+    remaining=deadline-started
     if os.name!='posix' or remaining<1.05:
         return
+    attempt=dict(purpose=purpose, rectangles=len(sizes), board_limit=board_limit,
+                 budget_sec=round(remaining, 4), status='invalid_result')
     try:
         case={"board":{"width_cm":checkpoint_engine._precise(limits.width,4),
                        "length_cm":checkpoint_engine._precise(limits.height,4),
@@ -64,21 +67,48 @@ def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_li
               "pieces":[{"label":str(i),"width_cm":math.ceil(w*10000-1e-8)/10000,
                          "length_cm":math.ceil(h*10000-1e-8)/10000,"qty":1,"allow_rotation":rotate}
                         for i,(w,h,rotate) in enumerate(sizes)]}
-        result=checkpoint_engine._invoke(case,remaining,limits.machine,exact_piece_limit)
+        remaining=deadline-time.monotonic()
+        if remaining<1.05:
+            attempt['status']='deadline'
+            return
+        result=checkpoint_engine._invoke(case,remaining,limits.machine,exact_piece_limit,
+                                         capture_portfolio=observe is not None)
+        attempt['settings'] = result.get('settings_trace', {})
+        attempt['returned_boards'] = result['boards']
         if result['unplaced'] or result['requested']!=len(sizes) or result['boards']>board_limit:
+            attempt['status'] = 'board_limit' if result['boards']>board_limit else 'incomplete'
             return
         boards=[]
+        used=set()
         for sheet in result['sheets']:
             layout=[]
             for row in sheet:
                 index=int(row['id'].split(':')[0])
+                if index in used or not 0<=index<len(sizes):
+                    return
+                used.add(index)
                 expected=case['pieces'][index]
-                turned=abs(float(row['h'])-expected['width_cm'])>1e-7
-                layout.append((index,float(row['y']),float(row['x']),turned))
+                x,y,w,h=map(float,(row['y'],row['x'],row['h'],row['w']))
+                if not all(map(math.isfinite,(x,y,w,h))):
+                    return
+                original=(expected['width_cm'],expected['length_cm'])
+                turned=abs(w-original[0])>1e-7 or abs(h-original[1])>1e-7
+                correct=original[::-1] if turned and expected['allow_rotation'] else original
+                if abs(w-correct[0])>1e-7 or abs(h-correct[1])>1e-7:
+                    return
+                layout.append((index,x,y,turned))
             boards.append(layout)
+        if len(used)!=len(sizes) or len(boards)!=result['boards'] or not all(boards):
+            return
+        attempt['status']='complete'
         yield boards
-    except (OSError,ValueError,ArithmeticError,LookupError,TypeError,RuntimeError,subprocess.SubprocessError):
+    except (OSError,ValueError,ArithmeticError,LookupError,TypeError,RuntimeError,subprocess.SubprocessError) as error:
+        attempt['status']=type(error).__name__
         return
+    finally:
+        if observe is not None:
+            attempt['elapsed_sec']=round(time.monotonic()-started,4)
+            observe(attempt)
 
 
 def optimize(pieces, limits: Constraints, budget, run_native, *, exact_piece_limit=20):
@@ -95,12 +125,14 @@ def optimize(pieces, limits: Constraints, budget, run_native, *, exact_piece_lim
                      and not manufacturing_export_rejection(plan))
 
     seeds = verified(incumbent)
+    worker_trace = []
 
-    def portfolio(sizes,limits,cap,end):
-        yield from pack_checkpoint_portfolio(sizes,limits,cap,end,exact_piece_limit=exact_piece_limit)
+    def portfolio(sizes,limits,cap,end,*,purpose='envelopes'):
+        yield from pack_checkpoint_portfolio(sizes,limits,cap,end,exact_piece_limit=exact_piece_limit,
+                                              observe=worker_trace.append,purpose=purpose)
 
     plans, trace = search(pieces, limits, deadline, seeds=seeds, rectangle_packer=pack_envelopes,
-                          portfolio_packer=portfolio if os.name=='posix' else None,
+                          portfolio_packer=portfolio if checkpoint_engine.worker_available() else None,
                           native_search=lambda end:verified(run_native(max(0.,end-time.monotonic()))))
     native_trace = incumbent.get('smart_search') or {}
     result = dict(incumbent)
@@ -110,6 +142,7 @@ def optimize(pieces, limits: Constraints, budget, run_native, *, exact_piece_lim
         'budget_sec': budget,
         'elapsed_sec': round(time.monotonic() - started, 4),
         'seed_count': len(seeds), 'candidate_count': len(plans),
+        'checkpoint_worker': worker_trace,
         'families': {name: dict(metrics) for name, metrics in trace.items()},
     })
     return result

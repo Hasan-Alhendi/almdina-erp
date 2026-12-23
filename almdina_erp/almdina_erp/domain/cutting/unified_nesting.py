@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 import math
 import random
 import time
@@ -14,7 +15,9 @@ from .optimizer import _free_rectangles_for_sheet, enrich_plan_metrics
 from .plan_portfolio import geometry_signature, manufacturing_export_rejection
 from .primitives import create_sheet
 from .unified_groups import Envelope, cavity_partition, fill_partition, pair_partitions, single_partition
-from .unified_material_packing import construct as construct_material, construct_groups
+from .unified_material_packing import (
+    FreeBoard, RectangleResidual, _allocate_restricted_guests, construct as construct_material, construct_groups,
+)
 from .unified_geometry import (
     CORNER_TYPES, EPS, SHAPE_TYPES, Constraints, Placement, contact_offsets, make_part,
     opening_bounds, prove_placement,
@@ -242,6 +245,30 @@ def _repair(incumbent, order, limits, deadline, stats):
                          axis_bias=False, width=5, stats=stats)
 
 
+def _regular_tail(incumbent, parts, limits, deadline, stats):
+    """Keep proven shape-bearing sheets while rebuilding their rectangular tail."""
+    catalog = {part.id: part for part in parts}
+    boards = []
+    loose = []
+    for sheet in incumbent['sheets']:
+        if time.monotonic() >= deadline:
+            return None
+        if all(row['piece_type']=='Regular' for row in sheet['pieces']):
+            loose.extend(catalog[row['id']] for row in sheet['pieces'])
+            continue
+        restored = _restore_board(sheet, catalog, limits)
+        if restored is None:
+            return None
+        free = FreeBoard.empty(limits)
+        for placed in restored.pieces:
+            free = free.with_piece(placed, limits.kerf)
+        boards.append(free)
+    if not boards or not loose:
+        return None
+    boards, loose = _allocate_restricted_guests(boards, loose, limits, deadline, stats)
+    return RectangleResidual(boards, tuple(loose))
+
+
 def _pack_groups(groups: list[Envelope], limits, board_limit, deadline, rectangle_packer):
     from .shape_aware_nesting import _translate_pieces
 
@@ -308,7 +335,7 @@ def _schedule(strategies, finals, deadline, trace):
 def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=None, portfolio_packer=None,
            native_search=None):
     """Search source geometry under a single deadline and retain complete plans."""
-    trace = {name: Counter() for name in ('axis','contact','material','group_material','single','cavity','pair','checkpoint','repack','native','validation')}
+    trace = {name: Counter() for name in ('axis','contact','material','group_material','single','cavity','pair','checkpoint','checkpoint_tail','repack','native','validation')}
     finals = []
     for plan in seeds:
         # Seeds are proven by the caller against this exact request.
@@ -346,6 +373,14 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
     def cap():
         return len(finals[0]['sheets']) if finals else len(pieces)
 
+    residuals = {}
+    tried_residuals = set()
+
+    def observe_residual(residual):
+        if portfolio_packer and residual.board_floor(limits)<cap():
+            key = len(residual.fixed_boards), tuple(sorted(p.id for p in residual.rectangles))
+            residuals.setdefault(key, residual)
+
     def material(local_deadline,attempt):
         def contacts(part,free_board,end):
             board=Board(free_board.pieces,max((p.right for p in free_board.pieces),default=0.),
@@ -353,7 +388,8 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
             return [b.pieces[-1] for b in _placements(part,board,limits,True,bool(attempt%2),end,trace['material'])]
 
         submit(construct_material(parts,limits,cap(),local_deadline,trace['material'],mode=attempt,
-                                  shape_options=contacts,residual_packer=rectangle_packer if attempt!=0 else None),'material')
+                                  shape_options=contacts,residual_packer=rectangle_packer if attempt!=0 else None,
+                                  observe_residual=observe_residual),'material')
 
     partitions=[]
     paired=[]
@@ -398,7 +434,8 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
         groups=paired[attempt%len(paired)]
         mode=0 if attempt<len(paired) else 4+attempt%2
         submit(construct_groups(groups,parts,limits,cap(),local_deadline,trace['group_material'],mode=mode,
-                               residual_packer=None if attempt==0 else rectangle_packer),
+                               residual_packer=None if attempt==0 else rectangle_packer,
+                               observe_residual=observe_residual),
                'group_material')
 
     def checkpoint(local_deadline, attempt):
@@ -414,6 +451,36 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
     def repack(local_deadline, attempt):
         if finals and cap()>material_floor:
             submit(_repair(finals[0],order,limits,local_deadline,trace['repack']),'repack')
+
+    def feasible_tails():
+        return [(key,residual) for key,residual in residuals.items()
+                if key not in tried_residuals and residual.board_floor(limits)<cap()]
+
+    def has_regular_tail():
+        has_material_plan = trace['group_material']['complete'] or trace['material']['complete']
+        if not finals or not has_material_plan or cap()<=material_floor:
+            return False
+        regular_boards=sum(all(row['piece_type']=='Regular' for row in s['pieces'])
+                           for s in finals[0]['sheets'])
+        return 2<=regular_boards<cap()
+
+    def checkpoint_tail(local_deadline, attempt):
+        if has_regular_tail():
+            residual=_regular_tail(finals[0],parts,limits,min(local_deadline,time.monotonic()+.2),
+                                   trace['checkpoint_tail'])
+            if residual is not None:
+                if not residual.rectangles:
+                    submit([residual.fixed_boards],'checkpoint_tail')
+                    return
+                observe_residual(residual)
+        options=feasible_tails()
+        if not options:
+            trace['checkpoint_tail']['bound_pruned']+=1
+            return
+        key,residual=min(options,key=lambda entry:(entry[1].board_floor(limits),len(entry[1].rectangles)))
+        tried_residuals.add(key)
+        packer=partial(portfolio_packer,purpose='residual')
+        submit(residual.pack(limits,cap()-1,local_deadline,packer),'checkpoint_tail')
 
     def native(local_deadline, attempt):
         for candidate in native_search(local_deadline):
@@ -438,7 +505,9 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
             arms.append(Strategy('material',material,max(.16,complexity*.008),4,3.))
     if portfolio_packer:
         arms.append(Strategy('checkpoint',checkpoint,1.75 if envelope_floor==material_floor else .95,2,
-                             18. if envelope_floor==material_floor else 6.,ready=lambda:cap()>material_floor))
+                             55. if envelope_floor==material_floor else 6.,ready=lambda:cap()>material_floor))
+        arms.append(Strategy('checkpoint_tail',checkpoint_tail,1.25,1,14.,
+                             ready=lambda:bool(feasible_tails()) or has_regular_tail()))
     if native_search:
         arms.append(Strategy('native',native,.4+complexity*.003,1,1.5))
     _schedule(arms,finals,deadline,trace)

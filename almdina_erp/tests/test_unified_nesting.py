@@ -174,6 +174,49 @@ def test_scarce_glass_opening_is_reserved_for_the_guest_that_needs_it():
     assert _certify(_sheets(assigned,limits),pieces,limits,Counter())
 
 
+def test_rectangle_residual_passes_only_loose_parts_and_remaining_stock():
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import Placement, make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_material_packing import FreeBoard, RectangleResidual
+    from almdina_erp.almdina_erp.domain.cutting.unified_nesting import _certify, _sheets
+
+    limits = Constraints(12,12,.3)
+    rows = [dict(piece_type='Glass', width_cm=12, length_cm=12, qty=1, glass_margin_mm=5),
+            dict(piece_type='Regular', width_cm=8, length_cm=4, qty=2)]
+    pieces = expand_piece_groups(rows)
+    host, *loose = [make_part(piece, limits) for piece in pieces]
+    fixed = FreeBoard.empty(limits).with_piece(Placement(host.variants[0],0.,0.),limits.kerf)
+    residual = RectangleResidual((fixed,),tuple(loose))
+    assert residual.board_floor(limits) == 2
+
+    def rectangle_worker(sizes, constraints, cap, deadline):
+        assert sizes == ((8.,4.,False),(8.,4.,False))
+        assert constraints == limits and cap == 1
+        yield [[(0,0.,0.,False),(1,0.,4.3,False)]]
+
+    boards, = residual.pack(limits,2,time.monotonic()+1,rectangle_worker)
+    assert boards[0] is fixed
+    assert _certify(_sheets(boards,limits),pieces,limits,Counter())
+
+
+def test_rebuild_uses_existing_glass_void_before_rectangular_tail():
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import Placement, make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_material_packing import FreeBoard
+    from almdina_erp.almdina_erp.domain.cutting.unified_nesting import _certify, _regular_tail, _sheets
+
+    limits = Constraints(12,12,.3)
+    rows = [dict(piece_type='Glass', width_cm=12, length_cm=12, qty=1, glass_margin_mm=5),
+            dict(piece_type='Regular', width_cm=8, length_cm=4, qty=2)]
+    pieces = expand_piece_groups(rows)
+    parts = [make_part(piece, limits) for piece in pieces]
+    split = [FreeBoard.empty(limits).with_piece(Placement(p.variants[0],0.,0.),limits.kerf) for p in parts]
+    plan = _certify(_sheets(split,limits),pieces,limits,Counter())
+    assert plan and len(plan['sheets']) == 3
+    tail = _regular_tail(plan,parts,limits,time.monotonic()+1,Counter())
+    assert not tail.rectangles and len(tail.fixed_boards) == 1
+    rebuilt = _certify(_sheets(tail.fixed_boards,limits),pieces,limits,Counter())
+    assert rebuilt and [p.get('glass_host_piece_id') for p in rebuilt['sheets'][0]['pieces']] == [None,1,1]
+
+
 def test_pair_generation_can_shift_both_shapes_and_respects_rotation():
     from almdina_erp.almdina_erp.domain.cutting.unified_geometry import make_part
     from almdina_erp.almdina_erp.domain.cutting.unified_groups import pair_partitions
