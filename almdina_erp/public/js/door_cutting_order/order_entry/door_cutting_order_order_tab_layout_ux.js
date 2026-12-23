@@ -45,8 +45,8 @@
     const MATERIAL_ROWS = Object.freeze({
         primary: Object.freeze([
             "board_description",
-            "board_length_cm",
             "board_width_cm",
+            "board_length_cm",
         ]),
         edge: Object.freeze([
             "default_edge_type",

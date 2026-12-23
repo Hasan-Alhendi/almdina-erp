@@ -245,7 +245,7 @@ assert.equal(edge.children[2], fields.allow_piece_mirroring.wrapper);
 const primary = boardSection.querySelector(":scope > .section-body > .dco-material-row--primary");
 assert.deepEqual(
     primary.children.map((child) => child.getAttribute("data-fieldname")),
-    ["board_description", "board_length_cm", "board_width_cm"]
+    ["board_description", "board_width_cm", "board_length_cm"]
 );
 
 assert.equal(fields.order_cutting_machine.wrapper.parentElement, notes);
