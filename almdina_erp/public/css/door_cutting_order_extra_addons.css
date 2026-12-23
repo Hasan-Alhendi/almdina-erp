@@ -94,9 +94,54 @@
 }
 
 .dco-addons-modal .modal-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     flex: 0 0 auto;
     padding: var(--alm-space-3, 12px) var(--alm-space-4, 16px);
     border-bottom: 1px solid var(--alm-border-subtle, #eaecf0);
+}
+
+.dco-addons-modal .modal-header .title-section {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    width: auto;
+    max-width: none;
+    min-width: max-content;
+}
+
+.dco-addons-modal .modal-title {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    min-width: max-content;
+    white-space: nowrap;
+}
+
+.dco-addons-modal .modal-header .modal-actions {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    align-self: center;
+}
+
+.dco-addons-modal .modal-header .btn-modal-close,
+.dco-addons-modal .modal-header .close {
+    flex: 0 0 auto;
+    align-self: center;
+}
+
+.dco-addons-header-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .dco-addons-modal .modal-body,
@@ -142,40 +187,33 @@
     background: var(--alm-card, #fff);
 }
 
-.dco-addons-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--alm-space-2, 8px) var(--alm-space-3, 12px);
-    flex: 0 0 auto;
-    padding: var(--alm-space-2, 8px) var(--alm-space-4, 16px) var(--alm-space-3, 12px);
-    border-bottom: 1px solid var(--alm-border-subtle, #eaecf0);
-}
-
 .dco-addons-meta-item {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--alm-space-1, 4px);
+    box-sizing: border-box;
+    height: 28px;
+    padding: 4px 8px;
+    border-radius: var(--alm-radius-sm, 10px);
+    background: var(--alm-control-surface, var(--alm-surface-muted, #f4f6f8));
+    width: max-content;
+    max-width: 100%;
     min-width: 0;
+    white-space: nowrap;
 }
 
 .dco-addons-meta-label {
     color: var(--alm-text-subtle, #667085);
     font-size: var(--alm-font-size-xs, 10px);
     font-weight: var(--alm-font-weight-medium, 500);
+    line-height: 1;
 }
 
 .dco-addons-meta-value {
     color: var(--alm-text-strong, #101828);
     font-size: var(--alm-font-size-sm, 12px);
     font-weight: var(--alm-font-weight-semibold, 600);
-}
-
-.dco-addons-meta-sep {
-    flex: 0 0 auto;
-    width: 1px;
-    height: 12px;
-    background: var(--alm-border-hover, #d0d5dd);
+    line-height: 1;
 }
 
 .dco-addons-tabs {
@@ -342,7 +380,6 @@ body[dir="ltr"] .dco-addons-preview-pane {
     min-width: 0;
 }
 
-.dco-liner-width-field,
 .dco-liner-face {
     display: flex;
     flex-direction: column;
@@ -353,10 +390,7 @@ body[dir="ltr"] .dco-addons-preview-pane {
     border: 0;
     min-width: 0;
     min-inline-size: 0;
-}
-
-.dco-addons-modal .dco-liner-width-field .dco-corner-input-wrap > label {
-    display: none;
+    width: 100%;
 }
 
 .dco-liner-face legend {
@@ -375,15 +409,6 @@ body[dir="ltr"] .dco-addons-preview-pane {
     gap: 6px;
     height: calc(var(--alm-height-button, 42px) + 2px);
     min-width: 0;
-}
-
-.dco-addons-modal .dco-liner-width-field .dco-corner-input-shell {
-    box-sizing: border-box;
-    height: calc(var(--alm-height-button, 42px) + 2px);
-}
-
-.dco-addons-modal .dco-liner-width-field .dco-corner-input-shell input {
-    height: 100%;
 }
 
 .dco-liner-face-option {
@@ -431,12 +456,6 @@ body[dir="ltr"] .dco-addons-preview-pane {
 .dco-liner-face-option:focus-within {
     outline: 2px solid var(--alm-focus-ring, var(--alm-primary, #172033));
     outline-offset: 1px;
-}
-
-@media (min-width: 960px) {
-    .dco-addons-modal .dco-liner-shared-grid {
-        grid-template-columns: minmax(108px, 0.78fr) minmax(0, 1.22fr);
-    }
 }
 
 .dco-liner-item {
@@ -691,12 +710,12 @@ body[dir="ltr"] .dco-corner-editor .dco-handle-center {
     align-items: center;
     align-self: flex-start;
     gap: var(--alm-space-2, 8px);
-    height: var(--alm-height-button-compact, 34px);
+    height: auto;
     margin: 0;
-    padding: 0 var(--alm-space-2, 8px);
-    border: 1px solid var(--alm-border, #dfe3e8);
-    border-radius: var(--alm-radius-button, 10px);
-    background: var(--alm-card, #fff);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     box-shadow: none;
     color: var(--alm-text-secondary, #344054);
     font-size: var(--alm-font-size-sm, 12px);
@@ -706,21 +725,46 @@ body[dir="ltr"] .dco-corner-editor .dco-handle-center {
 }
 
 .dco-addons-modal .dco-addons-enable.is-on {
-    border-color: var(--alm-border-hover, #d0d5dd);
-    background: var(--alm-surface-muted, #f4f6f8);
     color: var(--alm-text-strong, #101828);
 }
 
-.dco-addons-enable-mark {
-    width: 8px;
-    height: 8px;
-    border-radius: var(--alm-radius-pill, 999px);
-    border: 1px solid var(--alm-border-hover, #d0d5dd);
+.dco-addons-modal .dco-addons-enable:disabled {
+    opacity: 0.55;
+    cursor: default;
 }
 
-.dco-addons-modal .dco-addons-enable.is-on .dco-addons-enable-mark {
-    background: var(--alm-primary, #172033);
-    border-color: var(--alm-primary, #172033);
+.dco-addons-enable-track {
+    position: relative;
+    flex: 0 0 auto;
+    width: 34px;
+    height: 18px;
+    border-radius: var(--alm-radius-pill, 999px);
+    background: var(--alm-border-hover, #d0d5dd);
+    transition: background-color 160ms ease;
+}
+
+.dco-addons-enable-thumb {
+    position: absolute;
+    top: 2px;
+    inset-inline-start: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: var(--alm-radius-pill, 999px);
+    background: var(--alm-on-success, #fff);
+    box-shadow: var(--alm-shadow-sm, 0 1px 2px rgba(16, 24, 40, 0.12));
+    transition: inset-inline-start 160ms ease;
+}
+
+.dco-addons-modal .dco-addons-enable.is-on .dco-addons-enable-track {
+    background: var(--alm-success, #15803d);
+}
+
+.dco-addons-modal .dco-addons-enable.is-on .dco-addons-enable-thumb {
+    inset-inline-start: calc(100% - 16px);
+}
+
+.dco-addons-enable-label {
+    line-height: var(--alm-line-height-tight, 1.35);
 }
 
 .dco-addons-error {
@@ -820,6 +864,21 @@ body[dir="ltr"] .dco-corner-editor .dco-handle-center {
         width: 148px;
         min-width: 136px;
         max-width: 160px;
+    }
+}
+
+@media (max-width: 720px) {
+    .dco-addons-modal .modal-header .title-section {
+        order: 1;
+    }
+
+    .dco-addons-modal .modal-header .modal-actions {
+        order: 2;
+    }
+
+    .dco-addons-header-meta {
+        order: 3;
+        flex: 1 1 100%;
     }
 }
 

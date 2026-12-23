@@ -717,11 +717,12 @@
     function writeMachiningInputs(root, draft) {
         if (!root || !draft) return;
         const offset = root.querySelector("[data-liner-offset]");
-        const width = root.querySelector("[data-liner-width]");
         const start = root.querySelector("[data-liner-start]");
         const length = root.querySelector("[data-liner-length]");
         if (offset) offset.value = formatInput(draft.offsetCm, 3);
-        if (width) width.value = formatInput(num(draft.widthCm) * 10, 2);
+        root.querySelectorAll("[data-liner-width]").forEach((width) => {
+            width.value = formatInput(num(draft.widthCm) * 10, 2);
+        });
         if (start) start.value = formatInput(draft.startCm, 3);
         if (length) length.value = formatInput(draft.lengthCm, 3);
     }
@@ -857,13 +858,6 @@
         const items = linerItems(draft);
         const shared = `<div class="dco-liner-shared">
                 <div class="dco-liner-shared-grid">
-                    <div class="dco-liner-width-field">
-                        <div class="dco-corner-section-label">${esc(__("Liner Width"))}</div>
-                        <div class="dco-corner-input-wrap">
-                            <label>${esc(__("Liner Width"))}</label>
-                            <div class="dco-corner-input-shell"><input type="number" min="0" step="1" data-liner-width value="${formatInput(num(draft.widthCm) * 10, 2)}"><span>${esc(__("mm"))}</span></div>
-                        </div>
-                    </div>
                     ${linerFaceHtml(draft)}
                 </div>
             </div>`;
@@ -877,7 +871,7 @@
                     <div class="dco-corner-section-label">${esc(__("Liner {0}", [index + 1]))}</div>
                     ${remove}
                 </div>
-                ${controlsHtml(itemDraft(draft, item), { omitWidth: true })}
+                ${controlsHtml(itemDraft(draft, item))}
             </section>`;
         }).join("");
         return `<div class="dco-liner-set" data-liner-set>
@@ -924,7 +918,10 @@
         if (!root.querySelector("[data-liner-item]")) {
             return readDraft(root, piece, previous.enabled, previous.row, "liner", previous, changedField);
         }
-        const widthInput = root.querySelector("[data-liner-width]");
+        const scopedWidth = changedField === "width" && changedItemId
+            ? root.querySelector(`[data-liner-item="${changedItemId}"] [data-liner-width]`)
+            : null;
+        const widthInput = scopedWidth || root.querySelector("[data-liner-width]");
         const widthCm = inputNumber(widthInput) / 10;
         const items = [];
         root.querySelectorAll("[data-liner-item]").forEach(section => {

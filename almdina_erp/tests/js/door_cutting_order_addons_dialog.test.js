@@ -727,9 +727,30 @@ async function interactionChecks() {
     assert.match(css, /direction:\s*ltr/);
     assert.match(css, /\.dco-liner-shared-grid \{[^}]*align-items:\s*end;/);
     assert.match(css, /\.dco-liner-face-options \{[^}]*flex-direction:\s*row;[^}]*flex-wrap:\s*nowrap;[^}]*height:\s*calc\(var\(--alm-height-button,\s*42px\) \+ 2px\);/);
-    assert.match(css, /\.dco-liner-width-field \.dco-corner-input-shell \{[^}]*height:\s*calc\(var\(--alm-height-button,\s*42px\) \+ 2px\);/);
+    assert.doesNotMatch(css, /minmax\(108px,\s*0\.78fr\)/);
+    assert.doesNotMatch(css, /\.dco-liner-width-field/);
+    assert.match(css, /\.dco-addons-modal \.dco-corner-input-grid \{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\);/);
     assert.match(css, /\.dco-liner-face-option \{[^}]*flex:\s*1 1 0;[^}]*height:\s*100%;/);
     assert.match(css, /\.dco-liner-face-option:has\(input:checked\) \{[^}]*border-color:/);
+    assert.match(css, /\.dco-addons-enable-track \{[^}]*border-radius:\s*var\(--alm-radius-pill/);
+    assert.match(css, /\.dco-addons-enable\.is-on \.dco-addons-enable-track \{[^}]*background:\s*var\(--alm-success/);
+    assert.match(css, /\.dco-addons-meta-item \{[^}]*height:\s*28px;[^}]*padding:\s*4px 8px;/);
+    assert.match(css, /\.dco-addons-header-meta \{[^}]*gap:\s*6px 8px;/);
+    assert.match(css, /\.dco-addons-modal \.modal-title \{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/);
+    assert.match(css, /\.dco-addons-modal \.modal-header \.title-section \{[^}]*flex-shrink:\s*0;/);
+    assert.doesNotMatch(css, /\.dco-addons-meta \{/);
+    assert.equal(ui.root.querySelector(".dco-addons-meta"), null);
+    const headerMeta = dialog.headerMetaHtml(dialog.createSession({ doc: { board_description: "ام دي اف" } }, row));
+    assert.match(headerMeta, /dco-addons-meta-item/);
+    assert.match(headerMeta, /Door piece/);
+    assert.match(headerMeta, /Piece type/);
+    assert.match(headerMeta, /Size/);
+    assert.match(headerMeta, /Qty/);
+    assert.match(headerMeta, /Board Item/);
+    assert.match(headerMeta, /ام دي اف/);
+    assert.equal(ui.root.querySelector("[data-addon-enable]").classList.contains("dco-addons-enable"), true);
+    assert.equal(ui.root.querySelector("[data-addon-enable]").getAttribute("role"), "switch");
+    assert.match(ui.root.querySelector("[data-addon-enable]").textContent, /Enable add-on/);
 
     // A production/delivered viewer must never mutate persisted model values,
     // even if a hidden Apply action is invoked programmatically.
@@ -751,9 +772,28 @@ async function interactionChecks() {
     assert.equal(dialog.open({ doc: { pieces: [row] }, dirty() {} }, row), true);
     ui = latest();
     ui.root.querySelector('[data-addon-tab="extra_liner"]').dispatch("click");
+    const linerSet = ui.root.querySelector("[data-liner-set]");
+    assert.equal(linerSet.querySelector(".dco-liner-width-field"), null);
+    assert.match(linerSet.textContent, /Distance and width/);
+    assert.doesNotMatch(linerSet.textContent, /Distance and length/);
+    const linerGrid = linerSet.querySelector("[data-liner-item] .dco-corner-input-grid");
+    assert.deepEqual(
+        linerGrid.children.map((child) => child.querySelector("input").getAttribute("data-liner-offset") != null
+            ? "offset"
+            : child.querySelector("input").getAttribute("data-liner-width") != null
+                ? "width"
+                : child.querySelector("input").getAttribute("data-liner-start") != null
+                    ? "start"
+                    : "length"),
+        ["offset", "width", "start", "length"],
+    );
     assert.equal(ui.root.querySelector("[data-liner-sides] .is-active"), null);
     assert.equal(ui.root.querySelector('[data-addons-preview] [data-machining-kind="liner"]'), null);
-    assert.match(ui.root.querySelector("[data-addons-hint]").textContent, /reference side/);
+    assert.equal(ui.root.querySelector("[data-addons-hint]").hidden, true);
+    assert.doesNotMatch(ui.root.querySelector("[data-addons-hint]").textContent, /reference side/);
+    assert.equal(ui.root.querySelector("[data-addons-error]").hidden, true);
+    assert.doesNotMatch(ui.root.querySelector("[data-addons-error]").textContent, /reference side/);
+    assert.match(ui.root.textContent, /Reference Side/);
     const beforeSide = writes.length;
     ui.root.querySelector('[data-liner-side="edge_width_top"]').dispatch("click");
     assert.equal(writes.length, beforeSide);
@@ -1090,7 +1130,8 @@ async function interactionChecks() {
     await tick();
     assert.equal(ui.ui.hidden, false);
     assert.equal(writes.length, beforeMissingSide);
-    assert.match(ui.root.querySelector("[data-addons-error]").textContent, /reference side/);
+    assert.equal(ui.root.querySelector("[data-addons-error]").hidden, true);
+    assert.doesNotMatch(ui.root.querySelector("[data-addons-error]").textContent, /reference side/);
     assert.equal(ui.root.querySelector("[data-addons-apply]").disabled, true);
     ui.root.querySelector('[data-liner-side="edge_width_top"]').dispatch("click");
     ui.root.querySelector("[data-liner-length]").value = "9999";
@@ -1382,7 +1423,13 @@ async function interactionChecks() {
     assert.equal(ui.root.querySelector("[data-add-liner]") !== null, true);
     ui.root.querySelector("[data-add-liner]").dispatch("click");
     assert.equal(ui.root.querySelectorAll("[data-liner-item]").length, 2);
+    assert.equal(ui.root.querySelectorAll("[data-liner-width]").length, 2);
     assert.match(ui.root.textContent, /Liner 2/);
+    const secondWidth = ui.root.querySelectorAll("[data-liner-item]")[1].querySelector("[data-liner-width]");
+    secondWidth.value = "12";
+    secondWidth.dispatch("input");
+    assert.equal(ui.root.querySelector("[data-liner-width]").value, "12");
+    assert.equal(secondWidth.value, "12");
     ui.root.querySelector("[data-add-liner]").dispatch("click");
     assert.equal(ui.root.querySelectorAll("[data-liner-item]").length, 3);
     const middle = ui.root.querySelectorAll("[data-liner-item]")[1];
@@ -1391,8 +1438,6 @@ async function interactionChecks() {
     assert.equal(ui.root.querySelectorAll("[data-liner-item]").length, 2);
     assert.match(ui.root.textContent, /Liner 1/);
     assert.match(ui.root.textContent, /Liner 2/);
-    ui.root.querySelector("[data-liner-width]").value = "12";
-    ui.root.querySelector("[data-liner-width]").dispatch("input");
     const second = ui.root.querySelectorAll("[data-liner-item]")[1];
     second.querySelector('[data-liner-side="edge_long_left"]').dispatch("click");
     ui.root.querySelector("[data-addons-apply]").dispatch("click");
