@@ -28,6 +28,11 @@ class DoorCuttingOrderController(DoorCuttingOrder):
         return gateway
 
     def validate(self) -> None:
+        from almdina_erp.almdina_erp.services.order_save_priority_service import (
+            begin_order_save_priority,
+        )
+
+        begin_order_save_priority(self)
         new_order_recovery_service.enforce_creation_identity_immutability(self)
         process_order_save(self._gateway())
         apply_stale_approved_plan_cancellation(self)

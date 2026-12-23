@@ -18,6 +18,7 @@ further piece, and no host chain may go deeper than that.
 
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 import json
 import time
 from copy import deepcopy
@@ -250,6 +251,7 @@ def host_link_issue_codes(
         cursor = host_id
         depth = 0
         while cursor is not None:
+            check_cancelled()
             depth += 1
             if depth > MAX_NESTING_DEPTH:
                 issues.append(
@@ -407,6 +409,7 @@ def _nest_glass_openings(
             outcome="no_guests",
             openings_found=len(openings),
         )
+    check_cancelled()
     if time.monotonic() - started > budget:
         return _finish(
             baseline,
@@ -429,6 +432,7 @@ def _nest_glass_openings(
     }
 
     def _expired(plan: dict[str, Any] | None) -> dict[str, Any] | None:
+        check_cancelled()
         if time.monotonic() - started <= budget:
             return None
         if plan is not None:
@@ -684,6 +688,7 @@ def _assign_into_openings(
     for guest in ordered:
         if _piece_id(guest) in excluded_guest_ids:
             continue
+        check_cancelled()
         if deadline is not None and time.monotonic() >= deadline:
             break
         placed_into = None
@@ -1093,6 +1098,7 @@ def _chain_reaches(
     seen = {_piece_id(guest)}
     steps = 0
     while cursor is not None:
+        check_cancelled()
         steps += 1
         if steps > MAX_NESTING_DEPTH or cursor in seen or cursor not in by_id:
             return False
@@ -1116,6 +1122,7 @@ def _nesting_depth(
     cursor = _declared_host_id(guest)
     seen: set[int] = set()
     while cursor is not None:
+        check_cancelled()
         if cursor in seen or cursor not in by_id:
             return MAX_NESTING_DEPTH + 1
         seen.add(cursor)

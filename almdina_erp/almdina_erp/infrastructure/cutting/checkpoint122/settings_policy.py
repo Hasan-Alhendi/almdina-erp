@@ -1,0 +1,77 @@
+"""Machine-specific compatibility and optional whole-order exact phase.
+
+The established CNC portfolio is unchanged for orders above the exact limit.
+Panel Saw never enters the unrestricted rectangle search.
+"""
+from time import perf_counter
+
+from engine import parse, pack, validate
+from deep_experiments import serialize, deserialize
+from policy122 import optimize
+from exact_multibin import search as exact_search
+from conservative_bound import lower_bound
+from verify_results import verify_plan
+
+
+def _panel(case, budget):
+    W, H, K, T, N, parts = parse(case)
+    end = perf_counter() + budget
+    best = None
+    best_rank = None
+    keys = (
+        lambda p: p.w*p.h, lambda p: max(p.w,p.h), lambda p:p.w,
+        lambda p:p.h, lambda p:p.w+p.h,
+    )
+    for key in keys:
+        ordered = sorted(parts, key=key, reverse=True)
+        for mode in ("guillotine_h", "guillotine_v"):
+            for score in ("short", "area"):
+                if perf_counter() >= end:
+                    break
+                candidate = pack(ordered, W,H,K,T,N,mode,score,end)
+                if candidate is None or candidate[1]:
+                    continue
+                validate(candidate,parts,W,H,K,T,N)
+                rank = (len(candidate[0]), sum(max(r.x+r.w for _,r in sheet) *
+                         max(r.y+r.h for _,r in sheet) for sheet in candidate[0]))
+                if best is None or rank < best_rank:
+                    best, best_rank = candidate, rank
+    if best is None:
+        raise ValueError("no complete guillotine solution")
+    return serialize(best,len(parts))
+
+
+def optimize_with_settings(case, budget, machine, exact_limit):
+    if machine not in {"Auto","CNC Router","Panel Saw"} or exact_limit < 0:
+        raise ValueError("unsupported machine or exact limit")
+    started = perf_counter()
+    W,H,K,T,N,parts = parse(case)
+    trace = {"machine_type":machine, "exact_piece_limit":exact_limit,
+             "whole_order_exact_status":"above_configured_limit"}
+    if machine == "Panel Saw":
+        result = _panel(case,budget)
+        trace["whole_order_exact_status"] = "not_applicable_panel_saw"
+    else:
+        eligible = len(parts) <= exact_limit
+        reserve = budget*.2 if eligible and len(parts) <= 34 else 0
+        result, _ = optimize(case,budget-reserve)
+        if eligible:
+            lb = lower_bound(parts,W,H,K,T)
+            remaining = budget-(perf_counter()-started)-.1
+            if result["boards"]<=lb:
+                trace["whole_order_exact_status"]="lower_bound_reached"
+            elif len(parts)>34:
+                trace["whole_order_exact_status"]="backend_size_limit"
+            elif remaining<=.1:
+                trace["whole_order_exact_status"]="deadline"
+            else:
+                candidate, details = exact_search(deserialize(case,result),parts,W,H,K,T,N,lb,remaining)
+                trace["whole_order_exact_status"]=details.get("reason","completed")
+                if candidate is not None:
+                    improved=serialize(candidate,len(parts))
+                    verify_plan(case,improved)
+                    if improved["boards"]<result["boards"]:
+                        result=improved
+    verify_plan(case,result)
+    result["settings_trace"]=trace
+    return result

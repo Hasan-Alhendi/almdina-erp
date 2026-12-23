@@ -192,3 +192,10 @@ override_whitelisted_methods = {
     "almdina_erp.almdina_erp.services.shop_floor_commands.return_order_to_draft":
         "almdina_erp.almdina_erp.services.order_revision_service.return_order_to_draft",
 }
+
+# wkhtmltopdf print formats only. Chromium documents do not use this filter.
+jinja = {
+    "filters": [
+        "almdina_erp.almdina_erp.infrastructure.printing.wkhtml_font_runs.masar_print_runs",
+    ],
+}

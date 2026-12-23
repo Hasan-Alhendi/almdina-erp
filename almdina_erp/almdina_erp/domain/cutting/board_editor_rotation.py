@@ -28,6 +28,7 @@ import math
 from copy import deepcopy
 from typing import Any, Mapping, Sequence
 
+from almdina_erp.almdina_erp.domain.cutting.board_editor_draft import quantize_draft_deg
 from almdina_erp.almdina_erp.domain.cutting.board_editor_session_edit import (
     DROP_KERF,
     DROP_NOT_EDITABLE,
@@ -477,7 +478,9 @@ def validate_piece_rotation(
             "blocking_guest_key": eligibility.get("blocking_guest_key"),
         }
 
-    target = normalize_angle_deg(rotation_deg)
+    # Check the angle the draft will store. A raw angle and its four-decimal
+    # form can move an edge across an exact kerf gap.
+    target = normalize_angle_deg(quantize_draft_deg(num(rotation_deg)))
     if angles_equivalent(target, piece.get("rotation_deg")):
         return {
             "ok": True,

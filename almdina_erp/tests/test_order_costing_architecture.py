@@ -147,17 +147,22 @@ class TestOrderCostingArchitecture(unittest.TestCase):
 
     def test_geometry_refreshes_plan_cost_before_canonical_plan_save(self) -> None:
         source = PLAN_COMMAND_PATH.read_text(encoding="utf-8")
-        system = source.split("def recalculate_system_plan", 1)[1].split(
-            "\n\n@frappe.whitelist()\ndef recalculate_order_plan", 1
+        prepare = source.split("def prepare_system_plan_recalculation", 1)[1].split(
+            "\n\ndef calculate_system_plan_result", 1
+        )[0]
+        persist = source.split("def persist_system_plan_result", 1)[1].split(
+            "\n\ndef recalculate_system_plan", 1
         )[0]
         dxf = source.split("def save_uploaded_dxf_plan", 1)[1].split(
             "\n\ndef finalize_uploaded_dxf_order_state", 1
         )[0]
 
-        for segment in (system, dxf):
-            self.assertIn("initialize_draft_plan_cost_snapshot(order, plan)", segment)
-            self.assertIn("apply_plan_costs(plan", segment)
-            self.assertLess(segment.index("apply_plan_costs(plan"), segment.index("repository.save_document(plan)"))
+        self.assertIn("initialize_draft_plan_cost_snapshot(order, plan)", prepare)
+        self.assertIn("apply_plan_costs(plan", persist)
+        self.assertLess(persist.index("apply_plan_costs(plan"), persist.index("repository.save_document(plan)"))
+        self.assertIn("initialize_draft_plan_cost_snapshot(order, plan)", dxf)
+        self.assertIn("apply_plan_costs(plan", dxf)
+        self.assertLess(dxf.index("apply_plan_costs(plan"), dxf.index("repository.save_document(plan)"))
 
     def test_approval_never_pulls_or_projects_plan_cost_through_dco(self) -> None:
         source = PLAN_COMMAND_PATH.read_text(encoding="utf-8")

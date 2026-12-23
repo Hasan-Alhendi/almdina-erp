@@ -4,6 +4,7 @@ No virtual pieces, reference poses, new stock or stable-Kerf policy changes.
 """
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from collections import defaultdict
 from copy import deepcopy
 import math
@@ -73,6 +74,7 @@ def regular_template_candidates(plan, sources, width, height, kerf, *, budget, d
         return
     limit = len(plan["sheets"])
     for family, orientation, columns, rows in grid_specs(sources, width, height, kerf)[:6]:
+        check_cancelled()
         if time.monotonic() >= deadline or not budget.take("templates"):
             return
         sheets = []
@@ -99,6 +101,7 @@ def regular_template_candidates(plan, sources, width, height, kerf, *, budget, d
                            key=lambda p: (-num(p.get("area_m2")), int(p["id"])))
         complete = True
         for piece in remaining:
+            check_cancelled()
             if time.monotonic() >= deadline:
                 return
             for sheet in sheets:

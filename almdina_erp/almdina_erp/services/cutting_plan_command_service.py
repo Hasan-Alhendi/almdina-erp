@@ -62,11 +62,16 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspac
     initialize_draft_plan_cost_snapshot,
     refresh_order_commercial_totals,
 )
+from almdina_erp.almdina_erp.domain.cutting.calculation_control import (
+    CalculationCancelled,
+)
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_workspace import (
+    apply_calculation_outcome,
     apply_validated_dxf_snapshot,
     backfill_piece_instance_ids,
     calculate_system_plan,
     freshness_expected_fingerprint,
+    plan_input_fingerprint,
 )
 from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 from almdina_erp.almdina_erp.infrastructure.frappe.optimization_mode_validation import (
@@ -989,10 +994,12 @@ def save_system_plan_settings(
     return result
 
 
-def recalculate_system_plan(
+def prepare_system_plan_recalculation(
     order: Any,
     updates: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Load a consistent calculation snapshot and finish short writes first."""
+
     require_cutting_plan_capability(
         order,
         Capability.RECALCULATE_PLAN,
@@ -1001,8 +1008,6 @@ def recalculate_system_plan(
     repository = FrappeCuttingPlanCommandRepository(Capability.RECALCULATE_PLAN)
     plan = repository.ensure_system_draft(order)
     initialize_draft_plan_cost_snapshot(order, plan)
-    # Mode is server-owned for new calculations. Validate legacy API input,
-    # but it must neither select the engine nor require settings-edit authority.
     updates = dict(updates or {})
     if "packing_mode" in updates:
         require_executable_optimization_mode(updates.pop("packing_mode"))
@@ -1029,6 +1034,21 @@ def recalculate_system_plan(
             _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
 
     backfill_piece_instance_ids(order)
+    fingerprint = plan_input_fingerprint(order, plan)
+    return {
+        "order_name": order.name,
+        "plan_name": plan.name,
+        "fingerprint": fingerprint,
+        "changed_fields": changed,
+        "order_modified": str(getattr(order, "modified", "") or ""),
+        "plan_modified": str(getattr(plan, "modified", "") or ""),
+        "plan_status": str(getattr(plan, "status", "") or ""),
+    }
+
+
+def calculate_system_plan_result(order: Any, plan: Any) -> Any:
+    """Run the optimizer without writing Door Cutting Order or Cutting Plan."""
+
     from almdina_erp.almdina_erp.domain.cutting.addon_cutter_rules import (
         AddonCutterRejected,
         as_dxf_issues,
@@ -1038,21 +1058,38 @@ def recalculate_system_plan(
     )
 
     try:
-        calculate_system_plan(order, plan)
+        return calculate_system_plan(order, plan, apply_outcome=False)
     except AddonCutterRejected as rejected:
         frappe.throw(
             render_error_cards_html(as_dxf_issues(rejected.findings), context="save"),
             title=_("تعذر حساب خطة القص"),
         )
+    except CalculationCancelled:
+        raise
+
+
+def persist_system_plan_result(
+    order: Any,
+    plan: Any,
+    outcome: Any,
+    *,
+    fingerprint: str,
+    changed_fields: list[str] | None = None,
+) -> dict[str, Any]:
+    """Write a validated calculation only after live inputs still match."""
+
+    live_fingerprint = plan_input_fingerprint(order, plan)
+    if str(live_fingerprint or "") != str(fingerprint or ""):
+        raise CalculationCancelled()
+    apply_calculation_outcome(order, plan, outcome, fingerprint=fingerprint)
     apply_plan_costs(plan, edge_cost_usd=factory_execution_edge_cost(order, plan))
+    repository = FrappeCuttingPlanCommandRepository(Capability.RECALCULATE_PLAN)
     repository.save_document(plan)
     refresh_order_commercial_totals(order, plan)
     from almdina_erp.almdina_erp.services.final_price_approval_service import (
         maybe_invalidate_final_price_approval,
     )
 
-    # Non-authority draft recalculation keeps the official cost plan unchanged.
-    # Same board count + commercial basis keeps Approved (algorithm identity ignored).
     invalidated = maybe_invalidate_final_price_approval(
         order.name,
         reason="cost_plan_basis_changed",
@@ -1061,10 +1098,56 @@ def recalculate_system_plan(
     )
     uploaded_trim_sync = sync_uploaded_draft_manufacturing_trim(order)
     result = plan_payload(plan, order)
-    result["changed_fields"] = changed
+    result["changed_fields"] = list(changed_fields or [])
     result["final_price_approval_invalidated"] = bool(invalidated)
     result["uploaded_plan_trim_invalidated"] = bool(uploaded_trim_sync)
     return result
+
+
+def _lock_order_row_for_persist(order_name: str) -> None:
+    frappe.db.sql(
+        "select name from `tabDoor Cutting Order` where name = %s for update",
+        (order_name,),
+    )
+
+
+def recalculate_system_plan(
+    order: Any,
+    updates: dict[str, Any] | None = None,
+    *,
+    commit_between_phases: bool = False,
+) -> dict[str, Any]:
+    prepared = prepare_system_plan_recalculation(order, updates)
+    if commit_between_phases:
+        frappe.db.commit()
+        order = frappe.get_doc("Door Cutting Order", prepared["order_name"])
+    repository = FrappeCuttingPlanCommandRepository(Capability.RECALCULATE_PLAN)
+    plan = repository.get_document(prepared["plan_name"])
+    from almdina_erp.almdina_erp.domain.cutting.calculation_control import (
+        cancellation_scope,
+    )
+    from almdina_erp.almdina_erp.infrastructure.frappe.system_plan_recalculation_job_store import (
+        FrappeSystemPlanRecalculationJobStore,
+        SavePriorityCancellationToken,
+    )
+
+    store = FrappeSystemPlanRecalculationJobStore()
+    token = SavePriorityCancellationToken(store, prepared["order_name"])
+    with cancellation_scope(token):
+        outcome = calculate_system_plan_result(order, plan)
+    if commit_between_phases:
+        frappe.db.commit()
+    _lock_order_row_for_persist(prepared["order_name"])
+    if commit_between_phases:
+        order = frappe.get_doc("Door Cutting Order", prepared["order_name"])
+        plan = repository.get_document(prepared["plan_name"])
+    return persist_system_plan_result(
+        order,
+        plan,
+        outcome,
+        fingerprint=prepared["fingerprint"],
+        changed_fields=prepared["changed_fields"],
+    )
 
 
 @frappe.whitelist()
@@ -1083,10 +1166,6 @@ def recalculate_order_plan(
     if not name:
         frappe.throw(_("يجب تحديد طلب القص."), frappe.ValidationError)
 
-    frappe.db.sql(
-        "select name from `tabDoor Cutting Order` where name = %s for update",
-        (name,),
-    )
     order = frappe.get_doc("Door Cutting Order", name)
     order.check_permission("read")
     require_cutting_plan_capability(
@@ -1106,6 +1185,7 @@ def recalculate_order_plan(
             optimization_time_limit_sec=optimization_time_limit_sec,
             deduct_edge_thickness=deduct_edge_thickness,
         ),
+        commit_between_phases=True,
     )
     order.add_comment(
         "Info",
@@ -1123,6 +1203,9 @@ __all__ = [
     "finalize_uploaded_dxf_order_state",
     "plan_payload",
     "recalculate_order_plan",
+    "calculate_system_plan_result",
+    "persist_system_plan_result",
+    "prepare_system_plan_recalculation",
     "recalculate_system_plan",
     "recalculation_is_allowed",
     "save_system_plan_settings",

@@ -11,6 +11,11 @@
   unicode-bidi: isolate;
 }
 
+/* Inline SVG labels. Paths and Noto Naskh outlines are not text nodes. */
+.abe-page .abe-svg text {
+  font-family: var(--alm-font-family-ui);
+}
+
 .abe-page {
   /* Single control point for the board-editor chrome scale (not Browser Zoom). */
   --abe-ui-zoom: 0.9;

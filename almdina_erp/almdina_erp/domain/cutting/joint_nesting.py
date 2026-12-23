@@ -6,6 +6,7 @@ independent plans are combined and no manufacturing validator is relaxed.
 """
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from collections import Counter
 from copy import deepcopy
 import time
@@ -49,6 +50,7 @@ def complete_shape_candidate(candidate, pieces, width, height, kerf, *, machine_
     """Complete a proven shape seed without repeating formation enumeration."""
     from .glass_opening_nesting import nest_glass_openings
     from .plan_search import improve_plan_search
+    check_cancelled()
     if time.monotonic() >= deadline:
         return candidate
     machining = {int(p['id']) for p in pieces if any(p.get(k) for k in (
@@ -104,6 +106,7 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
     diagnostics = dict(joint_candidates_generated=0, joint_candidates_valid=0,
                        guest_reassignments=0, rejection_reasons={})
     rejected = Counter()
+    check_cancelled()
     if not has_joint_sources(pieces, machine_type) or time.monotonic() >= deadline:
         return [], diagnostics
     openings = _openings(baseline, kerf)
@@ -117,6 +120,7 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
     hosts = {int(p['id']) for b in blocks for p in b['pieces']}
     glass_fits, shape_fits = set(), set()
     for piece in pieces:
+        check_cancelled()
         if time.monotonic() >= deadline:
             return [], diagnostics
         key = int(piece['id'])
@@ -132,6 +136,7 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
     beam, seen = [], set()
     def offer(candidate):
         diagnostics['joint_candidates_generated'] += 1
+        check_cancelled()
         if time.monotonic() >= deadline:
             rejected['deadline'] += 1
             return
@@ -158,6 +163,7 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
         del beam[_BEAM_WIDTH:]
 
     def complete(candidate, excluded=frozenset()):
+        check_cancelled()
         if time.monotonic() >= deadline or diagnostics['joint_candidates_generated'] >= _MAX_COMPLETED:
             return
         nested = complete_shape_candidate(candidate,pieces,width,height,kerf,machine_type=machine_type,
@@ -165,6 +171,7 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
         offer(nested)
 
     def shape_then_glass(source, excluded=frozenset(), glass_excluded=frozenset()):
+        check_cancelled()
         if time.monotonic() >= deadline or diagnostics['joint_candidates_generated'] >= _MAX_COMPLETED:
             return
         formations = []
@@ -186,6 +193,7 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
     for _depth in range(_REASSIGNMENT_DEPTH):
         next_parents = []
         for parent in parents[:_BEAM_WIDTH]:
+            check_cancelled()
             if time.monotonic() >= deadline or diagnostics['joint_candidates_generated'] >= _MAX_COMPLETED:
                 break
             placed = [p for s in parent['sheets'] for p in s['pieces']]

@@ -53,7 +53,11 @@
      * Static scales live globally so native Frappe surfaces (Type A lists)
      * can consume them without an .almdina-ui wrapper.
      */
-    /* Typography scale (keep small and intentional). */
+    /*
+     * Size, line-height, and weight stay here.
+     * Family stacks and @font-face live in almdina_typography.css.
+     * Phase 1 does not apply those families.
+     */
     --alm-font-size-xs: 10px;
     --alm-font-size-sm: 12px;
     --alm-font-size-md: 14px;
@@ -68,6 +72,7 @@
     --alm-font-weight-medium: 500;
     --alm-font-weight-semibold: 600;
     --alm-font-weight-bold: 700;
+    /* Inter has a real 800. IBM Plex Sans Arabic does not; do not invent one. */
     --alm-font-weight-heavy: 800;
 
     /* Spacing scale. */
