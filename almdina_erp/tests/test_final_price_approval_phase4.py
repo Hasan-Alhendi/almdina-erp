@@ -45,15 +45,15 @@ class TestFinalPriceApprovalPhase4(unittest.TestCase):
     def test_presenter_keeps_total_card_and_approval_slot(self) -> None:
         presenter = _read(COSTING / "door_cutting_order_cost_presenter.js")
         self.assertIn("dco-invoice-total-card", presenter)
-        self.assertIn("dco-invoice-total-label", presenter)
-        self.assertIn("dco-invoice-total-end", presenter)
+        self.assertIn("dco-invoice-total-figure", presenter)
         self.assertIn("dco-invoice-total-amount", presenter)
         self.assertIn("data-price-approval-panel", presenter)
         self.assertIn("dco-price-approval-slot", presenter)
-        end_block = presenter.split("dco-invoice-total-end", 1)[1]
+        self.assertIn("data-price-status-host", presenter)
+        figure_block = presenter.split("dco-invoice-total-figure", 1)[1]
         self.assertLess(
-            end_block.index("approvalSlot"),
-            end_block.index("${amount}"),
+            figure_block.index("dco-invoice-total-amount"),
+            figure_block.index("data-price-approval-panel"),
         )
 
     def test_adapter_reconciles_final_price_approval_after_total_card(self) -> None:
@@ -107,7 +107,7 @@ class TestFinalPriceApprovalPhase4(unittest.TestCase):
         self.assertIn(".dco-final-price-approve-dialog", css)
         self.assertNotIn('createElement("style")', ux)
         self.assertIn(
-            "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
+            "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=4",
             _read(ASSETS),
         )
 

@@ -704,7 +704,7 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn(".dco-price-approval-panel", stylesheet)
         self.assertIn(".dco-final-price-approve-dialog", stylesheet)
         self.assertIn(
-            "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
+            "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=4",
             self.assets,
         )
 

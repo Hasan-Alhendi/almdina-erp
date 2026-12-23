@@ -352,20 +352,26 @@
 
         const pending = pendingFactoryPriceLabels(frm);
         card.classList.toggle("is-pending", pending.length > 0);
-        const labelHtml = pending.length
-            ? `<div class="dco-invoice-total-label">
-                <span>${esc(translate("Current total before unpriced items"))}</span>
-                <small>${esc(translate("This is not a final total until these items are priced: {0}", [pending.join(", ")]))}</small>
-            </div>`
-            : `<div class="dco-invoice-total-label">
-                <span>${esc(translate("Final invoice total"))}</span>
-            </div>`;
+        const caption = pending.length
+            ? translate("Current total before pricing is complete")
+            : translate("Order price total");
         const existingPanel = card.querySelector("[data-price-approval-panel]");
         const panelHtml = existingPanel
             ? existingPanel.outerHTML
             : '<div class="dco-price-approval-slot" data-price-approval-panel></div>';
-        const amountHtml = `<b class="dco-invoice-total-amount">$ ${money(total)}</b>`;
-        card.innerHTML = `${labelHtml}<div class="dco-invoice-total-end">${panelHtml}${amountHtml}</div>`;
+        const existingStatus = card.querySelector("[data-price-status-host]");
+        const statusHtml = existingStatus
+            ? existingStatus.outerHTML
+            : `<div class="dco-invoice-total-status" data-price-status-host>
+                <span class="dco-price-approval-label">${esc(translate("Price approval status"))}</span>
+            </div>`;
+        card.innerHTML = `<div class="dco-invoice-total-top">
+            ${statusHtml}
+            <div class="dco-invoice-total-figure">
+                <span class="dco-invoice-total-caption">${esc(caption)}</span>
+                <b class="dco-invoice-total-amount">$ ${money(total)}</b>
+            </div>
+        </div>${panelHtml}`;
     }
 
     function reconcileFinalPriceApproval(frm) {

@@ -592,9 +592,9 @@
             }
             .${ROOT_CLASS} .dco-special-price-card:hover{border-color:#bcc8d2 !important;box-shadow:0 5px 16px rgba(15,23,42,.055);}
             .${ROOT_CLASS} .dco-invoice-total-card{
-                border-radius:0 0 var(--dco-workspace-radius) var(--dco-workspace-radius) !important;padding:20px 22px !important;
+                border-radius:var(--alm-radius-md,14px) !important;padding:0 !important;
             }
-            .${ROOT_CLASS} .dco-invoice-total-card b{font-size:30px !important;letter-spacing:.015em}
+            .${ROOT_CLASS} .dco-invoice-total-card .dco-invoice-total-amount{font-size:30px !important;letter-spacing:.015em}
 
             .${ROOT_CLASS} .page-actions [data-almdina-context-edit-mode$="-edit"],
             .${ROOT_CLASS} .page-actions [data-almdina-context-edit-mode$="-save"]{min-height:32px;border-radius:9px;font-weight:850;}
@@ -634,8 +634,8 @@
                 .${ROOT_CLASS} [data-fieldname="cutting_plan_html"] .dco-plan-tabs .btn{flex:0 0 auto;white-space:nowrap}
                 .${ROOT_CLASS} .dco-cost-table{min-width:680px}
                 .${ROOT_CLASS} .dco-cost-table th,.${ROOT_CLASS} .dco-cost-table td{padding:8px 9px}
-                .${ROOT_CLASS} .dco-invoice-total-card{padding:16px !important}
-                .${ROOT_CLASS} .dco-invoice-total-card b{font-size:25px !important}
+                .${ROOT_CLASS} .dco-invoice-total-card{padding:0 !important}
+                .${ROOT_CLASS} .dco-invoice-total-card .dco-invoice-total-amount{font-size:25px !important}
                 .${ROOT_CLASS} [data-fieldname="order_cost_invoice_html"][data-almdina-workspace-editing="1"]::before{align-items:flex-start;font-size:10.5px;}
             }
             @media (prefers-reduced-motion:reduce){

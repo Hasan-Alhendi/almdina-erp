@@ -3039,6 +3039,17 @@ Add a distinct machining reference that establishes the door orientation then re
 "The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.",تعذر تأكيد حفظ خطة القص. تحقق من الخطة المحفوظة ثم أنشئ معاينة جديدة.
 The plan was verified on the server after its save response was lost.,تم التحقق من حفظ الخطة على الخادم بعد فقدان رد الحفظ.
 Price approval status,حالة السعر
+Order price total,إجمالي سعر الطلب
+Current total before pricing is complete,الإجمالي الحالي قبل استكمال التسعير
+All prices are complete,تم استكمال جميع الأسعار
+Complete the following door prices before approving the price.,يجب استكمال أسعار الدرف التالية قبل اعتماد السعر.
+Special or corner prices are still pending: {0}.,ما زالت أسعار الدرف الخاصة أو الزوايا غير مكتملة: {0}.
+The order document state does not allow final-price approval.,حالة مستند الطلب لا تسمح باعتماد السعر النهائي.
+The selected cutting plan belongs to another order.,خطة القص المحددة تتبع طلبًا آخر.
+Board rate,سعر اللوح
+Cutting fee per board,أجور القص / لوح
+Final price total,إجمالي السعر النهائي
+{0} must be finite.,يجب أن تكون قيمة «{0}» محدودة.
 All price statuses,كل حالات السعر
 Current price approval,اعتماد السعر الحالي
 Door Cutting Price Approval,اعتماد سعر القص
