@@ -4859,9 +4859,13 @@
                 return;
             }
             const mod = event.metaKey || event.ctrlKey;
-            if (mod && String(event.key).toLowerCase() === "z" && !event.shiftKey) {
-                if (store) store.undo();
-                event.preventDefault();
+            // Physical KeyZ keeps Ctrl/Cmd+Z working on Arabic and other layouts.
+            // Drawing mode still owns its own history through the earlier branch.
+            if (mod && event.code === "KeyZ" && !event.shiftKey) {
+                if (layoutCommandsAllowed()) {
+                    if (store) store.undo();
+                    event.preventDefault();
+                }
             } else if (mod && (String(event.key).toLowerCase() === "y" || (String(event.key).toLowerCase() === "z" && event.shiftKey))) {
                 if (store) store.redo();
                 event.preventDefault();

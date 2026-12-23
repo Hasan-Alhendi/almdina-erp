@@ -127,7 +127,7 @@ assert.match(historyFn, /drawingSession\.redo\(\)/);
 assert.match(historyFn, /syncDrawing\(\)/);
 assert.doesNotMatch(historyFn, /store\.undo|store\.redo/);
 assert.match(controller, /applyDrawingHistory\(event\.shiftKey \|\| keyName\.toLowerCase\(\) === "y" \? "redo" : "undo"\)/);
-assert.match(controller, /String\(event\.key\)\.toLowerCase\(\) === "z" && !event\.shiftKey/);
+assert.match(controller, /event\.code === "KeyZ" && !event\.shiftKey/);
 assert.match(controller, /if \(store\) store\.undo\(\)/);
 
 const catalog = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
