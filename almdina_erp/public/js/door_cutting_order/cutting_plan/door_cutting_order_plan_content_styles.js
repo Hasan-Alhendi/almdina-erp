@@ -3,7 +3,7 @@
 
     if (window.AlmdinaPlanContentStyles) return;
 
-    const STYLE_ID = "dco-plan-content-layout-css-v24";
+    const STYLE_ID = "dco-plan-content-layout-css-v27";
     const LEGACY_STYLE_IDS = [
         "dco-plan-content-layout-css-v8",
         "dco-plan-content-layout-css-v9",
@@ -21,6 +21,9 @@
         "dco-plan-content-layout-css-v21",
         "dco-plan-content-layout-css-v22",
         "dco-plan-content-layout-css-v23",
+        "dco-plan-content-layout-css-v24",
+        "dco-plan-content-layout-css-v25",
+        "dco-plan-content-layout-css-v26",
     ];
     const DOUBLE_EDGE_MARK_COLOR = (
         window.AlmdinaEdgeDisplay && window.AlmdinaEdgeDisplay.DOUBLE_EDGE_MARK_COLOR
@@ -1308,14 +1311,49 @@
             border-color:var(--alm-danger-soft-border,rgba(248,113,113,.35)) !important;
             color:var(--alm-status-danger-fg,#f87171) !important;
         }
+        [data-fieldname="cutting_plan_html"] .dco-sheet-board,
+        .dco-board-focus .dco-sheet-board {
+            background:#F3EDE0 !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-board-waste-hatch,
+        .dco-board-focus .dco-board-waste-hatch {
+            background-image:repeating-linear-gradient(45deg,rgba(122,96,58,.14) 0 1px,transparent 1px 8px) !important;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-shaped-piece-outline path,
+        .dco-board-focus .dco-shaped-piece-outline path {
+            stroke-width:1 !important;
+            vector-effect:non-scaling-stroke;
+        }
+        [data-fieldname="cutting_plan_html"] .dco-special-raw-piece:not(.dco-vector-piece),
+        .dco-board-focus .dco-special-raw-piece:not(.dco-vector-piece) {
+            border-width:1px !important;
+            box-shadow:none !important;
+        }
         [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-board,
         [data-theme="dark"] .dco-board-focus .dco-sheet-board {
-            background-color:var(--alm-nav-dock,#1c1c1c) !important;
+            background:#3F362C !important;
+            background-color:#3F362C !important;
             border-color:var(--alm-list-header-ink,#e5e5e5) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-piece--measured,
+        [data-theme="dark"] .dco-board-focus .dco-piece--measured {
+            color:var(--alm-list-header-ink,#e5e5e5) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-piece--measured:not(.dco-vector-piece),
+        [data-theme="dark"] .dco-board-focus .dco-piece--measured:not(.dco-vector-piece) {
+            background:var(--dco-piece-measure-fill-dark) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-piece--measured .dco-shaped-piece-outline path,
+        [data-theme="dark"] .dco-board-focus .dco-piece--measured .dco-shaped-piece-outline path {
+            fill:var(--dco-piece-measure-fill-dark) !important;
+        }
+        [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-piece--measured :is(.dco-piece-label, .dco-piece-size, .dco-piece-number),
+        [data-theme="dark"] .dco-board-focus .dco-piece--measured :is(.dco-piece-label, .dco-piece-size, .dco-piece-number) {
+            color:var(--alm-list-header-ink,#e5e5e5) !important;
         }
         [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-board-waste-hatch,
         [data-theme="dark"] .dco-board-focus .dco-board-waste-hatch {
-            background-image:repeating-linear-gradient(45deg,color-mix(in srgb,var(--alm-list-header-ink,#e5e5e5) 28%,transparent) 0 1px,transparent 1px 8px) !important;
+            background-image:repeating-linear-gradient(45deg,rgba(214,190,150,.16) 0 1px,transparent 1px 8px) !important;
         }
         [data-theme="dark"] .dco-board-focus,
         [data-theme="dark"] .dco-board-focus__dialog,
@@ -1336,14 +1374,28 @@
             border-color:var(--alm-nav-border,#303030);
         }
         @media print {
+            [data-fieldname="cutting_plan_html"] .dco-sheet-board,
+            .dco-board-focus .dco-sheet-board,
             [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-board,
             [data-theme="dark"] .dco-board-focus .dco-sheet-board {
+                background:#fff !important;
                 background-color:#fff !important;
                 border-color:#111 !important;
             }
+            [data-fieldname="cutting_plan_html"] .dco-board-waste-hatch,
+            .dco-board-focus .dco-board-waste-hatch,
             [data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-board-waste-hatch,
             [data-theme="dark"] .dco-board-focus .dco-board-waste-hatch {
                 background-image:repeating-linear-gradient(45deg,rgba(71,85,105,.18) 0 1px,transparent 1px 8px) !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-shaped-piece-outline path,
+            .dco-board-focus .dco-shaped-piece-outline path {
+                stroke-width:2 !important;
+            }
+            [data-fieldname="cutting_plan_html"] .dco-special-raw-piece:not(.dco-vector-piece),
+            .dco-board-focus .dco-special-raw-piece:not(.dco-vector-piece) {
+                border-width:2px !important;
+                box-shadow:inset 0 0 0 2px rgba(255,255,255,.45) !important;
             }
         }
     `;

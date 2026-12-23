@@ -2028,17 +2028,31 @@
         };
     }
 
-    function build_cutting_plan_html(frm, plan) {
+    function build_cutting_plan_html(frm, plan, options) {
         if (!plan || !plan.sheets || !plan.sheets.length) return "";
         addonGuardCache = new Map();
         try {
-        return buildCuttingPlanMarkup(frm, plan);
+        return buildCuttingPlanMarkup(frm, plan, options);
         } finally {
             addonGuardCache = null;
         }
     }
 
-    function buildCuttingPlanMarkup(frm, plan) {
+    function planPieceColoring(frm, plan, options) {
+        // Coloring is opt-in. Print, operational files, and any caller that omits
+        // the flag keep the existing type fills.
+        if (!options || options.pieceColoring !== true) return null;
+        const api = window.AlmdinaPlanPieceColoring;
+        if (!api || typeof api.contextFor !== "function") return null;
+        try {
+            return api.contextFor(frm, plan);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function buildCuttingPlanMarkup(frm, plan, options) {
+        const pieceColoring = planPieceColoring(frm, plan, options);
 
         const board_w_cm = num(plan.usable_board_width_cm);
         const board_h_cm = num(plan.usable_board_length_cm);
@@ -2131,21 +2145,40 @@
                 const top = (num(placement.yCm) / frame.usableH) * 100;
                 const width = (num(placement.widthCm) / frame.usableW) * 100;
                 const height = (num(placement.heightCm) / frame.usableH) * 100;
-                const special_piece_style = piece.piece_type === "Special"
-                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
-                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
                 const clippedGeometry = window.AlmdinaClippedCornerGeometry;
                 const clipped = Boolean(clippedGeometry && clippedGeometry.isCornerCut(piece));
                 const exactSpecial = piece.piece_type === "Special"
                     && geometryModel.exact;
                 const shaped = geometryModel.vector;
+                let measurePaint = null;
+                if (pieceColoring && typeof pieceColoring.paint === "function") {
+                    try {
+                        measurePaint = pieceColoring.paint(piece, geometryModel);
+                    } catch (error) {
+                        measurePaint = null;
+                    }
+                }
+                const measureStyle = measurePaint
+                    ? `--dco-piece-measure-fill:${measurePaint.light};--dco-piece-measure-fill-dark:${measurePaint.dark};`
+                    : "";
+                const special_piece_style = piece.piece_type === "Special"
+                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
+                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
+                const measuredRectStyle = measurePaint && !shaped
+                    ? (piece.piece_type === "Special"
+                        ? `border:2px solid #7a4c13;background:${measurePaint.light};box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);${measureStyle}`
+                        : `border:1px solid #111;background:${measurePaint.light};${measureStyle}`)
+                    : "";
                 const nestDepth = glassNestPaintDepth(piece, piecesById);
+                const shapeFill = measurePaint
+                    ? measurePaint.light
+                    : (exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)");
                 const shapeOutline = shaped
-                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
+                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${shapeFill}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
                     : "";
                 const pieceStyle = shaped
-                    ? `border:0;background:transparent;box-shadow:none;${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
-                    : special_piece_style;
+                    ? `border:0;background:transparent;box-shadow:none;${measureStyle}${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
+                    : (measuredRectStyle || special_piece_style);
                 const clipId = `dco-clip-${sheet.sheet_no || 0}-${piece.id || piece.label || 0}-${geometryModel.geometryIdentity}`
                     .replace(/[^a-zA-Z0-9_-]/g, "-");
                 const edgeLines = render_piece_edge_lines(manufacturingPiece, geometryModel, clipId, frm);
@@ -2160,7 +2193,7 @@
                     : "";
 
                 html += `
-                    <div class="dco-piece ${piece.piece_type === "Special" ? "dco-special-raw-piece" : ""} ${exactSpecial ? "dco-special-exact-piece" : ""} ${clipped ? "dco-clipped-corner-piece" : ""} ${shaped ? "dco-vector-piece" : ""}" data-piece-type="${escape_html(piece.piece_type || "Regular")}" data-geometry-source="${escape_html(geometryModel.source)}" data-geometry-id="${escape_html(geometryModel.geometryIdentity)}" data-nest-depth="${nestDepth}"${hostAttr} style="position:absolute;left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${2 + nestDepth};${pieceStyle}color:#111;overflow:visible;padding:2px;font-size:10px;line-height:1.2;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">
+                    <div class="dco-piece ${piece.piece_type === "Special" ? "dco-special-raw-piece" : ""} ${exactSpecial ? "dco-special-exact-piece" : ""} ${clipped ? "dco-clipped-corner-piece" : ""} ${shaped ? "dco-vector-piece" : ""} ${measurePaint ? "dco-piece--measured" : ""}" data-piece-type="${escape_html(piece.piece_type || "Regular")}" data-geometry-source="${escape_html(geometryModel.source)}" data-geometry-id="${escape_html(geometryModel.geometryIdentity)}" data-nest-depth="${nestDepth}"${hostAttr}${measurePaint ? ` data-measure-key="${escape_html(measurePaint.key)}"` : ""} style="position:absolute;left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${2 + nestDepth};${pieceStyle}color:#111;overflow:visible;padding:2px;font-size:10px;line-height:1.2;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">
                         ${shapeOutline}
                         ${render_piece_overlays(frm, manufacturingPiece, geometryModel, sheet, frame)}
                         ${edgeLines}

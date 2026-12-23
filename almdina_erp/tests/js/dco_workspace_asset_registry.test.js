@@ -80,6 +80,10 @@ class CustomEvent {
     assert.ok(calls[0].every(asset => asset.includes("/cutting_plan/")));
     assert.ok(calls[0].some(asset => asset.endsWith("door_cutting_order_plan_surface_bootstrap.js")));
     assert.ok(calls[0].some(asset => asset.endsWith("door_cutting_order_piece_geometry.js")));
+    const coloringIndex = calls[0].findIndex(asset => asset.endsWith("door_cutting_order_plan_piece_coloring.js"));
+    const planRendererIndex = calls[0].findIndex(asset => asset.endsWith("door_cutting_order_cutting_plan_renderer.js"));
+    assert.ok(coloringIndex >= 0 && planRendererIndex > coloringIndex,
+        "Plan preview must load measurement coloring before the cutting-plan renderer");
     assert.ok(calls[0].some(asset => asset.endsWith("door_cutting_order_plan_source_presentation.js")));
     assert.ok(calls[0].some(asset => asset.endsWith("door_cutting_order_plan_edit_session_ux.js")));
     assert.ok(calls[0].some(asset => asset.endsWith("secure_dxf_export.js")));
@@ -182,6 +186,11 @@ class CustomEvent {
     const rendererIndex = operationalAssets.indexOf("door_cutting_order_cutting_plan_renderer.js");
     assert.ok(edgeIndex >= 0 && rendererIndex > edgeIndex,
         "Operational files must load edge display before the cutting-plan renderer");
+    assert.equal(
+        operationalAssets.includes("door_cutting_order_plan_piece_coloring.js"),
+        false,
+        "Operational files must not load plan measurement coloring in this phase"
+    );
     assert.equal(registry.isLoaded("operational_files"), false);
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = fakeWindow.AlmdinaCuttingPlanPieceGeometry || {};
     fakeWindow.AlmdinaEdgeDisplay = {};

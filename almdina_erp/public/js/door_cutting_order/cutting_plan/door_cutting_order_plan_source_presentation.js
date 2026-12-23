@@ -176,8 +176,8 @@
         const decorated = {
             ...renderer,
             __almadina179SourcePresentation: true,
-            build(frm, plan) {
-                return decorateHtml(renderer.build(frm, plan), plan);
+            build(frm, plan, options) {
+                return decorateHtml(renderer.build(frm, plan, options), plan);
             },
             print(frm, planOverride = null, hint = null) {
                 // Printing owns the real Form identity and revalidates the Plan
