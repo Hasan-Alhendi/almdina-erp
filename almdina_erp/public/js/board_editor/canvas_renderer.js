@@ -1430,6 +1430,38 @@
         }
     }
 
+    function marqueeModeOf(rect) {
+        return rect && rect.mode === "crossing" ? "crossing" : "window";
+    }
+
+    function marqueeDarkTheme() {
+        if (typeof document === "undefined") return false;
+        const root = document.documentElement;
+        const body = document.body;
+        return Boolean(
+            (root && root.getAttribute("data-theme") === "dark")
+            || (body && body.getAttribute("data-theme") === "dark")
+        );
+    }
+
+    function applyMarqueeOverlayStyle(node, mode) {
+        const crossing = mode === "crossing";
+        const dark = marqueeDarkTheme();
+        node.setAttribute("data-abe-marquee-mode", crossing ? "crossing" : "window");
+        node.setAttribute("class", crossing ? "abe-marquee is-crossing" : "abe-marquee is-window");
+        if (crossing) {
+            node.setAttribute("fill", dark ? "rgba(61, 220, 132, 0.2)" : "rgba(34, 160, 74, 0.16)");
+            node.setAttribute("stroke", dark ? "#3ddc84" : "#1f9d4d");
+            node.setAttribute("stroke-dasharray", "6 4");
+        } else {
+            node.setAttribute("fill", dark ? "rgba(77, 163, 255, 0.2)" : "rgba(11, 95, 255, 0.14)");
+            node.setAttribute("stroke", dark ? "#4da3ff" : "#0b5fff");
+            node.removeAttribute("stroke-dasharray");
+        }
+        node.setAttribute("stroke-width", "1.25");
+        node.setAttribute("vector-effect", "non-scaling-stroke");
+    }
+
     function patchMarqueeOverlay(host, rect) {
         const world = host && host.querySelector(".abe-world");
         if (!world) return;
@@ -1441,18 +1473,76 @@
         if (!node) {
             node = document.createElementNS("http://www.w3.org/2000/svg", "rect");
             node.setAttribute("data-abe-marquee", "1");
-            node.setAttribute("class", "abe-marquee");
             node.setAttribute("pointer-events", "none");
-            node.setAttribute("fill", "rgba(11, 95, 255, 0.12)");
-            node.setAttribute("stroke", "#0b5fff");
-            node.setAttribute("stroke-width", "1.25");
-            node.setAttribute("vector-effect", "non-scaling-stroke");
             world.appendChild(node);
         }
+        applyMarqueeOverlayStyle(node, marqueeModeOf(rect));
         node.setAttribute("x", String(Number(rect.x) || 0));
         node.setAttribute("y", String(Number(rect.y) || 0));
         node.setAttribute("width", String(Math.max(0, Number(rect.w) || 0)));
         node.setAttribute("height", String(Math.max(0, Number(rect.h) || 0)));
+    }
+
+    function setPieceSelectedClass(node, selected) {
+        if (!node || !node.classList) return;
+        node.classList.toggle("is-selected", Boolean(selected));
+    }
+
+    function patchMarqueePreview(host, preview) {
+        const world = host && host.querySelector(".abe-world");
+        if (!world) return;
+        if (typeof world.querySelectorAll === "function") {
+            world.querySelectorAll("[data-abe-marquee-preview]").forEach((node) => node.remove());
+        }
+        if (!preview) return;
+        const session = preview.session;
+        const committed = new Set(
+            (preview.committedKeys || []).map((key) => String(key || "").trim()).filter(Boolean)
+        );
+        const previewKeys = Array.isArray(preview.keys)
+            ? preview.keys.map((key) => String(key || "").trim()).filter(Boolean)
+            : null;
+        const active = preview.restore || !previewKeys ? committed : new Set(previewKeys);
+        if (typeof world.querySelectorAll === "function") {
+            world.querySelectorAll("[data-piece-key]").forEach((node) => {
+                const key = String(node.getAttribute("data-piece-key") || "").trim();
+                if (!key) return;
+                setPieceSelectedClass(node, active.has(key));
+            });
+        }
+        if (preview.restore || !previewKeys || !session || !session.pieces) return;
+        const MoveGeometry = window.AlmdinaBoardEditor && window.AlmdinaBoardEditor.MoveGeometry;
+        if (!MoveGeometry || typeof MoveGeometry.worldFootprint !== "function") return;
+        previewKeys.forEach((key) => {
+            const piece = session.pieces[key];
+            if (!piece) return;
+            const worldFp = MoveGeometry.worldFootprint(piece, session.boards);
+            const framePoints = (worldFp.points && worldFp.points.length >= 3)
+                ? worldFp.points
+                : [
+                    [worldFp.bounds.x, worldFp.bounds.y],
+                    [worldFp.bounds.x + worldFp.bounds.w, worldFp.bounds.y],
+                    [worldFp.bounds.x + worldFp.bounds.w, worldFp.bounds.y + worldFp.bounds.h],
+                    [worldFp.bounds.x, worldFp.bounds.y + worldFp.bounds.h],
+                ];
+            const framePath = pointsToPath(framePoints, true);
+            if (!framePath) return;
+            const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            group.setAttribute("class", "abe-selection-chrome");
+            group.setAttribute("data-abe-marquee-preview", "1");
+            group.setAttribute("data-abe-selection-for", key);
+            group.setAttribute("pointer-events", "none");
+            const outline = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            outline.setAttribute("class", "abe-selection-outline");
+            outline.setAttribute("d", framePath);
+            outline.setAttribute("fill", "none");
+            outline.setAttribute("stroke", "#0b5fff");
+            outline.setAttribute("stroke-width", "2");
+            outline.setAttribute("vector-effect", "non-scaling-stroke");
+            outline.setAttribute("pointer-events", "none");
+            group.appendChild(outline);
+            world.appendChild(group);
+        });
     }
 
     function patchMeasureOverlay(host, lines, scale) {
@@ -3325,6 +3415,7 @@
             patchMeasureOverlay(host, host.__abeMeasureLines, scale);
         }
         patchMarqueeOverlay(host, null);
+        patchMarqueePreview(host, null);
 
         metrics.contentWidth = contentW;
         metrics.contentHeight = contentH;
@@ -3335,6 +3426,7 @@
             patchDragPreview: (preview) => patchDragPreview(host, preview),
             patchMeasureOverlay: (lines) => patchMeasureOverlay(host, lines, scale),
             patchMarqueeOverlay: (rect) => patchMarqueeOverlay(host, rect),
+            patchMarqueePreview: (preview) => patchMarqueePreview(host, preview),
         };
     }
 
@@ -3973,6 +4065,7 @@
         bindDrawingMeasure,
         copyPlanReady,
         patchMarqueeOverlay,
+        patchMarqueePreview,
         clickTargetKeepsSelection,
         marqueeBlockedTarget,
         leftOuterEdgeMidpoint,

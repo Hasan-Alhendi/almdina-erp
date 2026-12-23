@@ -1797,10 +1797,32 @@ button.abe-drawing-tool:disabled {
 }
 
 .abe-marquee {
-  fill: rgba(11, 95, 255, 0.12);
+  fill: rgba(11, 95, 255, 0.14);
   stroke: #0b5fff;
   stroke-width: 1.25;
   pointer-events: none;
+}
+
+.abe-marquee.is-window {
+  fill: rgba(11, 95, 255, 0.14);
+  stroke: #0b5fff;
+  stroke-dasharray: none;
+}
+
+.abe-marquee.is-crossing {
+  fill: rgba(34, 160, 74, 0.16);
+  stroke: #1f9d4d;
+  stroke-dasharray: 6 4;
+}
+
+[data-theme="dark"] .abe-marquee.is-window {
+  fill: rgba(77, 163, 255, 0.2);
+  stroke: #4da3ff;
+}
+
+[data-theme="dark"] .abe-marquee.is-crossing {
+  fill: rgba(61, 220, 132, 0.2);
+  stroke: #3ddc84;
 }
 
 .abe-angle-field {

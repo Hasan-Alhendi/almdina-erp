@@ -28,6 +28,9 @@ function load() {
                     attrs,
                     setAttribute(name, value) { attrs[name] = String(value); },
                     getAttribute(name) { return attrs[name]; },
+                    removeAttribute(name) { delete attrs[name]; },
+                    remove() {},
+                    classList: { toggle() {}, contains() { return false; } },
                     style: {},
                     appendChild() {},
                 };
@@ -60,6 +63,7 @@ const {
 assert.ok(MarqueeGeometry);
 assert.ok(typeof createMarqueeInteraction === "function");
 assert.ok(typeof CanvasRenderer.patchMarqueeOverlay === "function");
+assert.ok(typeof CanvasRenderer.patchMarqueePreview === "function");
 assert.ok(typeof CanvasRenderer.marqueeBlockedTarget === "function");
 
 const projection = {
@@ -176,7 +180,7 @@ function sortedKeys(keys) {
     return Array.from(keys || []).slice().sort();
 }
 
-// 1) Fully inside.
+// 1) Fully inside selects in both Window and Crossing.
 {
     const rect = MarqueeGeometry.normalizeRect(
         worldA.bounds.x - 10,
@@ -184,11 +188,11 @@ function sortedKeys(keys) {
         worldA.bounds.x + worldA.bounds.w + 10,
         worldA.bounds.y + worldA.bounds.h + 10
     );
-    const hits = MarqueeGeometry.hitTestPieceKeys(session, rect);
-    assert.deepStrictEqual(sortedKeys(hits), [keyA]);
+    assert.deepStrictEqual(sortedKeys(MarqueeGeometry.hitTestPieceKeys(session, rect, "window")), [keyA]);
+    assert.deepStrictEqual(sortedKeys(MarqueeGeometry.hitTestPieceKeys(session, rect, "crossing")), [keyA]);
 }
 
-// 2) Partial touch only.
+// 2) Partial touch selects only in Crossing.
 {
     const rect = MarqueeGeometry.normalizeRect(
         worldA.bounds.x + worldA.bounds.w - 20,
@@ -196,9 +200,11 @@ function sortedKeys(keys) {
         worldA.bounds.x + worldA.bounds.w + 20,
         worldA.bounds.y + 80
     );
-    const hits = MarqueeGeometry.hitTestPieceKeys(session, rect);
-    assert.ok(hits.includes(keyA));
-    assert.equal(hits.includes(keyB), false);
+    const crossingHits = MarqueeGeometry.hitTestPieceKeys(session, rect, "crossing");
+    const windowHits = MarqueeGeometry.hitTestPieceKeys(session, rect, "window");
+    assert.ok(crossingHits.includes(keyA));
+    assert.equal(crossingHits.includes(keyB), false);
+    assert.equal(windowHits.includes(keyA), false);
 }
 
 // 3) No intersection.
@@ -213,25 +219,40 @@ function sortedKeys(keys) {
     assert.deepStrictEqual(sortedKeys(hits), []);
 }
 
-// 4) All four drag directions normalize the same rect and hit set.
+// 4) Direction chooses Window vs Crossing; vertical drag does not change the mode.
 {
     const x1 = worldA.bounds.x - 10;
     const y1 = worldA.bounds.y - 10;
     const x2 = worldB.bounds.x + worldB.bounds.w + 10;
     const y2 = worldB.bounds.y + worldB.bounds.h + 10;
     const expected = MarqueeGeometry.normalizeRect(x1, y1, x2, y2);
-    const directions = [
+    [
         [x1, y1, x2, y2],
-        [x2, y2, x1, y1],
-        [x2, y1, x1, y2],
         [x1, y2, x2, y1],
-    ];
-    directions.forEach((coords) => {
+    ].forEach((coords) => {
         const rect = MarqueeGeometry.normalizeRect(...coords);
         assert.deepStrictEqual(rect, expected);
-        const hits = MarqueeGeometry.hitTestPieceKeys(session, rect);
-        assert.deepStrictEqual(sortedKeys(hits), sortedKeys([keyA, keyB]));
+        assert.equal(MarqueeGeometry.selectionModeFromDrag(coords[0], coords[2]), "window");
+        assert.deepStrictEqual(
+            sortedKeys(MarqueeGeometry.hitTestPieceKeys(session, rect, "window")),
+            sortedKeys([keyA, keyB])
+        );
     });
+    [
+        [x2, y2, x1, y1],
+        [x2, y1, x1, y2],
+    ].forEach((coords) => {
+        const rect = MarqueeGeometry.normalizeRect(...coords);
+        assert.deepStrictEqual(rect, expected);
+        assert.equal(MarqueeGeometry.selectionModeFromDrag(coords[0], coords[2]), "crossing");
+        assert.deepStrictEqual(
+            sortedKeys(MarqueeGeometry.hitTestPieceKeys(session, rect, "crossing")),
+            sortedKeys([keyA, keyB])
+        );
+    });
+    assert.equal(MarqueeGeometry.selectionModeFromDrag(40, 40, "crossing"), "crossing");
+    assert.equal(MarqueeGeometry.selectionModeFromDrag(40, 80, "crossing"), "window");
+    assert.equal(MarqueeGeometry.selectionModeFromDrag(80, 20, "window"), "crossing");
 }
 
 // Geometric touch on L arm only (AABB would also hit, but empty corner must miss).
@@ -242,14 +263,16 @@ function sortedKeys(keys) {
         worldL.bounds.x + 30,
         worldL.bounds.y + 30
     );
-    assert.ok(MarqueeGeometry.hitTestPieceKeys(session, touchArm).includes(keyL));
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(session, touchArm, "crossing").includes(keyL));
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(session, touchArm, "window").includes(keyL), false);
     const missCutout = MarqueeGeometry.normalizeRect(
         worldL.bounds.x + worldL.bounds.w - 80,
         worldL.bounds.y + worldL.bounds.h - 80,
         worldL.bounds.x + worldL.bounds.w - 20,
         worldL.bounds.y + worldL.bounds.h - 20
     );
-    assert.equal(MarqueeGeometry.hitTestPieceKeys(session, missCutout).includes(keyL), false);
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(session, missCutout, "crossing").includes(keyL), false);
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(session, missCutout, "window").includes(keyL), false);
 }
 
 // Outside-board pieces (sheet_no null) remain marquee-selectable.
@@ -273,8 +296,8 @@ function sortedKeys(keys) {
         worldOutside.bounds.x + worldOutside.bounds.w + 5,
         worldOutside.bounds.y + worldOutside.bounds.h + 5
     );
-    assert.ok(MarqueeGeometry.hitTestPieceKeys(outsideSession, fullOutside).includes(keyC));
-    assert.equal(MarqueeGeometry.hitTestPieceKeys(outsideSession, fullOutside).includes(keyA), false);
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(outsideSession, fullOutside, "window").includes(keyC));
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(outsideSession, fullOutside, "window").includes(keyA), false);
     // Partial touch while still outside the board.
     const partialOutside = MarqueeGeometry.normalizeRect(
         worldOutside.bounds.x + worldOutside.bounds.w - 15,
@@ -282,7 +305,8 @@ function sortedKeys(keys) {
         worldOutside.bounds.x + worldOutside.bounds.w + 40,
         worldOutside.bounds.y + 40
     );
-    assert.ok(MarqueeGeometry.hitTestPieceKeys(outsideSession, partialOutside).includes(keyC));
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(outsideSession, partialOutside, "crossing").includes(keyC));
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(outsideSession, partialOutside, "window").includes(keyC), false);
     // Mixed: on-board A + outside C in one marquee (stops before B).
     const mixed = MarqueeGeometry.normalizeRect(
         worldOutside.bounds.x - 10,
@@ -291,7 +315,7 @@ function sortedKeys(keys) {
         Math.max(worldA.bounds.y + worldA.bounds.h, worldOutside.bounds.y + worldOutside.bounds.h) + 10
     );
     assert.deepStrictEqual(
-        sortedKeys(MarqueeGeometry.hitTestPieceKeys(outsideSession, mixed)),
+        sortedKeys(MarqueeGeometry.hitTestPieceKeys(outsideSession, mixed, "window")),
         sortedKeys([keyA, keyC])
     );
     // Excluded pieces stay out of marquee hits.
@@ -299,7 +323,7 @@ function sortedKeys(keys) {
     excludedSession.pieces[keyC].distribution = "excluded";
     assert.equal(MarqueeGeometry.isSelectablePiece(excludedSession.pieces[keyC]), false);
     assert.equal(
-        MarqueeGeometry.hitTestPieceKeys(excludedSession, fullOutside).includes(keyC),
+        MarqueeGeometry.hitTestPieceKeys(excludedSession, fullOutside, "crossing").includes(keyC),
         false
     );
 }
@@ -380,7 +404,8 @@ assert.ok(Math.abs(gapBefore - gapAfter) < 0.01);
             worldA.bounds.y,
             worldA.bounds.x + worldA.bounds.w,
             worldA.bounds.y + worldA.bounds.h
-        )
+        ),
+        "window"
     );
     assert.deepStrictEqual(sortedKeys(hits), [keyA]);
 }
@@ -449,6 +474,7 @@ function makeMarqueeHarness(initialKeys) {
                         return kids.find((node) => node.getAttribute
                             && node.getAttribute("data-abe-marquee") === "1") || null;
                     },
+                    querySelectorAll() { return []; },
                     appendChild(node) { kids.push(node); },
                     _kids: kids,
                 };
@@ -672,6 +698,339 @@ const dragMiss = {
     );
 }
 
+// Window vs Crossing interaction: LTR window, RTL crossing, live direction reverse.
+{
+    const partial = {
+        x1: worldA.bounds.x + worldA.bounds.w - 20,
+        y1: worldA.bounds.y + 40,
+        x2: worldA.bounds.x + worldA.bounds.w + 30,
+        y2: worldA.bounds.y + 90,
+    };
+    const leftToRight = makeMarqueeHarness([]);
+    leftToRight.interaction.begin(pointer("pointerdown", partial.x1, partial.y1));
+    leftToRight.interaction.onPointerMove(pointer("pointermove", partial.x1 + MOVE_THRESHOLD_PX + 2, partial.y1));
+    leftToRight.interaction.onPointerMove(pointer("pointermove", partial.x2, partial.y2));
+    leftToRight.interaction.onPointerUp(pointer("pointerup", partial.x2, partial.y2));
+    assert.deepStrictEqual(sortedKeys(leftToRight.store.snapshot().selectedPieceKeys), []);
+
+    const rightToLeft = makeMarqueeHarness([]);
+    rightToLeft.interaction.begin(pointer("pointerdown", partial.x2, partial.y2));
+    rightToLeft.interaction.onPointerMove(pointer("pointermove", partial.x2 - MOVE_THRESHOLD_PX - 2, partial.y2));
+    rightToLeft.interaction.onPointerMove(pointer("pointermove", partial.x1, partial.y1));
+    rightToLeft.interaction.onPointerUp(pointer("pointerup", partial.x1, partial.y1));
+    assert.deepStrictEqual(sortedKeys(rightToLeft.store.snapshot().selectedPieceKeys), [keyA]);
+    assert.equal(rightToLeft.selections[0].meta.selectionMode, "crossing");
+}
+
+{
+    const h = makeMarqueeHarness([keyC]);
+    const startX = worldA.bounds.x + 40;
+    const startY = worldA.bounds.y + 40;
+    h.interaction.begin(pointer("pointerdown", startX, startY));
+    h.interaction.onPointerMove(pointer("pointermove", startX + MOVE_THRESHOLD_PX + 8, startY + 30));
+    assert.equal(h.interaction.getGesture().mode, "window");
+    assert.equal(h.overlayRects.filter(Boolean).slice(-1)[0].mode, "window");
+    h.interaction.onPointerMove(pointer("pointermove", startX - 50, startY - 20));
+    assert.equal(h.interaction.getGesture().mode, "crossing");
+    assert.equal(h.overlayRects.filter(Boolean).slice(-1)[0].mode, "crossing");
+    assert.deepStrictEqual(sortedKeys(h.store.snapshot().selectedPieceKeys), [keyC]);
+    h.interaction.onPointerCancel(pointer("pointercancel", startX - 50, startY - 20));
+    assert.deepStrictEqual(sortedKeys(h.store.snapshot().selectedPieceKeys), [keyC]);
+    assert.equal(h.interaction.isActive(), false);
+    assert.equal(h.overlayRects[h.overlayRects.length - 1], null);
+}
+
+{
+    const up = makeMarqueeHarness([]);
+    up.interaction.begin(pointer("pointerdown", dragOnlyA.x1, dragOnlyA.y2));
+    up.interaction.onPointerMove(pointer("pointermove", dragOnlyA.x1 + MOVE_THRESHOLD_PX + 2, dragOnlyA.y2 - 8));
+    up.interaction.onPointerMove(pointer("pointermove", dragOnlyA.x2, dragOnlyA.y1));
+    up.interaction.onPointerUp(pointer("pointerup", dragOnlyA.x2, dragOnlyA.y1));
+    assert.deepStrictEqual(sortedKeys(up.store.snapshot().selectedPieceKeys), [keyA]);
+    assert.equal(up.selections[0].meta.selectionMode, "window");
+
+    const down = makeMarqueeHarness([]);
+    down.interaction.begin(pointer("pointerdown", dragOnlyA.x2, dragOnlyA.y1));
+    down.interaction.onPointerMove(pointer("pointermove", dragOnlyA.x2 - MOVE_THRESHOLD_PX - 2, dragOnlyA.y1 + 8));
+    down.interaction.onPointerMove(pointer("pointermove", dragOnlyA.x1, dragOnlyA.y2));
+    down.interaction.onPointerUp(pointer("pointerup", dragOnlyA.x1, dragOnlyA.y2));
+    assert.deepStrictEqual(sortedKeys(down.store.snapshot().selectedPieceKeys), [keyA]);
+    assert.equal(down.selections[0].meta.selectionMode, "crossing");
+}
+
+{
+    const touch = makeMarqueeHarness([]);
+    touch.interaction.begin(pointer("pointerdown", dragOnlyA.x1, dragOnlyA.y1, { pointerType: "touch" }));
+    touch.interaction.onPointerMove(pointer("pointermove", dragOnlyA.x2, dragOnlyA.y2, { pointerType: "touch" }));
+    touch.interaction.onPointerUp(pointer("pointerup", dragOnlyA.x2, dragOnlyA.y2, { pointerType: "touch" }));
+    assert.deepStrictEqual(sortedKeys(touch.store.snapshot().selectedPieceKeys), [keyA]);
+}
+
+// Rotated rectangle: Window requires full containment of the rotated outline.
+{
+    const rotated = JSON.parse(JSON.stringify(session));
+    const outline = rotated.pieces[keyA].outline_mm;
+    const xs = outline.map((point) => point[0]);
+    const ys = outline.map((point) => point[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const angle = Math.PI / 6;
+    rotated.pieces[keyA].outline_mm = outline.map((point) => {
+        const dx = point[0] - cx;
+        const dy = point[1] - cy;
+        return [
+            cx + dx * Math.cos(angle) - dy * Math.sin(angle),
+            cy + dx * Math.sin(angle) + dy * Math.cos(angle),
+        ];
+    });
+    rotated.pieces[keyA].rotation_deg = 30;
+    const rotatedWorld = MoveGeometry.worldFootprint(rotated.pieces[keyA], rotated.boards);
+    const originalBox = MarqueeGeometry.normalizeRect(
+        worldA.bounds.x,
+        worldA.bounds.y,
+        worldA.bounds.x + worldA.bounds.w,
+        worldA.bounds.y + worldA.bounds.h
+    );
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(rotated, originalBox, "window").includes(keyA), false);
+    const around = MarqueeGeometry.normalizeRect(
+        rotatedWorld.bounds.x - 4,
+        rotatedWorld.bounds.y - 4,
+        rotatedWorld.bounds.x + rotatedWorld.bounds.w + 4,
+        rotatedWorld.bounds.y + rotatedWorld.bounds.h + 4
+    );
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(rotated, around, "window").includes(keyA));
+    const grazePoint = rotatedWorld.points[1];
+    const graze = MarqueeGeometry.normalizeRect(
+        grazePoint[0] - 6,
+        grazePoint[1] - 6,
+        grazePoint[0] + 10,
+        grazePoint[1] + 10
+    );
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(rotated, graze, "crossing").includes(keyA));
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(rotated, graze, "window").includes(keyA), false);
+}
+
+// K-shape uses the actual outline, not the AABB.
+{
+    const kSession = JSON.parse(JSON.stringify(session));
+    kSession.pieces[keyL].outline_mm = [
+        [700, 600], [730, 600], [730, 680], [780, 600], [810, 600],
+        [750, 700], [810, 800], [780, 800], [730, 720], [730, 800],
+        [700, 800],
+    ];
+    const worldK = MoveGeometry.worldFootprint(kSession.pieces[keyL], kSession.boards);
+    const fullK = MarqueeGeometry.normalizeRect(
+        worldK.bounds.x - 4,
+        worldK.bounds.y - 4,
+        worldK.bounds.x + worldK.bounds.w + 4,
+        worldK.bounds.y + worldK.bounds.h + 4
+    );
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(kSession, fullK, "window").includes(keyL));
+    let emptyBay = null;
+    for (let x = worldK.bounds.x + 4; x < worldK.bounds.x + worldK.bounds.w - 16 && !emptyBay; x += 6) {
+        for (let y = worldK.bounds.y + 4; y < worldK.bounds.y + worldK.bounds.h - 16; y += 6) {
+            const candidate = MarqueeGeometry.normalizeRect(x, y, x + 10, y + 10);
+            if (!MarqueeGeometry.polygonIntersectsRect(worldK.points, candidate)) {
+                emptyBay = candidate;
+                break;
+            }
+        }
+    }
+    assert.ok(emptyBay, "K-shape fixture must expose an empty bay inside its AABB");
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(kSession, emptyBay, "crossing").includes(keyL), false);
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(kSession, emptyBay, "window").includes(keyL), false);
+}
+
+// Special piece without outline uses the displayed placement rectangle.
+{
+    const special = JSON.parse(JSON.stringify(session));
+    special.pieces[keyB].outline_mm = null;
+    special.pieces[keyB].base_outline_mm = null;
+    const worldSpecial = MoveGeometry.worldFootprint(special.pieces[keyB], special.boards);
+    const full = MarqueeGeometry.normalizeRect(
+        worldSpecial.bounds.x - 2,
+        worldSpecial.bounds.y - 2,
+        worldSpecial.bounds.x + worldSpecial.bounds.w + 2,
+        worldSpecial.bounds.y + worldSpecial.bounds.h + 2
+    );
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(special, full, "window").includes(keyB));
+    const partial = MarqueeGeometry.normalizeRect(
+        worldSpecial.bounds.x + worldSpecial.bounds.w - 10,
+        worldSpecial.bounds.y + 8,
+        worldSpecial.bounds.x + worldSpecial.bounds.w + 16,
+        worldSpecial.bounds.y + 28
+    );
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(special, partial, "window").includes(keyB), false);
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(special, partial, "crossing").includes(keyB));
+}
+
+// Hole interior is not piece body.
+{
+    const holed = JSON.parse(JSON.stringify(session));
+    const outline = holed.pieces[keyA].outline_mm;
+    const xs = outline.map((point) => point[0]);
+    const ys = outline.map((point) => point[1]);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const maxX = Math.max(...xs);
+    const maxY = Math.max(...ys);
+    holed.pieces[keyA].glass_hole_local_mm = [
+        [minX + 40, minY + 40],
+        [maxX - 40, minY + 40],
+        [maxX - 40, maxY - 40],
+        [minX + 40, maxY - 40],
+    ];
+    const holeWorld = MarqueeGeometry.worldHoleRings(holed.pieces[keyA], holed.boards)[0];
+    const holeRect = MarqueeGeometry.normalizeRect(
+        holeWorld[0][0] + 8,
+        holeWorld[0][1] + 8,
+        holeWorld[2][0] - 8,
+        holeWorld[2][1] - 8
+    );
+    assert.equal(MarqueeGeometry.hitTestPieceKeys(holed, holeRect, "crossing").includes(keyA), false);
+    const holeEdge = MarqueeGeometry.normalizeRect(
+        holeWorld[0][0] - 6,
+        holeWorld[0][1] + 10,
+        holeWorld[0][0] + 6,
+        holeWorld[0][1] + 30
+    );
+    assert.ok(MarqueeGeometry.hitTestPieceKeys(holed, holeEdge, "crossing").includes(keyA));
+}
+
+// Pieces on two boards can be selected together.
+{
+    const twoBoards = JSON.parse(JSON.stringify(projection));
+    twoBoards.sheets.push({
+        sheet_no: 2,
+        full_width_cm: 100,
+        full_length_cm: 100,
+        applied_trim_width_cm: 0,
+        applied_trim_length_cm: 0,
+        usable_width_cm: 100,
+        usable_length_cm: 100,
+    });
+    twoBoards.pieces.push({
+        piece_id: 5,
+        piece_instance_id: "pi-d",
+        label: "D",
+        sheet_no: 2,
+        placement_cm: { x: 10, y: 10, w: 20, h: 20 },
+    });
+    twoBoards.elements.push({
+        element_id: "d",
+        kind: "finished_outline",
+        piece_id: 5,
+        piece_instance_id: "pi-d",
+        sheet_no: 2,
+        layer_match_key: "GEOMETRY",
+        geometry: { outer: [[100, 100], [300, 100], [300, 300], [100, 300]] },
+    });
+    const twoLayout = {
+        positions: {
+            1: { originX: 0, originY: 36, widthMm: 1000, heightMm: 1000, trimX: 0, trimY: 0 },
+            2: { originX: 1200, originY: 36, widthMm: 1000, heightMm: 1000, trimX: 0, trimY: 0 },
+        },
+    };
+    const twoSession = SessionDocument.buildFromProjection(twoBoards, twoLayout);
+    const keyD = "instance:pi-d";
+    const worldD = MoveGeometry.worldFootprint(twoSession.pieces[keyD], twoSession.boards);
+    const worldA2 = MoveGeometry.worldFootprint(twoSession.pieces[keyA], twoSession.boards);
+    const span = MarqueeGeometry.normalizeRect(
+        worldA2.bounds.x - 8,
+        Math.min(worldA2.bounds.y, worldD.bounds.y) - 8,
+        worldD.bounds.x + worldD.bounds.w + 8,
+        Math.max(worldA2.bounds.y + worldA2.bounds.h, worldD.bounds.y + worldD.bounds.h) + 8
+    );
+    const hits = MarqueeGeometry.hitTestPieceKeys(twoSession, span, "window");
+    assert.ok(hits.includes(keyA));
+    assert.ok(hits.includes(keyD));
+}
+
+// Overlay colors and dash follow Window / Crossing, including a live mode switch.
+{
+    const nodes = [];
+    const host = {
+        querySelector(sel) {
+            if (sel !== ".abe-world") return null;
+            return {
+                querySelector(inner) {
+                    return nodes.find((node) => node.getAttribute("data-abe-marquee") === "1") || null;
+                },
+                querySelectorAll() { return []; },
+                appendChild(node) { nodes.push(node); },
+            };
+        },
+    };
+    CanvasRenderer.patchMarqueeOverlay(host, { x: 10, y: 12, w: 40, h: 20, mode: "window" });
+    assert.equal(nodes[0].getAttribute("data-abe-marquee-mode"), "window");
+    assert.equal(nodes[0].getAttribute("stroke"), "#0b5fff");
+    assert.equal(nodes[0].getAttribute("stroke-dasharray"), undefined);
+    CanvasRenderer.patchMarqueeOverlay(host, { x: 10, y: 12, w: 40, h: 20, mode: "crossing" });
+    assert.equal(nodes[0].getAttribute("data-abe-marquee-mode"), "crossing");
+    assert.equal(nodes[0].getAttribute("stroke"), "#1f9d4d");
+    assert.equal(nodes[0].getAttribute("stroke-dasharray"), "6 4");
+    assert.equal(nodes[0].getAttribute("vector-effect"), "non-scaling-stroke");
+    const previousTheme = global.document && global.document.documentElement
+        && global.document.documentElement.getAttribute
+        && global.document.documentElement.getAttribute("data-theme");
+    if (global.document && global.document.documentElement && global.document.documentElement.setAttribute) {
+        global.document.documentElement.setAttribute("data-theme", "dark");
+        CanvasRenderer.patchMarqueeOverlay(host, { x: 10, y: 12, w: 40, h: 20, mode: "window" });
+        assert.equal(nodes[0].getAttribute("stroke"), "#4da3ff");
+        CanvasRenderer.patchMarqueeOverlay(host, { x: 10, y: 12, w: 40, h: 20, mode: "crossing" });
+        assert.equal(nodes[0].getAttribute("stroke"), "#3ddc84");
+        if (previousTheme == null) global.document.documentElement.removeAttribute("data-theme");
+        else global.document.documentElement.setAttribute("data-theme", previousTheme);
+    }
+}
+
+// Selection alone does not dirty the session; group move undo restores geometry.
+{
+    const historyStore = createStore({ projection });
+    const history = History.create(SessionDocument.buildFromProjection(projection, layout));
+    historyStore.attachSession(history.get(), history);
+    const before = JSON.stringify(historyStore.snapshot().session.pieces[keyA].outline_mm);
+    historyStore.selectPieces([keyA, keyB], { mode: "replace" });
+    assert.equal(historyStore.snapshot().canUndo, false);
+    const plan = MoveGeometry.groupMovePlan(historyStore.snapshot().session, [keyA, keyB], keyA);
+    const proposed = MoveGeometry.proposeGroupMove(historyStore.snapshot().session, plan.roots, 18, 9);
+    assert.equal(proposed.ok, true);
+    let moved = historyStore.snapshot().session;
+    proposed.commands.forEach((command) => {
+        moved = MoveGeometry.applyPieceMove(moved, command);
+    });
+    historyStore.commitSession(moved);
+    assert.equal(historyStore.snapshot().canUndo, true);
+    historyStore.undo();
+    assert.equal(JSON.stringify(historyStore.snapshot().session.pieces[keyA].outline_mm), before);
+}
+
+// Large-plan hit testing stays local and finishes quickly.
+{
+    const large = JSON.parse(JSON.stringify(session));
+    for (let i = 0; i < 240; i += 1) {
+        const key = `instance:bulk-${i}`;
+        const x = 20 + (i % 20) * 40;
+        const y = 20 + Math.floor(i / 20) * 40;
+        large.pieces[key] = {
+            piece_key: key,
+            piece_instance_id: `bulk-${i}`,
+            sheet_no: 1,
+            outline_mm: [[x, y], [x + 24, y], [x + 24, y + 24], [x, y + 24]],
+            placement_cm: { x: x / 10, y: y / 10, w: 2.4, h: 2.4 },
+        };
+    }
+    const rect = MarqueeGeometry.normalizeRect(0, 0, 500, 500);
+    const started = Date.now();
+    let hits = [];
+    for (let n = 0; n < 25; n += 1) {
+        hits = MarqueeGeometry.hitTestPieceKeys(large, rect, n % 2 ? "window" : "crossing");
+    }
+    const elapsed = Date.now() - started;
+    assert.ok(hits.length > 10);
+    assert.ok(elapsed < 1500, `large marquee hit-test took ${elapsed}ms`);
+}
+
 // Source wiring smoke checks.
 const canvasSource = fs.readFileSync(path.join(root, "public/js/board_editor/canvas_renderer.js"), "utf8");
 const controllerSource = fs.readFileSync(path.join(root, "public/js/board_editor/controller.js"), "utf8");
@@ -681,9 +1040,17 @@ const pageSource = fs.readFileSync(
 );
 assert.match(canvasSource, /beginMarqueeGesture/);
 assert.match(canvasSource, /patchMarqueeOverlay/);
+assert.match(canvasSource, /patchMarqueePreview/);
 assert.match(controllerSource, /createMarqueeInteraction/);
 assert.match(controllerSource, /beginMarqueeGesture/);
-assert.match(pageSource, /marquee_geometry\.js/);
-assert.match(pageSource, /marquee_interaction\.js/);
+assert.match(controllerSource, /event\.code === "KeyZ"/);
+assert.match(pageSource, /marquee_geometry\.js\?v=3/);
+assert.match(pageSource, /marquee_interaction\.js\?v=3/);
+assert.match(pageSource, /canvas_renderer\.js\?v=68/);
+const cssSource = fs.readFileSync(path.join(root, "public/css/board_editor.css"), "utf8");
+assert.match(cssSource, /\.abe-marquee\.is-window/);
+assert.match(cssSource, /\.abe-marquee\.is-crossing/);
+assert.match(cssSource, /\[data-theme="dark"\] \.abe-marquee\.is-window/);
+assert.match(cssSource, /\[data-theme="dark"\] \.abe-marquee\.is-crossing/);
 
 console.log("board_editor_marquee_selection.test.js: ok");
