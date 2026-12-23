@@ -85,7 +85,18 @@ def verify_gallery_dxf(gallery, rows):
 
 def measure(row, digest, requested, budget, head, repeat, verify_dxf):
     os.environ['MASAR_NESTING_ENGINE'] = '' if requested == 'native' else requested
-    engine = DomainCuttingEngineAdapter()
+
+    class TimedEngine(DomainCuttingEngineAdapter):
+        search_wall_sec = 0.
+
+        def optimize(self, *args, **kwargs):
+            started = time.monotonic()
+            try:
+                return super().optimize(*args, **kwargs)
+            finally:
+                self.search_wall_sec += time.monotonic() - started
+
+    engine = TimedEngine()
     width, length = row['w'], row['h']
     source = tuple(dict(piece, piece_instance_id=f'smart:{index}')
                    for index, piece in enumerate(row['rows'], 1))
@@ -126,7 +137,7 @@ def measure(row, digest, requested, budget, head, repeat, verify_dxf):
         glass_links=sum(bool(piece.get('glass_host_piece_id')) for piece in placed),
         gallery_valid=all(p['validation']['is_valid'] for p in gallery),
         unique_candidates=len({geometry_signature(p) for p in gallery}),
-        wall_sec=round(wall_sec, 4), cpu_sec=round(cpu_sec, 4),
+        search_wall_sec=round(engine.search_wall_sec, 4), wall_sec=round(wall_sec, 4), cpu_sec=round(cpu_sec, 4),
         execution_trace=plan.get('execution_trace'), search_trace=search,
         dxf_verified=None if dxf is None else all(c['passed'] for c in dxf), dxf_candidates=dxf,
     )
@@ -152,8 +163,15 @@ def main():
     parser.add_argument('--scope', choices=('historical', 'holdout', 'all'), default='historical')
     parser.add_argument('--case', action='append', help='Exact kit-relative path or unambiguous stem')
     parser.add_argument('--limit', type=int)
+    parser.add_argument('--shard', default='0/1', help='Zero-based shard index and count, for example 1/4')
     parser.add_argument('--verify-dxf', action='store_true', help='Round-trip every candidate with Node and strict import')
     args = parser.parse_args()
+    try:
+        shard, total_shards = map(int, args.shard.split('/'))
+        if not 0 <= shard < total_shards:
+            raise ValueError
+    except ValueError:
+        parser.error('--shard must be INDEX/COUNT with 0 <= INDEX < COUNT')
     head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     results = []
     selected = list(cases(args.kit.resolve(), args.scope))
@@ -165,7 +183,7 @@ def main():
                 parser.error(f'Expected one case for {case!r}, found {len(found)}')
             matches.extend(found)
         selected = matches
-    for row, digest in selected[:args.limit]:
+    for row, digest in selected[:args.limit][shard::total_shards]:
         for budget in args.budget:
             for repeat in range(args.repeat):
                 for engine in args.engines:

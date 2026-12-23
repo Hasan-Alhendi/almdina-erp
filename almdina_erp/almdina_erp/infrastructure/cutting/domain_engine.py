@@ -76,7 +76,8 @@ class DomainCuttingEngineAdapter:
                 (min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2),
             )
             if unified_eligible(pieces, limits):
-                plan = unified_engine.optimize(pieces, limits, time_limit_sec, run_native)
+                plan = unified_engine.optimize(pieces, limits, time_limit_sec, run_native,
+                                               exact_piece_limit=exact_piece_limit)
                 plan['kerf_cm'] = limits.kerf
                 return plan
         plan = run_native(time_limit_sec)

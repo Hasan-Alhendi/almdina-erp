@@ -41,6 +41,7 @@ class Part:
     kind: str
     variants: tuple[Orientation, ...]
     material_area: float
+    allow_rotation: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,13 +93,13 @@ def make_part(piece, limits):
         opening = None if hole is None else (hole['x'], hole['y'], hole['x'] + hole['w'], hole['y'] + hole['h'])
         variants.append(Orientation(row, width, height, outer, opening))
     if not variants:
-        return Part(piece['id'], kind, (), 0.)
+        return Part(piece['id'], kind, (), 0., bool(piece.get('allow_rotation')))
     first = variants[0]
     area = polygon_area(first.outer)
     if first.opening:
         a, b, c, d = first.opening
         area -= (c - a) * (d - b)
-    return Part(piece['id'], kind, tuple(variants), area)
+    return Part(piece['id'], kind, tuple(variants), area, bool(piece.get('allow_rotation')))
 
 
 def opening_bounds(placement, gap):
@@ -129,6 +130,34 @@ def contact_offsets(fixed, moving, kerf):
                          for x, y in fixed for u, v in moving for dx, dy in offsets}))
 
 
+@lru_cache(maxsize=256)
+def _material_rectangles(outer):
+    """Decompose supported orthogonal material into disjoint rectangles."""
+    if any(abs(x-u)>EPS and abs(y-v)>EPS for (x,y),(u,v) in zip(outer,(*outer[1:],outer[0]))):
+        return None
+    xs=sorted({x for x,_ in outer})
+    rectangles=[]
+    for left,right in zip(xs,xs[1:]):
+        middle=(left+right)/2
+        ys=sorted(y for (x,y),(u,v) in zip(outer,(*outer[1:],outer[0])) if min(x,u)<middle<max(x,u))
+        rectangles.extend((left,top,right,bottom) for top,bottom in zip(ys[::2],ys[1::2]))
+    return tuple(rectangles)
+
+
+def material_clear(fixed,moving,dx,dy,kerf):
+    a,b=_material_rectangles(fixed),_material_rectangles(moving)
+    if a is None or b is None:
+        shifted=tuple((x+dx,y+dy) for x,y in moving)
+        return not polygons_overlap(fixed,shifted) and polygon_distance(fixed,shifted)+EPS>=kerf
+    for l,t,r,d in a:
+        for x,y,u,v in b:
+            gap_x=max(l-u-dx,x+dx-r)
+            gap_y=max(t-v-dy,y+dy-d)
+            if max(gap_x,gap_y)<-EPS or math.hypot(max(0.,gap_x),max(0.,gap_y))+EPS<kerf:
+                return False
+    return True
+
+
 def prove_placement(orientation, x, y, board, kerf):
     """Prove new material clearance and assign the innermost containing host."""
     right, bottom = x + orientation.width, y + orientation.height
@@ -143,19 +172,8 @@ def prove_placement(orientation, x, y, board, kerf):
         if (right + kerf <= current.x + EPS or current.right + kerf <= x + EPS
                 or bottom + kerf <= current.y + EPS or current.bottom + kerf <= y + EPS):
             continue
-        fixed = current.orientation.outer
-        moving = orientation.outer
-        if len(fixed) == len(moving) == 4:
-            # Even rectangular contours can clear a diagonal corner gap.
-            dx = max(current.x - right, x - current.right)
-            dy = max(current.y - bottom, y - current.bottom)
-            if max(dx, dy) < -EPS or math.hypot(max(0., dx), max(0., dy)) + EPS < kerf:
-                return None
-        else:
-            dx, dy = x - current.x, y - current.y
-            shifted = tuple((u + dx, v + dy) for u, v in moving)
-            if polygons_overlap(fixed, shifted) or polygon_distance(fixed, shifted) + EPS < kerf:
-                return None
+        if not material_clear(current.orientation.outer,orientation.outer,x-current.x,y-current.y,kerf):
+            return None
     if host is None:
         return Placement(orientation, x, y)
     if host.depth < MAX_NESTING_DEPTH:

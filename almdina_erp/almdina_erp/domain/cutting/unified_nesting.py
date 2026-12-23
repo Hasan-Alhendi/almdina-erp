@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 import random
@@ -12,6 +13,8 @@ from .machining_overlay import MACHINING_ADDONS
 from .optimizer import _free_rectangles_for_sheet, enrich_plan_metrics
 from .plan_portfolio import geometry_signature, manufacturing_export_rejection
 from .primitives import create_sheet
+from .unified_groups import Envelope, cavity_partition, fill_partition, pair_partitions, single_partition
+from .unified_material_packing import construct as construct_material, construct_groups
 from .unified_geometry import (
     CORNER_TYPES, EPS, SHAPE_TYPES, Constraints, Placement, contact_offsets, make_part,
     opening_bounds, prove_placement,
@@ -30,16 +33,6 @@ class Board:
     def append(self, placement):
         return Board((*self.pieces, placement), max(self.right, placement.right),
                      max(self.bottom, placement.bottom))
-
-
-@dataclass(frozen=True, slots=True)
-class Envelope:
-    x: float
-    y: float
-    width: float
-    height: float
-    rows: tuple[dict, ...]
-    turned: dict | None = None
 
 
 def eligible(pieces, limits):
@@ -243,37 +236,13 @@ def _repair(incumbent, order, limits, deadline, stats):
             continue
         remaining = [part for part in order if part.id in ids]
         stats['attempts'] += 1
-        yield from _beam(remaining, fixed, len(sheets), limits, deadline, contact=True,
+        # Try eliminating the victim first. A same-count rearrangement is a
+        # separate quality proposal and cannot consume the elimination slice.
+        yield from _beam(remaining, fixed, len(sheets)-1, limits, deadline, contact=True,
                          axis_bias=False, width=5, stats=stats)
 
 
-def _envelopes(plan, kerf):
-    """Partition proven placements into rigid groups where envelopes conflict."""
-    groups = []
-    for sheet in plan['sheets']:
-        pending = list(sheet['pieces'])
-        while pending:
-            members = [pending.pop(0)]
-            left = top = right = bottom = 0.
-            # A merge expands the envelope. Reconsider neighbors of the expanded box.
-            while True:
-                left = min(p['x'] for p in members)
-                top = min(p['y'] for p in members)
-                right = max(p['x'] + p['w'] for p in members)
-                bottom = max(p['y'] + p['h'] for p in members)
-                nearby = [p for p in pending if (p['x'] < right + kerf - EPS
-                          and p['x'] + p['w'] > left - kerf + EPS and p['y'] < bottom + kerf - EPS
-                          and p['y'] + p['h'] > top - kerf + EPS)]
-                if not nearby:
-                    break
-                ids = {p['id'] for p in nearby}
-                pending = [p for p in pending if p['id'] not in ids]
-                members.extend(nearby)
-            groups.append(Envelope(left, top, right - left, bottom - top, tuple(members)))
-    return groups
-
-
-def _pack_groups(groups, limits, board_limit, deadline, rectangle_packer):
+def _pack_groups(groups: list[Envelope], limits, board_limit, deadline, rectangle_packer):
     from .shape_aware_nesting import _translate_pieces
 
     sizes = tuple((g.width, g.height, g.turned is not None) for g in groups)
@@ -283,77 +252,63 @@ def _pack_groups(groups, limits, board_limit, deadline, rectangle_packer):
             sheet = create_sheet(len(sheets) + 1, limits.width, limits.height)
             for index, x, y, rotated in placements:
                 group = groups[index]
-                rows = (group.turned,) if rotated else group.rows
+                rows = group.turned if rotated else group.rows
                 sheet['pieces'].extend(_translate_pieces(rows, x - group.x, y - group.y))
             sheet['free_rects'] = _free_rectangles_for_sheet(sheet)
             sheets.append(sheet)
         yield sheets
 
 
-def _compound_groups(order, limits, deadline, stats, *, guest_first):
-    """Propose optional rigid groups, keeping unused demand available to the packer."""
-    unused = {p.id: p for p in order}
-    groups = []
-    for part in order:
-        if time.monotonic() >= deadline:
+@dataclass
+class Strategy:
+    name: str
+    run: Callable[[float, int], None]
+    estimate: float
+    limit: int
+    prior: float = 1.
+    ready: Callable[[], bool] = lambda: True
+    attempts: int = 0
+    reward: float = 0.
+
+    def priority(self):
+        if not self.attempts:
+            return self.prior / self.estimate
+        return (self.reward + self.prior / (4 * self.attempts)) / max(.01,self.estimate)
+
+
+def _schedule(strategies, finals, deadline, trace):
+    """Allocate cooperative slices using observed whole-plan utility and cost."""
+    while time.monotonic()<deadline:
+        remaining=deadline-time.monotonic()
+        ready=[s for s in strategies if s.attempts<s.limit and s.estimate<=remaining*1.5 and s.ready()]
+        if not ready:
             break
-        if part.id not in unused or part.kind == 'Regular':
-            continue
-        v = part.variants[int(guest_first) % len(part.variants)]
-        board = Board().append(Placement(v, 0., 0.))
-        unused.pop(part.id)
-        for _ in range(4):
-            best = None
-            for other in sorted(unused.values(), key=lambda p: (p.kind != 'Regular' if guest_first else p.kind == 'Regular',
-                                                               -p.material_area, p.id))[:16]:
-                if time.monotonic() >= deadline:
-                    break
-                footprint = other.variants[0]
-                old_area = board.right * board.bottom
-                for choice in _placements(other, board, limits, True, guest_first, deadline, stats):
-                    growth = choice.right * choice.bottom - old_area
-                    reserve = footprint.width * footprint.height
-                    saving = reserve - growth
-                    if saving <= max(EPS, reserve * .1):
-                        continue
-                    priority = (saving, -growth, -choice.bottom, -choice.right)
-                    if best is None or priority > best[0]:
-                        best = priority, other.id, choice
-            if best is None:
-                break
-            _, partner, board = best
-            unused.pop(partner)
-        if len(board.pieces) == 1:
-            unused[part.id] = part
-        else:
-            groups.append(Envelope(0., 0., board.right, board.bottom,
-                                   tuple(placed.record() for placed in board.pieces)))
-    for part in unused.values():
-        base = part.variants[0]
-        turned = next((o.row for o in part.variants if o.width == base.height and o.height == base.width
-                       and (o.width, o.height) != (base.width, base.height)), None)
-        groups.append(Envelope(0., 0., base.width, base.height, (base.row,), turned))
-    return groups
+        arm=max(ready,key=lambda s:s.priority())
+        started=time.monotonic()
+        previous=tuple(finals[0]['industrial_rank']) if finals else None
+        # A slice can finish early. Its measured cost updates the next race.
+        share=min(remaining,max(.08,arm.estimate*2))
+        arm.run(min(deadline,started+share),arm.attempts)
+        elapsed=max(.001,time.monotonic()-started)
+        current=tuple(finals[0]['industrial_rank']) if finals else None
+        gain=0.
+        if current is not None and (previous is None or current<previous):
+            gain=10. if previous is None else (max(0,previous[1]-current[1])*10 + 1)
+        stats=trace[arm.name]
+        stats['attempts']+=1
+        stats['seconds']+=round(elapsed,5)
+        stats['gain']+=gain
+        if current is not None:
+            stats['best_boards']=current[1]
+        arm.attempts+=1
+        arm.reward=(arm.reward*(arm.attempts-1)+gain)/arm.attempts
+        arm.estimate=.6*arm.estimate+.4*elapsed
 
 
-def _repack_envelopes(finals, pieces, limits, deadline, trace, rectangle_packer):
-    stats = trace['envelopes']
-    for plan in finals[:2]:
-        if time.monotonic() >= deadline:
-            break
-        groups = _envelopes(plan, limits.kerf)
-        stats['attempts'] += 1
-        stats['compound_groups'] += sum(len(group.rows) > 1 for group in groups)
-        for sheets in _pack_groups(groups, limits, len(plan['sheets']), deadline, rectangle_packer):
-            candidate = _certify(sheets, pieces, limits, trace['validation'])
-            if candidate:
-                stats['complete'] += 1
-                _retain(finals, candidate)
-
-
-def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=None):
+def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=None, portfolio_packer=None,
+           native_search=None):
     """Search source geometry under a single deadline and retain complete plans."""
-    trace = {name: Counter() for name in ('axis', 'contact', 'compound', 'repack', 'envelopes', 'validation')}
+    trace = {name: Counter() for name in ('axis','contact','material','group_material','single','cavity','pair','checkpoint','repack','native','validation')}
     finals = []
     for plan in seeds:
         # Seeds are proven by the caller against this exact request.
@@ -378,43 +333,113 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
 
     order = sorted(parts, key=lambda p: (p.kind != 'Glass', p.kind not in CORNER_TYPES, -area(p), p.id))
     alternate = sorted(parts, key=lambda p: (p.kind != 'Glass', -area(p), p.id))
-    available = max(0., deadline - started)
-    quick_deadline = started + available * .21
-    trace['axis']['attempts'] += 1
-    submit(_beam(order, (), len(finals[0]['sheets']) if finals else len(pieces), limits, quick_deadline,
-                 contact=False, axis_bias=False, width=2, stats=trace['axis']), 'axis')
-    if rectangle_packer and len(parts) > 8:
-        stats = trace['compound']
-        for index, order_ in enumerate((order, alternate)):
-            local_deadline = started + available * (.37 + index * .16)
-            if time.monotonic() >= local_deadline:
-                continue
-            stats['attempts'] += 1
-            groups = _compound_groups(order_, limits, local_deadline - min(.05, available * .04), stats,
-                                      guest_first=bool(index))
-            stats['groups'] += sum(len(group.rows) > 1 for group in groups)
-            cap = len(finals[0]['sheets']) if finals else len(pieces)
-            for sheets in _pack_groups(groups, limits, cap, local_deadline, rectangle_packer):
-                candidate = _certify(sheets, pieces, limits, trace['validation'])
-                if candidate:
-                    stats['complete'] += 1
-                    _retain(finals, candidate)
-    direct_deadline = started + available * .78
-    rng = random.Random(0)
-    for attempt in range(8):
-        if time.monotonic() >= direct_deadline:
-            break
+    def direct(local_deadline, attempt, contact=True):
         sequence = (order, alternate)[attempt % 2]
         if attempt >= 4:
+            rng=random.Random(attempt)
             sequence = sorted(sequence, key=lambda p: (p.kind != 'Glass', -area(p) * rng.uniform(.75, 1.25), p.id))
-        cap = len(finals[0]['sheets']) if finals else len(pieces)
-        trace['contact']['attempts'] += 1
-        submit(_beam(sequence, (), cap, limits, direct_deadline, contact=True,
-                     axis_bias=bool(attempt % 2), width=3 if attempt < 2 else 5,
-                     stats=trace['contact']), 'contact')
-    if finals and rectangle_packer and time.monotonic() < deadline:
-        envelope_deadline = min(deadline, max(time.monotonic(), direct_deadline) + available * .09)
-        _repack_envelopes(finals, pieces, limits, envelope_deadline, trace, rectangle_packer)
-    if finals:
-        submit(_repair(finals[0], order, limits, deadline, trace['repack']), 'repack')
+        family='contact' if contact else 'axis'
+        submit(_beam(sequence, (), cap(), limits, local_deadline, contact=contact,
+                     axis_bias=bool(attempt % 2), width=2 if len(parts)>12 else 5,
+                     stats=trace[family]),family)
+
+    def cap():
+        return len(finals[0]['sheets']) if finals else len(pieces)
+
+    def material(local_deadline,attempt):
+        def contacts(part,free_board,end):
+            board=Board(free_board.pieces,max((p.right for p in free_board.pieces),default=0.),
+                        max((p.bottom for p in free_board.pieces),default=0.))
+            return [b.pieces[-1] for b in _placements(part,board,limits,True,bool(attempt%2),end,trace['material'])]
+
+        submit(construct_material(parts,limits,cap(),local_deadline,trace['material'],mode=attempt,
+                                  shape_options=contacts,residual_packer=rectangle_packer if attempt!=0 else None),'material')
+
+    partitions=[]
+    paired=[]
+    def pack(groups, local_deadline, family, packer):
+        best=None
+        for sheets in _pack_groups(groups,limits,cap(),local_deadline,packer):
+            candidate=_certify(sheets,pieces,limits,trace['validation'])
+            if candidate:
+                trace[family]['complete']+=1
+                _retain(finals,candidate)
+                rank=tuple(candidate['industrial_rank'])
+                best=rank if best is None else min(best,rank)
+        if family!='checkpoint':
+            signature=tuple(sorted((round(g.width,5),round(g.height,5),tuple(sorted(p['id'] for p in g.rows))) for g in groups))
+            if all(signature!=item[2] for item in partitions):
+                partitions.append((best or (0,cap()+1),groups,signature))
+
+    def single(local_deadline, attempt):
+        pack(single_partition(parts,limits),local_deadline,'single',rectangle_packer)
+
+    def cavities(local_deadline, attempt):
+        group_keys=(lambda p:-p.material_area,lambda p:-min(p.variants[0].width,p.variants[0].height),
+                    lambda p:-max(p.variants[0].width,p.variants[0].height),lambda p:p.material_area)
+        groups=cavity_partition(parts,limits,local_deadline,order_by=group_keys[attempt%len(group_keys)],
+                                prefer_small_cavities=attempt%2==0)
+        trace['cavity']['guests']+=sum(len(g.rows)-1 for g in groups)
+        pack(groups,local_deadline,'cavity',rectangle_packer)
+
+    def pair(local_deadline, attempt):
+        if not paired:
+            now=time.monotonic()
+            paired.extend(pair_partitions(parts,limits,now+(local_deadline-now)*.8,trace['pair']))
+        if paired:
+            groups=paired[attempt%len(paired)]
+            guests=fill_partition(groups,parts,limits,local_deadline,order_by=lambda p:-p.material_area if attempt%2==0 else -max(p.variants[0].width,p.variants[0].height))
+            trace['pair']['guests']+=sum(len(g.rows)-1 for g in guests)
+            pack(guests,local_deadline,'pair',rectangle_packer)
+
+    def group_material(local_deadline,attempt):
+        if not paired:
+            return
+        groups=paired[attempt%len(paired)]
+        mode=0 if attempt<len(paired) else 4+attempt%2
+        submit(construct_groups(groups,parts,limits,cap(),local_deadline,trace['group_material'],mode=mode,
+                               residual_packer=None if attempt==0 else rectangle_packer),
+               'group_material')
+
+    def checkpoint(local_deadline, attempt):
+        if cap()<=material_floor:
+            return
+        if not partitions or (attempt==0 and envelope_floor==material_floor):
+            groups=single_partition(parts,limits)
+        else:
+            ordered=sorted(partitions,key=lambda item:item[0])
+            groups=ordered[min(attempt if envelope_floor!=material_floor else max(0,attempt-1),len(ordered)-1)][1]
+        pack(groups,local_deadline,'checkpoint',portfolio_packer)
+
+    def repack(local_deadline, attempt):
+        if finals and cap()>material_floor:
+            submit(_repair(finals[0],order,limits,local_deadline,trace['repack']),'repack')
+
+    def native(local_deadline, attempt):
+        for candidate in native_search(local_deadline):
+            trace['native']['complete']+=1
+            _retain(finals,candidate)
+
+    complexity=len(parts)
+    corners=sum(p.kind in CORNER_TYPES for p in parts)
+    material_floor=math.ceil(sum(p.material_area for p in parts)/(limits.width*limits.height)-EPS)
+    envelope_floor=math.ceil(sum(area(p) for p in parts)/(limits.width*limits.height)-EPS)
+    arms=[Strategy('contact',direct,max(.08,complexity*.012),2 if complexity>12 else 4),
+          Strategy('repack',repack,max(.1,complexity*.01),1,ready=lambda:bool(finals) and cap()>material_floor)]
+    if complexity<=12:
+        arms.append(Strategy('axis',lambda end,index:direct(end,index,False),.06,2))
+    if rectangle_packer:
+        arms.append(Strategy('single',single,.04+complexity*.0008,1,3.))
+        if corners>=2:
+            arms.append(Strategy('pair',pair,.12+.04*corners,3,4.))
+            arms.append(Strategy('group_material',group_material,max(.2,complexity*.011),4,7.,ready=lambda:bool(paired)))
+        arms.append(Strategy('cavity',cavities,.06+complexity*.0015,4,2.))
+        if any(p.kind in {'L-Shaped Corner','Glass'} for p in parts):
+            arms.append(Strategy('material',material,max(.16,complexity*.008),4,3.))
+    if portfolio_packer:
+        arms.append(Strategy('checkpoint',checkpoint,1.75 if envelope_floor==material_floor else .95,2,
+                             18. if envelope_floor==material_floor else 6.,ready=lambda:cap()>material_floor))
+    if native_search:
+        arms.append(Strategy('native',native,.4+complexity*.003,1,1.5))
+    _schedule(arms,finals,deadline,trace)
     return finals, trace

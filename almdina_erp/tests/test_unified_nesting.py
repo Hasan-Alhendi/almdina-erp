@@ -87,6 +87,109 @@ def test_envelope_primitive_reserves_fractional_dimensions_outwards():
         assert right - left >= (2.1, 4.00101)[index] + .2 - 1e-9
 
 
+def test_global_cavity_assignment_and_rigid_rotation_preserve_guest_geometry():
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_groups import cavity_partition
+    from almdina_erp.almdina_erp.domain.cutting.unified_nesting import _certify, _pack_groups
+    from almdina_erp.almdina_erp.infrastructure.cutting.unified_engine import pack_envelopes
+
+    pieces=expand_piece_groups(source_rows('P5-many-guests'))
+    limits=Constraints(41,40,.3)
+    parts=[make_part(piece,limits) for piece in pieces]
+    groups=cavity_partition(parts,limits,time.monotonic()+1,order_by=lambda p:-p.material_area)
+    assert len(groups)==1
+    assert len(groups[0].rows)==5
+    layouts=list(_pack_groups(groups,limits,1,time.monotonic()+1,pack_envelopes))
+    assert layouts
+    assert all(_certify(sheets,pieces,limits,Counter()) for sheets in layouts)
+
+
+def test_clipped_corner_cavity_accepts_only_guests_clear_of_the_diagonal():
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_groups import cavity_partition
+    from almdina_erp.almdina_erp.domain.cutting.unified_nesting import _certify, _pack_groups
+    from almdina_erp.almdina_erp.infrastructure.cutting.unified_engine import pack_envelopes
+
+    corner = source_rows('P5-clip-different')[0]
+    limits = Constraints(corner['width_cm'], corner['length_cm'], .3)
+    small = dict(piece_type='Regular', width_cm=8, length_cm=8, qty=1)
+    large = dict(small, width_cm=24, length_cm=24)
+    for row, expected_groups in ((small, 1), (large, 2)):
+        pieces = expand_piece_groups([corner, row])
+        parts = [make_part(piece, limits) for piece in pieces]
+        groups = cavity_partition(parts, limits, time.monotonic()+1, order_by=lambda p: -p.material_area)
+        assert len(groups) == expected_groups
+        layouts = list(_pack_groups(groups, limits, 1, time.monotonic()+1, pack_envelopes))
+        assert bool(layouts) == (expected_groups == 1)
+        assert all(_certify(sheets, pieces, limits, Counter()) for sheets in layouts)
+
+
+def test_adaptive_schedule_promotes_measured_gain_and_respects_readiness(monkeypatch):
+    from almdina_erp.almdina_erp.domain.cutting import unified_nesting as nesting
+
+    clock = [0.]
+    order = []
+    finals = [{'industrial_rank': (0, 3)}]
+    trace = {'construct': Counter(), 'other': Counter()}
+
+    def construct(end, attempt):
+        order.append('construct')
+        clock[0] += .02
+        assert clock[0] <= end
+        finals[0] = {'industrial_rank': (0, 2)}
+
+    def other(end, attempt):
+        order.append('other')
+        clock[0] += .02
+        assert clock[0] <= end
+
+    monkeypatch.setattr(nesting.time, 'monotonic', lambda: clock[0])
+    arms = [nesting.Strategy('construct', construct, .1, 2),
+            nesting.Strategy('other', other, .05, 1, ready=lambda: bool(order))]
+    nesting._schedule(arms, finals, .5, trace)
+    assert order == ['construct', 'construct', 'other']
+    assert trace['construct']['gain'] > 0
+
+
+def test_scarce_glass_opening_is_reserved_for_the_guest_that_needs_it():
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import Placement, make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_material_packing import (
+        FreeBoard, _allocate_restricted_guests, _finish,
+    )
+    from almdina_erp.almdina_erp.domain.cutting.unified_nesting import _certify, _sheets
+
+    rows = [dict(piece_type='Glass', width_cm=w, length_cm=h, qty=1, glass_margin_mm=5)
+            for w,h in ((12.2,11.7), (10.1,13.6))]
+    rows.extend(dict(piece_type='Regular', width_cm=w, length_cm=h, qty=1)
+                for w,h in ((8,10), (9,8)))
+    limits = Constraints(12.2,13.6,.3)
+    pieces = expand_piece_groups(rows)
+    a,b,flexible,scarce = [make_part(piece, limits) for piece in pieces]
+    boards = tuple(FreeBoard.empty(limits).with_piece(Placement(p.variants[0],0.,0.),limits.kerf)
+                   for p in (a,b))
+    greedy = next(_finish(boards,[flexible,scarce],3,limits,time.monotonic()+1,'short',Counter(),best_fit=True))
+    assert len(greedy) == 3
+    assigned,remaining = _allocate_restricted_guests(boards,[flexible,scarce],limits,time.monotonic()+1,Counter())
+    assert len(assigned) == 2 and not remaining
+    assert _certify(_sheets(assigned,limits),pieces,limits,Counter())
+
+
+def test_pair_generation_can_shift_both_shapes_and_respects_rotation():
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_groups import pair_partitions
+
+    limits=Constraints(45.3,45.3,.3)
+    pieces=expand_piece_groups(source_rows('P5-L-different'))
+    groups=list(pair_partitions([make_part(p,limits) for p in pieces],limits,time.monotonic()+2,Counter()))
+    assert groups and all(len(group)==1 for group in groups)
+    forbidden=expand_piece_groups([dict(row,allow_rotation=0) for row in source_rows('P5-L-different')])
+    fixed=list(pair_partitions([make_part(p,limits) for p in forbidden],limits,time.monotonic()+1,Counter()))
+    assert all(group.turned is None and not any(p['corner_rotation_quarter_turns'] for p in group.rows)
+               for partition in fixed for group in partition)
+
+
+
+
 @pytest.mark.parametrize('name', ['P5-L-different', 'P5-clip-different', 'P5-many-guests', 'P5-L-addon'])
 def test_flagged_app_gallery_survives_save_reload_export_and_strict_import(name, tmp_path, monkeypatch):
     from almdina_erp.almdina_erp.application.cutting.optimize_order_plan import (
