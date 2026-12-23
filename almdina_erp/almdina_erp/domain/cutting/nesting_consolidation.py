@@ -9,6 +9,7 @@ outlines.
 
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 import time
 from collections import defaultdict
 from dataclasses import dataclass
@@ -74,6 +75,7 @@ def consolidate_nested_boards(
     validation. A failed move never leaves part of a board transferred.
     """
 
+    check_cancelled()
     if machine_type == "Panel Saw" or time.monotonic() > deadline:
         return plan
     if plan.get("unplaced") or not plan.get("sheets"):
@@ -86,7 +88,9 @@ def consolidate_nested_boards(
     attempts = 0
     outcome = "unchanged"
     seen_victims: set[tuple[int, tuple[int, ...]]] = set()
+    check_cancelled()
     while attempts < _MAX_VICTIMS and time.monotonic() <= deadline:
+        check_cancelled()
         groups = extract_placement_groups(best)
         victim = _next_victim(best, groups, seen_victims)
         if victim is None:
@@ -122,6 +126,7 @@ def consolidate_nested_boards(
         best = candidate
         outcome = "cancelled_sheet"
         seen_victims.clear()
+    check_cancelled()
     if time.monotonic() <= deadline:
         repacked = _repack_boards(
             best,
@@ -258,6 +263,7 @@ def best_rigid_translation(
     )
     ranked: list[tuple[tuple[Any, ...], float, float]] = []
     for anchor_x, anchor_y in anchors:
+        check_cancelled()
         if deadline is not None and time.monotonic() >= deadline:
             break
         dx = anchor_x - origin_x
@@ -284,6 +290,7 @@ def best_rigid_translation(
         ranked.append((rank, dx, dy))
     if not ranked:
         return None
+    check_cancelled()
     if deadline is not None and time.monotonic() >= deadline:
         return None
     ranked.sort(key=lambda item: item[0])
@@ -333,6 +340,7 @@ def _empty_sheet(
         return None
     failed: set[tuple[Any, ...]] = set()
     for order in _orders(moving):
+        check_cancelled()
         if time.monotonic() > deadline:
             return None
         from copy import deepcopy
@@ -340,6 +348,7 @@ def _empty_sheet(
         trial = [deepcopy(sheet) for sheet in others]
         placed = True
         for group in order:
+            check_cancelled()
             if time.monotonic() > deadline:
                 return None
             if not _seat_group(trial, group, kerf_cm, board_w_cm, board_h_cm, deadline, failed):
@@ -379,6 +388,7 @@ def _repack_boards(
         if count >= 2:
             rigid_sheets.append(sheet_no)
     for sheet_no in rigid_sheets[:_MAX_REPACK_SHEETS]:
+        check_cancelled()
         if time.monotonic() > deadline:
             break
         if _repack_sheet(current, sheet_no, board_w_cm, board_h_cm, kerf_cm, deadline):
@@ -420,6 +430,7 @@ def _repack_sheet(
     failed: set[tuple[Any, ...]] = set()
     placed = True
     for group in sorted(groups, key=lambda item: item.area, reverse=True):
+        check_cancelled()
         if time.monotonic() > deadline or not _seat_group(
             [sheet],
             group,
@@ -451,6 +462,7 @@ def _seat_group(
 ) -> bool:
     from .shape_aware_nesting import _translate_pieces
 
+    check_cancelled()
     if time.monotonic() > deadline:
         return False
     occupancy = tuple(
@@ -466,6 +478,7 @@ def _seat_group(
     found: tuple[tuple[Any, ...], dict[str, Any], float, float] | None = None
     constraint = _constraint(group.kind)
     for sheet in sheets:
+        check_cancelled()
         if time.monotonic() > deadline:
             break
         translated = best_rigid_translation(
@@ -512,6 +525,7 @@ def _repack_target(
 
     from .plan_search import _largest_free_area
 
+    check_cancelled()
     if time.monotonic() > deadline or not sheets:
         return False
     target = max(sheets, key=_largest_free_area)
@@ -530,6 +544,7 @@ def _repack_target(
         sorted([incoming, *live], key=lambda group: group.area, reverse=True),
     )
     for order in orders[:2]:
+        check_cancelled()
         if time.monotonic() > deadline:
             break
         target["pieces"] = [dict(piece) for piece in fixed]
@@ -850,6 +865,7 @@ def _glass_members(
         cursor = host_id
         seen: set[int] = set()
         while cursor not in seen:
+            check_cancelled()
             seen.add(cursor)
             piece = pieces.get(cursor)
             if piece is None:
@@ -872,6 +888,7 @@ def _glass_members(
         stack = [root_id]
         seen_ids: set[int] = set()
         while stack:
+            check_cancelled()
             current = stack.pop()
             if current in seen_ids:
                 continue
@@ -990,6 +1007,7 @@ def _touching_components(pieces: Sequence[Mapping[str, Any]]) -> list[list[dict[
 
     def find(piece_id: int) -> int:
         while parent[piece_id] != piece_id:
+            check_cancelled()
             parent[piece_id] = parent[parent[piece_id]]
             piece_id = parent[piece_id]
         return piece_id

@@ -6,6 +6,7 @@ The legacy exact groups remain a fast source alongside non-identical contacts.
 """
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from collections import Counter
 from copy import deepcopy
 from itertools import combinations, islice, product
@@ -81,6 +82,7 @@ def contact_formations(fixed, moving, width, height, kerf, *, deadline, counters
     counters['contact_enumeration_limit'] += max(0,len(ranked)-_MAX_CONTACTS)
     found,seen,aspects = [],set(),set()
     for _,_,_,dx,dy in ranked[:_MAX_CONTACTS]:
+        check_cancelled()
         if time.monotonic() >= deadline:
             counters['insufficient_budget'] += 1
             break
@@ -159,6 +161,7 @@ def _partitions(pieces,width,height,kerf,mirroring_allowed,deadline,diagnostic):
             if not available:
                 continue
             for a,b in combinations(corners,2):
+                check_cancelled()
                 if time.monotonic()>=deadline:
                     counters['budget_unvisited_combinations']=max(0,min(eligible_count,_MAX_COMBINATIONS)-diagnostic['tested_combinations'])
                     return
@@ -166,6 +169,7 @@ def _partitions(pieces,width,height,kerf,mirroring_allowed,deadline,diagnostic):
                     yield a,b
     counters['combination_enumeration_limit'] = max(0,eligible_count-_MAX_COMBINATIONS)
     for index,(a,b) in enumerate(islice(proposals(),_MAX_COMBINATIONS)):
+        check_cancelled()
         if time.monotonic() >= deadline:
             counters['budget_unvisited_combinations'] = min(eligible_count,_MAX_COMBINATIONS)-index
             break
@@ -181,6 +185,7 @@ def _partitions(pieces,width,height,kerf,mirroring_allowed,deadline,diagnostic):
             continue
         hits=[]
         for left,right in product(first,second):
+            check_cancelled()
             if time.monotonic() >= deadline:
                 break
             hits.extend(contact_formations([left],[right],width,height,kerf,
@@ -217,6 +222,7 @@ def _partitions(pieces,width,height,kerf,mirroring_allowed,deadline,diagnostic):
     # Disjoint contacts can coexist. Compare separate pairs and a compact quad.
     combined=set()
     for a,b in combinations(pairs,2):
+        check_cancelled()
         if time.monotonic() >= deadline:
             break
         if {p['id'] for p in a['pieces']} & {p['id'] for p in b['pieces']}:
@@ -282,11 +288,13 @@ def _pack(baseline, pieces, blocks, width,height,kerf,mirror,excluded,deadline):
     used={p['id'] for b in seated for p in b['pieces']}
     remainder=[p for p in pieces if p['id'] not in used]
     for sheet in sheets:
+        check_cancelled()
         if time.monotonic()>=deadline:
             return None
         remainder=shape._fill_free_space(sheet,remainder,kerf,
             lambda s,p,k:_spot_on_sheet(s,p,k,deadline_monotonic=deadline),width,height)
     if remainder:
+        check_cancelled()
         if time.monotonic()>=deadline:
             return None
         raw=_run_preordered_method(sorted(remainder,key=lambda p:-p['width_cm']*p['length_cm']),
@@ -311,6 +319,7 @@ def geometry_first_candidates(baseline,pieces,width,height,kerf,*,machine_type,
     from .joint_nesting import complete_shape_candidate
     diagnostic=dict(eligible_combinations=0,tested_combinations=0,generated_formations=0,
                     valid_formations=0,completed_plans=0,reasons={},piece_trace={})
+    check_cancelled()
     if not has_shape_sources(pieces,machine_type) or time.monotonic()>=deadline:
         diagnostic['reasons']['insufficient_budget']=1
         return [],diagnostic
@@ -322,6 +331,7 @@ def geometry_first_candidates(baseline,pieces,width,height,kerf,*,machine_type,
         # A vacant void is a real alternative; filling every opening is not a
         # prerequisite. It may preserve the guest needed by a Glass host.
         for excluded in (frozenset(),all_ids):
+            check_cancelled()
             if len(finals)>=_MAX_FINALS or time.monotonic()>=deadline:
                 reason='completion_enumeration_limit' if len(finals)>=_MAX_FINALS else 'insufficient_completion_budget'
                 diagnostic['reasons'][reason]=diagnostic['reasons'].get(reason,0)+1

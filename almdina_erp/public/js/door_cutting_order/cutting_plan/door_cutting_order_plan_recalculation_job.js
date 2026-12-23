@@ -12,10 +12,15 @@
     const STATE_KEY = "__almdinaPlanRecalcJob";
     const OWNER_KEY = "__almdinaPlanRecalcJobOwner";
     const STATUS_REQUEST_KEY = "__almdinaPlanRecalcStatusRequest";
+    const STATUS_INFLIGHT_KEY = "__almdinaPlanRecalcStatusInFlight";
+    const POLL_DELAY_KEY = "__almdinaPlanRecalcPollDelay";
     const LISTENER_KEY = "__almdinaPlanRecalcRealtimeBound";
-    const POLL_MS = 2500;
+    const POLL_MS = 4000;
+    const POLL_BACKUP_MS = 8000;
+    const POLL_MAX_MS = 12000;
     const QUEUE_STALL_MS = 60000;
-    const ACTIVE = new Set(["queued", "running"]);
+    const ACTIVE = new Set(["queued", "running", "cancelling", "waiting_for_save"]);
+    const TERMINAL = new Set(["idle", "completed", "failed", "cancelled"]);
 
     function documentContext() {
         return window.AlmdinaDocumentContext || null;
@@ -93,12 +98,23 @@
         ) {
             return current;
         }
+        const incomingStatus = String((payload && payload.status) || "idle");
+        const normalizedStatus = incomingStatus === "cancelled" ? "idle" : incomingStatus;
+        if (
+            !options.force
+            && incomingGeneration
+            && incomingGeneration === Number(current.generation || 0)
+            && TERMINAL.has(String(current.status || "idle"))
+            && ACTIVE.has(normalizedStatus)
+        ) {
+            return current;
+        }
         const next = {
-            status: String((payload && payload.status) || "idle"),
+            status: normalizedStatus,
             generation: incomingGeneration || Number(current.generation || 0),
             pending_rerun: Boolean(payload && payload.pending_rerun),
-            error: String((payload && payload.error) || ""),
-            queuedAt: ACTIVE.has(String((payload && payload.status) || ""))
+            error: normalizedStatus === "failed" ? String((payload && payload.error) || "") : "",
+            queuedAt: ACTIVE.has(normalizedStatus)
                 ? (current.queuedAt || Date.now())
                 : 0,
             stalled: false,
@@ -167,9 +183,22 @@
         }
     }
 
-    function schedulePoll(frm) {
+    function backupPollDelay() {
+        return window[LISTENER_KEY] ? POLL_BACKUP_MS : POLL_MS;
+    }
+
+    function nextPollDelay(frm, failed) {
+        const baseline = backupPollDelay();
+        const current = Number(frm[POLL_DELAY_KEY] || baseline);
+        const next = failed ? Math.min(POLL_MAX_MS, Math.max(baseline, current * 2)) : baseline;
+        frm[POLL_DELAY_KEY] = next;
+        return next;
+    }
+
+    function schedulePoll(frm, delay) {
         if (!isActive(frm)) {
             stopPolling(frm);
+            frm[POLL_DELAY_KEY] = backupPollDelay();
             return;
         }
         const context = documentContext();
@@ -177,35 +206,44 @@
         const ownerToken = capture(frm);
         context.schedule(frm, "plan-recalculation-poll", async () => {
             if (!ownsCurrent(frm, ownerToken)) return;
-            await fetchStatus(frm);
-            if (ownsCurrent(frm, ownerToken) && isActive(frm)) schedulePoll(frm);
-        }, POLL_MS);
+            await fetchStatus(frm, { fromPoll: true });
+        }, delay == null ? Number(frm[POLL_DELAY_KEY] || backupPollDelay()) : delay);
     }
 
-    async function fetchStatus(frm) {
+    async function fetchStatus(frm, options = {}) {
         if (!frm || !frm.doc || !frm.doc.name || (frm.is_new && frm.is_new())) return snapshot(frm);
         const ownerToken = capture(frm);
         if (!ownsCurrent(frm, ownerToken)) return snapshot(frm);
+        if (frm[STATUS_INFLIGHT_KEY]) return snapshot(frm);
         const orderName = frm.doc.name;
         const requestId = (Number(frm[STATUS_REQUEST_KEY] || 0) + 1);
         frm[STATUS_REQUEST_KEY] = requestId;
+        frm[STATUS_INFLIGHT_KEY] = true;
         const stateAtStart = frm[STATE_KEY];
         try {
             const payload = await call(STATUS_METHOD, { order_name: orderName });
             if (!ownsCurrent(frm, ownerToken)
-                || frm[STATUS_REQUEST_KEY] !== requestId
-                || frm[STATE_KEY] !== stateAtStart) return snapshot(frm);
+                || frm[STATUS_REQUEST_KEY] !== requestId) return snapshot(frm);
             const previous = snapshot(frm);
             const next = applyState(frm, payload || emptyState());
+            frm[POLL_DELAY_KEY] = backupPollDelay();
             if (ACTIVE.has(previous.status) && !ACTIVE.has(next.status)) {
+                stopPolling(frm);
                 await refreshWorkspaces(frm, ownerToken);
             } else if (ownsCurrent(frm, ownerToken) && isActive(frm)) {
                 schedulePoll(frm);
+            } else {
+                stopPolling(frm);
             }
             return next;
         } catch (error) {
             console.debug("System plan recalculation status read failed", error);
+            if (ownsCurrent(frm, ownerToken) && isActive(frm)) {
+                schedulePoll(frm, nextPollDelay(frm, true));
+            }
             return snapshot(frm);
+        } finally {
+            if (frm[STATUS_REQUEST_KEY] === requestId) frm[STATUS_INFLIGHT_KEY] = false;
         }
     }
 
@@ -219,9 +257,13 @@
             return;
         }
         const previous = snapshot(frm);
+        const incomingGeneration = Number(payload.generation || 0);
+        if (incomingGeneration && Number(previous.generation || 0) > incomingGeneration) {
+            return;
+        }
         const next = applyState(frm, payload);
         if (ACTIVE.has(next.status)) {
-            schedulePoll(frm);
+            if (!frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm, backupPollDelay());
             return;
         }
         stopPolling(frm);
@@ -232,10 +274,20 @@
         }
     }
 
+    function onRealtimeConnect() {
+        const frm = window.cur_frm;
+        if (!frm || frm.doctype !== "Door Cutting Order") return;
+        if (!isActive(frm) || frm[STATUS_INFLIGHT_KEY]) return;
+        fetchStatus(frm).catch((error) => {
+            console.debug("System plan recalculation reconnect sync failed", error);
+        });
+    }
+
     function unbindRealtime() {
         if (!window[LISTENER_KEY]) return;
         if (frappe.realtime && typeof frappe.realtime.off === "function") {
             frappe.realtime.off(REALTIME_EVENT, onRealtime);
+            frappe.realtime.off("connect", onRealtimeConnect);
         }
         window[LISTENER_KEY] = false;
     }
@@ -244,6 +296,7 @@
         if (window[LISTENER_KEY]) return;
         if (!frappe.realtime || typeof frappe.realtime.on !== "function") return;
         frappe.realtime.on(REALTIME_EVENT, onRealtime);
+        frappe.realtime.on("connect", onRealtimeConnect);
         window[LISTENER_KEY] = true;
     }
 
@@ -268,7 +321,7 @@
         if (overlay && ACTIVE.has(String(overlay.status || ""))) {
             applyState(frm, overlay);
         }
-        if (isActive(frm)) schedulePoll(frm);
+        if (isActive(frm) && !frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm);
         return true;
     }
 
@@ -295,7 +348,7 @@
             const next = frm[STATE_KEY] === stateAtStart
                 ? applyState(frm, payload || emptyState())
                 : snapshot(frm);
-            if (isActive(frm)) schedulePoll(frm);
+            if (isActive(frm) && !frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm);
             if (payload && payload.queued) {
                 const coordinator = syncCoordinator();
                 if (coordinator && typeof coordinator.invalidate === "function") {
@@ -320,7 +373,7 @@
         const overlay = overlayFromPlan(frm);
         if (!overlay) return;
         applyState(frm, overlay);
-        if (isActive(frm)) schedulePoll(frm);
+        if (isActive(frm) && !frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm);
         else stopPolling(frm);
     });
 

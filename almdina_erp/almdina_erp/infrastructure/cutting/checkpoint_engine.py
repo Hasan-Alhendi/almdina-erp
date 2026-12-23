@@ -13,6 +13,10 @@ import sys
 import time
 from decimal import Decimal
 
+from almdina_erp.almdina_erp.domain.cutting.calculation_control import (
+    CalculationCancelled,
+    check_cancelled,
+)
 from almdina_erp.almdina_erp.domain.cutting.evaluation import (
     evaluate_plan, placement_permission_errors, validate_plan,
 )
@@ -92,10 +96,26 @@ def _invoke(case, budget, machine_type, exact_piece_limit):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, env=env, start_new_session=True,
     ) as proc:
+        payload = json.dumps({"case": case, "budget": max(.1, budget - .75),
+                              "machine_type": machine_type, "exact_piece_limit": exact_piece_limit})
+        deadline = time.monotonic() + max(0.1, float(budget))
+        out = ""
         try:
-            out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75),
-                                                  "machine_type": machine_type, "exact_piece_limit": exact_piece_limit}),
-                                      timeout=budget)
+            first = True
+            while True:
+                check_cancelled()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(proc.args, budget)
+                try:
+                    out, _ = proc.communicate(
+                        payload if first else None,
+                        timeout=min(0.1, remaining),
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    first = False
+                    continue
         except BaseException:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -172,6 +192,8 @@ def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exa
                                 "experiment_seconds": round(time.monotonic()-started, 3)}
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan
+    except CalculationCancelled:
+        raise
     except (OSError, ValueError, ArithmeticError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         LOGGER.warning("checkpoint122 fallback: %s", type(exc).__name__)
         return None

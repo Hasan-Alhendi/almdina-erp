@@ -251,7 +251,7 @@ def test_a2_plan_command_path_does_not_bypass_permissions_or_save_the_order() ->
     assert "ignore_permissions" not in repository_source
     assert "ignore_permissions" not in command_source
     assert "order.save(" not in command_source
-    assert "calculate_system_plan(order, plan)" in command_source
+    assert "calculate_system_plan(order, plan" in command_source
     assert "FrappeCuttingPlanCommandRepository" in command_source
     assert "is_authorized_plan_command" in native_permissions
     assert 'resolved_type in {"create", "write"}' in native_permissions

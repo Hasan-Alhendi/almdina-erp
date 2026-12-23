@@ -17,6 +17,7 @@ four clipped corners.
 
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 import math
 import time
 from itertools import combinations
@@ -150,6 +151,7 @@ def apply_shape_aware_nesting(
     best: dict[str, Any] | None = None
     best_key: tuple[Any, ...] | None = None
     for blocks in partitions:
+        check_cancelled()
         if time.monotonic() > deadline:
             break
         candidate, seated, dropped = _retain_shape_blocks(
@@ -322,7 +324,9 @@ def _retain_shape_blocks(
 
     pending = [block for block in blocks]
     dropped: list[dict[str, Any]] = []
+    check_cancelled()
     while pending and time.monotonic() <= deadline:
+        check_cancelled()
         candidate, seated, reason = _candidate_rejection(
             plan,
             pieces,
@@ -346,6 +350,7 @@ def _retain_shape_blocks(
             return None, [], dropped
         rescued: tuple[int, dict[str, Any], list[dict[str, Any]], Mapping[str, Any]] | None = None
         for index in range(len(pending)):
+            check_cancelled()
             if time.monotonic() > deadline:
                 break
             trial = pending[:index] + pending[index + 1 :]
@@ -401,6 +406,7 @@ def _cluster_sheet(
     if formation_alternatives:
         trials.extend([(orders[0], 0), (orders[0], 1)])
     for order, quad_limit in trials:
+        check_cancelled()
         if deadline is not None and time.monotonic() > deadline:
             break
         blocks: list[dict[str, Any]] = []
@@ -538,6 +544,7 @@ def _partition_group(
     blocks: list[dict[str, Any]] = []
     quad_failed = False
     while len(remaining) >= 4 and (quad_limit is None or len(blocks) < quad_limit):
+        check_cancelled()
         quad = _take_quad(
             remaining,
             board_w_cm,
@@ -553,6 +560,7 @@ def _partition_group(
         remaining = [piece for piece in remaining if int(piece["id"]) not in chosen]
     if len(remaining) >= 4 and (quad_failed or quad_limit is not None):
         while len(remaining) >= 2:
+            check_cancelled()
             pair = _take_pair(
                 remaining,
                 board_w_cm,
@@ -1241,6 +1249,7 @@ def _seat_void_guests(
     best_score: tuple[int, float] | None = None
     best_trial = seated
     for order in orders:
+        check_cancelled()
         if deadline is not None and time.monotonic()>=deadline:
             break
         trial = [
@@ -1253,6 +1262,7 @@ def _seat_void_guests(
         ]
         placed: list[tuple[int, dict[str, Any]]] = []
         for piece in order:
+            check_cancelled()
             if deadline is not None and time.monotonic()>=deadline:
                 break
             found = _place_in_voids(
@@ -1489,8 +1499,10 @@ def _void_spots(
     step_y = max(height + kerf_cm, kerf_cm, 0.5)
     y_cm = void["y"]
     while y_cm + height <= void["y"] + void["h"] + 1e-6 and len(spots) < _MAX_VOID_SPOTS:
+        check_cancelled()
         x_cm = void["x"]
         while x_cm + width <= void["x"] + void["w"] + 1e-6 and len(spots) < _MAX_VOID_SPOTS:
+            check_cancelled()
             spots.append((x_cm, y_cm))
             x_cm += step_x
         y_cm += step_y

@@ -4,6 +4,7 @@ This is not Final Alignment: an entire validated shape/guest group may move.
 Orientation, relative offsets, instances and the existing manufacturing gates
 stay unchanged. Event coordinates come from real contours, never a grid scan.
 """
+from .calculation_control import check_cancelled
 from copy import deepcopy
 import time
 
@@ -27,6 +28,7 @@ def improve_rigid_contacts(plan, sources, width, height, kerf, *, deadline,
         region = largest_remnant_region(best, machine_type=machine_type, metric_kwargs=metric_kwargs)
         groups = extract_placement_groups(best)
         for group in [g for g in groups if g.kind != STANDALONE][:8]:
+            check_cancelled()
             if time.monotonic() >= deadline or trace['attempts'] >= 192:
                 return best, trace
             index = next((i for i, s in enumerate(best['sheets'])
@@ -59,6 +61,7 @@ def improve_rigid_contacts(plan, sources, width, height, kerf, *, deadline,
             if before is None:
                 continue
             for dx, dy in moves:
+                check_cancelled()
                 if time.monotonic() >= deadline or trace['attempts'] >= 192:
                     return best, trace
                 trace['attempts'] += 1
