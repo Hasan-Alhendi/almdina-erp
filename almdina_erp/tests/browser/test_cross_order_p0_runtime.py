@@ -25,6 +25,15 @@ def _login(page, fixture):
                            timeout=45000)
 
 
+def _confirm_default_cutting_plan_print(page):
+    page.wait_for_selector("#dco-cutting-plan-print-options .dco-print-options-confirm", timeout=15000)
+    assert page.evaluate("""() => {
+        const plain = document.querySelector('#dco-cutting-plan-print-options input[value="plain"]');
+        return Boolean(plain && plain.checked);
+    }"""), "uncolored print must stay the default choice"
+    page.click("#dco-cutting-plan-print-options .dco-print-options-confirm")
+
+
 def _wait_dco_form_ready(page, name):
     # A matched route/document is not sufficient after the form asset bundle
     # became lazy. Wait for the production bootstrap's existing readiness
@@ -531,6 +540,7 @@ def test_saved_server_plan_print_runtime():
                     assert action_source["decorated"] and action_source["visiblePlanRoot"], action_source
                     before_click = page.evaluate('__p0PrintWrites.length')
                     button.click()
+                    _confirm_default_cutting_plan_print(page)
                     page.wait_for_function("count => window.__p0PrintWrites.length >= count + 2",
                                            arg=before_click, timeout=15000)
                     operator_html = page.evaluate('__p0PrintWrites.at(-1)')
@@ -552,8 +562,10 @@ def test_saved_server_plan_print_runtime():
                         operator_html, encoding="utf-8")
                     # Direct handler on the same ready visit, in a separate
                     # Playwright evaluation, to compare with the real click.
+                    page.evaluate("() => { window.__p0PrintJob = AlmdinaPlanTabsUX.printActivePlan(cur_frm); }")
+                    _confirm_default_cutting_plan_print(page)
                     result = page.evaluate("""async () => {
-                        const result=await AlmdinaPlanTabsUX.printActivePlan(cur_frm);
+                        const result=await window.__p0PrintJob;
                         const row=AlmdinaPlanWorkspaceState.displayedPlanForTab(cur_frm,'System');
                         return {result,order:cur_frm.doc.name,row:row?.name,
                             writes:__p0PrintWrites.length,
@@ -567,7 +579,12 @@ def test_saved_server_plan_print_runtime():
                     await AlmdinaPlanWorkspaceState.load(cur_frm,{force:true});
                     if (!AlmdinaPlanWorkspacePresenterAdapter.project(cur_frm))
                         throw new Error('Ready Plan projection unavailable');
-                    const result=await AlmdinaPlanTabsUX.printActivePlan(cur_frm);
+                    window.__p0PrintJob = AlmdinaPlanTabsUX.printActivePlan(cur_frm);
+                    return true;
+                    }""")
+                    _confirm_default_cutting_plan_print(page)
+                    result = page.evaluate("""async () => {
+                    const result=await window.__p0PrintJob;
                     const row=AlmdinaPlanWorkspaceState.displayedPlanForTab(cur_frm,'System');
                     return {result,order:cur_frm.doc.name,row:row?.name,
                         writes:__p0PrintWrites.length,
@@ -606,7 +623,7 @@ def test_saved_server_plan_print_runtime():
             # Separate controlled renderer case: retain B ownership but add an
             # OFFCUT sheet and Extra flag. This does not pretend to be a saved
             # server plan; the A/B HTML checks above use persisted API rows.
-            controlled = page.evaluate("""async () => {
+            page.evaluate("""() => {
                 const frm=cur_frm, state=AlmdinaPlanWorkspaceState;
                 const payload=state.snapshot(frm).data;
                 const row=payload.plans.system_draft;
@@ -628,12 +645,16 @@ def test_saved_server_plan_print_runtime():
                 store.reset(id);
                 store.resolveLoad(id,store.beginLoad(id),{
                     ...payload,plans:{...payload.plans,system_draft:testRow}});
-                const originalExtra=frm.doc.pieces[0].extra_double;
+                window.__p0OriginalExtra=frm.doc.pieces[0].extra_double;
                 frm.doc.pieces[0].extra_double=1;
-                const before=__p0PrintWrites.length;
-                const result=await AlmdinaCuttingPlanRender.print(frm,geometry,{tab:'System',row:testRow});
-                frm.doc.pieces[0].extra_double=originalExtra;
-                return {result,html:__p0PrintWrites.at(-1),before,
+                window.__p0ControlledBefore=__p0PrintWrites.length;
+                window.__p0PrintJob=AlmdinaCuttingPlanRender.print(frm,geometry,{tab:'System',row:testRow});
+            }""")
+            _confirm_default_cutting_plan_print(page)
+            controlled = page.evaluate("""async () => {
+                const result=await window.__p0PrintJob;
+                cur_frm.doc.pieces[0].extra_double=window.__p0OriginalExtra;
+                return {result,html:__p0PrintWrites.at(-1),before:window.__p0ControlledBefore,
                     after:__p0PrintWrites.length};
             }""")
             assert controlled["result"] is True and controlled["after"] == controlled["before"] + 2
@@ -662,6 +683,7 @@ def test_saved_server_plan_print_runtime():
                 window.__p0Pending=AlmdinaCuttingPlanRender.print(cur_frm,plan,
                     {tab:'System',row});
             }""")
+            _confirm_default_cutting_plan_print(page)
             page.wait_for_function("!!window.__p0ResolveIdentity", timeout=10000)
             pending_writes = page.evaluate("__p0PrintWrites.length")
             assert pending_writes == writes_before + 1
@@ -828,6 +850,7 @@ def _print_saved_plan_variant(source, prefix):
             button.wait_for(state="visible", timeout=15000)
             assert button.is_enabled()
             button.click()
+            _confirm_default_cutting_plan_print(page)
             page.wait_for_function("() => __p0VariantWrites.length >= 2", timeout=15000)
             html = page.evaluate("__p0VariantWrites.at(-1)")
             assert selected["order_name"] in html

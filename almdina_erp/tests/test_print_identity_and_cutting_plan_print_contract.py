@@ -151,6 +151,8 @@ def test_cutting_plan_print_is_workshop_monochrome_and_preserves_board_aspect():
         ".dco-edge-line-svg.dco-edge-line--custom",
         "stroke: #2563eb !important;",
         ".dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }",
+        "html.dco-print-uncolored .dco-piece",
+        "html.dco-print-colored .dco-piece--measured",
         "background: #fff !important",
     ]
     assert not [fragment for fragment in required if fragment not in source]

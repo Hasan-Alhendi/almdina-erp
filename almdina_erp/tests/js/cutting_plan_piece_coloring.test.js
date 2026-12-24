@@ -329,8 +329,10 @@ assert.match(styles, /border-width:1px !important/);
 assert.match(styles, /@media print[\s\S]*background:#fff !important/);
 
 const rendererSource = read("public/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js");
-assert.match(rendererSource, /const markup = build_cutting_plan_html\(frm, plan\);/);
-assert.doesNotMatch(rendererSource, /build_cutting_plan_html\(frm, plan, \{ pieceColoring: true \}\)/);
+assert.match(rendererSource, /pieceColoring: true/);
+assert.match(rendererSource, /printColoringEnabled\(options\)/);
+assert.match(rendererSource, /html.dco-print-uncolored/);
+assert.match(rendererSource, /html.dco-print-colored/);
 
 const operational = read("public/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js");
 assert.match(operational, /pieceColoring: true/);

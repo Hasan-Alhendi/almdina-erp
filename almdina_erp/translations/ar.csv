@@ -213,6 +213,7 @@ Width (MM),العرض (مم)
 Thickness (MM),السماكة (مم)
 Material,المادة
 Color,اللون
+Colored print,طباعة ملونة
 Source,المصدر
 Source Order,الطلب الذي نتجت عنه
 Source Cutting Plan,خطة القص التي نتجت عنها
@@ -1940,6 +1941,9 @@ Margin left,يسار
 Margin top,أعلى
 Margin bottom,أسفل
 Print,طباعة
+Print without coloring,طباعة بدون تلوين
+Show door colors from the original measurements.,إظهار ألوان الدرف حسب القياسات الأصلية.
+Keep the previous cutting-plan print design.,الإبقاء على تصميم طباعة خطة القص السابق.
 Order measurement table,جدول قياسات الطلب
 Special door pricing,تسعير الدرفات الخاصة
 Clipped-corner and L-shaped edge pricing,تسعير قشاط درف الزاوية المقصوصة وزاوية L

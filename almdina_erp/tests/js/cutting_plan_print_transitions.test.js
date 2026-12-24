@@ -63,6 +63,12 @@ function harness({ sourceFirst = false, arabic = false } = {}) {
                 || capability.startsWith("view_") || capability === "view_cutting_plan");
         }},
         AlmdinaFactoryPrintIdentity: {get() { return pendingIdentity || Promise.resolve({}); }},
+        AlmdinaCuttingPlanPrintOptions: {
+            choose() {
+                if (typeof window.__printChoice === "function") return window.__printChoice();
+                return Promise.resolve({ pieceColoring: window.__printColored === true });
+            },
+        },
         AlmdinaPlanPreviewSession: {displayedPreviewRow() { return window.previewRow || null; }},
         AlmdinaPlanWorkspaceState: {
             snapshot() { reads.snapshot += 1; return state; },
@@ -124,6 +130,11 @@ function harness({ sourceFirst = false, arabic = false } = {}) {
         deferIdentity() { let release; pendingIdentity = new Promise(resolve => { release = resolve; });
             return () => { pendingIdentity = null; release({}); }; },
         async print() { return window.AlmdinaPlanTabsUX.printActivePlan(frm); },
+        async waitForPrintPreparation(before = writes.length) {
+            for (let attempt = 0; attempt < 20 && writes.length === before; attempt += 1) {
+                await Promise.resolve();
+            }
+        },
     };
 }
 
@@ -365,11 +376,13 @@ test("frozen print preserves L-corner edge thickness without financial profiles"
     assert.doesNotMatch(h.writes.at(-1), /rate_usd_per_meter|private/);
     const release = h.deferIdentity();
     const pending = h.print();
+    await h.waitForPrintPreparation();
     h.frm._dco_side_edge_profiles.get("INNER").thickness_mm = 6;
     release();
     assert.equal(await pending, false, "an edge thickness update cancels a pending print");
     const releaseType = h.deferIdentity();
     const pendingType = h.print();
+    await h.waitForPrintPreparation();
     h.frm.doc.default_edge_type = "OTHER";
     releaseType();
     assert.equal(await pendingType, false, "a default edge type change cancels a pending print");
@@ -402,6 +415,7 @@ test("unowned OFFCUT metadata cannot enter another order's final HTML", async ()
     const release = h.deferIdentity();
     const pending = h.window.AlmdinaCuttingPlanRender.print(h.frm, untrustedOverride,
         {tab: "System", row: h.state.data.plans.system_draft});
+    await h.waitForPrintPreparation(beforePending);
     h.state.data.plans.system_draft = {...h.state.data.plans.system_draft, offcut: {
         assignments: [{...owned, business_state_label: "B-UPDATED-LABEL"}],
     }};
@@ -417,17 +431,20 @@ test("changes at the async boundary reject revision, preview, permission and Aâ†
     const original = h.state.data.plans.system_draft;
     let release = h.deferIdentity();
     let pending = h.print();
+    await h.waitForPrintPreparation();
     h.state.data.plans.system_draft = {...original, revision: 2};
     release();
     assert.equal(await pending, false);
     h.state.data.plans.system_draft = original;
 
     release = h.deferIdentity(); pending = h.print();
+    await h.waitForPrintPreparation();
     h.window.previewRow = row("preview:changed");
     release(); assert.equal(await pending, false);
     h.window.previewRow = null;
 
     release = h.deferIdentity(); pending = h.print();
+    await h.waitForPrintPreparation();
     h.state.freshness = "stale";
     release(); assert.equal(await pending, false);
     h.state.freshness = "fresh";
@@ -436,10 +453,12 @@ test("changes at the async boundary reject revision, preview, permission and Aâ†
     assert.equal(await h.window.AlmdinaCuttingPlanRender.print(h.frm), false);
     h.permission(true);
     release = h.deferIdentity(); pending = h.print();
+    await h.waitForPrintPreparation();
     h.permission(false); release(); assert.equal(await pending, false);
     h.permission(true);
 
     release = h.deferIdentity(); pending = h.print();
+    await h.waitForPrintPreparation();
     h.frm.doc.name = "B"; h.generation();
     h.frm.doc.name = "A"; h.generation();
     release(); assert.equal(await pending, false);

@@ -399,6 +399,7 @@ jobs:
           node almdina_erp/tests/js/cutting_plan_renderer.test.js
           node almdina_erp/tests/js/cutting_plan_piece_coloring.test.js
           node almdina_erp/tests/js/cutting_plan_piece_coloring_phase2.test.js
+          node almdina_erp/tests/js/cutting_plan_print_coloring.test.js
           node almdina_erp/tests/js/cutting_plan_break_only_edge.test.js
           node almdina_erp/tests/js/cutting_plan_rotated_corner_edges.test.js
           node almdina_erp/tests/js/dxf_physical_edge_rotation.test.js

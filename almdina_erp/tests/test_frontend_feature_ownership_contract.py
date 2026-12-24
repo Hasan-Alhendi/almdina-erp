@@ -51,6 +51,7 @@ EDGE_BANDING_SCRIPTS = (
 
 CUTTING_PLAN_SCRIPTS = (
     "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js",
+    "public/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js",
     "public/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
     "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_ux.js",
     "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_controls_ux.js",
@@ -118,6 +119,7 @@ class TestFrontendFeatureOwnershipContract(unittest.TestCase):
             shared_with_cnc = filename in {
                 "door_cutting_order_piece_geometry.js",
                 "door_cutting_order_plan_piece_coloring.js",
+                "door_cutting_order_cutting_plan_print_options.js",
                 "door_cutting_order_cutting_plan_renderer.js",
             }
             expected = 2 if shared_with_cnc else 1

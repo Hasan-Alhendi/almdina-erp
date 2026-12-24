@@ -493,7 +493,7 @@ assert.match(read("public/css/board_editor.css"), /\.abe-marquee\.is-window/);
 assert.match(read("public/css/board_editor.css"), /\.abe-marquee\.is-crossing/);
 assert.match(read("public/css/board_editor.css"), /fill: #3F362C;/);
 assert.match(read("public/js/board_editor/plan_display_style.js"), /strokeWidth: 1/);
-assert.match(read("public/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js"), /const markup = build_cutting_plan_html\(frm, plan\);/);
+assert.match(read("public/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js"), /printColoringEnabled\(options\)/);
 assert.doesNotMatch(read("public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js"), /frappe\.call|localStorage/);
 assert.doesNotMatch(read("almdina_erp/services/cnc_operational_file_service.py"), /order_piece_sizes[\s\S]{0,200}rate|cost/);
 

@@ -2225,10 +2225,16 @@
         return planRoot ? planRoot.cloneNode(true) : null;
     }
 
-    function planRootFromPlan(frm, plan) {
+    function printColoringEnabled(options) {
+        return Boolean(options && options.pieceColoring === true);
+    }
+
+    function planRootFromPlan(frm, plan, options) {
         if (!plan || !plan.sheets || !plan.sheets.length) return null;
         const holder = document.createElement("div");
-        const markup = build_cutting_plan_html(frm, plan);
+        const markup = build_cutting_plan_html(frm, plan, printColoringEnabled(options)
+            ? { pieceColoring: true }
+            : undefined);
         const presentation = window.AlmdinaPlanSourcePresentation;
         // Decorate only the verified, frozen plan. OFFCUT assignment labels
         // used to come from a visible DOM clone, which is not a print source.
@@ -2444,12 +2450,55 @@
         return `<script>window.onload=function(){var failureMessage=${failureMessage};function fail(){if(document.getElementById("dco-print-font-failure"))return;var note=document.createElement("p");note.id="dco-print-font-failure";note.setAttribute("role","alert");note.textContent=failureMessage;note.style.cssText="margin:4mm;padding:3mm;border:1px solid #8c1d1d;background:#fff7f7;color:#8c1d1d;font-family:Inter,\\"IBM Plex Sans Arabic\\",Tahoma,sans-serif;font-size:12pt;font-weight:700";document.body.insertBefore(note,document.body.firstChild);}function facesReady(fonts){try{return fonts.check('700 12px "IBM Plex Sans Arabic"',"ع")&&fonts.check("400 12px Inter","A");}catch(error){return false;}}var fonts=document.fonts;if(!fonts||!fonts.load||!fonts.check){fail();return;}var jobs=[["400 12px Inter","A"],["700 12px Inter","A"],['400 12px "IBM Plex Sans Arabic"',"ع"],['700 12px "IBM Plex Sans Arabic"',"ع"]];var pending;try{pending=Promise.all(jobs.map(function(job){return fonts.load(job[0],job[1]).catch(function(){return null;});}));}catch(error){fail();return;}var checked=pending.then(function(){return facesReady(fonts);});var ceiling=new Promise(function(resolve){setTimeout(function(){resolve(facesReady(fonts));},8000);});Promise.race([checked,ceiling]).then(function(ready){if(!ready){fail();return;}setTimeout(function(){window.focus();window.print();},350);});};<\/script>`;
     }
 
-    function buildPrintDocument(title, frm, planRoot, plan, identity, source) {
+    function printPieceFillCss(colored) {
+        if (colored) {
+            return `
+html.dco-print-colored .dco-piece {
+    overflow: visible !important;
+    background: #fff !important;
+    border-color: #111 !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+html.dco-print-colored .dco-vector-piece { background: transparent !important; border: 0 !important; }
+html.dco-print-colored .dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }
+html.dco-print-colored .dco-piece--measured:not(.dco-vector-piece) {
+    background: var(--dco-piece-measure-fill) !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+}
+html.dco-print-colored .dco-piece--measured.dco-vector-piece {
+    background: transparent !important;
+}
+html.dco-print-colored .dco-piece--measured .dco-shaped-piece-outline path {
+    fill: var(--dco-piece-measure-fill) !important;
+    stroke: #111 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+}`;
+        }
+        return `
+html.dco-print-uncolored .dco-piece {
+    overflow: visible !important;
+    background: #fff !important;
+    border-color: #111 !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+html.dco-print-uncolored .dco-vector-piece { background: transparent !important; border: 0 !important; }
+html.dco-print-uncolored .dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }`;
+    }
+
+    function buildPrintDocument(title, frm, planRoot, plan, identity, source, options) {
+        const colored = printColoringEnabled(options);
         const pages = buildPrintPages(frm, planRoot, plan, identity, source);
         const language = uiLanguage();
         const direction = uiDirection();
+        const printModeClass = colored ? "dco-print-colored" : "dco-print-uncolored";
         return `<!DOCTYPE html>
-<html lang="${escape_html(language)}" dir="${escape_html(direction)}">
+<html lang="${escape_html(language)}" dir="${escape_html(direction)}" class="${printModeClass}">
 <head>
 <meta charset="UTF-8">
 <title>${escape_html(title)}</title>
@@ -2672,16 +2721,7 @@ ${printHeaderCss()}
     border: 0 !important;
     background: transparent !important;
 }
-.dco-piece {
-    overflow: visible !important;
-    background: #fff !important;
-    border-color: #111 !important;
-    color: #111 !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-}
-.dco-vector-piece { background: transparent !important; border: 0 !important; }
-.dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }
+${printPieceFillCss(colored)}
 .dco-piece-label {
     direction: ltr !important;
     text-align: center !important;
@@ -2887,17 +2927,39 @@ ${printHeaderCss()}
             && rowAssignmentJson(row) === source.assignmentJson);
     }
 
+    async function choosePrintColoring() {
+        const api = window.AlmdinaCuttingPlanPrintOptions;
+        if (!api || typeof api.choose !== "function") {
+            frappe.msgprint(translate("Could not prepare printing."));
+            return null;
+        }
+        const choice = await api.choose();
+        if (!choice) return null;
+        return { pieceColoring: choice.pieceColoring === true };
+    }
+
     async function print_cutting_plan(frm, planOverride = null, hint = null) {
         const source = printSource(frm, planOverride, hint);
         if (!source) {
             frappe.msgprint(translate("Could not prepare printing."));
             return false;
         }
+        const printOptions = await choosePrintColoring();
+        if (!printOptions) return false;
+        if (!printSourceStillCurrent(frm, source)) {
+            frappe.msgprint(translate("Could not prepare printing."));
+            return false;
+        }
+        if (printOptions.pieceColoring && !(window.AlmdinaPlanPieceColoring
+            && typeof window.AlmdinaPlanPieceColoring.contextFor === "function")) {
+            frappe.msgprint(translate("Could not prepare the cutting plan for printing. Reload the page and try again."));
+            return false;
+        }
         const plan = source.plan;
         const frozenFrm = source.frm;
         // Always build from the verified Plan row. A visible DOM node may
         // outlive its owning document or represent a different plan revision.
-        const planRoot = planRootFromPlan(frozenFrm, plan);
+        const planRoot = planRootFromPlan(frozenFrm, plan, printOptions);
         if (!planRoot || !planRoot.querySelector(".dco-sheet-card")) {
             frappe.msgprint(translate("There is no cutting plan to print. Recalculate the cutting plan first."));
             return false;
@@ -2926,7 +2988,9 @@ ${printHeaderCss()}
                 return false;
             }
             print_window.document.open();
-            print_window.document.write(buildPrintDocument(title, frozenFrm, planRoot, plan, identity, source));
+            print_window.document.write(buildPrintDocument(
+                title, frozenFrm, planRoot, plan, identity, source, printOptions
+            ));
             print_window.document.close();
             return true;
         } catch (error) {
