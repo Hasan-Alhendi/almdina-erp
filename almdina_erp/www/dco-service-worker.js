@@ -1,4 +1,4 @@
-importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=7");
+importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=8");
 
 const CACHE_VERSION = "v4";
 const RUNTIME_CACHE = `almdina-dco-runtime-${CACHE_VERSION}`;
@@ -15,7 +15,7 @@ const META_DOCTYPES = Object.freeze([
     "List View Settings",
     "Page",
 ]);
-const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=7"];
+const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=8"];
 const GETPAGE_PATH = "/api/method/frappe.desk.desk_page.getpage";
 
 let runtimeScope = null;
@@ -562,12 +562,18 @@ async function getpageName(request) {
     try {
         return String(new URLSearchParams(body).get("name") || "").trim();
     } catch (_) {
-        return /(?:^|&)name=board-editor(?:&|$)/.test(body) ? "board-editor" : "";
+        const match = /(?:^|&)name=([^&]+)/.exec(body);
+        return match ? decodeURIComponent(match[1]) : "";
     }
 }
 
+function isOfflinePageName(pageName) {
+    if (routeApi().isOfflinePageName) return routeApi().isOfflinePageName(pageName);
+    return pageName === "board-editor" || pageName === "cnc-sheet-settings" || pageName === "cnc-order-settings";
+}
+
 async function cacheGetpage(response, pageName) {
-    if (!response || !response.ok || pageName !== "board-editor") return;
+    if (!response || !response.ok || !isOfflinePageName(pageName)) return;
     const cache = await caches.open(RUNTIME_CACHE);
     const scope = await currentScope();
     if (!scope || !routeApi().pageDocKey) return;
@@ -576,13 +582,13 @@ async function cacheGetpage(response, pageName) {
 
 async function cachedGetpage(pageName) {
     const context = await readOfflineIdentity({ requireReady: false });
-    if (!context || pageName !== "board-editor" || !routeApi().pageDocKey) return null;
+    if (!context || !isOfflinePageName(pageName) || !routeApi().pageDocKey) return null;
     return caches.match(routeApi().pageDocKey(context.site, context.user, pageName));
 }
 
 async function handleGetpage(request, event) {
     const pageName = await getpageName(request);
-    if (pageName !== "board-editor") return fetch(request.clone());
+    if (!isOfflinePageName(pageName)) return fetch(request.clone());
     const cached = await cachedGetpage(pageName);
     const live = (async () => {
         const method = String(request.method || "GET").toUpperCase();
@@ -620,7 +626,7 @@ async function handleGetpage(request, event) {
     try {
         return await live;
     } catch (_) {
-        return offlineDenied("Board editor page document is not prepared for offline use.");
+        return offlineDenied("Desk page document is not prepared for offline use.");
     }
 }
 
@@ -666,6 +672,16 @@ self.addEventListener("fetch", (event) => {
                 && routeApi().boardEditorDeskPath
             ) {
                 const deskPath = routeApi().boardEditorDeskPath(url.pathname);
+                if (deskPath) {
+                    return Response.redirect(`${url.origin}${deskPath}${url.search}`, 302);
+                }
+            }
+            if (
+                (url.pathname.startsWith("/app/cnc-sheet-settings/")
+                    || url.pathname.startsWith("/app/cnc-order-settings/"))
+                && routeApi().operationalDeskPath
+            ) {
+                const deskPath = routeApi().operationalDeskPath(url.pathname);
                 if (deskPath) {
                     return Response.redirect(`${url.origin}${deskPath}${url.search}`, 302);
                 }

@@ -511,6 +511,63 @@ def get_cnc_operational_workspace(order_name: str) -> dict[str, Any]:
     )
 
 
+@frappe.whitelist()
+def get_cnc_operational_offline_projection(order_name: str) -> dict[str, Any]:
+    """Read-only operational-files projection for local prepare.
+
+    This never seeds order settings, provisions sheet operations, compiles
+    toolpaths, or writes NC. Online viewing keeps using the existing endpoints.
+    """
+
+    order = _authorized_order(order_name, Capability.VIEW_CNC_OPERATIONAL_FILES)
+    can_prepare = document_has_capability(
+        order,
+        Capability.PREPARE_CNC_OPERATIONAL_FILES,
+    )
+    can_edit = document_has_capability(
+        order,
+        Capability.EDIT_ORDER_CNC_OPERATION_DEFAULTS,
+    )
+    workspace = _workspace_for(
+        order,
+        can_prepare=can_prepare,
+        can_generate_nc=True,
+    )
+    order_settings = None
+    if workspace.get("eligible"):
+        settings = _effective_order_settings(order, persist_if_missing=False)
+        order_settings = _order_settings_payload(order, settings, can_edit=can_edit)
+    catalogs = {
+        "machines": workspace.get("cnc_machines") or [],
+        "presets": workspace.get("presets") or [],
+        "profiles": workspace.get("machining_profile_catalog") or [],
+        "operation_defaults": workspace.get("operation_defaults") or [],
+    }
+    sheet_revisions = [
+        {
+            "sheet_no": int(sheet.get("sheet_no") or 0),
+            "settings_revision": int(sheet.get("settings_revision") or 0),
+        }
+        for sheet in (workspace.get("sheets") or [])
+        if isinstance(sheet, Mapping)
+    ]
+    return {
+        "schema_version": 1,
+        "order_name": str(order.name),
+        "eligible": bool(workspace.get("eligible")),
+        "workspace": workspace,
+        "order_settings": order_settings,
+        "catalogs": catalogs,
+        "cutting_plan": workspace.get("cutting_plan"),
+        "plan_revision": workspace.get("plan_revision"),
+        "plan_source_type": workspace.get("plan_source_type"),
+        "order_settings_revision": int(workspace.get("order_settings_revision") or 0),
+        "sheet_revisions": sheet_revisions,
+        "can_prepare": bool(workspace.get("can_prepare")),
+        "can_edit_order_cnc": bool(workspace.get("can_edit_order_cnc")),
+    }
+
+
 def _revision(value: Any) -> int:
     try:
         return int(value)

@@ -554,23 +554,62 @@
             commit(() => {
                 root.innerHTML = `<p role="status">${escapeHtml(translate("Loading order operational settings..."))}</p>`;
             });
-            return serverCall(
-                `${METHOD}.get_cnc_order_operational_settings`,
-                { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
-            )
-                .then(payload => {
+            const offline = window.AlmdinaCncOperationalOffline;
+            const localFirst = !factorySeed && offline && typeof offline.readOrderSettings === "function"
+                ? offline.readOrderSettings(orderName)
+                : Promise.resolve(null);
+            return Promise.resolve(localFirst).then((local) => {
+                if (local && local.payload) {
                     busy = false;
                     if (disposed) return null;
-                    if (factorySeed) replaceDrafts(state, payload);
-                    else state = createState(payload);
+                    state = createState(local.payload);
                     paint();
-                    return payload;
-                })
-                .catch(error => {
+                    if (!(offline.networkUnavailable && offline.networkUnavailable())) {
+                        serverCall(
+                            `${METHOD}.get_cnc_order_operational_settings`,
+                            { order_name: orderName, factory_seed: 0 }
+                        ).then((payload) => {
+                            if (disposed || !payload) return;
+                            state = createState(payload);
+                            paint();
+                        }).catch(() => {});
+                    }
+                    return local.payload;
+                }
+                if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
                     busy = false;
-                    if (!disposed) showLoadError(error);
+                    const message = typeof offline.missingMessage === "function"
+                        ? offline.missingMessage((local && local.reasons) || ["order_settings_missing"])
+                        : translate("Order operational settings could not be loaded.");
+                    if (!disposed) {
+                        commit(() => {
+                            root.innerHTML = `<p role="alert">${escapeHtml(message)}</p>`;
+                        });
+                    }
                     return null;
-                });
+                }
+                if (factorySeed && offline && typeof offline.requiresServer === "function" && offline.requiresServer()) {
+                    busy = false;
+                    return null;
+                }
+                return serverCall(
+                    `${METHOD}.get_cnc_order_operational_settings`,
+                    { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
+                )
+                    .then(payload => {
+                        busy = false;
+                        if (disposed) return null;
+                        if (factorySeed) replaceDrafts(state, payload);
+                        else state = createState(payload);
+                        paint();
+                        return payload;
+                    })
+                    .catch(error => {
+                        busy = false;
+                        if (!disposed) showLoadError(error);
+                        return null;
+                    });
+            });
         };
         const onClick = event => {
             const target = event.target && event.target.closest ? event.target.closest("button") : null;
@@ -592,6 +631,8 @@
                 return;
             }
             if (target.hasAttribute("data-restore-factory")) {
+                const offline = window.AlmdinaCncOperationalOffline;
+                if (offline && typeof offline.requiresServer === "function" && offline.requiresServer()) return;
                 const confirmText = translate("The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.");
                 const apply = () => load(true);
                 if (frappe.confirm) frappe.confirm(confirmText, apply);
@@ -599,6 +640,8 @@
                 return;
             }
             if (target.hasAttribute("data-save-order-settings")) {
+                const offline = window.AlmdinaCncOperationalOffline;
+                if (offline && typeof offline.requiresServer === "function" && offline.requiresServer()) return;
                 busy = true;
                 serverCall(
                     `${METHOD}.save_cnc_order_operational_settings`,

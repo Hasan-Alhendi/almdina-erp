@@ -44,6 +44,14 @@ assert.equal(
 assert.equal(route.isDcoPath("/app/board-editor/26-00269/CP-2026-00485"), false);
 assert.equal(route.isBoardEditorPath("/app/board-editor/26-00269"), false);
 assert.equal(route.isOfflineDeskPath("/desk/almdina-erp/customer"), false);
+assert.equal(route.isCncSheetPath("/desk/cnc-sheet-settings/26-00269/1"), true);
+assert.equal(route.isCncSheetPath("/desk/almdina-erp/cnc-sheet-settings/26-00269/2"), true);
+assert.equal(route.isCncOrderPath("/desk/cnc-order-settings/26-00269"), true);
+assert.equal(route.isOfflineDeskPath("/desk/cnc-sheet-settings/26-00269/1"), true);
+assert.equal(route.operationalDeskPath("/app/cnc-sheet-settings/26-00269/1"), "/desk/cnc-sheet-settings/26-00269/1");
+assert.equal(route.operationalDeskPath("/app/cnc-order-settings/26-00269"), "/desk/cnc-order-settings/26-00269");
+assert.equal(route.isOfflinePageName("cnc-sheet-settings"), true);
+assert.equal(route.isOfflinePageName("cnc-order-settings"), true);
 assert.equal(
     route.pageDocKey("site1.local", "accountant@gmail.com", "board-editor"),
     "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor",

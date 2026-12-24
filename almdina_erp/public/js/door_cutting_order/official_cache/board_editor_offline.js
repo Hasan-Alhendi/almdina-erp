@@ -3,7 +3,7 @@
 
     const namespace = window.almdina = window.almdina || {};
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 6;
+    const DB_VERSION = 7;
     const STORE = "official_board_editor_projections";
     const METHOD =
         "almdina_erp.almdina_erp.services.board_editor_query_service.get_board_editor_projection";

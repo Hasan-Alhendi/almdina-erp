@@ -1,0 +1,72 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const source = fs.readFileSync(
+    path.join(root, "public/js/door_cutting_order/official_cache/operational_files_offline.js"),
+    "utf8",
+);
+const cacheSource = fs.readFileSync(
+    path.join(root, "public/js/door_cutting_order/official_cache/door_cutting_order_cache.js"),
+    "utf8",
+);
+const bootstrapSource = fs.readFileSync(
+    path.join(root, "public/js/dco_offline_bootstrap.js"),
+    "utf8",
+);
+const uxSource = fs.readFileSync(
+    path.join(root, "public/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js"),
+    "utf8",
+);
+const orderSource = fs.readFileSync(
+    path.join(root, "public/js/cnc/order_operational_settings_ux.js"),
+    "utf8",
+);
+const serviceSource = fs.readFileSync(
+    path.join(root, "almdina_erp/services/cnc_operational_file_service.py"),
+    "utf8",
+);
+const bundleSource = fs.readFileSync(
+    path.join(root, "public/js/almdina_global.bundle.js"),
+    "utf8",
+);
+
+assert.match(cacheSource, /official_cnc_operational_projections/);
+assert.match(cacheSource, /DB_VERSION = 7/);
+assert.match(cacheSource, /registerOperationalFiles/);
+assert.match(bundleSource, /operational_files_offline\.js/);
+assert.match(source, /get_cnc_operational_offline_projection/);
+assert.match(source, /view_cnc_operational_files/);
+assert.doesNotMatch(source, /provision_cnc_sheet_operations/);
+assert.doesNotMatch(source, /get_cnc_sheet_program/);
+assert.doesNotMatch(source, /generate_cnc_sheet_nc/);
+assert.match(source, /scheduleRetry/);
+assert.match(source, /Math\.random\(\)/);
+assert.match(bootstrapSource, /OPERATIONAL_FILES_ASSETS/);
+assert.match(bootstrapSource, /persistOperationalFilesPages/);
+assert.match(uxSource, /readWorkspace/);
+assert.match(uxSource, /loadOnline\(\)\.then\(\(response\) => deliver\(response, "server"\)\)/);
+assert.match(bootstrapSource, /door_cutting_order_operational_files\.css\?v=25/);
+assert.match(source, /order_settings_revision/);
+assert.match(uxSource, /This action needs an internet connection.|serverActionBlocked/);
+assert.match(uxSource, /Cutting path preview needs an internet connection/);
+assert.match(orderSource, /readOrderSettings/);
+assert.match(serviceSource, /def get_cnc_operational_offline_projection/);
+assert.match(serviceSource, /persist_if_missing=False/);
+assert.match(
+    serviceSource.split("def get_cnc_operational_offline_projection", 2)[1].split("def _revision", 1)[0],
+    /persist_if_missing=False/,
+);
+assert.doesNotMatch(
+    serviceSource.split("def get_cnc_operational_offline_projection", 2)[1].split("@frappe.whitelist", 1)[0],
+    /persist_if_missing=True/,
+);
+assert.doesNotMatch(
+    serviceSource.split("def get_cnc_operational_offline_projection", 2)[1].split("@frappe.whitelist", 1)[0],
+    /provision_cnc_sheet_operations/,
+);
+
+console.log("operational_files_offline.test.js passed");

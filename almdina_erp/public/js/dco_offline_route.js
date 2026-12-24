@@ -3,6 +3,9 @@
     const PREFIX = "/desk/almdina-erp/door-cutting-order";
     const PREFIX_PATTERN = /^\/desk\/almdina-erp\/door-cutting-order(?:\/(.*))?$/i;
     const BOARD_EDITOR_PATTERN = /^\/(?:app|desk(?:\/almdina-erp)?)\/board-editor\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/i;
+    const CNC_SHEET_PATTERN = /^\/(?:app|desk(?:\/almdina-erp)?)\/cnc-sheet-settings\/([^/]+)\/([^/]+)$/i;
+    const CNC_ORDER_PATTERN = /^\/(?:app|desk(?:\/almdina-erp)?)\/cnc-order-settings\/([^/]+)$/i;
+    const OFFLINE_PAGES = Object.freeze(["board-editor", "cnc-sheet-settings", "cnc-order-settings"]);
 
     const normalizePath = (pathname) => {
         const raw = String(pathname || "").split("?")[0].split("#")[0];
@@ -59,6 +62,35 @@
         };
     };
 
+    const cncSheetRoute = (pathname) => {
+        const value = normalizePath(pathname);
+        const match = value.match(CNC_SHEET_PATTERN);
+        if (!match) return null;
+        const orderName = decodeSegment(match[1]).trim();
+        const sheetNo = decodeSegment(match[2]).trim();
+        if (!orderName || !sheetNo) return null;
+        return { cncSheet: true, orderName, sheetNo };
+    };
+
+    const cncOrderRoute = (pathname) => {
+        const value = normalizePath(pathname);
+        const match = value.match(CNC_ORDER_PATTERN);
+        if (!match) return null;
+        const orderName = decodeSegment(match[1]).trim();
+        if (!orderName) return null;
+        return { cncOrder: true, orderName };
+    };
+
+    const operationalDeskPath = (pathname) => {
+        const sheet = cncSheetRoute(pathname);
+        if (sheet) {
+            return `/desk/cnc-sheet-settings/${encodeURIComponent(sheet.orderName)}/${encodeURIComponent(sheet.sheetNo)}`;
+        }
+        const order = cncOrderRoute(pathname);
+        if (order) return `/desk/cnc-order-settings/${encodeURIComponent(order.orderName)}`;
+        return "";
+    };
+
     const api = Object.freeze({
         isDcoPath: (pathname) => Boolean(route(pathname)),
         isListPath: (pathname) => Boolean(route(pathname)?.list),
@@ -72,9 +104,20 @@
             if (parsed.sourceOnly) parts.push("source");
             return `/${parts.map((part, index) => (index < 2 ? part : encodeURIComponent(part))).join("/")}`;
         },
-        isOfflineDeskPath: (pathname) => Boolean(route(pathname) || boardEditorRoute(pathname)),
+        isCncSheetPath: (pathname) => Boolean(cncSheetRoute(pathname)),
+        isCncOrderPath: (pathname) => Boolean(cncOrderRoute(pathname)),
+        cncSheetFromPath: (pathname) => cncSheetRoute(pathname),
+        cncOrderFromPath: (pathname) => cncOrderRoute(pathname),
+        operationalDeskPath,
+        isOfflinePageName: (pageName) => OFFLINE_PAGES.includes(String(pageName || "").trim()),
+        offlinePageNames: () => OFFLINE_PAGES.slice(),
+        isOfflineDeskPath: (pathname) => Boolean(
+            route(pathname) || boardEditorRoute(pathname) || cncSheetRoute(pathname) || cncOrderRoute(pathname)
+        ),
         route,
         boardEditorRoute,
+        cncSheetRoute,
+        cncOrderRoute,
         prefix: PREFIX,
         deskDocumentKey: (site, user) => scopedCacheKey("desk_document", site, user),
         doctypeMetaKey: (site, user, doctype) => scopedCacheKey("doctype_meta", site, user, doctype),

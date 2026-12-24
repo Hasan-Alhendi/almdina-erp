@@ -4840,3 +4840,19 @@ Reading this order does not allow DXF export.,عرض هذا الطلب لا يم
 DXF file unavailable,ملف DXF غير متوفر
 The cutting plan file is not available on this device. Connect to the internet to download the file.,ملف خطة القص غير متوفر محلياً. يرجى الاتصال بالإنترنت لتنزيل الملف.
 "Local copy — {0} cached orders; this is not the server total.","نسخة محلية — {0} طلبات مخزّنة؛ هذا ليس إجمالي السيرفر."
+This action needs an internet connection.,هذه العملية تحتاج إلى اتصال بالإنترنت.
+Internet connection required,يلزم الاتصال بالإنترنت
+The order is not stored on this device.,الطلب غير مخزّن على هذا الجهاز.
+Operational files data is not prepared on this device.,بيانات الملفات التشغيلية غير مجهّزة على هذا الجهاز.
+Operational files workspace data is missing.,بيانات مساحة الملفات التشغيلية غير متوفرة.
+Order operational settings are not prepared on this device.,إعدادات تشغيل الطلب غير مجهّزة على هذا الجهاز.
+Approved board layout is not available locally.,تخطيط الألواح المعتمد غير متوفر محلياً.
+This sheet is not prepared on this device.,هذا اللوح غير مجهّز على هذا الجهاز.
+Operational files interface files are not prepared.,ملفات واجهة الملفات التشغيلية غير مجهّزة.
+Operational files page definitions are not prepared.,تعريفات صفحات الملفات التشغيلية غير مجهّزة.
+You do not have permission to view operational files.,ليست لديك صلاحية عرض الملفات التشغيلية.
+This order has no approved cutting plan stored locally.,لا توجد خطة قص معتمدة مخزّنة محلياً لهذا الطلب.
+The local access context is not valid.,سياق الوصول المحلي غير صالح.
+Operational files are not available in the local copy.,الملفات التشغيلية غير متاحة في النسخة المحلية.
+Cutting path preview needs an internet connection. Stored board settings remain available.,معاينة مسارات القص تحتاج إلى اتصال بالإنترنت. إعدادات اللوح المخزّنة تبقى متاحة.
+Default operations are not prepared on this device. Connect to the internet to prepare them.,العمليات الافتراضية غير مجهّزة على هذا الجهاز. اتصل بالإنترنت لتجهيزها.

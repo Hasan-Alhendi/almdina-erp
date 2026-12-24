@@ -595,6 +595,10 @@
     }
 
     function call(method, args) {
+        const offline = window.AlmdinaCncOperationalOffline;
+        if (offline && typeof offline.requiresServer === "function" && offline.requiresServer()) {
+            return Promise.reject(Object.assign(new Error("offline"), { almdina_offline: true }));
+        }
         return new Promise((resolve, reject) => {
             frappe.call({
                 method,

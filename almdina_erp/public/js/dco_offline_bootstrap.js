@@ -85,6 +85,31 @@
         "/assets/frappe/icons/timeless/icons.svg",
         "/assets/frappe/icons/espresso/icons.svg",
     ]);
+    const OPERATIONAL_FILES_PAGES = Object.freeze([
+        "cnc-sheet-settings",
+        "cnc-order-settings",
+    ]);
+    const OPERATIONAL_FILES_ASSETS = Object.freeze([
+        "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
+        "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=25",
+        "/assets/almdina_erp/css/cnc_order_settings.css?v=1",
+        "/assets/almdina_erp/js/almdina_ui.js",
+        "/assets/almdina_erp/js/almdina_locale.js",
+        "/assets/almdina_erp/js/cnc/cnc_field_labels.js",
+        "/assets/almdina_erp/js/cnc/cnc_tool_picker.js",
+        "/assets/almdina_erp/js/cnc/cnc_profile_tool_binding.js",
+        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
+        "/assets/almdina_erp/js/cnc/order_operational_settings_ux.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
+        "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-SemiBold.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Bold.woff2",
+    ]);
 
     function translate(message) {
         if (window.AlmdinaLocale?.translate) return window.AlmdinaLocale.translate(message);
@@ -122,7 +147,7 @@
     }
 
     function collectRuntimeAssets() {
-        const urls = new Set([...RAW_ASSETS, ...BOARD_EDITOR_ASSETS]);
+        const urls = new Set([...RAW_ASSETS, ...BOARD_EDITOR_ASSETS, ...OPERATIONAL_FILES_ASSETS]);
         LOGICAL_BUNDLES.forEach((name) => {
             const resolved = resolvedBundle(name);
             if (resolved) urls.add(resolved);
@@ -532,11 +557,11 @@
         return Boolean(await cache.match(window.AlmdinaDcoOfflineRoute.deskDocumentKey(scope.site, scope.user)));
     }
 
-    async function persistBoardEditorPage(scope) {
+    async function persistDeskPage(scope, pageName) {
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const routeApi = window.AlmdinaDcoOfflineRoute;
         if (!routeApi?.pageDocKey || !csrfReady()) return false;
-        const body = new URLSearchParams({ name: "board-editor" });
+        const body = new URLSearchParams({ name: pageName });
         const response = await fetch("/api/method/frappe.desk.desk_page.getpage", {
             method: "POST",
             credentials: "same-origin",
@@ -549,7 +574,19 @@
             body: body.toString(),
         });
         if (!response || !response.ok) return false;
-        return persistJson(routeApi.pageDocKey(scope.site, scope.user, "board-editor"), response);
+        return persistJson(routeApi.pageDocKey(scope.site, scope.user, pageName), response);
+    }
+
+    async function persistBoardEditorPage(scope) {
+        return persistDeskPage(scope, "board-editor");
+    }
+
+    async function persistOperationalFilesPages(scope) {
+        const results = [];
+        for (const pageName of OPERATIONAL_FILES_PAGES) {
+            results.push(await persistDeskPage(scope, pageName).catch(() => false));
+        }
+        return results.every(Boolean);
     }
 
     async function persistJson(key, response) {
@@ -610,6 +647,7 @@
                 if (route[0] === "List" && route[1] === "Door Cutting Order") return true;
                 if (route[0] === "Form" && route[1] === "Door Cutting Order") return true;
                 if (route[0] === "board-editor") return true;
+                if (route[0] === "cnc-sheet-settings" || route[0] === "cnc-order-settings") return true;
             } catch (_) { /* fall through to the URL matcher */ }
         }
         return Boolean(window.AlmdinaDcoOfflineRoute?.isOfflineDeskPath(window.location.pathname));
@@ -773,6 +811,17 @@
                 boardEditorPageCached = Boolean(await cache.match(routeApi.pageDocKey(scope.site, scope.user, "board-editor")));
             }
             const boardEditorAssetState = await waitForAssets(cache, BOARD_EDITOR_ASSETS);
+            let operationalFilesPagesCached = false;
+            if (online) {
+                operationalFilesPagesCached = await persistOperationalFilesPages(scope).catch(() => false);
+            } else if (routeApi?.pageDocKey) {
+                operationalFilesPagesCached = (
+                    await Promise.all(OPERATIONAL_FILES_PAGES.map((pageName) => (
+                        cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName))
+                    )))
+                ).every(Boolean);
+            }
+            const operationalFilesAssetState = await waitForAssets(cache, OPERATIONAL_FILES_ASSETS);
             const cacheReady = assetState.complete && deskCached && metadataCached && listSettingsCached;
             const controlled = Boolean(navigator.serviceWorker.controller);
             const activated = Boolean(registration.active && registration.active.state === "activated");
@@ -797,6 +846,8 @@
                 assets_cached: assetState.complete,
                 board_editor_assets_cached: boardEditorAssetState.complete,
                 board_editor_page_cached: boardEditorPageCached,
+                operational_files_assets_cached: operationalFilesAssetState.complete,
+                operational_files_pages_cached: operationalFilesPagesCached,
                 context_valid: context.valid,
                 context_reason: context.reason || null,
                 ready,
@@ -875,6 +926,8 @@
             last_reasons: lastReasons.slice(),
             last_result: lastResult,
             board_editor_assets: BOARD_EDITOR_ASSETS.slice(),
+            operational_files_assets: OPERATIONAL_FILES_ASSETS.slice(),
+            operational_files_pages: OPERATIONAL_FILES_PAGES.slice(),
             online: navigator.onLine !== false,
             desk_session_ready: deskSessionReady(),
             on_dco_surface: currentPath(),
@@ -917,6 +970,8 @@
         ensureSessionReady,
         sessionDiagnostics,
         boardEditorAssets: () => BOARD_EDITOR_ASSETS.slice(),
+        operationalFilesAssets: () => OPERATIONAL_FILES_ASSETS.slice(),
+        operationalFilesPages: () => OPERATIONAL_FILES_PAGES.slice(),
     });
 
     installRequestGate();

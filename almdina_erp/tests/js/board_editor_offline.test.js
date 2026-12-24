@@ -28,7 +28,7 @@ const controllerSource = fs.readFileSync(
 );
 
 assert.match(cacheSource, /official_board_editor_projections/);
-assert.match(cacheSource, /DB_VERSION = 6/);
+assert.match(cacheSource, /DB_VERSION = 7/);
 assert.match(cacheSource, /registerBoardEditor/);
 assert.match(pageSource, /api\.js\?v=24/);
 assert.match(pageSource, /controller\.js\?v=64/);
