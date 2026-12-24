@@ -3,13 +3,14 @@
 
     if (window.AlmdinaOrderTabLayoutUX) return;
 
-    const STYLE_ID = "dco-order-tab-layout-css-v6";
+    const STYLE_ID = "dco-order-tab-layout-css-v7";
     const LEGACY_STYLE_IDS = Object.freeze([
         "dco-order-tab-layout-css",
         "dco-order-tab-layout-css-v2",
         "dco-order-tab-layout-css-v3",
         "dco-order-tab-layout-css-v4",
         "dco-order-tab-layout-css-v5",
+        "dco-order-tab-layout-css-v6",
     ]);
     const ROOT_CLASS = "dco-order-tab-layout";
 
@@ -522,6 +523,13 @@
                     display: block !important;
                     visibility: visible !important;
                     min-width: 0;
+                }
+                /* Link lists use z-index 4. Measurements sticky headers/columns
+                   use 5–12, so an open order-tab Link field must stack above
+                   that table chrome and stay below dialogs (1040+). */
+                .${ROOT_CLASS} .frappe-control[data-fieldtype="Link"]:has(.awesomplete > [role="listbox"]:not([hidden])) {
+                    position: relative;
+                    z-index: 13;
                 }
                 .${ROOT_CLASS} .dco-empty-display:empty::before {
                     content: attr(data-dco-empty-placeholder);

@@ -118,6 +118,9 @@ def test_dimension_validation_is_live_localized_and_save_guarded():
         "bindBoardDimensionInputs(frm)",
         "refreshBoardDimensionValidation(frm)",
         "Please enter board length and width first.",
+        "function shouldShowBoardFieldError",
+        "notePieceMeasurementEntry",
+        "revealBoardDimensionsForSave",
     ):
         assert fragment in defaults_source
     for fragment in (

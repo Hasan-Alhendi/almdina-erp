@@ -553,10 +553,32 @@
         return boardDimensions(frm).valid;
     }
 
+    function correspondingBoardDimensionReady(frm, pieceFieldname) {
+        const board = boardDimensions(frm);
+        if (pieceFieldname === "width_cm") return board.width !== null;
+        if (pieceFieldname === "length_cm") return board.length !== null;
+        return board.valid;
+    }
+
+    function notePieceMeasurementEntry(frm, pieceFieldname) {
+        const api = dimensionValidation();
+        if (api && typeof api.notePieceMeasurementEntry === "function") {
+            api.notePieceMeasurementEntry(frm, pieceFieldname);
+        }
+    }
+
+    function isUserPieceMeasurementEntry(input, event) {
+        const type = event && event.type;
+        if (type === "beforeinput" || type === "keydown" || type === "input") return true;
+        return String(input && input.value || "").trim() !== "";
+    }
+
     function guardDimensionInput(frm, input, event) {
         if (!input || !["width_cm", "length_cm"].includes(input.dataset.field)) return false;
-        const board = boardDimensions(frm);
-        if (board.valid) return false;
+        const pieceFieldname = input.dataset.field;
+        const entered = isUserPieceMeasurementEntry(input, event);
+        if (entered) notePieceMeasurementEntry(frm, pieceFieldname);
+        if (correspondingBoardDimensionReady(frm, pieceFieldname)) return false;
         if (event && event.cancelable) event.preventDefault();
         const api = dimensionValidation();
         if (api && typeof api.notifyBoardRequired === "function") api.notifyBoardRequired();
@@ -1456,6 +1478,9 @@
             if (!input || !root.contains(input) || !currentFrm) return;
             const row = syncInputToModel(currentFrm, input, false);
             if (row && ["width_cm", "length_cm"].includes(input.dataset.field)) {
+                if (String(input.value || "").trim() !== "") {
+                    notePieceMeasurementEntry(currentFrm, input.dataset.field);
+                }
                 const tr = input.closest("tr[data-row-name]");
                 paintEditedDimensionField(
                     currentFrm,
@@ -1500,7 +1525,7 @@
             const tr = input.closest("tr[data-row-name]");
 
             if (["width_cm", "length_cm"].includes(fieldname)
-                && boardDimensions(currentFrm).valid === false
+                && correspondingBoardDimensionReady(currentFrm, fieldname) === false
                 && !["Tab", "Shift", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape"].includes(event.key)) {
                 guardDimensionInput(currentFrm, input, event);
                 return;
@@ -1672,6 +1697,12 @@
     }
 
     function validateDimensionsBeforeSave(frm) {
+        const api = dimensionValidation();
+        if (api && typeof api.revealBoardDimensionsForSave === "function") {
+            api.revealBoardDimensionsForSave(frm);
+        } else if (api && typeof api.refreshBoardDimensionValidation === "function") {
+            api.refreshBoardDimensionValidation(frm);
+        }
         const board = boardDimensions(frm);
         if (!board.valid) {
             const message = __("Please enter board length and width first.");
@@ -1791,7 +1822,7 @@
         found.input.value = rawValue == null ? "" : String(rawValue);
         const row = syncInputToModel(frm, found.input, false);
         if (!row) {
-            const blocked = fieldname !== "qty" && boardDimensions(frm).valid === false;
+            const blocked = fieldname !== "qty" && correspondingBoardDimensionReady(frm, fieldname) === false;
             return measurementEditResult(found, null, fieldname, {
                 ok: false,
                 reason: blocked ? "board" : "rejected",
@@ -1812,7 +1843,7 @@
         const typed = found.input.value;
         const row = syncInputToModel(frm, found.input, false);
         if (!row) {
-            const blocked = fieldname !== "qty" && boardDimensions(frm).valid === false;
+            const blocked = fieldname !== "qty" && correspondingBoardDimensionReady(frm, fieldname) === false;
             return measurementEditResult(found, null, fieldname, {
                 ok: false,
                 reason: blocked ? "board" : "rejected",

@@ -116,8 +116,11 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "dco-order-status-shell" in layout
     assert "function ensureStatusShell" in layout
     assert "border-bottom: none !important" in layout
+    assert "dco-order-tab-layout-css-v7" in layout
     assert "dco-order-tab-layout-css-v6" in layout
     assert "dco-order-tab-layout-css-v4" in layout
+    assert '.frappe-control[data-fieldtype="Link"]:has(.awesomplete > [role="listbox"]:not([hidden]))' in layout
+    assert "z-index: 13;" in layout
     assert "align-items: stretch" in layout
     assert "row-gap: var(--dco-section-stack-gap, 8px)" in layout
     assert "padding-block: var(--dco-tab-card-inset-block, 12px 14px) !important" in layout
