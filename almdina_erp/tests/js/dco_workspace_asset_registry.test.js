@@ -183,17 +183,16 @@ class CustomEvent {
     assert.equal(calls.length, 5);
     const operationalAssets = calls[4].map(asset => asset.split("/").pop());
     const edgeIndex = operationalAssets.indexOf("door_cutting_order_edge_display.js");
+    const coloringIndexOps = operationalAssets.indexOf("door_cutting_order_plan_piece_coloring.js");
     const rendererIndex = operationalAssets.indexOf("door_cutting_order_cutting_plan_renderer.js");
     assert.ok(edgeIndex >= 0 && rendererIndex > edgeIndex,
         "Operational files must load edge display before the cutting-plan renderer");
-    assert.equal(
-        operationalAssets.includes("door_cutting_order_plan_piece_coloring.js"),
-        false,
-        "Operational files must not load plan measurement coloring in this phase"
-    );
+    assert.ok(coloringIndexOps >= 0 && rendererIndex > coloringIndexOps,
+        "Operational files must load measurement coloring before the cutting-plan renderer");
     assert.equal(registry.isLoaded("operational_files"), false);
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = fakeWindow.AlmdinaCuttingPlanPieceGeometry || {};
     fakeWindow.AlmdinaEdgeDisplay = {};
+    fakeWindow.AlmdinaPlanPieceColoring = {};
     fakeWindow.AlmdinaCuttingPlanRender = {};
     fakeWindow.AlmdinaOperationalFilesUX = {};
     flights[4].resolve(calls[4]);

@@ -43,9 +43,9 @@ const operationalBoard = declarations(
     '[data-theme="dark"] .dco-operational-files .dco-sheet-board'
 );
 assert.match(planBoard, /background:#3F362C!important/);
-assert.match(operationalBoard, /background-color:var\(--alm-nav-dock,#1c1c1c\)!important/);
+assert.match(operationalBoard, /background:#3F362C!important/);
+assert.match(operationalBoard, /background-color:#3F362C!important/);
 assert.match(operationalBoard, /border-color:var\(--alm-list-header-ink,#e5e5e5\)!important/);
-assert.notEqual(operationalBoard, planBoard);
 
 const planHatch = declarations(
     planStyles,
@@ -56,11 +56,7 @@ const operationalHatch = declarations(
     '[data-theme="dark"] .dco-operational-files .dco-board-waste-hatch'
 );
 assert.match(planHatch, /rgba\(214,190,150,\.16\)/);
-assert.match(
-    operationalHatch,
-    /repeating-linear-gradient\(45deg,color-mix\(insrgb,var\(--alm-list-header-ink,#e5e5e5\)28%,transparent\)01px,transparent1px8px\)/
-);
-assert.notEqual(operationalHatch, planHatch);
+assert.match(operationalHatch, /rgba\(214,190,150,\.16\)/);
 
 const previewBoard = declarations(
     operationalCss,
@@ -72,22 +68,18 @@ const lightBoard = declarations(
     operationalCss,
     ".dco-operational-files .dco-board-gallery .dco-sheet-board {"
 );
-assert.equal(lightBoard.includes("background-color"), false);
 assert.equal(lightBoard.includes("--alm-nav-dock"), false);
+assert.match(operationalCss, /\.dco-operational-files \.dco-sheet-board,[\s\S]*background:\s*#F3EDE0 !important/);
 assert.match(renderer, /background:#fff/);
 assert.match(renderer, /rgba\(71,85,105,\.18\) 0 1px,transparent 1px 8px/);
 
-const printBoard = declarations(
-    operationalCss,
-    '[data-theme="dark"] .dco-operational-files .dco-sheet-board,\n    [data-theme="dark"] .dco-operational-sheet__preview .dco-sheet-board {\n        background-color: #fff !important;'
-);
-assert.match(printBoard, /background-color:#fff!important/);
-assert.match(printBoard, /border-color:#111!important/);
+assert.match(operationalCss, /@media print[\s\S]*background-color:\s*#fff !important/);
+assert.match(operationalCss, /@media print[\s\S]*border-color:\s*#111 !important/);
 
 assert.match(operationalCss, /--dco-door-fill-regular:\s*#34495e/);
 assert.match(operationalCss, /--dco-door-fill-shaped:\s*#c9a35a/);
 assert.match(operationalCss, /--dco-door-fill-exact:\s*#c07238/);
-assert.match(operationalCss, /fill:\s*#ffffff;/);
+assert.match(operationalCss, /fill:\s*#F3EDE0;/);
 assert.match(operationalCss, /\[data-theme="dark"\] \.dco-cnc-sheet-page \.dco-cnc-cut-preview__board-fill/);
 assert.match(operationalCss, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 assert.match(operationalCss, /\.dco-operational-files\[data-board-columns="4"\] \.dco-board-gallery/);

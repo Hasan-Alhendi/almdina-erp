@@ -117,6 +117,7 @@ class TestFrontendFeatureOwnershipContract(unittest.TestCase):
             # the asset loader deduplicates by URL at runtime.
             shared_with_cnc = filename in {
                 "door_cutting_order_piece_geometry.js",
+                "door_cutting_order_plan_piece_coloring.js",
                 "door_cutting_order_cutting_plan_renderer.js",
             }
             expected = 2 if shared_with_cnc else 1

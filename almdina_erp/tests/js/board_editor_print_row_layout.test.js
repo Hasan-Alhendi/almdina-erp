@@ -181,7 +181,7 @@ Object.keys(expected).forEach((key) => {
 }
 
 const page = fs.readFileSync(path.join(root, "almdina_erp/page/board_editor/board_editor.js"), "utf8");
-assert.match(page, /canvas_renderer\.js\?v=68/);
+assert.match(page, /canvas_renderer\.js\?v=69/);
 assert.match(page, /controller\.js\?v=64/);
 assert.match(page, /session_document\.js\?v=31/);
 assert.match(

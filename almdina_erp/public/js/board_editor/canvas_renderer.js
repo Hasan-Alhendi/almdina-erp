@@ -381,18 +381,44 @@
     }
 
     function pieceRecord(element, sessionPiece, storeView) {
-        return ((storeView.projection && storeView.projection.pieces) || []).find((row) => (
+        const match = (row) => (
             (sessionPiece && String(row.piece_instance_id || "") === String(sessionPiece.piece_instance_id || ""))
             || (element.piece_id != null && Number(row.piece_id) === Number(element.piece_id))
-        )) || null;
+        );
+        return ((storeView.projection && storeView.projection.pieces) || []).find(match)
+            || ((storeView.projection && storeView.projection.unplaced) || []).find(match)
+            || null;
     }
 
-    function materialPaint(role, shaped, exactSpecial) {
+    function measurePaintFor(piece, storeView) {
+        const session = storeView && storeView.pieceColorSession;
+        if (!piece || !session || typeof session.colorForPiece !== "function") return null;
+        try {
+            return session.colorForPiece(piece, { allowRawSpecial: true });
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function materialPaint(role, shaped, exactSpecial, measurePaint) {
         const style = displayStyle();
         if (style && typeof style.piecePaint === "function") {
-            return style.piecePaint(role, { shaped, exactSpecial });
+            return style.piecePaint(role, {
+                shaped,
+                exactSpecial,
+                measureFill: measurePaint && measurePaint.light,
+            });
         }
-        return { fill: "var(--dco-door-fill-regular, #e4f5ff)", stroke: "#111111", strokeWidth: 1 };
+        return {
+            fill: (measurePaint && measurePaint.light) || "var(--dco-door-fill-regular, #e4f5ff)",
+            stroke: "#111111",
+            strokeWidth: 1,
+        };
+    }
+
+    function measureAttrs(measurePaint) {
+        if (!measurePaint) return "";
+        return ` data-measure-key="${esc(measurePaint.key)}" data-measure-fill-dark="${esc(measurePaint.dark)}" style-measure="1"`;
     }
 
     function edgeBandsVisible(storeView, sessionPiece) {
@@ -2435,7 +2461,7 @@
                     <text class="abe-board-title" data-screen-px="${titlePx}" data-board-drag="${esc(String(element.sheet_no))}" x="${pos.originX}" y="${titleY}" font-size="${screenFontMm(titlePx, scale)}" font-weight="900" fill="#101828" style="pointer-events:all;cursor:default">${esc(title)}</text>
                     <text class="abe-board-stats" data-screen-px="${statsPx}" x="${pos.originX + fullW}" y="${titleY}" text-anchor="end" font-size="${screenFontMm(statsPx, scale)}" fill="#667085" pointer-events="none">${esc(stats)}</text>
                     ${edgeText ? `<text class="abe-board-original-edges" data-screen-px="${edgePx}" x="${pos.originX}" y="${edgeY}" font-size="${screenFontMm(edgePx, scale)}" font-weight="700" fill="#8a5a00" pointer-events="none">${esc(edgeText)}</text>` : ""}
-                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="${esc((displayStyle() && displayStyle().BOARD_FILL) || "#F3EDE0")}" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
                     <rect class="abe-board-waste-hatch" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="url(#abe-waste-hatch)" pointer-events="none"/>
                 </g>`;
                 // Frame must stay under pieces. Cross-sheet session moves keep the
@@ -2492,7 +2518,8 @@
                 const role = fillRoleOf(element, sessionPiece, storeView);
                 const piece = pieceRecord(element, sessionPiece, storeView);
                 const exact = role === "special" && Boolean(piece && piece.exact_geometry);
-                const paint = materialPaint(role, false, exact);
+                const measurePaint = measurePaintFor(piece, storeView);
+                const paint = materialPaint(role, false, exact, measurePaint);
                 const edges = edgeMarkSvg(
                     piece,
                     (element.payload && element.payload.display_edges) || (piece && piece.display_edges) || null,
@@ -2505,8 +2532,8 @@
                     storeView
                 );
                 const caption = pieceCaption(element, sessionPiece, storeView, boards, origin, scale);
-                const html = `<g${pieceKeyAttr}${pieceIdAttr} data-element-id="${esc(element.element_id)}" data-fill-role="${esc(role)}" class="abe-piece${selected ? " is-selected" : ""}${sessionPiece && !sessionPiece.editable ? " is-locked" : ""}" style="pointer-events:${pointer};opacity:${opacity}">
-                    <path d="${esc(d)}" fill="${esc(paint.fill)}" stroke="${esc(paint.stroke)}" stroke-width="${paint.strokeWidth}" vector-effect="non-scaling-stroke"/>
+                const html = `<g${pieceKeyAttr}${pieceIdAttr} data-element-id="${esc(element.element_id)}" data-fill-role="${esc(role)}"${measureAttrs(measurePaint)} class="abe-piece${measurePaint ? " abe-piece--measured" : ""}${selected ? " is-selected" : ""}${sessionPiece && !sessionPiece.editable ? " is-locked" : ""}" style="pointer-events:${pointer};opacity:${opacity}${measurePaint ? `;--abe-measure-fill-dark:${esc(measurePaint.dark)}` : ""}">
+                    <path class="abe-piece-body" d="${esc(d)}" fill="${esc(paint.fill)}" stroke="${esc(paint.stroke)}" stroke-width="${paint.strokeWidth}" vector-effect="non-scaling-stroke"/>
                     ${edges}
                     ${doubleEdgeMarkup(corners, (element.payload && element.payload.display_edges) || null)}
                     ${caption}
@@ -2529,8 +2556,10 @@
                 ));
                 const xs = corners.map((point) => point[0]);
                 const ys = corners.map((point) => point[1]);
-                const html = `<g${pieceKeyAttr}${pieceIdAttr} data-element-id="${esc(element.element_id)}" class="abe-piece is-unavailable${selected ? " is-selected" : ""}" style="pointer-events:${pointer};opacity:${Math.max(opacity, selected ? 0.5 : 0)}" title="${esc(__("Special geometry unavailable — not editable"))}">
-                    <rect x="${Math.min(...xs)}" y="${Math.min(...ys)}" width="${Math.max(...xs) - Math.min(...xs)}" height="${Math.max(...ys) - Math.min(...ys)}" fill="none" stroke="${selected ? "#0b5fff" : "#98a2b3"}" stroke-dasharray="10 8" stroke-width="1.6"/>
+                const unavailablePiece = pieceRecord(element, sessionPiece, storeView);
+                const unavailablePaint = measurePaintFor(unavailablePiece, storeView);
+                const html = `<g${pieceKeyAttr}${pieceIdAttr} data-element-id="${esc(element.element_id)}"${measureAttrs(unavailablePaint)} class="abe-piece is-unavailable${unavailablePaint ? " abe-piece--measured" : ""}${selected ? " is-selected" : ""}" style="pointer-events:${pointer};opacity:${Math.max(opacity, selected ? 0.5 : 0)}${unavailablePaint ? `;--abe-measure-fill-dark:${esc(unavailablePaint.dark)}` : ""}" title="${esc(__("Special geometry unavailable — not editable"))}">
+                    <rect class="abe-piece-body" x="${Math.min(...xs)}" y="${Math.min(...ys)}" width="${Math.max(...xs) - Math.min(...xs)}" height="${Math.max(...ys) - Math.min(...ys)}" fill="${esc((unavailablePaint && unavailablePaint.light) || "none")}" stroke="${selected ? "#0b5fff" : "#98a2b3"}" stroke-dasharray="10 8" stroke-width="1.6"/>
                 </g>`;
                 (sheetGroups[sheetKey] || sheetGroups.__outside).push(html);
                 return;
@@ -2622,13 +2651,16 @@
             let dash = "";
             const shaped = element.kind === "finished_outline" && geometry && style
                 && style.isShaped(geometry.outer, geometry.holes);
+            let measurePaint = null;
             if (element.kind === "hole") {
-                fill = "#ffffff";
+                fill = (displayStyle() && displayStyle().BOARD_FILL) || "#F3EDE0";
                 stroke = "#111111";
                 strokeWidth = 1;
             } else if (element.kind === "finished_outline") {
-                const exact = role === "special" && Boolean((pieceRecord(element, sessionPiece, storeView) || {}).exact_geometry);
-                const paint = materialPaint(role, shaped, exact);
+                const piece = pieceRecord(element, sessionPiece, storeView);
+                const exact = role === "special" && Boolean((piece || {}).exact_geometry);
+                measurePaint = measurePaintFor(piece, storeView);
+                const paint = materialPaint(role, shaped, exact, measurePaint);
                 fill = paint.fill;
                 stroke = paint.stroke;
                 strokeWidth = paint.strokeWidth;
@@ -2670,9 +2702,12 @@
                 const reservedPath = ring.map((point, index) => `${index ? "L" : "M"}${point[0]} ${point[1]}`).join(" ") + " Z";
                 reserved = `<path d="${esc(reservedPath)}" fill="none" stroke="#98a2b3" stroke-width="0.8" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
             }
+            const holeClass = element.kind === "hole" ? " abe-piece-hole" : "";
+            const measuredClass = measurePaint ? " abe-piece--measured" : "";
+            const measureStyle = measurePaint ? `;--abe-measure-fill-dark:${esc(measurePaint.dark)}` : "";
             const html = (edges || caption || reserved)
-                ? `<g data-element-id="${esc(element.element_id)}"${pieceKeyAttr}${pieceIdAttr} data-fill-role="${esc(role)}" class="abe-piece${selected ? " is-selected" : ""}${sessionPiece && !sessionPiece.editable ? " is-locked" : ""}" style="pointer-events:${pointer};opacity:${opacity}">${reserved}<path d="${esc(d)}" fill="${esc(fill)}" fill-rule="evenodd" stroke="${esc(stroke)}" stroke-width="${strokeWidth}"${dash} vector-effect="non-scaling-stroke"/>${edges}${doubleEdgeMarkup(geometry && geometry.outer, (element.payload && element.payload.display_edges) || null)}${caption}</g>`
-                : `<path data-element-id="${esc(element.element_id)}"${pieceKeyAttr}${pieceIdAttr} data-fill-role="${esc(role)}" d="${esc(d)}" fill="${esc(fill)}" fill-rule="evenodd" stroke="${esc(stroke)}" stroke-width="${strokeWidth}"${dash} vector-effect="non-scaling-stroke" style="pointer-events:${pointer};opacity:${opacity}" class="abe-piece${selected ? " is-selected" : ""}${sessionPiece && !sessionPiece.editable ? " is-locked" : ""}"/>`;
+                ? `<g data-element-id="${esc(element.element_id)}"${pieceKeyAttr}${pieceIdAttr} data-fill-role="${esc(role)}"${measureAttrs(measurePaint)} class="abe-piece${measuredClass}${selected ? " is-selected" : ""}${sessionPiece && !sessionPiece.editable ? " is-locked" : ""}" style="pointer-events:${pointer};opacity:${opacity}${measureStyle}">${reserved}<path class="abe-piece-body" d="${esc(d)}" fill="${esc(fill)}" fill-rule="evenodd" stroke="${esc(stroke)}" stroke-width="${strokeWidth}"${dash} vector-effect="non-scaling-stroke"/>${edges}${doubleEdgeMarkup(geometry && geometry.outer, (element.payload && element.payload.display_edges) || null)}${caption}</g>`
+                : `<path data-element-id="${esc(element.element_id)}"${pieceKeyAttr}${pieceIdAttr} data-fill-role="${esc(role)}"${measureAttrs(measurePaint)} d="${esc(d)}" fill="${esc(fill)}" fill-rule="evenodd" stroke="${esc(stroke)}" stroke-width="${strokeWidth}"${dash} vector-effect="non-scaling-stroke" style="pointer-events:${pointer};opacity:${opacity}${measureStyle}" class="abe-piece${holeClass}${measuredClass}${selected ? " is-selected" : ""}${sessionPiece && !sessionPiece.editable ? " is-locked" : ""}"/>`;
             (sheetGroups[sheetKey] || sheetGroups.__outside).push(html);
         });
 
@@ -2703,7 +2738,7 @@
                 const titleY = (Number(pos.originY) || 0) - screenFontMm(4, scale);
                 const html = `<g data-sheet="${esc(key)}" data-element-id="session-sheet:${esc(key)}" class="abe-sheet${selected ? " is-selected" : ""}${composition === "mixed" ? " is-mixed" : ""}" style="pointer-events:all;opacity:1">
                     <text class="abe-board-title" data-screen-px="${titlePx}" data-board-drag="${esc(key)}" x="${pos.originX}" y="${titleY}" font-size="${screenFontMm(titlePx, scale)}" font-weight="900" fill="#101828" style="pointer-events:all;cursor:default">${esc(title)}</text>
-                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="#ffffff" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <rect class="abe-board-surface" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="${esc((displayStyle() && displayStyle().BOARD_FILL) || "#F3EDE0")}" stroke="#111111" stroke-width="2" vector-effect="non-scaling-stroke"/>
                     <rect class="abe-board-waste-hatch" x="${pos.originX}" y="${pos.originY}" width="${fullW}" height="${fullH}" fill="url(#abe-waste-hatch)" pointer-events="none"/>
                 </g>`;
                 sheetGroups[key].unshift(html);

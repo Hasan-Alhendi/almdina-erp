@@ -328,6 +328,96 @@
         return result;
     }
 
+    function nextUnusedColor(assigned) {
+        const used = new Set();
+        assigned.forEach((color) => used.add(color.light));
+        const total = LIGHT_PALETTE.length + EXTRA_LIGHT.length;
+        for (let index = 0; index < total; index += 1) {
+            const color = paletteEntry(index);
+            if (!used.has(color.light)) return color;
+        }
+        return paletteEntry(assigned.size % total);
+    }
+
+    function paintFromAssigned(assigned, frm, piece, geometryModel, options) {
+        const allowRawSpecial = Boolean(options && options.allowRawSpecial);
+        if (geometryModel) {
+            if (geometryModel.invalid || geometryModel.reservesBlank) return null;
+            const special = String((piece && piece.piece_type) || "Regular") === "Special";
+            if (special && !geometryModel.exact && !geometryModel.vector && !allowRawSpecial) return null;
+        }
+        const size = reliableOriginalSize(piece, frm);
+        if (!size) return null;
+        let color = assigned.get(size.key);
+        if (!color && options && options.adoptNew) {
+            color = nextUnusedColor(assigned);
+            assigned.set(size.key, color);
+        }
+        if (!color) return null;
+        return {
+            key: size.key,
+            light: color.light,
+            dark: color.dark,
+            index: color.index,
+        };
+    }
+
+    // Frozen for an editor session. Lookups never rebuild the neighbour graph.
+    // A measurement that appears later receives a free colour; earlier colours stay.
+    function sessionFor(frm, plan) {
+        const assigned = new Map(assignmentFor(frm, plan));
+        let lookups = 0;
+        return {
+            paint(piece, geometryModel, options) {
+                lookups += 1;
+                return paintFromAssigned(assigned, frm, piece, geometryModel, options);
+            },
+            colorForPiece(piece, options) {
+                lookups += 1;
+                return paintFromAssigned(assigned, frm, piece, null, Object.assign({ adoptNew: true }, options || {}));
+            },
+            adoptPieces(pieces) {
+                (pieces || []).forEach((piece) => {
+                    paintFromAssigned(assigned, frm, piece, null, { adoptNew: true });
+                });
+            },
+            assignment() {
+                const result = {};
+                assigned.forEach((color, key) => {
+                    result[key] = { light: color.light, dark: color.dark, index: color.index };
+                });
+                return result;
+            },
+            lookupCount() {
+                return lookups;
+            },
+        };
+    }
+
+    function frmFromOrderSizes(rows) {
+        return { doc: { pieces: Array.isArray(rows) ? rows : [] } };
+    }
+
+    function planFromProjection(projection) {
+        const sheets = projection && Array.isArray(projection.sheets) ? projection.sheets : [];
+        if (sheets.some((sheet) => sheet && Array.isArray(sheet.pieces) && sheet.pieces.length)) {
+            return { sheets };
+        }
+        const pieces = projection && Array.isArray(projection.pieces) ? projection.pieces : [];
+        const grouped = new Map();
+        pieces.forEach((piece) => {
+            const sheetNo = Number(piece && piece.sheet_no) || 0;
+            if (!grouped.has(sheetNo)) grouped.set(sheetNo, []);
+            grouped.get(sheetNo).push(piece);
+        });
+        return {
+            sheets: Array.from(grouped.keys()).sort((a, b) => a - b).map((sheetNo) => ({
+                sheet_no: sheetNo,
+                pieces: grouped.get(sheetNo),
+            })),
+        };
+    }
+
     window.AlmdinaPlanPieceColoring = Object.freeze({
         LIGHT_PALETTE,
         DARK_PALETTE,
@@ -336,5 +426,8 @@
         reliableOriginalSize,
         contextFor,
         assignPlan,
+        sessionFor,
+        frmFromOrderSizes,
+        planFromProjection,
     });
 })();

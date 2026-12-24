@@ -2,7 +2,7 @@
     "use strict";
 
     const PAGE_ROUTE = "board-editor";
-    const STYLE = "/assets/almdina_erp/css/board_editor.css?v=60";
+    const STYLE = "/assets/almdina_erp/css/board_editor.css?v=61";
     const ASSET_ROOT = "/assets/almdina_erp/js/board_editor";
     const PREREQUISITES = Object.freeze([
         "/assets/almdina_erp/js/almdina_ui.js",
@@ -27,7 +27,8 @@
         `${ASSET_ROOT}/marquee_interaction.js?v=3`,
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js?v=18",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_clipped_corner_ux.js?v=18",
-        `${ASSET_ROOT}/plan_display_style.js?v=20`,
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js?v=2",
+        `${ASSET_ROOT}/plan_display_style.js?v=21`,
         `${ASSET_ROOT}/plan_edge_marks.js?v=18`,
         `${ASSET_ROOT}/editor_mode.js?v=2`,
         `${ASSET_ROOT}/drawing_space.js?v=7`,
@@ -35,8 +36,8 @@
         `${ASSET_ROOT}/drawing_compile.js?v=4`,
         `${ASSET_ROOT}/drawing_snap.js?v=1`,
         `${ASSET_ROOT}/drawing_reference.js?v=1`,
-        `${ASSET_ROOT}/store.js?v=25`,
-        `${ASSET_ROOT}/canvas_renderer.js?v=68`,
+        `${ASSET_ROOT}/store.js?v=26`,
+        `${ASSET_ROOT}/canvas_renderer.js?v=69`,
         `${ASSET_ROOT}/drawing_properties_panel.js?v=4`,
         `${ASSET_ROOT}/sidebar_renderer.js?v=23`,
         `${ASSET_ROOT}/right_sidebar_renderer.js?v=5`,

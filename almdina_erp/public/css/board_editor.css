@@ -2027,12 +2027,27 @@ button.abe-drawing-tool:disabled {
 }
 
 [data-theme="dark"] .abe-board-surface {
-  fill: var(--alm-nav-dock, #1c1c1c);
+  fill: #3F362C;
   stroke: var(--alm-list-header-ink, #e5e5e5);
 }
 
 [data-theme="dark"] .abe-waste-hatch-line {
-  stroke: color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 32%, transparent);
+  stroke: rgba(214, 190, 150, 0.16);
+}
+
+[data-theme="dark"] .abe-piece-hole {
+  fill: #3F362C;
+}
+
+[data-theme="dark"] .abe-piece--measured .abe-piece-body,
+[data-theme="dark"] path.abe-piece--measured,
+[data-theme="dark"] .abe-piece--measured rect.abe-piece-body {
+  fill: var(--abe-measure-fill-dark);
+}
+
+[data-theme="dark"] .abe-piece--measured .abe-piece-size,
+[data-theme="dark"] .abe-piece--measured .abe-piece-caption text {
+  fill: var(--alm-list-header-ink, #e5e5e5);
 }
 
 [data-theme="dark"] .abe-board-title {

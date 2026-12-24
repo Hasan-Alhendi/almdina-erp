@@ -162,14 +162,14 @@ def test_dark_plan_cards_and_board_hatch_use_shared_tokens():
     assert "@media print" in styles
     assert "background-color:#fff !important" in styles
 
-    assert 'const BOARD_FILL = "#ffffff"' in display
-    assert 'const HATCH = "rgba(71,85,105,.18)"' in display
+    assert 'const BOARD_FILL = "#F3EDE0"' in display
+    assert 'const HATCH = "rgba(122,96,58,.14)"' in display
     assert 'class="abe-waste-hatch-line"' in display
     assert canvas.count('class="abe-board-surface"') == 2
-    assert 'fill="#ffffff"' in canvas
+    assert "#F3EDE0" in canvas
     assert '[data-theme="dark"] .abe-board-surface' in editor
-    assert "fill: var(--alm-nav-dock, #1c1c1c);" in editor
+    assert "fill: #3F362C;" in editor
     assert '[data-theme="dark"] .abe-waste-hatch-line' in editor
-    assert "fill: #ffffff;" in preview
+    assert "fill: #F3EDE0;" in preview
     assert '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill' in preview
     assert '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line' in preview

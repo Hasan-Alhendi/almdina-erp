@@ -2039,8 +2039,8 @@
     }
 
     function planPieceColoring(frm, plan, options) {
-        // Coloring is opt-in. Print, operational files, and any caller that omits
-        // the flag keep the existing type fills.
+        // Coloring is opt-in. Print and any caller that omits the flag keep
+        // the existing type fills. Operational previews request the same flag.
         if (!options || options.pieceColoring !== true) return null;
         const api = window.AlmdinaPlanPieceColoring;
         if (!api || typeof api.contextFor !== "function") return null;

@@ -1046,7 +1046,7 @@ assert.match(controllerSource, /beginMarqueeGesture/);
 assert.match(controllerSource, /event\.code === "KeyZ"/);
 assert.match(pageSource, /marquee_geometry\.js\?v=3/);
 assert.match(pageSource, /marquee_interaction\.js\?v=3/);
-assert.match(pageSource, /canvas_renderer\.js\?v=68/);
+assert.match(pageSource, /canvas_renderer\.js\?v=69/);
 const cssSource = fs.readFileSync(path.join(root, "public/css/board_editor.css"), "utf8");
 assert.match(cssSource, /\.abe-marquee\.is-window/);
 assert.match(cssSource, /\.abe-marquee\.is-crossing/);

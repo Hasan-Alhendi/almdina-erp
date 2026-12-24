@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 2;
+    const ASSET_REVISION = 3;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
     const METHOD = "almdina_erp.almdina_erp.services.cnc_operational_file_service";
@@ -1195,13 +1195,26 @@
         return board;
     }
 
-    function boardsBySheet(frm, layout) {
+    function coloringForm(frm, orderPieceSizes) {
+        if (frm && frm.doc && Array.isArray(frm.doc.pieces) && frm.doc.pieces.length) return frm;
+        const api = window.AlmdinaPlanPieceColoring;
+        if (api && typeof api.frmFromOrderSizes === "function") {
+            return api.frmFromOrderSizes(orderPieceSizes);
+        }
+        return frm || { doc: { pieces: Array.isArray(orderPieceSizes) ? orderPieceSizes : [] } };
+    }
+
+    function boardsBySheet(frm, layout, orderPieceSizes) {
         const boards = new Map();
         const render = window.AlmdinaCuttingPlanRender;
         if (!layout || !render || typeof render.build !== "function") return boards;
         let html = "";
         try {
-            html = window.AlmdinaCuttingPlanRender.build(frm, layout) || "";
+            html = window.AlmdinaCuttingPlanRender.build(
+                coloringForm(frm, orderPieceSizes),
+                layout,
+                { pieceColoring: true }
+            ) || "";
         } catch (error) {
             return boards;
         }
@@ -1400,7 +1413,7 @@
             <div class="dco-board-gallery"></div>
         </div>`;
         const gallery = root.querySelector(".dco-board-gallery");
-        const cards = boardsBySheet(frm, workspace.layout);
+        const cards = boardsBySheet(frm, workspace.layout, workspace.order_piece_sizes);
         const operationalBySheet = new Map(sheets.map(sheet => [Number(sheet.sheet_no), sheet]));
         const planSheets = Array.isArray(workspace.layout && workspace.layout.sheets) ? workspace.layout.sheets : [];
         planSheets.forEach(planSheet => {
@@ -4070,6 +4083,17 @@
         )).join(" ") + " Z";
     }
 
+    function previewPieceColoring(options) {
+        const api = window.AlmdinaPlanPieceColoring;
+        const layout = options && options.boardLayout;
+        if (!api || typeof api.contextFor !== "function" || !layout) return null;
+        try {
+            return api.contextFor(coloringForm(options.frm, options.orderPieceSizes), layout);
+        } catch (error) {
+            return null;
+        }
+    }
+
     function previewBoardPiecesMarkup(options, sheetLengthMm) {
         const layout = options && options.boardLayout;
         const sheetNo = Number(options && options.sheetNo);
@@ -4081,6 +4105,8 @@
         if (!pieces.length) return "";
         const trimX = layoutTrimMm(layout, record, "x");
         const trimY = layoutTrimMm(layout, record, "y");
+        const coloring = previewPieceColoring(options);
+        const geometryApi = window.AlmdinaCuttingPlanPieceGeometry;
         return pieces.map(piece => {
             const rings = pieceDisplayRings(piece);
             if (!rings) return "";
@@ -4091,7 +4117,22 @@
                 .filter(hole => hole.length >= 3);
             const path = [outer, ...holes].map(sheetRingPath).join(" ");
             const identity = piece.piece_instance_id || piece.id || piece.label || "";
-            return `<path class="dco-cnc-cut-preview__piece" data-piece-id="${escapeHtml(identity)}" fill="none" fill-rule="evenodd" d="${path}"/>`;
+            let measurePaint = null;
+            if (coloring && typeof coloring.paint === "function") {
+                try {
+                    const geometryModel = geometryApi && typeof geometryApi.resolve === "function"
+                        ? geometryApi.resolve(piece)
+                        : { exact: Boolean(piece && piece.geometry), vector: Boolean(piece && piece.geometry) };
+                    measurePaint = coloring.paint(piece, geometryModel);
+                } catch (error) {
+                    measurePaint = null;
+                }
+            }
+            const fill = measurePaint ? measurePaint.light : "none";
+            const measureAttrs = measurePaint
+                ? ` data-measure-key="${escapeHtml(measurePaint.key)}" style="--dco-piece-measure-fill-dark:${escapeHtml(measurePaint.dark)}"`
+                : "";
+            return `<path class="dco-cnc-cut-preview__piece${measurePaint ? " dco-piece--measured" : ""}" data-piece-id="${escapeHtml(identity)}"${measureAttrs} fill="${fill}" fill-rule="evenodd" d="${path}"/>`;
         }).join("");
     }
 
@@ -4312,13 +4353,13 @@
         const gridPatternId = `${markerScope}-sheet-grid`;
         const showSheetHatch = pageLayout && sheetW > 0 && sheetL > 0;
         const gridPattern = showSheetHatch
-            ? `<pattern id="${escapeHtml(gridPatternId)}" data-sheet-grid-pattern patternUnits="userSpaceOnUse" patternTransform="rotate(45)" width="8" height="8"><line class="dco-cnc-cut-preview__grid-line" x1="0" y1="0" x2="0" y2="8" fill="none" stroke="rgba(71,85,105,.18)" stroke-width="1" pointer-events="none"/></pattern>`
+            ? `<pattern id="${escapeHtml(gridPatternId)}" data-sheet-grid-pattern patternUnits="userSpaceOnUse" patternTransform="rotate(45)" width="8" height="8"><line class="dco-cnc-cut-preview__grid-line" x1="0" y1="0" x2="0" y2="8" fill="none" stroke="rgba(122,96,58,.14)" stroke-width="1" pointer-events="none"/></pattern>`
             : "";
         const machineBed = pageLayout && placement
             ? `<rect class="dco-cnc-cut-preview__machine-bed" x="0" y="0" width="${formatPreviewNumber(width)}" height="${formatPreviewNumber(length)}" fill="#e4e8ef" pointer-events="none"/>`
             : "";
         const sheetWindow = showSheetHatch
-            ? `<rect class="dco-cnc-cut-preview__board-fill" data-sheet-window="1" x="${formatPreviewNumber(offsetX)}" y="${formatPreviewNumber(sheetWindowY)}" width="${formatPreviewNumber(sheetW)}" height="${formatPreviewNumber(sheetL)}" fill="#ffffff" pointer-events="none"/>
+            ? `<rect class="dco-cnc-cut-preview__board-fill" data-sheet-window="1" x="${formatPreviewNumber(offsetX)}" y="${formatPreviewNumber(sheetWindowY)}" width="${formatPreviewNumber(sheetW)}" height="${formatPreviewNumber(sheetL)}" fill="#F3EDE0" pointer-events="none"/>
                     <rect class="dco-cnc-cut-preview__board-grid" x="${formatPreviewNumber(offsetX)}" y="${formatPreviewNumber(sheetWindowY)}" width="${formatPreviewNumber(sheetW)}" height="${formatPreviewNumber(sheetL)}" fill="url(#${escapeHtml(gridPatternId)})" pointer-events="none"/>`
             : "";
         const pieceMarkup = pageLayout ? previewBoardPiecesMarkup(options, sheetL) : "";
@@ -4600,6 +4641,10 @@
         host.__cutPreviewPlacement = placement;
         const boardLayout = payload.boardLayout || host.__cutBoardLayout || null;
         host.__cutBoardLayout = boardLayout;
+        const orderPieceSizes = payload.orderPieceSizes || host.__cutOrderPieceSizes || null;
+        host.__cutOrderPieceSizes = orderPieceSizes;
+        const coloringFrm = payload.frm || host.__cutColoringFrm || null;
+        host.__cutColoringFrm = coloringFrm;
         const sheetNo = payload.sheetNo != null
             ? payload.sheetNo
             : (host.__cutSheetNo != null
@@ -4625,6 +4670,8 @@
             hiddenOperations,
             placement,
             boardLayout,
+            orderPieceSizes,
+            frm: coloringFrm,
             sheetNo,
         });
         bindCutPreviewChrome(host, { initialZoom: zoom, initialPan: pan });
@@ -4874,6 +4921,7 @@
                     hiddenOperations: livePreview.__cutPreviewHidden,
                     placement: placementPreviewPayload(workspace, state),
                     boardLayout: workspace.layout || livePreview.__cutBoardLayout || null,
+                    orderPieceSizes: workspace.order_piece_sizes || livePreview.__cutOrderPieceSizes || null,
                     sheetNo: sheet.sheet_no,
                 });
                 paintBoardAppearance(liveBody, sheet, state);

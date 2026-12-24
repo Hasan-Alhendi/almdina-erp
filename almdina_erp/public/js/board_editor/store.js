@@ -58,7 +58,34 @@
             reviewStale: false,
             createPlanInFlight: false,
             lastCreatedPlanName: "",
+            pieceColorSession: null,
         };
+
+        function coloringApi() {
+            return window.AlmdinaPlanPieceColoring || null;
+        }
+
+        function buildPieceColorSession(payload) {
+            const api = coloringApi();
+            if (!api || typeof api.sessionFor !== "function") return null;
+            try {
+                const frm = typeof api.frmFromOrderSizes === "function"
+                    ? api.frmFromOrderSizes(payload && payload.order_piece_sizes)
+                    : { doc: { pieces: (payload && payload.order_piece_sizes) || [] } };
+                const plan = typeof api.planFromProjection === "function"
+                    ? api.planFromProjection(payload && payload.projection)
+                    : { sheets: [] };
+                const session = api.sessionFor(frm, plan);
+                const pieces = ((payload && payload.projection && payload.projection.pieces) || [])
+                    .concat(((payload && payload.projection && payload.projection.unplaced) || []));
+                if (session && typeof session.adoptPieces === "function") session.adoptPieces(pieces);
+                return session;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        state.pieceColorSession = buildPieceColorSession(initialPayload);
 
         (projection.sheets || []).forEach((sheet) => {
             state.expandedSheets[String(sheet.sheet_no)] = true;
@@ -117,6 +144,7 @@
                 reviewStale: state.reviewStale,
                 createPlanInFlight: state.createPlanInFlight,
                 lastCreatedPlanName: state.lastCreatedPlanName,
+                pieceColorSession: state.pieceColorSession,
             };
         }
 

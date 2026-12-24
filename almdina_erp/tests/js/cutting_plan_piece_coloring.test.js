@@ -333,11 +333,13 @@ assert.match(rendererSource, /const markup = build_cutting_plan_html\(frm, plan\
 assert.doesNotMatch(rendererSource, /build_cutting_plan_html\(frm, plan, \{ pieceColoring: true \}\)/);
 
 const operational = read("public/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js");
-assert.match(operational, /AlmdinaCuttingPlanRender\.build\(frm, layout\)/);
-assert.doesNotMatch(operational, /pieceColoring/);
+assert.match(operational, /pieceColoring: true/);
+assert.match(operational, /AlmdinaPlanPieceColoring/);
 
 const boardEditor = read("public/js/board_editor/canvas_renderer.js");
-assert.doesNotMatch(boardEditor, /AlmdinaPlanPieceColoring|pieceColoring/);
+assert.match(boardEditor, /pieceColorSession/);
+assert.match(read("public/js/board_editor/store.js"), /sessionFor/);
+assert.match(read("almdina_erp/page/board_editor/board_editor.js"), /door_cutting_order_plan_piece_coloring\.js/);
 
 const presenter = read("public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_board_presenter.js");
 assert.match(presenter, /cloneNode\(true\)/);
