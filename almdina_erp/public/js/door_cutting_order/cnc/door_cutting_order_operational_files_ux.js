@@ -1,11 +1,12 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 3;
+    const ASSET_REVISION = 4;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
     const METHOD = "almdina_erp.almdina_erp.services.cnc_operational_file_service";
     const SHEET_PAGE_ROUTE = "cnc-sheet-settings";
+    const SHEET_LOAD_TIMEOUT_MS = 15000;
     const SHEET_PREVIEW_MAX_WIDTH_PX = 390;
     const SHEET_PAGE_PREVIEW_MIN_WIDTH_PX = 520;
     const CUT_PREVIEW_ZOOM = Object.freeze({
@@ -102,6 +103,140 @@
                     return;
                 }
                 fail(failure);
+            });
+    }
+
+    function currentRoute() {
+        return window.frappe && typeof frappe.get_route === "function" ? (frappe.get_route() || []) : [];
+    }
+
+    function sheetPageSession() {
+        const boot = window.frappe && frappe.boot || {};
+        return {
+            site: String(boot.sitename || boot.site || boot.site_name || "").trim(),
+            user: String((window.frappe && frappe.session && frappe.session.user) || "").trim(),
+        };
+    }
+
+    function sheetPageIsCurrent(main, request, orderName, sheetNo, session) {
+        if (!main || main.__cncSheetPageRequest !== request) return false;
+        const route = currentRoute();
+        if (route[0] !== SHEET_PAGE_ROUTE) return false;
+        if (String(route[1] || "").trim() !== orderName) return false;
+        if (Number(route[2]) !== Number(sheetNo)) return false;
+        const live = sheetPageSession();
+        if (session.site && live.site && session.site !== live.site) return false;
+        if (session.user && live.user && session.user !== live.user) return false;
+        return true;
+    }
+
+    function sheetPermissionDenied(failure) {
+        const status = Number(
+            (failure && (failure.status || failure.httpStatus || (failure.xhr && failure.xhr.status))) || 0
+        );
+        if (status === 401 || status === 403) return true;
+        const text = String(
+            (failure && (failure.exc_type || failure.message || failure.statusText)) || ""
+        ).toLowerCase();
+        return text.includes("permission") || text.includes("not permitted");
+    }
+
+    function readSheetSettingsWorkspace(orderName, sheetNo, main, request, callback, error) {
+        const session = sheetPageSession();
+        const started = Date.now();
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
+            if (settled || !sheetPageIsCurrent(main, request, orderName, sheetNo, session)) return;
+            settled = true;
+            if (typeof error === "function") {
+                error(Object.assign(new Error("sheet_settings_timeout"), {
+                    almdina_timeout: true,
+                    almdina_local_message: translate("Sheet settings took too long to load. Try again."),
+                }));
+            }
+        }, SHEET_LOAD_TIMEOUT_MS);
+        main.__cncSheetPageTimer = timer;
+        const finish = (handler, value, background) => {
+            if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) {
+                clearTimeout(timer);
+                if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
+                return false;
+            }
+            if (background) {
+                if (typeof handler === "function") handler(value);
+                return true;
+            }
+            if (settled) return false;
+            settled = true;
+            clearTimeout(timer);
+            if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
+            if (typeof handler === "function") handler(value);
+            return true;
+        };
+        const network = () => new Promise((resolve, reject) => {
+            frappe.call({
+                method: `${METHOD}.get_cnc_operational_workspace`,
+                args: { order_name: orderName },
+                callback: resolve,
+                error: reject,
+            });
+        });
+        const deliver = (response, source, background) => {
+            const api = offlineApi();
+            if (api && typeof api.noteOpen === "function") {
+                api.noteOpen({
+                    source: source || "server",
+                    order_name: orderName,
+                    sheet_no: sheetNo,
+                    open_ms: Date.now() - started,
+                });
+            }
+            const payload = response && typeof response === "object" ? response : { message: response };
+            finish(callback, payload, background);
+        };
+        const api = offlineApi();
+        Promise.resolve(api && typeof api.readWorkspace === "function" ? api.readWorkspace(orderName) : null)
+            .then((local) => {
+                if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) {
+                    clearTimeout(timer);
+                    if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
+                    return null;
+                }
+                if (local && local.message) {
+                    deliver({ message: local.message }, "local", false);
+                    if (!(api && api.networkUnavailable && api.networkUnavailable())) {
+                        Promise.resolve(api.prepareOrder ? api.prepareOrder(orderName, { force: true }) : null).catch(() => {});
+                        network().then((response) => {
+                            if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) return;
+                            deliver(response, "server", true);
+                        }).catch((failure) => {
+                            if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) return;
+                            if (sheetPermissionDenied(failure) && typeof error === "function") error(failure);
+                        });
+                    }
+                    return null;
+                }
+                if (api && typeof api.networkUnavailable === "function" && api.networkUnavailable()) {
+                    throw localMissingError(local && local.reasons);
+                }
+                return network().then((response) => deliver(response, "server", false));
+            })
+            .catch((failure) => {
+                if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) {
+                    clearTimeout(timer);
+                    if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
+                    return;
+                }
+                if (failure && failure.almdina_local_missing) {
+                    finish(error, failure, false);
+                    return;
+                }
+                if (api && typeof api.networkUnavailable === "function" && api.networkUnavailable()) {
+                    finish(error, localMissingError(["operational_projection_not_prepared"]), false);
+                    return;
+                }
+                finish(error, failure, false);
             });
     }
 
@@ -3045,6 +3180,10 @@
         }
         const request = (main.__cncSheetPageRequest || 0) + 1;
         main.__cncSheetPageRequest = request;
+        if (main.__cncSheetPageTimer) {
+            clearTimeout(main.__cncSheetPageTimer);
+            main.__cncSheetPageTimer = null;
+        }
         main.innerHTML = `<div class="dco-cnc-sheet-page" role="status"><p>${escapeHtml(translate("Loading sheet settings..."))}</p></div>`;
         if (!window.frappe || typeof frappe.call !== "function") {
             main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(translate("Sheet settings could not be loaded."))}</p></div>`;
@@ -3056,6 +3195,14 @@
                 const incoming = (response && response.message) || {};
                 const liveUi = main.__cncSheetPageUi;
                 const live = liveUi && liveUi._almdinaSheet;
+                if (
+                    live
+                    && live.state
+                    && liveUi._cncSheetBaseline
+                    && stateSnapshot(live.state) !== liveUi._cncSheetBaseline
+                ) {
+                    return;
+                }
                 if (
                     live
                     && liveUi.isCurrent
@@ -3156,6 +3303,7 @@
                     notice.textContent = translate("Default operations are not prepared on this device. Connect to the internet to prepare them.");
                     pageRoot.insertBefore(notice, pageRoot.firstChild);
                 }
+                ui._cncSheetBaseline = baselineHolder.value;
                 main.__cncSheetPageUi = ui;
                 };
                 if (workspace.can_prepare && !sheet.operation_defaults_initialized) {
@@ -3187,11 +3335,21 @@
                 }
                 openLoadedSheet(workspace, sheet);
         };
-        readOperationalWorkspace(orderName, openSheet, function (error) {
-                if (error && error.almdina_stale) return;
+        const showSheetLoadError = (error) => {
                 if (main.__cncSheetPageRequest !== request) return;
-                main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml((error && error.almdina_local_message) || (error && error.almdina_local_missing ? translate("This view is not available in the local copy") : translate("Sheet settings could not be loaded.")))}</p></div>`;
-            });
+                const message = (error && error.almdina_local_message)
+                    || (error && error.almdina_local_missing ? translate("This view is not available in the local copy") : "")
+                    || (sheetPermissionDenied(error) ? translate("You do not have permission to view operational files.") : "")
+                    || translate("Sheet settings could not be loaded.");
+                main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(message)}</p><p><button type="button" class="btn btn-default btn-sm" data-cnc-sheet-retry>${escapeHtml(translate("Retry"))}</button></p></div>`;
+                const retry = main.querySelector("[data-cnc-sheet-retry]");
+                if (retry) {
+                    retry.addEventListener("click", () => {
+                        mountSheetSettingsPage(main, { orderName, sheetNo });
+                    });
+                }
+        };
+        readSheetSettingsWorkspace(orderName, sheetNo, main, request, openSheet, showSheetLoadError);
         return main;
     }
 

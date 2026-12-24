@@ -3381,6 +3381,7 @@ CNC sheet settings,إعدادات لوح CNC
 CNC Sheet Settings,إعدادات لوح CNC
 Loading sheet settings...,جارٍ تحميل إعدادات اللوح...
 Sheet settings could not be loaded.,تعذر تحميل إعدادات اللوح.
+Sheet settings took too long to load. Try again.,استغرق تحميل إعدادات اللوح وقتاً أطول من المتوقع. أعد المحاولة.
 The sheet settings link is incomplete.,رابط إعدادات اللوح غير مكتمل.
 This sheet is not available on the approved plan.,هذا اللوح غير متاح في الخطة المعتمدة.
 Back to the order,العودة إلى الطلب
