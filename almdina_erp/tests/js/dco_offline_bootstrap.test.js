@@ -36,6 +36,9 @@ function createHarness({
     restoreHtml = null,
     restoreDelayMs = 0,
     restoreStatus = 200,
+    getpageStatus = 503,
+    getpagePayload = null,
+    getpageHang = false,
 } = {}) {
     const listeners = new Map();
     const jqueryHandlers = new Map();
@@ -118,6 +121,7 @@ function createHarness({
         clearTimeout: trackedClearTimeout,
         AlmdinaDcoOfflineRoute: null,
         XMLHttpRequest: FakeXMLHttpRequest,
+        caches: null,
         localStorage: {
             store: new Map(),
             setItem(key, value) { this.store.set(String(key), String(value)); },
@@ -129,6 +133,8 @@ function createHarness({
     });
     const document = {
         readyState: "complete",
+        body: { innerHTML: "" },
+        querySelector() { return null; },
         querySelectorAll() { return []; },
         addEventListener() {},
     };
@@ -170,6 +176,7 @@ function createHarness({
         URLSearchParams,
         Response,
         Headers,
+        AbortController,
         MessageChannel: class {
             constructor() {
                 this.port1 = { onmessage: null };
@@ -194,6 +201,30 @@ function createHarness({
                     async json() { return {}; },
                 };
             }
+            if (String(url || "").includes("frappe.desk.desk_page.getpage")) {
+                if (getpageHang) {
+                    await new Promise((_, reject) => {
+                        const signal = init && init.signal;
+                        if (signal) {
+                            if (signal.aborted) {
+                                reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+                                return;
+                            }
+                            signal.addEventListener("abort", () => {
+                                reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+                            });
+                        }
+                    });
+                }
+                const payload = getpagePayload || { docs: [] };
+                return {
+                    ok: getpageStatus >= 200 && getpageStatus < 300,
+                    status: getpageStatus,
+                    clone() { return this; },
+                    async text() { return JSON.stringify(payload); },
+                    async json() { return payload; },
+                };
+            }
             return { ok: false, status: 503, clone() { return this; }, async text() { return ""; }, async json() { return {}; } };
         },
         setTimeout: trackedSetTimeout,
@@ -205,6 +236,7 @@ function createHarness({
     vm.runInNewContext(routeSource, context, { filename: "dco_offline_route.js" });
     window.AlmdinaDcoOfflineRoute = context.window.AlmdinaDcoOfflineRoute || context.AlmdinaDcoOfflineRoute;
     window.fetch = context.fetch;
+    window.caches = caches;
     vm.runInNewContext(bootstrapSource, context, { filename: "dco_offline_bootstrap.js" });
     return {
         window,
@@ -382,4 +414,134 @@ test("failed CSRF restore settles unsafe XHR without sending it", async () => {
     read.open("GET", "/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order");
     read.send();
     assert.equal(read.sent, true, "GET list settings must bypass the CSRF write gate");
+});
+
+test("board editor getpage GET bypasses the CSRF write gate when the token is missing", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreStatus: 503,
+        pathname: "/desk/almdina-erp/board-editor/26-00374/CP-2026-00752",
+    });
+    const read = new harness.FakeXMLHttpRequest();
+    read.open("GET", "/api/method/frappe.desk.desk_page.getpage?name=board-editor");
+    read.send();
+    assert.equal(read.sent, true, "GET board editor page document must not wait for CSRF");
+
+    const write = new harness.FakeXMLHttpRequest();
+    write.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    write.send("name=board-editor");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(harness.sentRequests.includes(write), false, "POST getpage stays behind the CSRF write gate");
+    assert.equal(write.sent, undefined);
+});
+
+test("bootstrap restores the board editor page through GET and local cache", () => {
+    assert.match(bootstrapSource, /installBoardEditorPageLoader/);
+    assert.match(bootstrapSource, /getpage\?name=board-editor/);
+    assert.match(bootstrapSource, /readCachedBoardEditorPage/);
+    assert.match(bootstrapSource, /BOARD_EDITOR_GETPAGE_URL/);
+    assert.doesNotMatch(bootstrapSource, /if \(!routeApi\?\.pageDocKey \|\| !csrfReady\(\)\) return false;/);
+});
+
+function boardEditorPagePayload() {
+    return {
+        docs: [{
+            name: "board-editor",
+            doctype: "Page",
+            script: "frappe.pages['board-editor'].on_page_load = function() {};",
+        }],
+    };
+}
+
+function attachBoardEditorRuntime(harness) {
+    harness.window.locals = { Page: {} };
+    harness.window.frappe.model = {
+        sync(docs) {
+            (docs || []).forEach((doc) => {
+                harness.window.locals.Page[doc.name] = doc;
+            });
+        },
+    };
+    harness.window.frappe.views = {
+        pageview: {
+            with_page(name, callback) {
+                if (typeof callback === "function") callback();
+            },
+        },
+    };
+}
+
+test("offline board editor page restore uses cache and does not wait for CSRF", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+        pathname: "/desk/almdina-erp/board-editor/26-00374/CP-2026-00752",
+    });
+    attachBoardEditorRuntime(harness);
+    const key = harness.window.AlmdinaDcoOfflineRoute.pageDocKey("site1.local", "accountant@gmail.com", "board-editor");
+    harness.cacheStore.set(key, {
+        ok: true,
+        async json() { return boardEditorPagePayload(); },
+    });
+    let loaded = false;
+    await harness.window.AlmdinaDcoOffline.loadBoardEditorPage(() => { loaded = true; });
+    assert.equal(loaded, true);
+    assert.equal(harness.window.locals.Page["board-editor"].name, "board-editor");
+    assert.equal(harness.fetchCalls.some((call) => call.method === "POST"), false);
+    assert.equal(harness.window.AlmdinaDcoOffline.sessionDiagnostics().csrf_present, false);
+});
+
+test("online board editor page denial does not fall back to the cached document", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: true,
+        getpageStatus: 403,
+        pathname: "/desk/almdina-erp/board-editor/26-00374/CP-2026-00752",
+    });
+    attachBoardEditorRuntime(harness);
+    const key = harness.window.AlmdinaDcoOfflineRoute.pageDocKey("site1.local", "accountant@gmail.com", "board-editor");
+    harness.cacheStore.set(key, {
+        ok: true,
+        async json() { return boardEditorPagePayload(); },
+    });
+    let result = null;
+    await harness.window.AlmdinaDcoOffline.loadBoardEditorPage((payload) => { result = payload || true; });
+    assert.equal(harness.window.locals.Page["board-editor"], undefined);
+    assert.equal(result && result["403"], 1);
+    const getpageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage"));
+    assert.equal(getpageCalls.length, 1);
+    assert.equal(getpageCalls[0].method, "GET");
+});
+
+test("hung online getpage falls back to the cached board editor page", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: true,
+        getpageHang: true,
+        pathname: "/desk/almdina-erp/board-editor/26-00374/CP-2026-00752",
+    });
+    attachBoardEditorRuntime(harness);
+    const key = harness.window.AlmdinaDcoOfflineRoute.pageDocKey("site1.local", "accountant@gmail.com", "board-editor");
+    harness.cacheStore.set(key, {
+        ok: true,
+        async json() { return boardEditorPagePayload(); },
+    });
+    let loaded = false;
+    await harness.window.AlmdinaDcoOffline.loadBoardEditorPage(() => { loaded = true; });
+    assert.equal(loaded, true);
+    assert.equal(harness.window.locals.Page["board-editor"].name, "board-editor");
+});
+
+test("missing board editor page document shows a recoverable error", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/almdina-erp/board-editor/26-00374/CP-2026-00752",
+    });
+    attachBoardEditorRuntime(harness);
+    let result = null;
+    await harness.window.AlmdinaDcoOffline.loadBoardEditorPage((payload) => { result = payload || true; });
+    assert.equal(harness.window.locals.Page["board-editor"], undefined);
+    assert.equal(result && result.exc, 1);
 });

@@ -62,9 +62,12 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "door_cutting_order_form.bundle.js" in bootstrap
     assert "door_cutting_order_plan_display.bundle.js" in bootstrap
     assert "door_cutting_order_cost_display.bundle.js" in bootstrap
-    assert "board_editor/controller.js?v=64" in bootstrap
+    assert "board_editor/controller.js?v=65" in bootstrap
     assert "board_editor.css?v=59" in bootstrap
     assert "persistBoardEditorPage" in bootstrap
+    assert "getpage?name=board-editor" in bootstrap
+    assert "installBoardEditorPageLoader" in bootstrap
+    assert 'method: "GET"' in bootstrap
     assert "isOfflineDeskPath" in bootstrap
     assert "DCO_CACHE_DESK" in bootstrap
     assert "persistDeskDocument" in bootstrap

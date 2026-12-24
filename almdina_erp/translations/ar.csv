@@ -3696,6 +3696,12 @@ Checking for the latest version.,جارٍ التحقق من أحدث نسخة.
 The server could not be reached. Saving still requires a connection.,تعذر الوصول إلى السيرفر. الحفظ ما زال يتطلب اتصالًا.
 Board editor is not prepared for offline use,محرر الألواح غير مجهّز للعمل دون اتصال
 This cutting plan was not prepared for offline use. Connect to the server and open the order while online.,خطة القص هذه لم تُجهَّز للعمل دون اتصال. اتصل بالسيرفر وافتح الطلب أثناء وجود الاتصال.
+Board editor page definition is not available offline,تعريف صفحة محرر الألواح غير متاح محلياً
+"Connect to the server once so the board editor page can be prepared, then try again.","اتصل بالسيرفر مرة واحدة حتى يتم تجهيز صفحة محرر الألواح ثم حاول مجددًا."
+Board editor files are incomplete,ملفات محرر الألواح غير مكتملة
+Reload the page while online so the board editor files can be prepared.,أعد تحميل الصفحة أثناء الاتصال حتى يتم تجهيز ملفات محرر الألواح.
+Board editor offline resources do not match the page definition,موارد محرر الألواح المحلية لا تطابق تعريف الصفحة
+Connect to the server and reopen the board editor so the prepared files can be updated.,اتصل بالسيرفر وأعد فتح محرر الألواح حتى يتم تحديث الملفات المجهّزة.
 No board editor data,لا توجد بيانات لمحرر الألواح
 The selected cutting plan has no displayable geometry.,خطة القص المحددة لا تحتوي على هندسة قابلة للعرض.
 Hosted,مستضافة

@@ -4368,25 +4368,57 @@
                     return false;
                 }
             };
-            const renderLoadError = (error, unprepared) => {
+            const offlineReasonMessage = (reasons) => {
+                const list = Array.isArray(reasons) ? reasons : [];
+                if (list.includes("use_board_editor_denied") || list.includes("projection_permission_invalidated") || list.includes("order_permission_invalidated") || list.includes("permission_fingerprint_mismatch")) {
+                    return {
+                        title: translate("Permission denied"),
+                        message: translate("You do not have permission to use the board editor."),
+                    };
+                }
+                if (list.includes("board_editor_page_unavailable") || list.includes("board_editor_page_invalid")) {
+                    return {
+                        title: translate("Board editor page definition is not available offline"),
+                        message: translate("Connect to the server once so the board editor page can be prepared, then try again."),
+                    };
+                }
+                if (list.includes("board_editor_assets_not_cached") || list.includes("board_editor_assets_unreadable") || list.includes("board_editor_asset_list_unavailable") || list.includes("cache_storage_unavailable") || list.includes("desk_document_not_cached") || list.includes("desk_document_invalid")) {
+                    return {
+                        title: translate("Board editor files are incomplete"),
+                        message: translate("Reload the page while online so the board editor files can be prepared."),
+                    };
+                }
+                if (list.includes("assets_token_mismatch") || list.includes("board_editor_page_asset_mismatch")) {
+                    return {
+                        title: translate("Board editor offline resources do not match the page definition"),
+                        message: translate("Connect to the server and reopen the board editor so the prepared files can be updated."),
+                    };
+                }
+                return {
+                    title: translate("Board editor is not prepared for offline use"),
+                    message: translate("This cutting plan was not prepared for offline use. Connect to the server and open the order while online."),
+                };
+            };
+            const renderLoadError = (error, unprepared, reasons) => {
                 const status = error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type));
                 const permission = String(status || "").includes("Permission")
                     || String((error && error.message) || "").toLowerCase().includes("permission");
                 const missing = String(status || "").includes("DoesNotExist")
                     || String((error && error.message) || "").toLowerCase().includes("not available");
+                const offlineCopy = unprepared ? offlineReasonMessage(reasons) : null;
                 renderState(
                     "error",
                     permission
                         ? translate("Permission denied")
                         : unprepared
-                            ? translate("Board editor is not prepared for offline use")
+                            ? offlineCopy.title
                             : missing
                                 ? translate("Cutting plan unavailable")
                                 : translate("Could not load the board editor"),
                     permission
                         ? translate("You do not have permission to use the board editor.")
                         : unprepared
-                            ? translate("This cutting plan was not prepared for offline use. Connect to the server and open the order while online.")
+                            ? offlineCopy.message
                             : missing
                                 ? translate("The selected cutting plan is not available for this order.")
                                 : translate("Reload the page or return to the order and try again."),
@@ -4458,17 +4490,19 @@
                 const permission = String(error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type) || "")).includes("Permission")
                     || String((error && error.message) || "").toLowerCase().includes("permission");
                 let unprepared = false;
+                let reasons = [];
                 if (!permission && offlineApi && typeof offlineApi.readForOpen === "function") {
                     try {
                         const local = await offlineApi.readForOpen(orderName, planName);
                         unprepared = !(local && local.ready);
+                        reasons = (local && local.reasons) || [];
                     } catch (_) {
                         unprepared = serverUnreachable(error);
                     }
                 } else if (!permission) {
                     unprepared = serverUnreachable(error);
                 }
-                renderLoadError(error, unprepared && !permission);
+                renderLoadError(error, unprepared && !permission, reasons);
             }
         }
 

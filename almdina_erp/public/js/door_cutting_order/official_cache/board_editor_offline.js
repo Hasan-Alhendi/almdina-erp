@@ -508,9 +508,46 @@
         }
     }
 
+    function currentSiteUser() {
+        const current = scope();
+        return {
+            site: current.site,
+            user: current.user,
+        };
+    }
+
+    function pageDocsFromPayload(payload) {
+        const docs = payload && Array.isArray(payload.docs) ? payload.docs : null;
+        if (!docs || !docs.length) return null;
+        const page = docs.find((row) => row && row.name === "board-editor") || docs[0];
+        const script = String((page && (page.script || page.__script)) || "");
+        if (!page || page.name !== "board-editor" || !script) return null;
+        return { page, script };
+    }
+
+    function pageScriptMatchesAssets(script, assets) {
+        return assets
+            .filter((asset) => String(asset).includes("/board_editor/") || String(asset).includes("board_editor.css"))
+            .every((asset) => {
+                const token = String(asset).split("/").pop();
+                return !token || String(script).includes(token);
+            });
+    }
+
     async function refreshAssetReadiness() {
         const token = currentAssetToken();
         preparedAssetsToken = token;
+        const identity = currentSiteUser();
+        if (!identity.site || !identity.user || identity.user === "Guest") {
+            assetsReady = false;
+            assetsReason = "offline_context_invalid";
+            return false;
+        }
+        if (!permissionAllowed()) {
+            assetsReady = false;
+            assetsReason = "use_board_editor_denied";
+            return false;
+        }
         if (!token) {
             assetsReady = false;
             assetsReason = "board_editor_asset_list_unavailable";
@@ -524,14 +561,57 @@
         try {
             const cacheName = window.AlmdinaDcoOffline?.cacheName || "almdina-dco-runtime-v4";
             const cache = await caches.open(cacheName);
+            const routeApi = window.AlmdinaDcoOfflineRoute;
+            if (!routeApi?.deskDocumentKey || !routeApi?.pageDocKey) {
+                assetsReady = false;
+                assetsReason = "board_editor_assets_unreadable";
+                return false;
+            }
+            const desk = await cache.match(routeApi.deskDocumentKey(identity.site, identity.user));
+            if (!desk) {
+                assetsReady = false;
+                assetsReason = "desk_document_not_cached";
+                return false;
+            }
+            const deskHtml = await desk.clone().text();
+            if (!deskHtml.includes("frappe.boot") || !deskHtml.includes(identity.site) || !deskHtml.includes(identity.user)) {
+                assetsReady = false;
+                assetsReason = "desk_document_invalid";
+                return false;
+            }
+            const pageResponse = await cache.match(routeApi.pageDocKey(identity.site, identity.user, "board-editor"));
+            if (!pageResponse) {
+                assetsReady = false;
+                assetsReason = "board_editor_page_unavailable";
+                return false;
+            }
+            let pagePayload = null;
+            try { pagePayload = await pageResponse.clone().json(); }
+            catch (_) { pagePayload = null; }
+            const pageDoc = pageDocsFromPayload(pagePayload);
+            if (!pageDoc) {
+                assetsReady = false;
+                assetsReason = "board_editor_page_invalid";
+                return false;
+            }
             const assets = token.split("|").filter(Boolean);
             const matches = await Promise.all(assets.map(async (asset) => {
                 if (await cache.match(asset, { ignoreSearch: false })) return true;
                 return Boolean(await cache.match(asset, { ignoreSearch: true }));
             }));
-            assetsReady = matches.length > 0 && matches.every(Boolean);
-            assetsReason = assetsReady ? null : "board_editor_assets_not_cached";
-            return assetsReady;
+            if (!(matches.length > 0 && matches.every(Boolean))) {
+                assetsReady = false;
+                assetsReason = "board_editor_assets_not_cached";
+                return false;
+            }
+            if (!pageScriptMatchesAssets(pageDoc.script, assets)) {
+                assetsReady = false;
+                assetsReason = "board_editor_page_asset_mismatch";
+                return false;
+            }
+            assetsReady = true;
+            assetsReason = null;
+            return true;
         } catch (_) {
             assetsReady = false;
             assetsReason = "board_editor_assets_unreadable";

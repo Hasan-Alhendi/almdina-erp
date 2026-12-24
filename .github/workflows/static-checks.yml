@@ -57,6 +57,7 @@ jobs:
           node almdina_erp/tests/js/board_editor_open.test.js
           node almdina_erp/tests/js/dco_offline_route.test.js
           node almdina_erp/tests/js/dco_offline_worker_route.test.js
+          node almdina_erp/tests/js/dco_offline_bootstrap.test.js
           node almdina_erp/tests/js/dco_official_cache.test.js
           node almdina_erp/tests/js/board_editor_offline.test.js
 

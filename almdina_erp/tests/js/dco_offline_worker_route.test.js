@@ -335,6 +335,28 @@ async function main() {
     assert.equal(cachedPage.status, 200);
     assert.match(await cachedPage.text(), /cached-page/);
 
+    const pageOfflinePost = createHarness({ online: false });
+    pageOfflinePost.store.set(PAGE_KEY, new Response(JSON.stringify({ docs: [{ name: "board-editor", script: "cached-page-post" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    let postPending;
+    await pageOfflinePost.handlers.fetch({
+        request: {
+            method: "POST",
+            mode: "cors",
+            url: "http://localhost:8001/api/method/frappe.desk.desk_page.getpage",
+            referrer: "http://localhost:8001/desk/almdina-erp/board-editor/26-00374/CP-2026-00752",
+            clone() { return this; },
+            async text() { return "name=board-editor"; },
+        },
+        respondWith(value) { postPending = value; },
+        waitUntil() {},
+    });
+    const cachedPostPage = await postPending;
+    assert.equal(cachedPostPage.status, 200);
+    assert.match(await cachedPostPage.text(), /cached-page-post/);
+
     const pageMissing = createHarness({ online: false });
     const missingPage = await getPage(pageMissing);
     assert.equal(missingPage.status, 503);

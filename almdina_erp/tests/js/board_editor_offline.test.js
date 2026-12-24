@@ -31,12 +31,21 @@ assert.match(cacheSource, /official_board_editor_projections/);
 assert.match(cacheSource, /DB_VERSION = 6/);
 assert.match(cacheSource, /registerBoardEditor/);
 assert.match(pageSource, /api\.js\?v=24/);
-assert.match(pageSource, /controller\.js\?v=64/);
+assert.match(pageSource, /controller\.js\?v=65/);
 assert.match(controllerSource, /readForOpen/);
 assert.match(controllerSource, /sessionIsDirty\(\)/);
 assert.match(controllerSource, /permission_denied/);
+assert.match(controllerSource, /Board editor page definition is not available offline/);
+assert.match(controllerSource, /Board editor files are incomplete/);
+assert.match(controllerSource, /Board editor offline resources do not match the page definition/);
 assert.doesNotMatch(bootstrapSource, /frappe\.call/);
 assert.match(bootstrapSource, /persistBoardEditorPage/);
+assert.match(bootstrapSource, /getpage\?name=board-editor/);
+assert.match(bootstrapSource, /method: "GET"/);
+assert.match(bootstrapSource, /installBoardEditorPageLoader/);
+assert.match(source, /board_editor_page_unavailable/);
+assert.match(source, /desk_document_not_cached/);
+assert.match(source, /board_editor_page_asset_mismatch/);
 
 const moduleMatches = [...pageSource.matchAll(/\$\{ASSET_ROOT\}\/([^`]+)`/g)].map((match) => match[1]);
 moduleMatches.forEach((asset) => {
@@ -117,6 +126,10 @@ function loadRuntime({ payload, permissionDenied = false } = {}) {
             cacheName: "almdina-dco-runtime-v4",
             boardEditorAssets: () => ["/assets/almdina_erp/js/board_editor/api.js?v=24"],
         },
+        AlmdinaDcoOfflineRoute: {
+            deskDocumentKey: (site, user) => `/__almdina_dco_desk_document__/${site}/${user}`,
+            pageDocKey: (site, user, page) => `/__almdina_dco_page_doc__/${site}/${user}/${page}`,
+        },
         AlmdinaPermissions: { can: () => true },
         frappe: {
             boot: { sitename: "site1.local" },
@@ -151,7 +164,32 @@ function loadRuntime({ payload, permissionDenied = false } = {}) {
         caches: {
             async open() {
                 return {
-                    async match() { return {}; },
+                    async match(key) {
+                        const value = String(key || "");
+                        if (window.__missingPageDoc && value.includes("page_doc")) return null;
+                        if (value.includes("desk_document")) {
+                            return {
+                                ok: true,
+                                clone() { return this; },
+                                async text() { return 'frappe.boot = {"sitename":"site1.local","user":"user@example.com"}'; },
+                            };
+                        }
+                        if (value.includes("page_doc")) {
+                            return {
+                                ok: true,
+                                clone() { return this; },
+                                async json() {
+                                    return {
+                                        docs: [{
+                                            name: "board-editor",
+                                            script: "frappe.pages['board-editor'].on_page_load = function(){}; api.js?v=24",
+                                        }],
+                                    };
+                                },
+                            };
+                        }
+                        return {};
+                    },
                 };
             },
         },
@@ -207,6 +245,13 @@ function samplePayload(overrides = {}) {
     const missing = await api.readForOpen("ORD-1", "PLAN-MISSING");
     assert.equal(missing.ready, false);
     assert.ok(missing.reasons.includes("projection_not_prepared"));
+
+    const missingPage = loadRuntime({ payload: samplePayload() });
+    missingPage.window.__missingPageDoc = true;
+    await missingPage.api.storePayload("ORD-1", "PLAN-1", samplePayload());
+    const missingPageOpen = await missingPage.api.readForOpen("ORD-1", "PLAN-1");
+    assert.equal(missingPageOpen.ready, false);
+    assert.ok(missingPageOpen.reasons.includes("board_editor_page_unavailable"));
 
     const denied = loadRuntime({ payload: samplePayload(), permissionDenied: true });
     await denied.api.storePayload("ORD-1", "PLAN-1", samplePayload());

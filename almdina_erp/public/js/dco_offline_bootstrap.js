@@ -74,7 +74,7 @@
         "/assets/almdina_erp/js/board_editor/drawing_properties_panel.js?v=4",
         "/assets/almdina_erp/js/board_editor/sidebar_renderer.js?v=23",
         "/assets/almdina_erp/js/board_editor/right_sidebar_renderer.js?v=5",
-        "/assets/almdina_erp/js/board_editor/controller.js?v=64",
+        "/assets/almdina_erp/js/board_editor/controller.js?v=65",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
@@ -532,25 +532,169 @@
         return Boolean(await cache.match(window.AlmdinaDcoOfflineRoute.deskDocumentKey(scope.site, scope.user)));
     }
 
+    const BOARD_EDITOR_PAGE = "board-editor";
+    const BOARD_EDITOR_GETPAGE_URL = "/api/method/frappe.desk.desk_page.getpage?name=board-editor";
+    let boardEditorPageLoaderInstalled = false;
+    let boardEditorPageFlight = null;
+
+    function boardEditorPageDocs(payload) {
+        const docs = payload && Array.isArray(payload.docs) ? payload.docs : null;
+        if (!docs || !docs.length) return null;
+        const page = docs.find((row) => row && row.name === BOARD_EDITOR_PAGE) || docs[0];
+        const script = String((page && (page.script || page.__script)) || "");
+        if (!page || page.name !== BOARD_EDITOR_PAGE || !script) return null;
+        if (!script.includes("on_page_load") && !script.includes("board-editor")) return null;
+        return docs;
+    }
+
+    async function readCachedBoardEditorPage() {
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!scope.site || !scope.user || scope.user === "Guest" || !routeApi?.pageDocKey || !window.caches) {
+            return null;
+        }
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            const cached = await cache.match(routeApi.pageDocKey(scope.site, scope.user, BOARD_EDITOR_PAGE));
+            if (!cached || !cached.ok) return null;
+            const payload = await cached.json();
+            return boardEditorPageDocs(payload) ? payload : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function applyBoardEditorPageDocs(docs) {
+        if (!window.frappe || !window.frappe.model || typeof window.frappe.model.sync !== "function") return false;
+        window.frappe.model.sync(docs);
+        return Boolean(window.locals && window.locals.Page && window.locals.Page[BOARD_EDITOR_PAGE]);
+    }
+
+    function hideDeskSplash() {
+        const splash = document.querySelector(".splash");
+        if (splash) splash.style.display = "none";
+    }
+
+    function showBoardEditorOpenError(kind) {
+        hideDeskSplash();
+        const copy = {
+            permission: {
+                title: translate("Permission denied"),
+                message: translate("You do not have permission to use the board editor."),
+            },
+            page_unavailable: {
+                title: translate("Board editor page definition is not available offline"),
+                message: translate("Connect to the server once so the board editor page can be prepared, then try again."),
+            },
+            assets_incomplete: {
+                title: translate("Board editor files are incomplete"),
+                message: translate("Reload the page while online so the board editor files can be prepared."),
+            },
+            version_mismatch: {
+                title: translate("Board editor offline resources do not match the page definition"),
+                message: translate("Connect to the server and reopen the board editor so the prepared files can be updated."),
+            },
+            plan_unprepared: {
+                title: translate("Board editor is not prepared for offline use"),
+                message: translate("This cutting plan was not prepared for offline use. Connect to the server and open the order while online."),
+            },
+        }[kind] || {
+            title: translate("Could not load the board editor"),
+            message: translate("Reload the page or return to the order and try again."),
+        };
+        const host = document.querySelector("#body") || document.querySelector(".main-section") || document.body;
+        if (!host) return;
+        const escape = window.frappe && window.frappe.utils && typeof window.frappe.utils.escape_html === "function"
+            ? window.frappe.utils.escape_html
+            : (value) => String(value || "");
+        host.innerHTML = `<div class="abe-state is-error" role="alert"><h3>${escape(copy.title)}</h3><p>${escape(copy.message)}</p></div>`;
+    }
+
+    async function fetchBoardEditorPageLive() {
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = controller ? window.setTimeout(() => controller.abort(), 4000) : null;
+        try {
+            return await fetch(BOARD_EDITOR_GETPAGE_URL, {
+                method: "GET",
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: { Accept: "application/json" },
+                signal: controller ? controller.signal : undefined,
+            });
+        } finally {
+            if (timer) window.clearTimeout(timer);
+        }
+    }
+
     async function persistBoardEditorPage(scope) {
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const routeApi = window.AlmdinaDcoOfflineRoute;
-        if (!routeApi?.pageDocKey || !csrfReady()) return false;
-        const body = new URLSearchParams({ name: "board-editor" });
-        const response = await fetch("/api/method/frappe.desk.desk_page.getpage", {
-            method: "POST",
-            credentials: "same-origin",
-            cache: "no-store",
-            headers: {
-                Accept: "application/json",
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "X-Frappe-CSRF-Token": csrfTokenValue(),
-            },
-            body: body.toString(),
-        });
+        if (!routeApi?.pageDocKey) return false;
+        const response = await fetchBoardEditorPageLive();
         if (!response || !response.ok) return false;
-        return persistJson(routeApi.pageDocKey(scope.site, scope.user, "board-editor"), response);
+        return persistJson(routeApi.pageDocKey(scope.site, scope.user, BOARD_EDITOR_PAGE), response);
     }
+
+    async function loadBoardEditorPage(callback) {
+        const finish = (payload) => {
+            const docs = boardEditorPageDocs(payload);
+            if (!docs || !applyBoardEditorPageDocs(docs)) return false;
+            if (typeof callback === "function") callback();
+            return true;
+        };
+        if (window.locals && window.locals.Page && window.locals.Page[BOARD_EDITOR_PAGE] && (window.locals.Page[BOARD_EDITOR_PAGE].script || window.locals.Page[BOARD_EDITOR_PAGE].__script)) {
+            if (typeof callback === "function") callback();
+            return;
+        }
+        // Offline cold start must restore the cached page without waiting for
+        // the server. Online, a live GET stays authoritative so 401/403 cannot
+        // be bypassed by the local copy.
+        if (navigator.onLine !== false) {
+            try {
+                const response = await fetchBoardEditorPageLive();
+                if (response && (response.status === 401 || response.status === 403)) {
+                    showBoardEditorOpenError("permission");
+                    if (typeof callback === "function") callback({ exc: 1, "403": 1 });
+                    return;
+                }
+                if (response && response.ok) {
+                    const payload = await response.clone().json();
+                    const scope = currentScope();
+                    const routeApi = window.AlmdinaDcoOfflineRoute;
+                    if (scope.site && scope.user && routeApi?.pageDocKey) {
+                        await persistJson(routeApi.pageDocKey(scope.site, scope.user, BOARD_EDITOR_PAGE), response);
+                    }
+                    if (finish(payload)) return;
+                }
+            } catch (_) { /* timeout or network failure falls through to cache */ }
+        }
+        const cached = await readCachedBoardEditorPage();
+        if (cached && finish(cached)) return;
+        showBoardEditorOpenError("page_unavailable");
+        if (typeof callback === "function") callback({ exc: 1 });
+    }
+
+    function installBoardEditorPageLoader() {
+        const pageview = window.frappe && window.frappe.views && window.frappe.views.pageview;
+        if (!pageview || typeof pageview.with_page !== "function") return false;
+        if (boardEditorPageLoaderInstalled || pageview.__almdinaBoardEditorPageLoader) {
+            boardEditorPageLoaderInstalled = true;
+            return true;
+        }
+        const original = pageview.with_page.bind(pageview);
+        pageview.with_page = function withBoardEditorPage(name, callback) {
+            if (name !== BOARD_EDITOR_PAGE) return original(name, callback);
+            if (boardEditorPageFlight) return boardEditorPageFlight;
+            boardEditorPageFlight = Promise.resolve(loadBoardEditorPage(callback)).finally(() => {
+                boardEditorPageFlight = null;
+            });
+            return boardEditorPageFlight;
+        };
+        pageview.__almdinaBoardEditorPageLoader = true;
+        boardEditorPageLoaderInstalled = true;
+        return true;
+    }
+
 
     async function persistJson(key, response) {
         if (!key || !response || !response.ok) return false;
@@ -904,6 +1048,7 @@
     function startWhenDeskReady() {
         if (deskStartBound) return;
         deskStartBound = true;
+        installBoardEditorPageLoader();
         bindRoutePrepare();
         ensurePrepared("app_ready");
     }
@@ -917,9 +1062,11 @@
         ensureSessionReady,
         sessionDiagnostics,
         boardEditorAssets: () => BOARD_EDITOR_ASSETS.slice(),
+        loadBoardEditorPage,
     });
 
     installRequestGate();
+    installBoardEditorPageLoader();
     if (!csrfReady() && currentIdentity()) ensureSessionReady();
 
     if (navigator.serviceWorker && !window.__almdinaDcoDeskAccessDenied) {
@@ -938,8 +1085,10 @@
             window.jQuery(document).on("app_ready.almdinaDcoOffline", startWhenDeskReady);
             // Late script evaluation after Desk already finished startup.
             if (window.frappe?.app && deskSessionReady()) startWhenDeskReady();
+            installBoardEditorPageLoader();
             return;
         }
+        installBoardEditorPageLoader();
         if (deskSessionReady()) startWhenDeskReady();
         else scheduleRetry("boot");
     };

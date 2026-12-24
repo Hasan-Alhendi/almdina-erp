@@ -40,7 +40,7 @@
         `${ASSET_ROOT}/drawing_properties_panel.js?v=4`,
         `${ASSET_ROOT}/sidebar_renderer.js?v=23`,
         `${ASSET_ROOT}/right_sidebar_renderer.js?v=5`,
-        `${ASSET_ROOT}/controller.js?v=64`,
+        `${ASSET_ROOT}/controller.js?v=65`,
     ]);
 
     function pageModule() {
