@@ -17,12 +17,13 @@
         retryMaxMs: 5 * 60 * 1000,
     });
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 5;
+    const DB_VERSION = 6;
     const STORE = "official_orders";
     const META_STORE = "official_order_metadata";
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
     const FILE_STORE = "official_dxf_files";
+    const BOARD_EDITOR_STORE = "official_board_editor_projections";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
     const OFFLINE_CONTEXT_NAME = "__offline_access_context__";
     const OFFLINE_ACTIVE_CONTEXT_NAME = "__offline_active_context__";
@@ -61,6 +62,7 @@
     const scopeGenerations = new Map();
     const metrics = { http_requests: 0, fetched_orders: 0, stored_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, storage_rejections: {}, retries: 0, fetched_bytes: 0 };
     let formOpenAdapter = null;
+    let boardEditorAdapter = null;
     const tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const leaseKey = () => `almdina:dco-cache-leader:${scopeKey()}`;
     const leaseMs = 15000;
@@ -206,6 +208,11 @@
                     : db.createObjectStore(FILE_STORE, { keyPath: "cache_key" });
                 if (!files.indexNames.contains("scope_key")) files.createIndex("scope_key", "scope_key");
                 if (!files.indexNames.contains("order_name")) files.createIndex("order_name", "order_name");
+                const editor = db.objectStoreNames.contains(BOARD_EDITOR_STORE)
+                    ? tx.objectStore(BOARD_EDITOR_STORE)
+                    : db.createObjectStore(BOARD_EDITOR_STORE, { keyPath: "cache_key" });
+                if (!editor.indexNames.contains("scope_key")) editor.createIndex("scope_key", "scope_key");
+                if (!editor.indexNames.contains("order_name")) editor.createIndex("order_name", "order_name");
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -485,6 +492,7 @@
         if (!contextValid(context)) return;
         pending.delete(normalized);
         await forgetOfficialDxf(normalized, context).catch(() => {});
+        notifyBoardEditorForget(normalized);
         const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         try {
             await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", (stores) => {
@@ -514,6 +522,7 @@
     async function removeAllOfficial(context = contextSnapshot()) {
         if (!contextValid(context)) return false;
         await forgetOfficialDxf("", context).catch(() => {});
+        notifyBoardEditorForget("");
         const key = context.scopeKey;
         const scopeKeyValue = `${key}::${SCOPE_TOMBSTONE_NAME}`;
         return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
@@ -795,6 +804,35 @@
             });
         } catch (_) { /* cache diagnostics must not affect form navigation */ }
     }
+    function boardEditorRuntime() {
+        return window.AlmdinaBoardEditorOffline || boardEditorAdapter || null;
+    }
+    function notifyBoardEditorPrepare(name) {
+        const runtime = boardEditorRuntime();
+        if (runtime && typeof runtime.queueOrder === "function") {
+            Promise.resolve(runtime.queueOrder(name)).catch(() => {});
+        }
+    }
+    function notifyBoardEditorPrepareAll() {
+        const runtime = boardEditorRuntime();
+        if (runtime && typeof runtime.queueStoredOrders === "function") {
+            Promise.resolve(runtime.queueStoredOrders()).catch(() => {});
+        }
+    }
+    function notifyBoardEditorForget(name) {
+        const runtime = boardEditorRuntime();
+        if (runtime && typeof runtime.forgetOrder === "function") {
+            Promise.resolve(runtime.forgetOrder(name)).catch(() => {});
+        }
+    }
+    function notifyBoardEditorPause() {
+        const runtime = boardEditorRuntime();
+        if (runtime && typeof runtime.pause === "function") runtime.pause();
+    }
+    function notifyBoardEditorResume() {
+        const runtime = boardEditorRuntime();
+        if (runtime && typeof runtime.resume === "function") runtime.resume();
+    }
     const STORED_DXF_SURFACES = Object.freeze([
         ["system_draft", "System"],
         ["approved", "Approved"],
@@ -959,6 +997,7 @@
                 if (entry && Number(entry.generation || 0) > processedGeneration) return;
                 if (currentGeneration === processedGeneration) pending.delete(name);
                 queueStoredDxf(name, true);
+                notifyBoardEditorPrepare(name);
             });
             if (!unresolvedNames.length && (storedNames.size || (response && response.unavailable && response.unavailable.length))) {
                 retryCount = 0; nextRetryAt = null; lastErrorCode = null;
@@ -1122,6 +1161,7 @@
                 if (row && row.payload_present && !row.permission_invalidated) queueStoredDxf(row.name);
             });
         } catch (_) { /* file collection must not interrupt order prefetch */ }
+        notifyBoardEditorPrepareAll();
     }
     function schedule() {
         if (periodicTimer || !enabled || paused || document.hidden) return;
@@ -1156,8 +1196,8 @@
     function installListeners() {
         if (listenersInstalled) return;
         listenersInstalled = true;
-        const onOnline = () => { online = true; nextRetryAt = null; checkVersions().then(prefetch).catch(() => {}).finally(() => schedule()); };
-        const onOffline = () => { online = false; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; };
+        const onOnline = () => { online = true; nextRetryAt = null; checkVersions().then(prefetch).catch(() => {}).finally(() => schedule()); notifyBoardEditorResume(); };
+        const onOffline = () => { online = false; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; notifyBoardEditorPause(); };
         const onVisibility = () => { if (document.hidden) { if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; } else { checkVersions().catch(() => {}).finally(() => schedule()); } };
         window.addEventListener("online", onOnline); listenerCleanup.push(() => window.removeEventListener("online", onOnline));
         window.addEventListener("offline", onOffline); listenerCleanup.push(() => window.removeEventListener("offline", onOffline));
@@ -1352,6 +1392,13 @@
             return formOpenAdapter;
         },
         get formOpen() { return formOpenAdapter; },
+        registerBoardEditor(adapter) {
+            if (!boardEditorAdapter && adapter && typeof adapter.diagnostics === "function") {
+                boardEditorAdapter = Object.freeze(adapter);
+            }
+            return boardEditorAdapter;
+        },
+        get boardEditor() { return boardEditorAdapter; },
         async list() { return records(); },
         async persistOfflineContext(extras = {}) { return persistOfflineContext(contextSnapshot(false), extras); },
         async offlineContextStatus() { return offlineContextStatus(contextSnapshot(false)); },
@@ -1366,8 +1413,8 @@
         async syncNow() { await checkVersions(); return status(); },
         async prefetchNow() { await prefetch(); return status(); },
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },
-        pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; return status(); },
-        resume() { paused = false; schedule(); return status(); },
+        pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; notifyBoardEditorPause(); return status(); },
+        resume() { paused = false; schedule(); notifyBoardEditorResume(); return status(); },
         async clearOfficialCache() { runtimeEpoch += 1; await removeAllOfficial(contextSnapshot(false)); return status(); },
         configure(options = {}) {
             if (options.enabled === true) {

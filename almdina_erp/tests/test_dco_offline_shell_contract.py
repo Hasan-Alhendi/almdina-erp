@@ -8,7 +8,11 @@ def test_dco_offline_worker_serves_original_desk_document():
     worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
     assert "DCO_NAVIGATION" in worker
     assert "dco_offline_route.js" in worker
-    assert "dco_offline_route.js?v=4" in worker
+    assert "dco_offline_route.js?v=7" in worker
+    assert "boardEditorDeskPath" in worker
+    assert "board-editor" in worker
+    assert "handleGetpage" in worker
+    assert "frappe.desk.desk_page.getpage" in worker
     assert 'CACHE_VERSION = "v4"' in worker
     assert "almdina-dco-runtime-" in worker
     assert "request.mode === \"navigate\"" in worker
@@ -58,6 +62,10 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "door_cutting_order_form.bundle.js" in bootstrap
     assert "door_cutting_order_plan_display.bundle.js" in bootstrap
     assert "door_cutting_order_cost_display.bundle.js" in bootstrap
+    assert "board_editor/controller.js?v=64" in bootstrap
+    assert "board_editor.css?v=59" in bootstrap
+    assert "persistBoardEditorPage" in bootstrap
+    assert "isOfflineDeskPath" in bootstrap
     assert "DCO_CACHE_DESK" in bootstrap
     assert "persistDeskDocument" in bootstrap
     assert "almdina-dco-runtime-v4" in bootstrap

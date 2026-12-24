@@ -784,7 +784,7 @@ test("unrelated realtime events do not create pending entries for uncached order
 
 test("offline restart preserves ready flags and does not extend access expiry", async () => {
     const scopeKey = "site1.local::user%40example.com";
-    const expiresAt = "2026-12-21T00:00:00.000Z";
+    const expiresAt = "2099-12-21T00:00:00.000Z";
     const verifiedAt = "2026-12-14T00:00:00.000Z";
     const indexedDB = fakeIndexedDb(5, {
         official_order_metadata: [

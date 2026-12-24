@@ -1,4 +1,4 @@
-importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=4");
+importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=7");
 
 const CACHE_VERSION = "v4";
 const RUNTIME_CACHE = `almdina-dco-runtime-${CACHE_VERSION}`;
@@ -13,13 +13,18 @@ const META_DOCTYPES = Object.freeze([
     "Door Cutting Order",
     "Door Cutting Order Detail",
     "List View Settings",
+    "Page",
 ]);
-const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=4"];
+const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=7"];
+const GETPAGE_PATH = "/api/method/frappe.desk.desk_page.getpage";
 
 let runtimeScope = null;
 
 const routeApi = () => self.AlmdinaDcoOfflineRoute || {};
 const DCO_NAVIGATION = (pathname) => Boolean(routeApi().isDcoPath?.(pathname));
+const OFFLINE_DESK_NAVIGATION = (pathname) => Boolean(
+    routeApi().isOfflineDeskPath?.(pathname) || routeApi().isDcoPath?.(pathname),
+);
 
 const SESSION_RESTORE_HEADER = "X-Almdina-Dco-Session-Restore";
 
@@ -47,6 +52,10 @@ function isListSettingsRequest(url) {
     return isSameOrigin(url) && url.pathname === LIST_SETTINGS_PATH;
 }
 
+function isGetpageRequest(url) {
+    return isSameOrigin(url) && url.pathname === GETPAGE_PATH;
+}
+
 function isExplicitAccessDenial(response) {
     return Boolean(response && (response.status === 401 || response.status === 403));
 }
@@ -68,7 +77,7 @@ function referrerPath(request) {
 }
 
 function fromDcoSurface(request) {
-    return DCO_NAVIGATION(referrerPath(request));
+    return OFFLINE_DESK_NAVIGATION(referrerPath(request));
 }
 
 function sanitizeDeskHtml(html) {
@@ -288,7 +297,7 @@ async function cacheDeskFromUrl(url, expected) {
     let parsed;
     try { parsed = new URL(url, self.location.origin); }
     catch (_) { return false; }
-    if (!isSameOrigin(parsed) || !DCO_NAVIGATION(parsed.pathname)) return false;
+    if (!isSameOrigin(parsed) || !OFFLINE_DESK_NAVIGATION(parsed.pathname)) return false;
     const response = await fetch(parsed.href, { credentials: "include", cache: "no-store" });
     if (response.status === 401 || response.status === 403) return false;
     if (!isCacheableDeskResponse(response)) return false;
@@ -544,6 +553,77 @@ async function cachedListSettings() {
     return caches.match(routeApi().listSettingsKey(context.site, context.user));
 }
 
+async function getpageName(request) {
+    const url = new URL(request.url);
+    const fromQuery = String(url.searchParams.get("name") || "").trim();
+    if (fromQuery) return fromQuery;
+    if (String(request.method || "GET").toUpperCase() !== "POST") return "";
+    const body = await request.clone().text();
+    try {
+        return String(new URLSearchParams(body).get("name") || "").trim();
+    } catch (_) {
+        return /(?:^|&)name=board-editor(?:&|$)/.test(body) ? "board-editor" : "";
+    }
+}
+
+async function cacheGetpage(response, pageName) {
+    if (!response || !response.ok || pageName !== "board-editor") return;
+    const cache = await caches.open(RUNTIME_CACHE);
+    const scope = await currentScope();
+    if (!scope || !routeApi().pageDocKey) return;
+    await cache.put(routeApi().pageDocKey(scope.site, scope.user, pageName), response.clone());
+}
+
+async function cachedGetpage(pageName) {
+    const context = await readOfflineIdentity({ requireReady: false });
+    if (!context || pageName !== "board-editor" || !routeApi().pageDocKey) return null;
+    return caches.match(routeApi().pageDocKey(context.site, context.user, pageName));
+}
+
+async function handleGetpage(request, event) {
+    const pageName = await getpageName(request);
+    if (pageName !== "board-editor") return fetch(request.clone());
+    const cached = await cachedGetpage(pageName);
+    const live = (async () => {
+        const method = String(request.method || "GET").toUpperCase();
+        let response;
+        if (method === "GET") {
+            response = await fetch(request, { credentials: "include", cache: "no-store" });
+        } else {
+            const body = await request.clone().text();
+            const headers = new Headers(request.headers || {});
+            headers.delete("content-length");
+            response = await fetch(request.url, {
+                method: "POST",
+                headers,
+                body,
+                credentials: "include",
+                cache: "no-store",
+            });
+        }
+        if (isExplicitAccessDenial(response)) {
+            const windows = await self.clients.matchAll({ type: "window" });
+            windows.forEach((client) => {
+                client.postMessage({ type: "DCO_DESK_ACCESS_DENIED", status: response.status });
+            });
+            return response;
+        }
+        if (response && response.ok) {
+            try { await cacheGetpage(response, pageName); } catch (_) { /* keep the live page document */ }
+        }
+        return response;
+    })();
+    if (cached) {
+        if (event && typeof event.waitUntil === "function") event.waitUntil(live.catch(() => {}));
+        return cached;
+    }
+    try {
+        return await live;
+    } catch (_) {
+        return offlineDenied("Board editor page document is not prepared for offline use.");
+    }
+}
+
 self.addEventListener("fetch", (event) => {
     const request = event.request;
     const url = new URL(request.url);
@@ -551,6 +631,10 @@ self.addEventListener("fetch", (event) => {
     if (request.method === "POST") {
         if (isListSettingsRequest(url)) {
             event.respondWith(handleListSettings(request, event));
+            return;
+        }
+        if (isGetpageRequest(url)) {
+            event.respondWith(handleGetpage(request, event));
         }
         return;
     }
@@ -562,13 +646,30 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
+    if (isGetpageRequest(url)) {
+        event.respondWith(handleGetpage(request, event));
+        return;
+    }
+
     if (isSessionRestoreRequest(request)) {
         event.respondWith(fetch(request, { cache: "no-store", credentials: "include" }));
         return;
     }
 
-    if (request.mode === "navigate" && DCO_NAVIGATION(url.pathname)) {
+    if (request.mode === "navigate" && OFFLINE_DESK_NAVIGATION(url.pathname)) {
         event.respondWith((async () => {
+            // Frappe v16 Desk lives under /desk. Online, /app/board-editor is a
+            // 301 to /desk/board-editor. Serving cached Desk HTML at /app leaves
+            // the client router on a website path and paints "page app not found".
+            if (
+                url.pathname.startsWith("/app/board-editor/")
+                && routeApi().boardEditorDeskPath
+            ) {
+                const deskPath = routeApi().boardEditorDeskPath(url.pathname);
+                if (deskPath) {
+                    return Response.redirect(`${url.origin}${deskPath}${url.search}`, 302);
+                }
+            }
             const networkResult = fetch(request).then(async (response) => {
                 if (response.status === 401 || response.status === 403) {
                     return { kind: "denied", response };
@@ -604,7 +705,7 @@ self.addEventListener("fetch", (event) => {
             if (winner.kind === "denied" || winner.kind === "network") return winner.response;
             const settled = winner.kind === "timeout" ? await networkResult : winner;
             if (settled.kind === "denied" || settled.kind === "network") return settled.response;
-            return offlineDenied("Door Cutting Order Desk document is not prepared for offline use.");
+                return offlineDenied("Desk document is not prepared for offline use.");
         })());
         return;
     }
@@ -616,7 +717,7 @@ self.addEventListener("fetch", (event) => {
 
     if (isDoctypeMetaRequest(url) && (
         fromDcoSurface(request)
-        || DCO_NAVIGATION(referrerPath(request))
+        || OFFLINE_DESK_NAVIGATION(referrerPath(request))
         || isDcoMetaDoctype(requestDoctype(url))
     )) {
         event.respondWith((async () => {

@@ -3691,6 +3691,11 @@ The selected cutting plan is not available for this order.,خطة القص ال�
 Could not load the board editor,تعذر تحميل محرر الألواح
 Reload the page or return to the order and try again.,أعد تحميل الصفحة أو ارجع إلى الطلب ثم حاول مجددًا.
 Could not load the board editor. Reload the page and try again.,تعذر تحميل محرر الألواح. أعد تحميل الصفحة ثم حاول مجددًا.
+You are viewing a local copy of the board editor.,أنت تشاهد نسخة محلية من محرر الألواح.
+Checking for the latest version.,جارٍ التحقق من أحدث نسخة.
+The server could not be reached. Saving still requires a connection.,تعذر الوصول إلى السيرفر. الحفظ ما زال يتطلب اتصالًا.
+Board editor is not prepared for offline use,محرر الألواح غير مجهّز للعمل دون اتصال
+This cutting plan was not prepared for offline use. Connect to the server and open the order while online.,خطة القص هذه لم تُجهَّز للعمل دون اتصال. اتصل بالسيرفر وافتح الطلب أثناء وجود الاتصال.
 No board editor data,لا توجد بيانات لمحرر الألواح
 The selected cutting plan has no displayable geometry.,خطة القص المحددة لا تحتوي على هندسة قابلة للعرض.
 Hosted,مستضافة

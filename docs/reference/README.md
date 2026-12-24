@@ -57,6 +57,7 @@
 - [17 — DCO Local Recovery Infrastructure](17_DCO_LOCAL_RECOVERY_INFRASTRUCTURE.md)
 - [18 — NEW DCO Recovery & First-Insert Reconciliation](18_DCO_NEW_RECOVERY.md)
 - [19 — DCO Local-First Form Open](19_DCO_LOCAL_FIRST_FORM_OPEN.md)
+- [20 — Board Editor Offline Phase 1](20_BOARD_EDITOR_OFFLINE_PHASE1.md)
 - [Design System — Token Ownership](../design_system/TOKEN_OWNERSHIP.md)
 - [Architecture Freeze](ARCHITECTURE_FREEZE.md)
 

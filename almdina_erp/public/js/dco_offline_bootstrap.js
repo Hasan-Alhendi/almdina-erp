@@ -37,6 +37,53 @@
         "Door Cutting Order",
         "Door Cutting Order Detail",
         "List View Settings",
+        "Page",
+    ]);
+    const BOARD_EDITOR_ASSETS = Object.freeze([
+        "/assets/almdina_erp/css/board_editor.css?v=59",
+        "/assets/almdina_erp/js/almdina_ui.js",
+        "/assets/almdina_erp/js/frontend_foundation.js",
+        "/assets/almdina_erp/js/board_editor/api.js?v=24",
+        "/assets/almdina_erp/js/board_editor/history.js?v=18",
+        "/assets/almdina_erp/js/board_editor/session_document.js?v=31",
+        "/assets/almdina_erp/js/board_editor/distribution.js?v=18",
+        "/assets/almdina_erp/js/board_editor/move_geometry.js?v=27",
+        "/assets/almdina_erp/js/board_editor/snap_geometry.js?v=25",
+        "/assets/almdina_erp/js/board_editor/rotation_geometry.js?v=24",
+        "/assets/almdina_erp/js/board_editor/transform_geometry.js?v=3",
+        "/assets/almdina_erp/js/board_editor/measure_geometry.js?v=6",
+        "/assets/almdina_erp/js/board_editor/position_geometry.js?v=4",
+        "/assets/almdina_erp/js/board_editor/alignment_geometry.js?v=3",
+        "/assets/almdina_erp/js/board_editor/marquee_geometry.js?v=2",
+        "/assets/almdina_erp/js/board_editor/move_interaction.js?v=21",
+        "/assets/almdina_erp/js/board_editor/rotation_interaction.js?v=21",
+        "/assets/almdina_erp/js/board_editor/measure_interaction.js?v=9",
+        "/assets/almdina_erp/js/board_editor/marquee_interaction.js?v=2",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js?v=18",
+        "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_clipped_corner_ux.js?v=18",
+        "/assets/almdina_erp/js/board_editor/plan_display_style.js?v=20",
+        "/assets/almdina_erp/js/board_editor/plan_edge_marks.js?v=18",
+        "/assets/almdina_erp/js/board_editor/editor_mode.js?v=2",
+        "/assets/almdina_erp/js/board_editor/drawing_space.js?v=7",
+        "/assets/almdina_erp/js/board_editor/drawing_model.js?v=12",
+        "/assets/almdina_erp/js/board_editor/drawing_compile.js?v=4",
+        "/assets/almdina_erp/js/board_editor/drawing_snap.js?v=1",
+        "/assets/almdina_erp/js/board_editor/drawing_reference.js?v=1",
+        "/assets/almdina_erp/js/board_editor/store.js?v=25",
+        "/assets/almdina_erp/js/board_editor/canvas_renderer.js?v=67",
+        "/assets/almdina_erp/js/board_editor/drawing_properties_panel.js?v=4",
+        "/assets/almdina_erp/js/board_editor/sidebar_renderer.js?v=23",
+        "/assets/almdina_erp/js/board_editor/right_sidebar_renderer.js?v=5",
+        "/assets/almdina_erp/js/board_editor/controller.js?v=64",
+        "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",
+        "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-SemiBold.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Bold.woff2",
+        "/assets/frappe/icons/lucide/icons.svg",
+        "/assets/frappe/icons/timeless/icons.svg",
+        "/assets/frappe/icons/espresso/icons.svg",
     ]);
 
     function translate(message) {
@@ -75,7 +122,7 @@
     }
 
     function collectRuntimeAssets() {
-        const urls = new Set(RAW_ASSETS);
+        const urls = new Set([...RAW_ASSETS, ...BOARD_EDITOR_ASSETS]);
         LOGICAL_BUNDLES.forEach((name) => {
             const resolved = resolvedBundle(name);
             if (resolved) urls.add(resolved);
@@ -232,7 +279,7 @@
     }
 
     function sessionRestoreUrl() {
-        if (window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) {
+        if (window.AlmdinaDcoOfflineRoute?.isOfflineDeskPath(window.location.pathname)) {
             return window.location.href.split("#")[0];
         }
         return `${window.location.origin}/desk/almdina-erp/door-cutting-order/view/list`;
@@ -456,7 +503,7 @@
     }
 
     function deskDocumentUrl() {
-        if (window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname)) {
+        if (window.AlmdinaDcoOfflineRoute?.isOfflineDeskPath(window.location.pathname)) {
             return window.location.href;
         }
         return `${window.location.origin}/desk/almdina-erp/door-cutting-order/view/list`;
@@ -483,6 +530,26 @@
             }),
         );
         return Boolean(await cache.match(window.AlmdinaDcoOfflineRoute.deskDocumentKey(scope.site, scope.user)));
+    }
+
+    async function persistBoardEditorPage(scope) {
+        if (!scope.site || !scope.user || scope.user === "Guest") return false;
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!routeApi?.pageDocKey || !csrfReady()) return false;
+        const body = new URLSearchParams({ name: "board-editor" });
+        const response = await fetch("/api/method/frappe.desk.desk_page.getpage", {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "X-Frappe-CSRF-Token": csrfTokenValue(),
+            },
+            body: body.toString(),
+        });
+        if (!response || !response.ok) return false;
+        return persistJson(routeApi.pageDocKey(scope.site, scope.user, "board-editor"), response);
     }
 
     async function persistJson(key, response) {
@@ -542,9 +609,10 @@
                 const route = window.frappe.get_route() || [];
                 if (route[0] === "List" && route[1] === "Door Cutting Order") return true;
                 if (route[0] === "Form" && route[1] === "Door Cutting Order") return true;
+                if (route[0] === "board-editor") return true;
             } catch (_) { /* fall through to the URL matcher */ }
         }
-        return Boolean(window.AlmdinaDcoOfflineRoute?.isDcoPath(window.location.pathname));
+        return Boolean(window.AlmdinaDcoOfflineRoute?.isOfflineDeskPath(window.location.pathname));
     }
 
     function failureReasons(result) {
@@ -698,6 +766,13 @@
                 )))
             ).every(Boolean);
             const listSettingsCached = Boolean(listKey && await waitForMatch(cache, listKey));
+            let boardEditorPageCached = false;
+            if (online) {
+                boardEditorPageCached = await persistBoardEditorPage(scope).catch(() => false);
+            } else if (routeApi?.pageDocKey) {
+                boardEditorPageCached = Boolean(await cache.match(routeApi.pageDocKey(scope.site, scope.user, "board-editor")));
+            }
+            const boardEditorAssetState = await waitForAssets(cache, BOARD_EDITOR_ASSETS);
             const cacheReady = assetState.complete && deskCached && metadataCached && listSettingsCached;
             const controlled = Boolean(navigator.serviceWorker.controller);
             const activated = Boolean(registration.active && registration.active.state === "activated");
@@ -720,6 +795,8 @@
                 metadata_cached: metadataCached,
                 list_settings_cached: listSettingsCached,
                 assets_cached: assetState.complete,
+                board_editor_assets_cached: boardEditorAssetState.complete,
+                board_editor_page_cached: boardEditorPageCached,
                 context_valid: context.valid,
                 context_reason: context.reason || null,
                 ready,
@@ -797,6 +874,7 @@
             last_trigger: lastTrigger,
             last_reasons: lastReasons.slice(),
             last_result: lastResult,
+            board_editor_assets: BOARD_EDITOR_ASSETS.slice(),
             online: navigator.onLine !== false,
             desk_session_ready: deskSessionReady(),
             on_dco_surface: currentPath(),
@@ -838,6 +916,7 @@
         cacheName: CACHE_NAME,
         ensureSessionReady,
         sessionDiagnostics,
+        boardEditorAssets: () => BOARD_EDITOR_ASSETS.slice(),
     });
 
     installRequestGate();

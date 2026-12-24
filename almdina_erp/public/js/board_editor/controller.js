@@ -293,6 +293,8 @@
         let freshnessRetryTimer = null;
         let freshnessRetryCount = 0;
         let pendingSourceConflict = null;
+        let localCopyVisible = false;
+        let localCopyChecking = false;
 
         const ACTIVE_JOB = new Set(["queued", "running", "enqueue"]);
         const MAX_FRESHNESS_RETRIES = 8;
@@ -394,10 +396,21 @@
             return "";
         }
 
+        function localCopyBannerHtml() {
+            if (!localCopyVisible) return "";
+            return `<div class="abe-freshness-banner is-historical" role="status" data-abe-local-copy="1">
+                <strong>${esc(translate("You are viewing a local copy of the board editor."))}</strong>
+                <span>${esc(translate(localCopyChecking
+                    ? "Checking for the latest version."
+                    : "The server could not be reached. Saving still requires a connection."))}</span>
+            </div>`;
+        }
+
         function composeEditorBanners(payload) {
             // Floating cards share one absolute stack so they never overlap;
             // in-flow strips (calculating / historical / source-view) stay above body.
             const parts = [
+                localCopyBannerHtml(),
                 freshnessBannerHtml(payload),
                 draftBannerHtml(payload),
                 sourceViewBanner(),
@@ -485,6 +498,17 @@
             }
         }
 
+        function serverUnreachable(error) {
+            const status = Number(error && (error.httpStatus || error.status || (error.xhr && error.xhr.status)) || 0);
+            if (status === 401 || status === 403) return false;
+            if (status === 0) return true;
+            const text = String((error && error.message) || "").toLowerCase();
+            return text.includes("failed to fetch")
+                || text.includes("network")
+                || text.includes("offline")
+                || text.includes("unavailable");
+        }
+
         function scheduleFreshnessRetry(context, openGeneration, requestToken) {
             clearFreshnessRetry();
             if (suspended) return;
@@ -500,8 +524,9 @@
                         open(context, { forceReload: true, acceptSourceChange: true });
                         return;
                     }
-                } catch (_error) {
-                    // Status read failures stay soft; the banner keeps Check again.
+                } catch (error) {
+                    // Disconnects stop polling so the editor does not spam errors.
+                    if (serverUnreachable(error)) return;
                 }
                 if (freshnessRetryCount >= MAX_FRESHNESS_RETRIES) return;
                 freshnessRetryTimer = window.setTimeout(tick, FRESHNESS_RETRY_MS);
@@ -4257,18 +4282,9 @@
                 );
                 return;
             }
-            // Same route names are not enough — always re-fetch. Keep the loading
-            // shell only when we are not preserving a dirty conflict screen.
-            if (!opts.keepCurrentWorkspace) {
-                renderState(
-                    "loading",
-                    translate("Loading board editor…"),
-                    translate("Preparing layers, boards, and pieces.")
-                );
-            }
-            try {
-                const payload = await Api.load(orderName, planName);
-                if (isStale(openGeneration, requestToken)) return;
+            const startedAt = Date.now();
+            const offlineApi = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.boardEditor;
+            const applyPayload = (payload, source) => {
                 if (!payload || !payload.projection) {
                     renderState(
                         "empty",
@@ -4277,11 +4293,10 @@
                         recoveryActions()
                     );
                     bindStateActions(orderName, context);
-                    return;
+                    return false;
                 }
                 const nextToken = contentRevisionToken(payload);
                 const responsePlan = String((payload.plan && payload.plan.name) || "").trim();
-                // Never silently swap away from the explicitly requested plan name.
                 if (responsePlan && responsePlan !== planName) {
                     renderState(
                         "error",
@@ -4290,7 +4305,7 @@
                         recoveryActions()
                     );
                     bindStateActions(orderName, context);
-                    return;
+                    return false;
                 }
                 if (
                     store
@@ -4301,7 +4316,7 @@
                     && !opts.acceptSourceChange
                 ) {
                     renderSourceConflict(orderName, context, nextToken);
-                    return;
+                    return false;
                 }
                 finishActiveGesture();
                 measureArmedBeforeDrawing = false;
@@ -4323,6 +4338,7 @@
                 unsubscribe = store.subscribe(() => paint());
                 loadedRevisionToken = nextToken;
                 loadedPlanName = responsePlan || planName;
+                localCopyVisible = source === "local";
                 try {
                     renderWorkspace(payload);
                     bindFreshnessActions(orderName, context);
@@ -4330,9 +4346,18 @@
                     if (freshness.job_active) {
                         scheduleFreshnessRetry(context, openGeneration, requestToken);
                     }
+                    if (offlineApi && typeof offlineApi.noteOpen === "function") {
+                        offlineApi.noteOpen({
+                            source,
+                            order_name: orderName,
+                            plan_name: planName,
+                            init_ms: Date.now() - startedAt,
+                        });
+                    }
+                    return true;
                 } catch (renderError) {
                     console.error("Board editor render failed", renderError);
-                    if (isStale(openGeneration, requestToken)) return;
+                    if (isStale(openGeneration, requestToken)) return false;
                     renderState(
                         "error",
                         translate("Could not load the board editor"),
@@ -4340,9 +4365,10 @@
                         recoveryActions()
                     );
                     bindStateActions(orderName, context);
+                    return false;
                 }
-            } catch (error) {
-                if (isStale(openGeneration, requestToken)) return;
+            };
+            const renderLoadError = (error, unprepared) => {
                 const status = error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type));
                 const permission = String(status || "").includes("Permission")
                     || String((error && error.message) || "").toLowerCase().includes("permission");
@@ -4352,17 +4378,97 @@
                     "error",
                     permission
                         ? translate("Permission denied")
-                        : missing
-                            ? translate("Cutting plan unavailable")
-                            : translate("Could not load the board editor"),
+                        : unprepared
+                            ? translate("Board editor is not prepared for offline use")
+                            : missing
+                                ? translate("Cutting plan unavailable")
+                                : translate("Could not load the board editor"),
                     permission
                         ? translate("You do not have permission to use the board editor.")
-                        : missing
-                            ? translate("The selected cutting plan is not available for this order.")
-                            : translate("Reload the page or return to the order and try again."),
+                        : unprepared
+                            ? translate("This cutting plan was not prepared for offline use. Connect to the server and open the order while online.")
+                            : missing
+                                ? translate("The selected cutting plan is not available for this order.")
+                                : translate("Reload the page or return to the order and try again."),
                     recoveryActions()
                 );
                 bindStateActions(orderName, context);
+            };
+
+            let localPayload = null;
+            if (!opts.forceReload && offlineApi && typeof offlineApi.readForOpen === "function") {
+                try {
+                    const local = await offlineApi.readForOpen(orderName, planName);
+                    if (isStale(openGeneration, requestToken)) return;
+                    if (local && local.ready && local.payload) localPayload = local.payload;
+                } catch (_) { /* local read failure falls through to the server path */ }
+            }
+            if (localPayload) {
+                localCopyChecking = true;
+                applyPayload(localPayload, "local");
+                Promise.resolve(offlineApi.revalidate(orderName, planName)).then((result) => {
+                    if (isStale(openGeneration, requestToken)) return;
+                    if (result && result.permission_denied) {
+                        localCopyVisible = false;
+                        localCopyChecking = false;
+                        renderLoadError({ status: 403, message: "Permission denied" }, false);
+                        return;
+                    }
+                    if (!result || !result.ok || !result.payload) {
+                        localCopyChecking = false;
+                        if (store && localCopyVisible) renderWorkspace(store.snapshot().payload || localPayload);
+                        return;
+                    }
+                    const nextToken = contentRevisionToken(result.payload);
+                    if (nextToken && loadedRevisionToken && nextToken === loadedRevisionToken) {
+                        localCopyVisible = false;
+                        localCopyChecking = false;
+                        if (store) renderWorkspace(store.snapshot().payload || result.payload);
+                        return;
+                    }
+                    if (sessionIsDirty()) {
+                        localCopyChecking = false;
+                        return;
+                    }
+                    localCopyVisible = false;
+                    localCopyChecking = false;
+                    applyPayload(result.payload, "server");
+                }).catch(() => {
+                    if (isStale(openGeneration, requestToken)) return;
+                    localCopyChecking = false;
+                });
+                return;
+            }
+
+            if (!opts.keepCurrentWorkspace) {
+                renderState(
+                    "loading",
+                    translate("Loading board editor…"),
+                    translate("Preparing layers, boards, and pieces.")
+                );
+            }
+            try {
+                const payload = await Api.load(orderName, planName);
+                if (isStale(openGeneration, requestToken)) return;
+                localCopyVisible = false;
+                localCopyChecking = false;
+                applyPayload(payload, "server");
+            } catch (error) {
+                if (isStale(openGeneration, requestToken)) return;
+                const permission = String(error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type) || "")).includes("Permission")
+                    || String((error && error.message) || "").toLowerCase().includes("permission");
+                let unprepared = false;
+                if (!permission && offlineApi && typeof offlineApi.readForOpen === "function") {
+                    try {
+                        const local = await offlineApi.readForOpen(orderName, planName);
+                        unprepared = !(local && local.ready);
+                    } catch (_) {
+                        unprepared = serverUnreachable(error);
+                    }
+                } else if (!permission) {
+                    unprepared = serverUnreachable(error);
+                }
+                renderLoadError(error, unprepared && !permission);
             }
         }
 
@@ -4376,6 +4482,8 @@
             requestGate.invalidate();
             clearFreshnessRetry();
             pendingSourceConflict = null;
+            localCopyVisible = false;
+            localCopyChecking = false;
             closeReviewDialog();
             if (unsubscribe) {
                 unsubscribe();

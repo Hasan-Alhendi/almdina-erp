@@ -9,7 +9,7 @@
         "/assets/almdina_erp/js/frontend_foundation.js",
     ]);
     const MODULES = Object.freeze([
-        `${ASSET_ROOT}/api.js?v=23`,
+        `${ASSET_ROOT}/api.js?v=24`,
         `${ASSET_ROOT}/history.js?v=18`,
         `${ASSET_ROOT}/session_document.js?v=31`,
         `${ASSET_ROOT}/distribution.js?v=18`,
@@ -40,7 +40,7 @@
         `${ASSET_ROOT}/drawing_properties_panel.js?v=4`,
         `${ASSET_ROOT}/sidebar_renderer.js?v=23`,
         `${ASSET_ROOT}/right_sidebar_renderer.js?v=5`,
-        `${ASSET_ROOT}/controller.js?v=63`,
+        `${ASSET_ROOT}/controller.js?v=64`,
     ]);
 
     function pageModule() {

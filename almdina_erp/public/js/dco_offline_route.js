@@ -2,6 +2,7 @@
     "use strict";
     const PREFIX = "/desk/almdina-erp/door-cutting-order";
     const PREFIX_PATTERN = /^\/desk\/almdina-erp\/door-cutting-order(?:\/(.*))?$/i;
+    const BOARD_EDITOR_PATTERN = /^\/(?:app|desk(?:\/almdina-erp)?)\/board-editor\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/i;
 
     const normalizePath = (pathname) => {
         const raw = String(pathname || "").split("?")[0].split("#")[0];
@@ -41,15 +42,44 @@
         return { list: false, orderName, view: "" };
     };
 
+    const boardEditorRoute = (pathname) => {
+        const value = normalizePath(pathname);
+        const match = value.match(BOARD_EDITOR_PATTERN);
+        if (!match) return null;
+        const orderName = decodeSegment(match[1]).trim();
+        const planName = decodeSegment(match[2]).trim();
+        const extra = decodeSegment(match[3] || "").trim().toLowerCase();
+        if (!orderName || !planName) return null;
+        if (extra && extra !== "source") return null;
+        return {
+            boardEditor: true,
+            orderName,
+            planName,
+            sourceOnly: extra === "source",
+        };
+    };
+
     const api = Object.freeze({
         isDcoPath: (pathname) => Boolean(route(pathname)),
         isListPath: (pathname) => Boolean(route(pathname)?.list),
         orderNameFromPath: (pathname) => route(pathname)?.orderName || "",
+        isBoardEditorPath: (pathname) => Boolean(boardEditorRoute(pathname)),
+        boardEditorFromPath: (pathname) => boardEditorRoute(pathname),
+        boardEditorDeskPath: (pathname) => {
+            const parsed = boardEditorRoute(pathname);
+            if (!parsed) return "";
+            const parts = ["desk", "board-editor", parsed.orderName, parsed.planName];
+            if (parsed.sourceOnly) parts.push("source");
+            return `/${parts.map((part, index) => (index < 2 ? part : encodeURIComponent(part))).join("/")}`;
+        },
+        isOfflineDeskPath: (pathname) => Boolean(route(pathname) || boardEditorRoute(pathname)),
         route,
+        boardEditorRoute,
         prefix: PREFIX,
         deskDocumentKey: (site, user) => scopedCacheKey("desk_document", site, user),
         doctypeMetaKey: (site, user, doctype) => scopedCacheKey("doctype_meta", site, user, doctype),
         listSettingsKey: (site, user) => scopedCacheKey("list_settings", site, user),
+        pageDocKey: (site, user, pageName) => scopedCacheKey("page_doc", site, user, pageName),
     });
     const global = typeof self !== "undefined" ? self : window;
     global.AlmdinaDcoOfflineRoute = api;

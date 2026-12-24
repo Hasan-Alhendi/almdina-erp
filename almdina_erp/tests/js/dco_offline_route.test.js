@@ -26,6 +26,28 @@ assert.equal(route.orderNameFromPath("/desk/almdina-erp/door-cutting-order/DCO%2
 assert.equal(route.isDcoPath("/desk/almdina-erp/door-cutting-order/view"), false);
 assert.equal(route.isDcoPath("/desk/almdina-erp/customer"), false);
 assert.equal(route.isDcoPath("/app/door-cutting-order/DCO-00042"), false);
+assert.equal(route.isBoardEditorPath("/app/board-editor/26-00269/CP-2026-00485"), true);
+assert.equal(route.isBoardEditorPath("/desk/board-editor/26-00269/CP-2026-00485"), true);
+assert.equal(route.isBoardEditorPath("/desk/almdina-erp/board-editor/26-00269/CP-2026-00485"), true);
+assert.equal(route.isBoardEditorPath("/app/board-editor/26-00269/CP-2026-00485/source"), true);
+assert.equal(route.isOfflineDeskPath("/desk/almdina-erp/board-editor/26-00269/CP-2026-00485"), true);
+assert.equal(route.boardEditorFromPath("/app/board-editor/26-00269/CP-2026-00485").planName, "CP-2026-00485");
+assert.equal(route.isOfflineDeskPath("/app/board-editor/26-00269/CP-2026-00485"), true);
+assert.equal(
+    route.boardEditorDeskPath("/app/board-editor/26-00269/CP-2026-00485"),
+    "/desk/board-editor/26-00269/CP-2026-00485",
+);
+assert.equal(
+    route.boardEditorDeskPath("/app/board-editor/26-00269/CP-2026-00485/source"),
+    "/desk/board-editor/26-00269/CP-2026-00485/source",
+);
+assert.equal(route.isDcoPath("/app/board-editor/26-00269/CP-2026-00485"), false);
+assert.equal(route.isBoardEditorPath("/app/board-editor/26-00269"), false);
+assert.equal(route.isOfflineDeskPath("/desk/almdina-erp/customer"), false);
+assert.equal(
+    route.pageDocKey("site1.local", "accountant@gmail.com", "board-editor"),
+    "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor",
+);
 assert.equal(
     route.deskDocumentKey("site1.local", "accountant@gmail.com"),
     "/__almdina_dco_desk_document__/site1.local/accountant%40gmail.com",

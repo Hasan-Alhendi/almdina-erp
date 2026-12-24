@@ -41,6 +41,16 @@
         return call(METHOD, {
             order_name: String(orderName || "").trim(),
             plan_name: String(planName || "").trim(),
+        }).then((payload) => {
+            const offline = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.boardEditor;
+            if (offline && typeof offline.storePayload === "function" && payload) {
+                Promise.resolve(offline.storePayload(
+                    String(orderName || "").trim(),
+                    String(planName || "").trim(),
+                    payload,
+                )).catch(() => {});
+            }
+            return payload;
         });
     }
 

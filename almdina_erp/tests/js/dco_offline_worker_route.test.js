@@ -9,6 +9,7 @@ const workerSource = fs.readFileSync(path.resolve(__dirname, "../../www/dco-serv
 const DESK_HTML = '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "secret-token";</html>';
 const DESK_KEY = "/__almdina_dco_desk_document__/site1.local/accountant%40gmail.com";
 const LIST_KEY = "/__almdina_dco_list_settings__/site1.local/accountant%40gmail.com";
+const PAGE_KEY = "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor";
 const META_DCO = "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/Door%20Cutting%20Order";
 const META_DETAIL = "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/Door%20Cutting%20Order%20Detail";
 const META_LIST = "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/List%20View%20Settings";
@@ -162,6 +163,12 @@ function createHarness({
                     headers: { "Content-Type": "application/json" },
                 });
             }
+            if (String(url).includes("getpage")) {
+                return new Response(JSON.stringify({ message: { name: "board-editor", script: "board-editor-page" } }), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
             const response = new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
             if (bodyDelayMs) {
                 const readBody = response.arrayBuffer.bind(response);
@@ -230,6 +237,25 @@ async function getMeta(harness, doctype, { onlineReferrer = "/desk/almdina-erp/d
     return pending;
 }
 
+async function getPage(harness) {
+    let pending;
+    const waits = [];
+    await harness.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "cors",
+            url: "http://localhost:8001/api/method/frappe.desk.desk_page.getpage?name=board-editor",
+            referrer: "http://localhost:8001/app/board-editor/26-00269/CP-2026-00485",
+            clone() { return this; },
+        },
+        respondWith(value) { pending = value; },
+        waitUntil(value) { waits.push(value); },
+    });
+    const response = await pending;
+    await Promise.all(waits);
+    return response;
+}
+
 async function main() {
     const online = createHarness({ online: true });
     await online.handlers.install({ waitUntil(value) { return value; } });
@@ -281,10 +307,37 @@ async function main() {
     }));
     const list = await navigate(offline, "/desk/almdina-erp/door-cutting-order/view/list");
     const form = await navigate(offline, "/desk/almdina-erp/door-cutting-order/26-00376");
+    const editorApp = await navigate(offline, "/app/board-editor/26-00269/CP-2026-00485");
+    const editor = await navigate(offline, "/desk/board-editor/26-00269/CP-2026-00485");
+    const editorMasar = await navigate(offline, "/desk/almdina-erp/board-editor/26-00269/CP-2026-00485");
     assert.equal(list.status, 200);
     assert.equal(form.status, 200);
+    assert.equal(editorApp.status, 302);
+    assert.equal(new URL(editorApp.headers.get("Location"), "http://localhost:8001").pathname, "/desk/board-editor/26-00269/CP-2026-00485");
+    assert.equal(editor.status, 200);
+    assert.equal(editorMasar.status, 200);
     assert.match(await list.text(), /frappe.boot/);
     assert.doesNotMatch(await form.clone().text(), /dco-offline-shell/);
+    assert.match(await editor.text(), /frappe.boot/);
+
+    const pageOnline = createHarness({ online: true });
+    const livePage = await getPage(pageOnline);
+    assert.equal(livePage.status, 200);
+    assert.match(await livePage.text(), /board-editor/);
+    assert.ok(pageOnline.store.get(PAGE_KEY));
+
+    const pageOffline = createHarness({ online: false });
+    pageOffline.store.set(PAGE_KEY, new Response(JSON.stringify({ message: { name: "board-editor", script: "cached-page" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    const cachedPage = await getPage(pageOffline);
+    assert.equal(cachedPage.status, 200);
+    assert.match(await cachedPage.text(), /cached-page/);
+
+    const pageMissing = createHarness({ online: false });
+    const missingPage = await getPage(pageMissing);
+    assert.equal(missingPage.status, 503);
 
     const deniedContext = createHarness({ online: false, contextValid: false });
     deniedContext.store.set(DESK_KEY, new Response(cachedHtml, {
