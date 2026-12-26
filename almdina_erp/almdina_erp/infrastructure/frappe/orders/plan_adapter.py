@@ -41,6 +41,7 @@ from almdina_erp.almdina_erp.domain.orders.piece_policy import (
 from almdina_erp.almdina_erp.domain.orders.plan_fingerprint import (
     fingerprint_payload,
 )
+from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import engine_for_current_site
 from almdina_erp.almdina_erp.infrastructure.cutting.domain_engine import (
     domain_cutting_engine,
 )
@@ -406,7 +407,7 @@ class FrappeOrderPlanAdapter:
                     getattr(self.document, "allow_piece_mirroring", None)
                 ),
             ),
-            engine=domain_cutting_engine,
+            engine=engine_for_current_site(domain_cutting_engine),
         )
         self.access.set_plan_snapshot(outcome.snapshot)
         self.document.calculated_plan_input_hash = input_fingerprint

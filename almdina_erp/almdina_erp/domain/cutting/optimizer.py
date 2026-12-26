@@ -187,6 +187,7 @@ def _largest_reusable_free_area(
     min_remnant_length_cm: float,
     min_remnant_area_m2: float,
     machine_type: str = "Auto",
+    _certified_free_rects=None,
 ) -> float:
     """Largest remnant that can actually be separated from the board.
 
@@ -195,10 +196,11 @@ def _largest_reusable_free_area(
     """
 
     best = 0.0
-    for sheet in plan.get("sheets") or []:
+    for index, sheet in enumerate(plan.get("sheets") or []):
         for rect in _reusable_free_rectangles_for_sheet(
             sheet, min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2,
             machine_type=machine_type,
+            _certified_free_rects=None if _certified_free_rects is None else _certified_free_rects[index],
         ):
             best = max(best, rect["w"] * rect["h"] / 10000)
     return best
@@ -206,12 +208,12 @@ def _largest_reusable_free_area(
 
 def _reusable_free_rectangles_for_sheet(
     sheet: dict[str, Any], min_remnant_width_cm: float, min_remnant_length_cm: float,
-    min_remnant_area_m2: float, *, machine_type: str,
+    min_remnant_area_m2: float, *, machine_type: str, _certified_free_rects=None,
 ) -> list[dict[str, float]]:
     """The existing factory thresholds/separability contract, shared by finishing policies."""
     usable = []
     board_w, board_h = num(sheet.get("w")), num(sheet.get("h"))
-    for rect in _free_rectangles_for_sheet(sheet):
+    for rect in (_free_rectangles_for_sheet(sheet) if _certified_free_rects is None else _certified_free_rects):
         width, height = num(rect.get("w")), num(rect.get("h"))
         if not _remnant_is_separable(
             rect, board_w, board_h, machine_type=machine_type,
@@ -298,7 +300,10 @@ def enrich_plan_metrics(
     min_remnant_width_cm: float = 30.0,
     min_remnant_length_cm: float = 30.0,
     min_remnant_area_m2: float = 0.09,
+    _certified_free_rects=None,
 ) -> dict[str, Any]:
+    # Internal opt-in: the V1 admission gate has just rebuilt these exact
+    # rectangles itself. Never trust a producer's saved free_rects by default.
     result = deepcopy(plan)
     cut_count, cut_length = _cut_metrics(result)
     rotations = sum(
@@ -313,6 +318,7 @@ def enrich_plan_metrics(
         min_remnant_length_cm,
         min_remnant_area_m2,
         machine_type=machine_type,
+        _certified_free_rects=_certified_free_rects,
     )
     panel_saw_penalty = 0
     if machine_type == "Panel Saw" and not method_key.startswith("Guillotine"):
@@ -1032,6 +1038,9 @@ def smart_search(
     discarded_direct_callback: Any = None,
     experimental_regrouping: bool = False,
     research_abc: ABCSearchPolicy | None = None,
+    final_candidate_callback: Any = None,
+    raw_candidate_callback: Any = None,
+    prioritize_deterministic_orders: bool = False,
     **metric_kwargs: Any,
 ) -> dict[str, Any]:
     """Finish diverse seeds before selection; retain five distinct valid finals.
@@ -1084,6 +1093,10 @@ def smart_search(
             finals.remove(existing)
         finals.append(candidate)
         finals[:] = retain_diverse_finals(finals)
+        # Optional observation of complete, retained native finals. The original
+        # search and retention policy is unchanged when no observer is supplied.
+        if final_candidate_callback is not None and any(p is candidate for p in finals):
+            final_candidate_callback(deepcopy(candidate))
         if machine_type in {"Auto", "CNC Router"} and regular_board_floor_proven(
             finals[0], pieces, board_w_cm, board_h_cm
         ):
@@ -1103,10 +1116,15 @@ def smart_search(
         if not research_started and checked is not None:
             research_started = True
             research.run(checked, offer, budget)
+    def observe_auto(candidate):
+        if raw_candidate_callback is not None:
+            raw_candidate_callback(deepcopy(candidate))
+        if research is not None:
+            seed_checkpoint(candidate)
     seed = (deepcopy(finals[0]) if finals else
             auto_fast(pieces,board_w_cm,board_h_cm,kerf_cm,machine_type,
-                **(dict(candidate_callback=seed_checkpoint,
-                        deadline_monotonic=(deadline if research.policy.schedule or research.policy.templates else None))
+                **({'candidate_callback':observe_auto} if research is not None or raw_candidate_callback is not None else {}),
+                **({'deadline_monotonic':(deadline if research.policy.schedule or research.policy.templates else None)}
                    if research is not None else {}), **capture, **metric_kwargs))
     completed, attempts, trials = 0, int(seed.get('attempts') or 0), 0
     def finish(raw, share):
@@ -1152,9 +1170,17 @@ def smart_search(
     def sequences():
         local = _local_sequences(finals[0] if finals else initial,pieces)
         cycles = [entry for entry in local if entry[0].startswith('dimension_cycle_')]
-        yield from cycles[1:]+cycles[:1]
+        # On an already proven board floor, a very short remaining quality
+        # slice should visit the established deterministic order portfolio
+        # before local cycles. Both original families remain available; the
+        # default Native trajectory is unchanged.
+        deterministic_first = prioritize_deterministic_orders and deadline-time.monotonic()<1.0
+        if not deterministic_first:
+            yield from cycles[1:]+cycles[:1]
         for strategy in ORDERING_STRATEGIES:
             yield strategy,order_pieces(pieces,strategy)
+        if deterministic_first:
+            yield from cycles[1:]+cycles[:1]
         yield from (entry for entry in local if not entry[0].startswith('dimension_cycle_'))
         for index in range(500):
             sequence = list(pieces)
@@ -1208,6 +1234,8 @@ def smart_search(
             seen_layouts.add(signature)
             ranked_raw = enrich_plan_metrics(raw,method,machine_type,**metric_kwargs)
             batch.append(ranked_raw)
+            if raw_candidate_callback is not None:
+                raw_candidate_callback(deepcopy(ranked_raw))
             if research is not None and research.policy.retention:
                 research.consider(ranked_raw, deadline=deadline)
             if len(batch)>=12:
@@ -1217,6 +1245,8 @@ def smart_search(
     finish_batch()
     if time.monotonic()<deadline and finals:
         def deep_candidate(raw):
+            if raw_candidate_callback is not None:
+                raw_candidate_callback(deepcopy(raw))
             if completed<16 and time.monotonic()<deadline:
                 finish(raw,min(.5,max(0,deadline-time.monotonic())*.2))
         warm = dict(finals[0])
@@ -1311,6 +1341,9 @@ def optimize_plan(
     seed_plans: tuple[dict[str, Any], ...] = (),
     search_round: int = 0,
     research_abc: ABCSearchPolicy | None = None,
+    final_candidate_callback: Any = None,
+    raw_candidate_callback: Any = None,
+    prioritize_deterministic_orders: bool = False,
 ) -> dict[str, Any]:
     mode = selected_mode or AUTO_FAST
     metric_kwargs = {
@@ -1323,7 +1356,10 @@ def optimize_plan(
         return smart_search(
             pieces, board_w_cm, board_h_cm, kerf_cm, machine_type, time_limit_sec,
             exact_piece_limit, mirroring_allowed, seed_plans, search_round,
-            **({'research_abc': research_abc} if research_abc is not None else {}), **metric_kwargs,
+            **({'research_abc': research_abc} if research_abc is not None else {}),
+            **({'final_candidate_callback': final_candidate_callback} if final_candidate_callback is not None else {}),
+            **({'raw_candidate_callback': raw_candidate_callback} if raw_candidate_callback is not None else {}),
+            **({'prioritize_deterministic_orders': True} if prioritize_deterministic_orders else {}), **metric_kwargs,
         )
     if mode == AUTO_FAST:
         baseline = auto_fast(

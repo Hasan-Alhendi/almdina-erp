@@ -1,0 +1,165 @@
+"""Opt-in search over a single request-local store; no application dispatch."""
+from .v1_foundation import CandidateStore, Deadline, Produced, StreamingOperator, run_operators
+from .abc_search import ABCSearchPolicy
+from .plan_search import regular_board_floor_proven
+from .optimizer import optimize_plan, AUTO_FAST, SMART_SEARCH, auto_fast
+from .system_layout_refinement import refine_system_layout
+from .pattern_layout_search import refine_pattern_layout
+from ...infrastructure.cutting.pattern_solver import solve_pattern_master, solve_shelf_master
+from .nesting_consolidation import consolidate_nested_boards
+from functools import partial
+from ...infrastructure.cutting.unified_engine import pack_envelopes, pack_checkpoint_portfolio
+from .unified_nesting import Constraints, eligible as geometry_eligible, search as geometry_search
+from .same_count_layout_search import FixedBoardSearchPolicy, improve_fixed_board_layout
+from ...infrastructure.cutting import checkpoint_engine
+
+
+def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initial_plans=(), isolated=True):
+    # Reserve a bounded tail for final snapshot/worker teardown. This is
+    # inside the caller's budget, not an extension of the legacy policy.
+    budget=Deadline(seconds,cancelled=cancelled)
+    budget.end -= min(.05,.05*seconds)
+    pieces,c=context.read()
+    if isinstance(c.get("research_abc"), dict):
+        c["research_abc"] = ABCSearchPolicy(**c["research_abc"])
+    store=CandidateStore(context)
+    details={}
+    supplied_seeds = tuple(c.get('seed_plans', ()))
+    for plan in (*initial_plans, *supplied_seeds):
+        if not store.offer(plan,"trusted_seed",(),budget):
+            # A valid duplicate must not invalidate continuation, but all
+            # submitted seeds still pass the source-bound gate independently.
+            check = CandidateStore(context, max_candidates=1)
+            if not check.offer(plan,"trusted_seed",(),budget):
+                raise ValueError("invalid initial plan")
+    admitted_seeds = tuple(item.plan for item in store.snapshot())
+    limits=Constraints(c['width'],c['height'],c['kerf'],c['machine_type'],c['mirroring_allowed'],tuple(c['remnant']))
+    mode=c.get('mode',AUTO_FAST); seeds=admitted_seeds; round_no=c.get('search_round',0)
+    metrics=dict(zip(('min_remnant_width_cm','min_remnant_length_cm','min_remnant_area_m2'),c['remnant']))
+    regular=all(p['piece_type']=='Regular' for p in pieces)
+    def checkpoint(ctx,b,inputs):
+        allocation=details.get('checkpoint_allocation',b.remaining())
+        if not checkpoint_engine.eligible(pieces,c['machine_type'],mode,allocation,c['mirroring_allowed'],supplied_seeds,round_no,c.get('research_abc')):
+            details['checkpoint_status']='ineligible'; return
+        details['checkpoint_status']='started'
+        p=checkpoint_engine.try_optimize(pieces,c['width'],c['height'],c['kerf'],allocation,c['remnant'],c['machine_type'],c.get('exact_piece_limit',5),True)
+        details['checkpoint_status']='completed' if p else 'no_candidate'
+        if p:
+            details['checkpoint_settings'] = p.get('smart_search', {}).get('experiment_settings', {})
+        if p:
+            for candidate in (p, *p.get('smart_candidates', ())):
+                if not (checkpoint_engine.corner_errors(candidate,pieces)+checkpoint_engine.special_errors(candidate,pieces,c['kerf'])+checkpoint_engine.glass_errors(candidate,pieces,c['kerf'])) and not checkpoint_engine.manufacturing_export_rejection(candidate):
+                    yield candidate
+    def native(ctx,b,inputs,emit):
+        # Publish the existing bounded Auto seed before a potentially long Smart pass.
+        # A fresh Native pass is not Continue Search. On a certified regular
+        # board floor, preserve its original quality-search trajectory rather
+        # than substituting a Checkpoint plan as its Auto seed.
+        independent_quality = (regular and mode == SMART_SEARCH and not seeds and not round_no
+            and c.get('research_abc') is None and inputs
+            and regular_board_floor_proven(inputs[0].plan, pieces, c['width'], c['height']))
+        warm = () if independent_quality else (tuple(p.plan for p in inputs) if mode == SMART_SEARCH and inputs else seeds)
+        details['native_independent_quality'] = bool(independent_quality)
+        if mode == SMART_SEARCH and not warm and not independent_quality and not round_no and c.get("research_abc") is None:
+            best_raw = None
+            def raw_candidate(candidate):
+                nonlocal best_raw
+                rank = tuple(candidate['industrial_rank'])
+                if best_raw is None or rank < best_raw:
+                    best_raw = rank
+                    emit(candidate)
+            seed = auto_fast(pieces,c["width"],c["height"],c["kerf"],c["machine_type"],deadline_monotonic=b.end-.05,candidate_callback=raw_candidate,**metrics)
+            emit(seed)
+            if b.stopped(): return
+            # Only reuse a seed admitted by the same source-bound gate.
+            check = CandidateStore(ctx)
+            if check.offer(seed, "auto_seed", (), b):
+                warm = (check.snapshot()[0].plan,)
+        # Existing Native raw packings are complete proposals, but its own
+        # batch/finishing policy may not publish them before the deadline.
+        # Stream improving raw proposals to the mandatory independent gate.
+        # No raw producer claim bypasses CandidateStore validation.
+        best_raw_rank = tuple(inputs[0].plan['industrial_rank']) if inputs else None
+        def observe_raw(candidate):
+            nonlocal best_raw_rank
+            rank=tuple(candidate['industrial_rank'])
+            if best_raw_rank is None or rank < best_raw_rank:
+                best_raw_rank=rank
+                details['native_raw_proposals']=details.get('native_raw_proposals',0)+1
+                emit(dict(candidate,v1_native_stage='raw_portfolio'))
+        result = optimize_plan(pieces,c['width'],c['height'],c['kerf'],machine_type=c['machine_type'],selected_mode=mode,time_limit_sec=b.remaining(),exact_piece_limit=c.get('exact_piece_limit',5),seed_plans=warm[:5],search_round=round_no,mirroring_allowed=c['mirroring_allowed'],research_abc=c.get('research_abc'),final_candidate_callback=emit,**({'raw_candidate_callback':observe_raw} if mode==SMART_SEARCH and regular and c.get('research_abc') is None else {}),**({'prioritize_deterministic_orders':True} if independent_quality else {}),**metrics)
+        if result is not None:
+            emit(result)
+            # Preserve Native's existing final gallery, not only its winner.
+            # All entries are independently certified by the parent store.
+            for candidate in result.get('smart_candidates', ()):
+                emit(candidate)
+            # ABC nominees remain research-only, as in the original engine.
+            if c.get('research_abc') is not None:
+                research_store = CandidateStore(ctx)
+                for candidate in result.get('smart_research_candidates', ()):
+                    research_store.offer(candidate,'native_research',(),b)
+                details['native_research_candidates'] = [item.plan for item in research_store.snapshot()]
+    def geometry(ctx,b,inputs,emit):
+        plans,details['geometry']=geometry_search(pieces,limits,b.end,seeds=tuple(p.plan for p in inputs),rectangle_packer=pack_envelopes,portfolio_packer=partial(pack_checkpoint_portfolio,exact_piece_limit=c.get('exact_piece_limit',5),observe=details.setdefault('worker',[]).append) if checkpoint_engine.worker_available() else None,final_candidate_callback=emit)
+        # The existing search does not expose per-output causal lineage.
+        # Seeds may influence search, but do not claim a specific parent.
+        for plan in plans:
+            emit(plan)
+    def alns(ctx,b,inputs):
+        if not inputs:return
+        for i,parent in enumerate(inputs):
+            if b.stopped(): break
+            end=min(b.end, __import__('time').monotonic()+b.remaining()/(len(inputs)-i))
+            plans,info=improve_fixed_board_layout(parent.plan,pieces,c['width'],c['height'],c['kerf'],deadline=end,policy=FixedBoardSearchPolicy(pinned_shapes=not regular,allow_fewer_boards=True),machine_type=c['machine_type'],metric_kwargs=metrics,cancelled=b.cancelled,mirroring_allowed=c['mirroring_allowed'])
+            details.setdefault('alns_parents',[]).append(dict(parent=parent.serial,trace=info))
+            details['alns']=info
+            yield from (Produced(p,(parent.serial,)) for p in plans)
+    operators=[]
+    if not regular and geometry_eligible(pieces,limits): operators.append(('geometry',StreamingOperator(geometry),cooperative))
+    operators.append(('checkpoint122',checkpoint,False))
+    operators.append(('native',StreamingOperator(native),cooperative))
+    if regular and geometry_eligible(pieces,limits): operators.append(('geometry',StreamingOperator(geometry),cooperative))
+    def consolidation(ctx,b,inputs):
+        if not inputs: return
+        parent=inputs[0]
+        result=consolidate_nested_boards(parent.plan,pieces,limits.width,limits.height,limits.kerf,machine_type=limits.machine,mirroring_allowed=limits.mirror,deadline=b.end)
+        yield Produced(result,(parent.serial,))
+    if geometry_eligible(pieces,limits): operators.append(('consolidation',consolidation,True))
+    operators.append(('alns',alns,True))
+    def system(ctx,b,inputs):
+        for i,parent in enumerate(inputs):
+            if b.stopped(): break
+            end=min(b.end, __import__('time').monotonic()+b.remaining()/(len(inputs)-i))
+            plans,_=refine_system_layout(parent.plan,pieces,limits.width,limits.height,limits.kerf,deadline=end,machine_type=limits.machine,mirroring_allowed=limits.mirror,metric_kwargs=metrics)
+            yield from (Produced(p,(parent.serial,)) for p in plans)
+    def pattern(ctx,b,inputs):
+        if not inputs: return
+        parent=inputs[0]
+        plans,_=refine_pattern_layout(parent.plan,tuple(p.plan for p in inputs),pieces,limits.width,limits.height,limits.kerf,deadline=b.end,machine_type=limits.machine,mirroring_allowed=limits.mirror,metric_kwargs=metrics,solver=solve_pattern_master,row_solver=solve_shelf_master)
+        # Pool search can generate independent patterns; no per-output attribution.
+        yield from plans
+    if limits.machine in ('Auto','CNC Router'):
+        operators.append(('system_refinement',system,True))
+        if all(p['piece_type'] in ('Regular','L-Shaped Corner','Clipped Corner') for p in pieces):
+            operators.append(('pattern_search',pattern,True))
+    # Retain the original Checkpoint policy budget (.7 worker + fallback).
+    # Do not grant the isolated process the whole remaining horizon: a stuck
+    # worker must not consume Native's opportunity. Geometry gets a bounded
+    # initial opportunity; streaming preserves its first completed finals.
+    # These outer allocations remain experimental, not parity-certified.
+    def allocate(i,b):
+        available=max(0.,b.remaining()-.05)
+        if operators[i][0]=='checkpoint122':
+            details['checkpoint_allocation']=available
+            return min(available, .7*available+min(.25,.1*available))
+        if operators[i][0]=='geometry' and not store.candidate_ids():
+            return min(available,max(1.5,.3*available))
+        if operators[i][0]=='native':
+            incumbent=store.incumbent()
+            if not incumbent: return available
+            if regular and mode==SMART_SEARCH and not seeds and not round_no and c.get('research_abc') is None and regular_board_floor_proven(incumbent.plan,pieces,c['width'],c['height']):
+                return max(0.,available-min(.3,.15*available))
+        return max(0., b.remaining()-.05)/max(1,len(operators)-i-(2 if regular else 1)) if operators[i][0] in ('native','geometry') else max(0., b.remaining()-.05)/max(1,len(operators)-i)
+    trace=run_operators(context,budget,store,operators,isolated=isolated,allocate=allocate,diagnostics=details)
+    return store.snapshot(),trace,details

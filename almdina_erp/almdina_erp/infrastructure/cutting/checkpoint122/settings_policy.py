@@ -4,6 +4,8 @@ The established CNC portfolio is unchanged for orders above the exact limit.
 Panel Saw never enters the unrestricted rectangle search.
 """
 from time import perf_counter
+from copy import deepcopy
+import json
 
 from engine import parse, pack, validate
 from deep_experiments import serialize, deserialize
@@ -13,7 +15,7 @@ from conservative_bound import lower_bound
 from verify_results import verify_plan
 
 
-def _panel(case, budget):
+def _panel(case, budget, *, observe=None):
     W, H, K, T, N, parts = parse(case)
     end = perf_counter() + budget
     best = None
@@ -32,6 +34,8 @@ def _panel(case, budget):
                 if candidate is None or candidate[1]:
                     continue
                 validate(candidate,parts,W,H,K,T,N)
+                if observe is not None:
+                    observe(f"panel_{mode}_{score}",serialize(candidate,len(parts)))
                 rank = (len(candidate[0]), sum(max(r.x+r.w for _,r in sheet) *
                          max(r.y+r.h for _,r in sheet) for sheet in candidate[0]))
                 if best is None or rank < best_rank:
@@ -48,13 +52,24 @@ def optimize_with_settings(case, budget, machine, exact_limit, *, capture_portfo
     W,H,K,T,N,parts = parse(case)
     trace = {"machine_type":machine, "exact_piece_limit":exact_limit,
              "whole_order_exact_status":"above_configured_limit"}
+    # Optional bounded exchange of already verified stage results. No change
+    # to the original policy's acceptance, ordering, or time allocations.
+    candidates, signatures = [], set()
+    def observe(stage, plan):
+        if len(candidates) >= 8:
+            return
+        signature = json.dumps(plan['sheets'],sort_keys=True,separators=(',',':'))
+        if signature not in signatures:
+            signatures.add(signature)
+            candidates.append(dict(stage=stage,plan=deepcopy(plan)))
+    observer = {'observe':observe} if capture_portfolio else {}
     if machine == "Panel Saw":
-        result = _panel(case,budget)
+        result = _panel(case,budget,**observer)
         trace["whole_order_exact_status"] = "not_applicable_panel_saw"
     else:
         eligible = len(parts) <= exact_limit
         reserve = budget*.2 if eligible and len(parts) <= 34 else 0
-        result, diagnostics = optimize(case,budget-reserve)
+        result, diagnostics = optimize(case,budget-reserve,**observer)
         if capture_portfolio:
             initial = diagnostics['initial']
             trace['portfolio'] = {
@@ -80,8 +95,11 @@ def optimize_with_settings(case, budget, machine, exact_limit, *, capture_portfo
                 if candidate is not None:
                     improved=serialize(candidate,len(parts))
                     verify_plan(case,improved)
+                    if capture_portfolio: observe("whole_order_exact",improved)
                     if improved["boards"]<result["boards"]:
                         result=improved
     verify_plan(case,result)
     result["settings_trace"]=trace
+    if capture_portfolio:
+        result["portfolio_candidates"] = candidates
     return result

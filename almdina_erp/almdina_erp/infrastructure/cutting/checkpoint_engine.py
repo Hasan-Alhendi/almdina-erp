@@ -158,13 +158,14 @@ def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC
     return raw
 
 
-def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exact_piece_limit):
+def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exact_piece_limit, capture_portfolio=False):
     started = time.monotonic()
     try:
         # Reserve part of the original search allocation for native fallback.
         candidate_budget = budget * .7
         result = _invoke(_case(pieces, width, length, kerf), candidate_budget,
-                         machine_type, max(0, int(exact_piece_limit)))
+                         machine_type, max(0, int(exact_piece_limit)),
+                         **({"capture_portfolio": True} if capture_portfolio else {}))
         plan = _materialize(result, pieces, width, length, kerf, remnant, machine_type)
         plan["smart_search"] = {"experiment_engine": "checkpoint122",
                                 "experiment_engine_status": "accepted",
@@ -175,6 +176,18 @@ def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exa
                                 "special_pieces": sum(p.get("piece_type") == "Special" for p in pieces),
                                 "glass_pieces": sum(p.get("piece_type") == "Glass" for p in pieces),
                                 "experiment_seconds": round(time.monotonic()-started, 3)}
+        if capture_portfolio:
+            # Worker stage proposals are untrusted until each one passes the
+            # same independent materialization and manufacturing gate.
+            alternatives = []
+            for entry in result.get('portfolio_candidates', ())[:8]:
+                try:
+                    candidate = _materialize(entry['plan'], pieces, width, length, kerf, remnant, machine_type)
+                    candidate['checkpoint_stage'] = str(entry['stage'])
+                    alternatives.append(candidate)
+                except (ValueError, KeyError, TypeError, ArithmeticError, RuntimeError) as exc:
+                    LOGGER.warning("checkpoint122 stage rejected: %s", type(exc).__name__)
+            plan['smart_candidates'] = alternatives
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan
     except (OSError, ValueError, ArithmeticError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:

@@ -66,6 +66,7 @@ from almdina_erp.almdina_erp.domain.cutting.plan_freshness import (
     matching_freshness_fingerprint,
 )
 from almdina_erp.almdina_erp.domain.orders.plan_fingerprint import fingerprint_payload
+from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import engine_for_current_site
 from almdina_erp.almdina_erp.infrastructure.cutting.domain_engine import domain_cutting_engine
 from almdina_erp.almdina_erp.infrastructure.frappe.orders.cut_dimension_plan_adapter import (
     FrappeCutDimensionPlanAdapter,
@@ -731,7 +732,7 @@ def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=
                 getattr(order, "allow_piece_mirroring", None)
             ),
         ),
-        engine=domain_cutting_engine,
+        engine=engine_for_current_site(domain_cutting_engine),
     )
     outcome = _reject_or_repair_addon_cutters(plan, outcome)
     apply_calculation_outcome(order, plan, outcome, fingerprint=fingerprint)

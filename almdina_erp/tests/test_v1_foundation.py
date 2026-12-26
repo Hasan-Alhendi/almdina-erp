@@ -2,25 +2,30 @@ from almdina_erp.almdina_erp.domain.cutting.v1_foundation import ProblemContext,
 
 
 def test_exchange_isolated_and_rejected_partial():
-    context = ProblemContext.capture([{'id': 1}], {'kerf': .3})
-    store = CandidateStore(context, lambda plan: plan.get('complete') is True)
+    from almdina_erp.tests.test_v1_safety import fixture
+    context, plan = fixture()
+    store = CandidateStore(context)
+    canonical = CandidateStore(context)
+    assert canonical.offer(plan, "seed", (), Deadline(10))
+    expected = canonical.snapshot()[0].plan
     def seed(ctx, budget, candidates):
         assert not candidates
-        yield {'complete': True, 'value': 1}
+        yield plan
     def repair(ctx, budget, candidates):
-        assert candidates[0].plan['value'] == 1
-        candidates[0].plan['value'] = 99
-        yield {'complete': False}
-        yield {'complete': True, 'value': 2}
+        candidates[0].plan['sheets'].clear()
+        yield candidates[0].plan
     trace = run_operators(context, Deadline(10), store, [('seed', seed), ('repair', repair)])
-    assert [c.plan['value'] for c in store.snapshot()] == [1, 2]
-    assert store.snapshot()[1].parents == (1,)
-    assert trace[-1]['accepted'] == 1
+    assert len(store.snapshot()) == 1
+    # Compare the accepted canonical plan, not raw producer metrics.
+    assert store.snapshot()[0].plan == expected
+    assert trace[-1]['rejected'] == 1
 
 
 def test_cancel_and_context_isolation():
-    pieces = [{'id': 1}]
-    context = ProblemContext.capture(pieces, {'kerf': .3})
+    from almdina_erp.tests.test_v1_safety import fixture
+    original, _ = fixture()
+    pieces, settings = original.read()
+    context = ProblemContext.capture(pieces, settings)
     pieces[0]['id'] = 2
     assert context.read()[0][0]['id'] == 1
     store = CandidateStore(context, lambda plan: True)

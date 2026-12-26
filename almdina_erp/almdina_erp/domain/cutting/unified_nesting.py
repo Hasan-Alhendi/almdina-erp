@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -333,13 +334,18 @@ def _schedule(strategies, finals, deadline, trace):
 
 
 def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=None, portfolio_packer=None,
-           native_search=None):
+           native_search=None, final_candidate_callback=None):
     """Search source geometry under a single deadline and retain complete plans."""
     trace = {name: Counter() for name in ('axis','contact','material','group_material','single','cavity','pair','checkpoint','checkpoint_tail','repack','native','validation')}
     finals = []
     for plan in seeds:
         # Seeds are proven by the caller against this exact request.
         _retain(finals, plan)
+    def retain(candidate):
+        _retain(finals, candidate)
+        if final_candidate_callback is not None and any(p is candidate for p in finals):
+            final_candidate_callback(deepcopy(candidate))
+
     started = time.monotonic()
     if not eligible(pieces, limits) or started >= deadline:
         return finals, trace
@@ -353,7 +359,7 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
             candidate = _certify(_sheets(boards, limits), pieces, limits, trace['validation'])
             if candidate:
                 trace[family]['complete'] += 1
-                _retain(finals, candidate)
+                retain(candidate)
 
     def area(part):
         return part.variants[0].width * part.variants[0].height
@@ -399,7 +405,7 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
             candidate=_certify(sheets,pieces,limits,trace['validation'])
             if candidate:
                 trace[family]['complete']+=1
-                _retain(finals,candidate)
+                retain(candidate)
                 rank=tuple(candidate['industrial_rank'])
                 best=rank if best is None else min(best,rank)
         if family!='checkpoint':
@@ -485,7 +491,7 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
     def native(local_deadline, attempt):
         for candidate in native_search(local_deadline):
             trace['native']['complete']+=1
-            _retain(finals,candidate)
+            retain(candidate)
 
     complexity=len(parts)
     corners=sum(p.kind in CORNER_TYPES for p in parts)
