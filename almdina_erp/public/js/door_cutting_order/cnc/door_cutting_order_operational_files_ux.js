@@ -1,7 +1,8 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 4;
+    const ASSET_REVISION = 7;
+    const SERVER_FALLBACK_MS = 8000;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
     const METHOD = "almdina_erp.almdina_erp.services.cnc_operational_file_service";
@@ -21,9 +22,195 @@
         return window.AlmdinaCncOperationalOffline || null;
     }
 
-    function serverActionBlocked() {
+    function serverActionBlocked(action) {
         const api = offlineApi();
-        return Boolean(api && typeof api.requiresServer === "function" && api.requiresServer());
+        return Boolean(api && typeof api.requiresServer === "function" && api.requiresServer(action));
+    }
+
+    function localEngine() {
+        return window.AlmdinaCncLocalEngine || null;
+    }
+
+    function ensureLocalEngine() {
+        if (window.AlmdinaCncLocalEngine) return Promise.resolve(window.AlmdinaCncLocalEngine);
+        if (window.__almdinaCncEngineLoad) return window.__almdinaCncEngineLoad;
+        window.__almdinaCncEngineLoad = new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1";
+            script.dataset.cncLocalEngine = "1";
+            script.onload = () => resolve(window.AlmdinaCncLocalEngine);
+            script.onerror = () => reject(Object.assign(new Error("engine_script_missing"), {
+                almdina_local_message: translate("The local operational-file engine is not ready."),
+            }));
+            document.head.appendChild(script);
+        });
+        return window.__almdinaCncEngineLoad;
+    }
+
+    function runLocal(action, orderName, sheetNo, extras) {
+        return ensureLocalEngine().then((engine) => engine.run(action, orderName, sheetNo, extras));
+    }
+
+    function shouldUseLocalEngine() {
+        const api = offlineApi();
+        if (!api) return false;
+        if (typeof api.networkUnavailable === "function" && api.networkUnavailable()) return true;
+        return Boolean(api.preferLocalEngine);
+    }
+
+    ensureLocalEngine().catch(() => {});
+
+    function markPreferLocalEngine() {
+        const api = offlineApi();
+        if (api) api.preferLocalEngine = true;
+    }
+
+    function accessDenied(error) {
+        return sheetPermissionDenied(error);
+    }
+
+    function rememberLocalDraft(frm, sheet, state, extra) {
+        if (!frm || !frm.doc || !sheet || !state) return;
+        persistLocalDraft(frm.doc.name, sheet, state, Object.assign({
+            dirty: true,
+            base_plan_revision: state.planRevision || null,
+            base_settings_revision: state.settingsRevision || sheet.settings_revision || 0,
+        }, extra || {}));
+        if (state.program) state.programStale = true;
+    }
+
+    function callServerWithLocalFallback(options) {
+        const method = options.method;
+        const args = options.args;
+        const localAction = options.localAction;
+        const localArgs = options.localArgs;
+        let settled = false;
+        const finishLocal = () => {
+            if (settled) return;
+            settled = true;
+            markPreferLocalEngine();
+            runLocal(localAction, localArgs.orderName, localArgs.sheetNo, localArgs.extras)
+                .then(options.onSuccess)
+                .catch(options.onError);
+        };
+        const timer = setTimeout(finishLocal, SERVER_FALLBACK_MS);
+        frappe.call({
+            method,
+            args,
+            silent: options.silent !== false,
+            callback(response) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                options.onSuccess((response && response.message) || {});
+            },
+            error(error) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                if (accessDenied(error)) {
+                    options.onError(error);
+                    return;
+                }
+                settled = false;
+                finishLocal();
+            },
+        });
+    }
+
+    function mergeLocalSheetResult(workspace, sheet, result) {
+        const nextSheet = Object.assign({}, sheet, {
+            operation_defaults_initialized: result.operation_defaults_initialized == null
+                ? sheet.operation_defaults_initialized
+                : result.operation_defaults_initialized,
+            perimeter_join_mode: result.perimeter_join_mode || sheet.perimeter_join_mode,
+            toolpath_snapshots: result.toolpath_snapshots || sheet.toolpath_snapshots || [],
+            reversed_path_keys: result.reversed_path_keys || sheet.reversed_path_keys || [],
+            machining: Object.assign({}, sheet.machining || {}, {
+                associations: result.associations || ((sheet.machining || {}).associations) || [],
+                profiles: result.profiles || ((sheet.machining || {}).profiles) || [],
+            }),
+        });
+        const sheets = (workspace.sheets || []).map((item) => (
+            Number(item.sheet_no) === Number(sheet.sheet_no) ? nextSheet : item
+        ));
+        return Object.assign({}, workspace, { sheets, local_calculation: true });
+    }
+
+    function currentInputFingerprint(frm, workspace, sheet, state) {
+        try {
+            return JSON.stringify({
+                args: sheetGenerateArgs(frm, workspace, sheet, state),
+                associations: ((sheet.machining || {}).associations) || [],
+                snapshots: sheet.toolpath_snapshots || [],
+                reversed: sheet.reversed_path_keys || [],
+                engine: (localEngine() && localEngine().ENGINE_VERSION) || "",
+            });
+        } catch (_) {
+            return "";
+        }
+    }
+
+    function markProgramFresh(state, frm, workspace, sheet) {
+        if (!state) return;
+        state.programFingerprint = currentInputFingerprint(frm, workspace, sheet, state);
+        state.programStale = false;
+    }
+
+    function programIsStale(frm, workspace, sheet, state) {
+        if (!state || !state.program) return true;
+        if (state.programStale) return true;
+        const current = currentInputFingerprint(frm, workspace, sheet, state);
+        return Boolean(state.programFingerprint && current && state.programFingerprint !== current);
+    }
+
+    function localSheetExtras(frm, workspace, sheet, state) {
+        return {
+            operation_presets: state.operations,
+            path_overrides: state.overrides || {},
+            operation_order: state.order,
+            cut_path_early_confirmed: Boolean(state.confirmed),
+            perimeter_join_mode: normalizePerimeterJoinMode(state.perimeterJoinMode),
+            cut_path_sequence: normalizePerimeterJoinMode(state.perimeterJoinMode) === "connected"
+                ? deriveCutPathSequenceFromOrder(state.order)
+                : null,
+            perimeter_cut_early_confirmed: Boolean(state.perimeterEarlyConfirmed),
+            associations: ((sheet.machining || {}).associations) || [],
+            toolpath_snapshots: sheet.toolpath_snapshots || ((sheet.machining || {}).toolpath_snapshots) || [],
+            reversed_path_keys: sheet.reversed_path_keys || [],
+            saved: {
+                vector_associations: ((sheet.machining || {}).associations) || [],
+                toolpath_snapshots: sheet.toolpath_snapshots || ((sheet.machining || {}).toolpath_snapshots) || [],
+                reversed_path_keys: sheet.reversed_path_keys || [],
+            },
+            machine: findCncMachine(workspace, state.cncMachine) || {},
+            post_processor: ((findCncMachine(workspace, state.cncMachine) || {}).post_processor) || "",
+            sheet_stops: activeSheetStops(workspace, state),
+        };
+    }
+
+    function persistLocalDraft(orderName, sheet, state, extra) {
+        const api = offlineApi();
+        if (!api || typeof api.saveDraft !== "function" || !orderName || !sheet) return;
+        api.saveDraft(orderName, sheet.sheet_no, Object.assign({
+            state: {
+                operations: state.operations,
+                sources: state.sources,
+                overrides: state.overrides,
+                order: state.order,
+                confirmed: state.confirmed,
+                perimeterJoinMode: state.perimeterJoinMode,
+                cutPathSequence: state.cutPathSequence,
+                perimeterEarlyConfirmed: state.perimeterEarlyConfirmed,
+                cncMachine: state.cncMachine,
+            },
+            machining: sheet.machining || {},
+            program: state.program || null,
+            toolpath_snapshots: sheet.toolpath_snapshots || [],
+            reversed_path_keys: sheet.reversed_path_keys || [],
+            sheet_stops: state.sheetStops || null,
+            saved_officially: false,
+        }, extra || {})).catch(() => {});
     }
 
     function localMissingError(reasons) {
@@ -121,12 +308,29 @@
     function sheetPageIsCurrent(main, request, orderName, sheetNo, session) {
         if (!main || main.__cncSheetPageRequest !== request) return false;
         const route = currentRoute();
-        if (route[0] !== SHEET_PAGE_ROUTE) return false;
-        if (String(route[1] || "").trim() !== orderName) return false;
-        if (Number(route[2]) !== Number(sheetNo)) return false;
+        if (route.length && route[0] && route[0] !== SHEET_PAGE_ROUTE) return false;
+        if (route[0] === SHEET_PAGE_ROUTE) {
+            if (String(route[1] || "").trim() && String(route[1] || "").trim() !== orderName) return false;
+            if (route[2] != null && String(route[2]).trim() && Number(route[2]) !== Number(sheetNo)) return false;
+        }
         const live = sheetPageSession();
         if (session.site && live.site && session.site !== live.site) return false;
         if (session.user && live.user && session.user !== live.user) return false;
+        return true;
+    }
+
+    function sheetPageHasPaint(main, orderName, sheetNo) {
+        const ui = main && main.__cncSheetPageUi;
+        const live = ui && ui._almdinaSheet;
+        if (!ui || !live || !ui.root || ui.root.isConnected === false) return false;
+        const paintedOrder = String(
+            (live.workspace && live.workspace.order_name)
+            || (live.frm && live.frm.doc && live.frm.doc.name)
+            || "",
+        ).trim();
+        const paintedSheet = Number(live.sheet && live.sheet.sheet_no);
+        if (orderName && paintedOrder && paintedOrder !== String(orderName).trim()) return false;
+        if (sheetNo && Number.isFinite(paintedSheet) && paintedSheet !== Number(sheetNo)) return false;
         return true;
     }
 
@@ -576,6 +780,24 @@
             applyPerimeterJoinLocal(frm, dialog, workspace, sheet, state, next);
             return;
         }
+        if (shouldUseLocalEngine()) {
+            runLocal("perimeter", frm.doc.name, sheet.sheet_no, Object.assign(
+                {},
+                localSheetExtras(frm, workspace, sheet, state),
+                { target_mode: next }
+            )).then((result) => {
+                const nextWorkspace = mergeLocalSheetResult(workspace, sheet, result);
+                persistLocalDraft(frm.doc.name, (nextWorkspace.sheets || []).find(item => Number(item.sheet_no) === Number(sheet.sheet_no)) || sheet, state, { dirty: true });
+                if (dialog && typeof dialog._almdinaOnWorkspace === "function") {
+                    dialog._almdinaOnWorkspace(nextWorkspace, { adoptOperations: true });
+                    return;
+                }
+                applyPerimeterJoinLocal(frm, dialog, workspace, sheet, state, next);
+            }).catch(() => {
+                restorePerimeterRadios(dialog, previous);
+            });
+            return;
+        }
         if (serverActionBlocked()) {
             restorePerimeterRadios(dialog, previous);
             return;
@@ -859,7 +1081,44 @@
         const message = translate("This sheet will be replaced by the current order operational settings and the toolpaths will be recalculated. This sheet's own changes will be lost, and the other sheets will not change. Manual operations that cannot be created from the order settings, including Selected Vectors, will also be removed.");
         const proceed = confirmations => {
             if (!canContinue()) return;
-            if (serverActionBlocked()) {
+            if (shouldUseLocalEngine()) {
+                runLocal("restore", frm.doc.name, sheet.sheet_no, {
+                    perimeter_join_mode: workspace.order_perimeter_join_mode || "separate",
+                    stored_associations: [],
+                    stored_profiles: [],
+                    toolpath_snapshots: [],
+                }).then((result) => {
+                    if (!canContinue()) return;
+                    cancel();
+                    const nextSheet = Object.assign({}, sheet, {
+                        operation_defaults_initialized: true,
+                        perimeter_join_mode: result.perimeter_join_mode || sheet.perimeter_join_mode,
+                        toolpath_snapshots: result.toolpath_snapshots || [],
+                        machining: Object.assign({}, sheet.machining || {}, {
+                            associations: result.associations || [],
+                            profiles: result.profiles || [],
+                        }),
+                    });
+                    persistLocalDraft(frm.doc.name, nextSheet, sheetState(nextSheet), { restored: true });
+                    if (typeof ui._almdinaOnWorkspace === "function") {
+                        ui._almdinaOnWorkspace(Object.assign({}, workspace, {
+                            sheets: (workspace.sheets || []).map((item) => (
+                                Number(item.sheet_no) === Number(sheet.sheet_no) ? nextSheet : item
+                            )),
+                            local_calculation: true,
+                        }), { restoreOrderSettings: true });
+                    }
+                }).catch((error) => {
+                    if (!canContinue()) return;
+                    cancel();
+                    frappe.msgprint({
+                        message: (error && error.almdina_local_message) || translate("The sheet could not be restored from the order settings."),
+                        indicator: "red",
+                    });
+                });
+                return;
+            }
+            if (serverActionBlocked("official_save")) {
                 cancel();
                 return;
             }
@@ -914,6 +1173,33 @@
         const key = `${orderName}:${Number(sheet.sheet_no)}`;
         const current = provisionFlights.get(key);
         if (current) return current;
+        if (shouldUseLocalEngine()) {
+            const pendingLocal = runLocal("provision", orderName, sheet.sheet_no, {
+                perimeter_join_mode: workspace.order_perimeter_join_mode || sheet.perimeter_join_mode || "separate",
+                stored_associations: ((sheet.machining || {}).associations) || [],
+                stored_profiles: ((sheet.machining || {}).profiles) || [],
+                toolpath_snapshots: sheet.toolpath_snapshots || [],
+            }).then((result) => {
+                const nextSheet = Object.assign({}, sheet, {
+                    operation_defaults_initialized: true,
+                    perimeter_join_mode: result.perimeter_join_mode || sheet.perimeter_join_mode,
+                    toolpath_snapshots: result.toolpath_snapshots || [],
+                    machining: Object.assign({}, sheet.machining || {}, {
+                        associations: result.associations || [],
+                        profiles: result.profiles || ((sheet.machining || {}).profiles) || [],
+                    }),
+                });
+                const sheets = (workspace.sheets || []).map((item) => (
+                    Number(item.sheet_no) === Number(sheet.sheet_no) ? nextSheet : item
+                ));
+                persistLocalDraft(orderName, nextSheet, sheetState(nextSheet), { provisioned: true });
+                return Object.assign({}, workspace, { sheets, local_calculation: true });
+            });
+            provisionFlights.set(key, pendingLocal);
+            return pendingLocal.finally(() => {
+                if (provisionFlights.get(key) === pendingLocal) provisionFlights.delete(key);
+            });
+        }
         if (serverActionBlocked()) {
             return Promise.reject(Object.assign(new Error("offline"), { almdina_offline: true }));
         }
@@ -1819,6 +2105,8 @@
         return `<div class="dco-operational-sheet__export" data-cnc-export-bar>
             <div class="dco-operational-sheet__export-actions almdina-ui">
                 <button type="button" class="btn btn-default btn-sm" data-restore-order-settings${canPrepare ? "" : " disabled"} title="${escapeHtml(restoreLabel)}">${orderMoveIcon("refresh-cw")} ${escapeHtml(restoreLabel)}</button>
+                <button type="button" class="btn btn-default btn-sm" data-cnc-preview-nc${control.disabled ? " disabled" : ""} title="${escapeHtml(translate("Preview NC program"))}">${escapeHtml(translate("Preview NC program"))}</button>
+                <button type="button" class="btn btn-default btn-sm" data-cnc-generate-dxf${control.disabled ? " disabled" : ""} title="${escapeHtml(translate("Download operational DXF"))}">${escapeHtml(translate("Download operational DXF"))}</button>
                 <button type="button" class="btn btn-default btn-sm" data-cnc-generate-nc data-cnc-page-action="generate"${control.disabled ? " disabled" : ""} title="${escapeHtml(downloadTitle)}">${escapeHtml(downloadLabel)}</button>
                 <button type="button" class="btn alm-btn-primary btn-sm" data-cnc-save-sheet${canPrepare ? "" : " disabled"}>${escapeHtml(translate("Save sheet settings"))}</button>
             </div>
@@ -2080,6 +2368,7 @@
                 const live = liveContext();
                 const target = event.target;
                 if (!live || !live.state || !target || typeof target.getAttribute !== "function") return;
+                setTimeout(() => rememberLocalDraft(live.frm, live.sheet, live.state), 0);
                 const joinMode = target.getAttribute("data-perimeter-join-mode");
                 if (joinMode) {
                     if (!target.checked) return;
@@ -2165,6 +2454,7 @@
                 if (!target.hasAttribute("data-width-stop-cm") && !target.hasAttribute("data-length-stop-cm")) return;
                 applyStopControl(live.state, live.workspace, target);
                 refreshPlacementPreview(body, live.workspace, live.state, live.sheet);
+                rememberLocalDraft(live.frm, live.sheet, live.state);
             });
             body.addEventListener("click", event => {
                 const live = liveContext();
@@ -2323,6 +2613,26 @@
                 }
                 const retryCalculations = target.closest("[data-retry-calculations]");
                 if (retryCalculations && live.workspace.can_prepare) {
+                    if (shouldUseLocalEngine()) {
+                        const mutationRequest = beginSheetMutation(live.state);
+                        if (!mutationRequest) return;
+                        runLocal("retry", live.frm.doc.name, live.sheet.sheet_no, localSheetExtras(live.frm, live.workspace, live.sheet, live.state))
+                            .then((result) => {
+                                if (!finishSheetMutation(live.state, mutationRequest)) return;
+                                const nextWorkspace = mergeLocalSheetResult(live.workspace, live.sheet, result);
+                                persistLocalDraft(live.frm.doc.name, live.sheet, live.state, { dirty: true });
+                                const onWorkspace = dialog._almdinaOnWorkspace;
+                                if (typeof onWorkspace === "function") onWorkspace(nextWorkspace);
+                            })
+                            .catch((error) => {
+                                if (!finishSheetMutation(live.state, mutationRequest)) return;
+                                showSheetIssueDialog(translate("The association was not calculated."), [{
+                                    problem: (error && error.almdina_local_message) || translate("The association was not calculated."),
+                                    action: translate("Fix the cause, then retry. Successful operations are kept."),
+                                }]);
+                            });
+                        return;
+                    }
                     if (serverActionBlocked()) return;
                     const mutationRequest = beginSheetMutation(live.state);
                     if (!mutationRequest) return;
@@ -2360,6 +2670,35 @@
                         ? translate("Deleting OUT disconnects the perimeter and returns its vectors to the CUT operation.")
                         : translate("Remove this association from the operation order?");
                     if (!window.confirm(deleteMessage)) return;
+                    if (shouldUseLocalEngine()) {
+                        const mutationRequest = beginSheetMutation(live.state);
+                        if (!mutationRequest) return;
+                        runLocal("delete", live.frm.doc.name, live.sheet.sheet_no, Object.assign(
+                            {},
+                            localSheetExtras(live.frm, live.workspace, live.sheet, live.state),
+                            { association_id: id }
+                        )).then((result) => {
+                            if (!finishSheetMutation(live.state, mutationRequest)) return;
+                            if (live.state.artcamForm && live.state.artcamForm.association_id === id) {
+                                live.state.artcamForm = null;
+                                live.state.vectorSelection = [];
+                            }
+                            const nextWorkspace = mergeLocalSheetResult(live.workspace, live.sheet, result);
+                            persistLocalDraft(live.frm.doc.name, live.sheet, live.state, { dirty: true });
+                            const onWorkspace = dialog._almdinaOnWorkspace;
+                            if (typeof onWorkspace === "function") {
+                                onWorkspace(nextWorkspace, removesConnectedOut ? { adoptOperations: true } : undefined);
+                            }
+                        }).catch((error) => {
+                            if (!finishSheetMutation(live.state, mutationRequest)) return;
+                            showSheetIssueDialog(translate("The association could not be removed."), [{
+                                problem: (error && error.almdina_local_message) || translate("The association could not be removed."),
+                                target: id,
+                                action: translate("Keep this association, or try removing it again."),
+                            }]);
+                        });
+                        return;
+                    }
                     if (serverActionBlocked()) return;
                     const mutationRequest = beginSheetMutation(live.state);
                     if (!mutationRequest) return;
@@ -2403,6 +2742,19 @@
                         const next = rows.slice();
                         const [item] = next.splice(index, 1);
                         next.splice(targetIndex, 0, item);
+                        if (shouldUseLocalEngine()) {
+                            live.sheet.machining = Object.assign({}, live.sheet.machining || {}, { associations: next });
+                            persistLocalDraft(live.frm.doc.name, live.sheet, live.state, { dirty: true });
+                            const onWorkspace = dialog._almdinaOnWorkspace;
+                            if (typeof onWorkspace === "function") {
+                                onWorkspace(mergeLocalSheetResult(live.workspace, live.sheet, {
+                                    associations: next,
+                                    profiles: (live.sheet.machining || {}).profiles || [],
+                                    toolpath_snapshots: live.sheet.toolpath_snapshots || [],
+                                }));
+                            }
+                            return;
+                        }
                         if (serverActionBlocked()) return;
                         const mutationRequest = beginSheetMutation(live.state);
                         if (!mutationRequest) return;
@@ -2479,6 +2831,7 @@
                 next.splice(next.indexOf(target), 0, dragKey);
                 live.state.order = next;
                 if (!cutPathIsEarly(next)) live.state.confirmed = false;
+                rememberLocalDraft(live.frm, live.sheet, live.state);
                 refreshDialog(live.frm, dialog, live.workspace, live.sheet, live.state, live.board);
             });
             body.addEventListener("contextmenu", event => {
@@ -2962,6 +3315,12 @@
             sheet: live.sheet || sheet,
             workspace: live.workspace || workspace,
         });
+        bindLocalFileActions(dialog, dialog.$wrapper[0], {
+            frm: live.frm,
+            state: live.state || state,
+            sheet: live.sheet || sheet,
+            workspace: live.workspace || workspace,
+        });
     }
 
     function refreshDialog(frm, dialog, workspace, sheet, state) {
@@ -3033,6 +3392,12 @@
             sheet,
             workspace,
         });
+        bindLocalFileActions(ui, ui.root, {
+            frm: ui.frm,
+            state,
+            sheet,
+            workspace,
+        });
     }
 
     function refreshSheetUi(frm, ui, workspace, sheet, state) {
@@ -3085,7 +3450,17 @@
     }
 
     function saveSheetSettings(frm, ui, workspace, sheet, state, baselineHolder) {
-        if (serverActionBlocked()) return;
+        if (shouldUseLocalEngine()) {
+            persistLocalDraft(frm.doc.name, sheet, state, { dirty: true });
+            if (window.frappe && frappe.msgprint) {
+                frappe.msgprint({
+                    message: translate("Sheet settings were kept on this device and were not saved officially."),
+                    indicator: "orange",
+                });
+            }
+            return;
+        }
+        if (serverActionBlocked("official_save")) return;
         if (cutPathIsEarly(state.order) && !state.confirmed) {
             frappe.msgprint(translate("Cutting first may let the pieces move after they separate from the board."));
             return;
@@ -3102,6 +3477,70 @@
             frappe.msgprint(translate(CONFLICT_MESSAGES[conflict]));
             return;
         }
+        persistLocalDraft(frm.doc.name, sheet, state, { dirty: true });
+        frappe.call({
+            method: `${METHOD}.get_cnc_operational_offline_projection`,
+            args: { order_name: frm.doc.name },
+            silent: true,
+            callback(response) {
+                const payload = (response && response.message) || {};
+                const liveWorkspace = payload.workspace || {};
+                const liveSheet = ((liveWorkspace.sheets || payload.sheets || []).find(
+                    (item) => Number(item.sheet_no) === Number(sheet.sheet_no)
+                )) || {};
+                const changed = (
+                    String(payload.cutting_plan || liveWorkspace.cutting_plan || "") !== String(workspace.cutting_plan || "")
+                    || Number(payload.plan_revision || liveWorkspace.plan_revision || 0) !== Number(workspace.plan_revision || 0)
+                    || Number(payload.order_settings_revision || liveWorkspace.order_settings_revision || 0) !== Number(workspace.order_settings_revision || 0)
+                    || Number(liveSheet.settings_revision || 0) !== Number(state.settingsRevision || sheet.settings_revision || 0)
+                    || liveWorkspace.eligible === false
+                    || catalogChanged(workspace, payload)
+                );
+                if (changed) {
+                    persistLocalDraft(frm.doc.name, sheet, state, { dirty: true, official_conflict: true });
+                    frappe.msgprint({
+                        message: translate("Official settings changed on the server. Your local draft was kept and was not saved."),
+                        indicator: "orange",
+                    });
+                    return;
+                }
+                commitOfficialSheetSave(frm, ui, workspace, sheet, state, baselineHolder);
+            },
+            error(error) {
+                persistLocalDraft(frm.doc.name, sheet, state, { dirty: true, official_save_failed: true });
+                if (accessDenied(error)) {
+                    frappe.msgprint({
+                        message: translate("You do not have permission to view operational files."),
+                        indicator: "red",
+                    });
+                    return;
+                }
+                markPreferLocalEngine();
+                frappe.msgprint({
+                    message: translate("Official save needs an internet connection. Local edits stay on this device."),
+                    indicator: "orange",
+                });
+            },
+        });
+    }
+
+    function catalogChanged(workspace, payload) {
+        const catalogs = (payload && payload.catalogs) || {};
+        const machines = Array.isArray(catalogs.machines) ? catalogs.machines : [];
+        const currentMachines = Array.isArray(workspace && workspace.cnc_machines) ? workspace.cnc_machines : [];
+        if (machines.length && currentMachines.length) {
+            const signature = (rows) => rows.map((row) => [
+                row.name || row.machine_name || "",
+                row.post_processor || "",
+                row.width_cm || "",
+                row.length_cm || "",
+            ].join(":")).sort().join("|");
+            if (signature(machines) !== signature(currentMachines)) return true;
+        }
+        return false;
+    }
+
+    function commitOfficialSheetSave(frm, ui, workspace, sheet, state, baselineHolder) {
         const mutationRequest = beginSheetMutation(state);
         if (!mutationRequest) return;
         const requestId = (frm.__almdinaOperationalFilesRequest || 0) + 1;
@@ -3130,6 +3569,10 @@
                     if (root) paint(frm, root, message);
                 }
                 const saved = (message.sheets || []).find(item => Number(item.sheet_no) === Number(sheet.sheet_no));
+                const draftApi = offlineApi();
+                if (draftApi && typeof draftApi.clearDraft === "function") {
+                    draftApi.clearDraft(frm.doc.name, sheet.sheet_no).catch(() => {});
+                }
                 if (saved) {
                     const next = sheetState(saved);
                     state.operations = next.operations;
@@ -3156,15 +3599,23 @@
                     frappe.show_alert({ message: translate("Operational files saved."), indicator: "green" });
                 }
             },
-            error() {
+            error(error) {
                 if (frm.__almdinaOperationalFilesRequest !== requestId) {
                     finishSheetMutation(state, mutationRequest);
                     return;
                 }
                 if (!finishSheetMutation(state, mutationRequest)) return;
+                persistLocalDraft(frm.doc.name, sheet, state, { dirty: true, official_save_failed: true });
                 if (saveButton) {
                     if (saveButton.prop) saveButton.prop("disabled", false);
                     else saveButton.disabled = false;
+                }
+                const text = serverErrorText(error) || "";
+                if (String(text).toLowerCase().includes("stale") || String(text).includes("revision")) {
+                    frappe.msgprint({
+                        message: translate("Official settings changed on the server. Your local draft was kept and was not saved."),
+                        indicator: "orange",
+                    });
                 }
             },
         });
@@ -3184,7 +3635,10 @@
             clearTimeout(main.__cncSheetPageTimer);
             main.__cncSheetPageTimer = null;
         }
-        main.innerHTML = `<div class="dco-cnc-sheet-page" role="status"><p>${escapeHtml(translate("Loading sheet settings..."))}</p></div>`;
+        if (!sheetPageHasPaint(main, orderName, sheetNo)) {
+            main.__cncSheetPageUi = null;
+            main.innerHTML = `<div class="dco-cnc-sheet-page" role="status"><p>${escapeHtml(translate("Loading sheet settings..."))}</p></div>`;
+        }
         if (!window.frappe || typeof frappe.call !== "function") {
             main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(translate("Sheet settings could not be loaded."))}</p></div>`;
             return null;
@@ -3195,8 +3649,10 @@
                 const incoming = (response && response.message) || {};
                 const liveUi = main.__cncSheetPageUi;
                 const live = liveUi && liveUi._almdinaSheet;
+                const painted = sheetPageHasPaint(main, orderName, sheetNo);
                 if (
-                    live
+                    painted
+                    && live
                     && live.state
                     && liveUi._cncSheetBaseline
                     && stateSnapshot(live.state) !== liveUi._cncSheetBaseline
@@ -3204,9 +3660,8 @@
                     return;
                 }
                 if (
-                    live
-                    && liveUi.isCurrent
-                    && liveUi.isCurrent()
+                    painted
+                    && live
                     && String(live.workspace && live.workspace.cutting_plan || "") === String(incoming.cutting_plan || "")
                     && String(live.workspace && live.workspace.plan_revision || "") === String(incoming.plan_revision || "")
                     && Number(live.workspace && live.workspace.order_settings_revision || 0) === Number(incoming.order_settings_revision || 0)
@@ -3217,6 +3672,12 @@
                         ((incoming.sheets || []).find(item => Number(item.sheet_no) === sheetNo) || {}).operation_defaults_initialized,
                     )
                 ) {
+                    return;
+                }
+                if (!incoming || typeof incoming !== "object" || !Object.keys(incoming).length) {
+                    if (!painted) {
+                        main.innerHTML = `<div class="dco-cnc-sheet-page" role="alert"><p>${escapeHtml(translate("Sheet settings could not be loaded."))}</p></div>`;
+                    }
                     return;
                 }
                 const api = offlineApi();
@@ -3291,23 +3752,43 @@
                     event.preventDefault();
                     const key = item.getAttribute("data-operation-key");
                     moveOperation(live.state, key, event.key === "ArrowUp" ? -1 : 1);
+                    rememberLocalDraft(frm, live.sheet, live.state);
                     refreshSheetUi(frm, ui, live.workspace, live.sheet, live.state);
                     const row = dialogRoot(ui) && dialogRoot(ui).querySelector(`[data-operation-key="${key}"]`);
                     if (row) row.focus();
                 });
                 refreshSheetUi(frm, ui, workspace, sheet, state);
+                const draftApi = offlineApi();
+                if (draftApi && typeof draftApi.readDraft === "function") {
+                    draftApi.readDraft(orderName, sheetNo).then((row) => {
+                        const draft = row && row.draft;
+                        if (!draft || !draft.state || !ui.isCurrent()) return;
+                        Object.assign(state, draft.state);
+                        if (draft.machining) sheet.machining = draft.machining;
+                        if (draft.program) state.program = draft.program;
+                        if (draft.toolpath_snapshots) sheet.toolpath_snapshots = draft.toolpath_snapshots;
+                        if (draft.reversed_path_keys) sheet.reversed_path_keys = draft.reversed_path_keys;
+                        if (draft.sheet_stops) state.sheetStops = draft.sheet_stops;
+                        refreshSheetUi(frm, ui, workspace, sheet, state);
+                    }).catch(() => {});
+                }
                 if (workspace.offline_provision_pending && pageRoot) {
                     const notice = document.createElement("p");
                     notice.className = "dco-operational-files__note";
                     notice.setAttribute("role", "status");
-                    notice.textContent = translate("Default operations are not prepared on this device. Connect to the internet to prepare them.");
+                    notice.textContent = translate("Default operations could not be prepared on this device.");
                     pageRoot.insertBefore(notice, pageRoot.firstChild);
                 }
                 ui._cncSheetBaseline = baselineHolder.value;
                 main.__cncSheetPageUi = ui;
                 };
                 if (workspace.can_prepare && !sheet.operation_defaults_initialized) {
-                    if (offlineApi() && offlineApi().networkUnavailable && offlineApi().networkUnavailable()) {
+                    if (
+                        offlineApi()
+                        && offlineApi().networkUnavailable
+                        && offlineApi().networkUnavailable()
+                        && !shouldUseLocalEngine()
+                    ) {
                         workspace.offline_provision_pending = true;
                         openLoadedSheet(workspace, sheet);
                         return;
@@ -3666,6 +4147,41 @@
 
     function requestPathReverse(frm, dialog, workspace, sheet, state, pathKey, shapeId, clearSaved) {
         if (!pathKey || !state || state.reverseBusy) return;
+        if (shouldUseLocalEngine()) {
+            const assigned = assignedVectorIds(sheet, state.program);
+            const locked = collectPhysicalPaths(state.program).some(path => (
+                path.path_key === pathKey && assigned.has(String(path.vector_id || ""))
+            ));
+            if (locked) return;
+            const mutationRequest = beginSheetMutation(state);
+            if (!mutationRequest) return;
+            state.reverseBusy = pathKey;
+            runLocal("reverse", frm.doc.name, sheet.sheet_no, Object.assign(
+                {},
+                localSheetExtras(frm, workspace, sheet, state),
+                { path_key: pathKey, shape_id: shapeId || "", clear_saved: Boolean(clearSaved) }
+            )).then((result) => {
+                if (!finishSheetMutation(state, mutationRequest)) return;
+                state.reverseBusy = "";
+                state.directionReport = pathKey;
+                sheet.reversed_path_keys = result.reversed_path_keys || [];
+                persistLocalDraft(frm.doc.name, sheet, state, { dirty: true, reversed_path_keys: sheet.reversed_path_keys });
+                const onWorkspace = dialog._almdinaOnWorkspace;
+                if (typeof onWorkspace === "function") {
+                    onWorkspace(mergeLocalSheetResult(workspace, sheet, result));
+                }
+            }).catch((error) => {
+                if (!finishSheetMutation(state, mutationRequest)) return;
+                state.reverseBusy = "";
+                const problem = (error && error.almdina_local_message) || translate("This path cannot be reversed safely, so the NC file was not created.");
+                showSheetIssueDialog(translate("The path direction was not changed."), [{
+                    problem,
+                    target: pathKey,
+                    action: problem,
+                }]);
+            });
+            return;
+        }
         if (serverActionBlocked()) return;
         const assigned = assignedVectorIds(sheet, state.program);
         const locked = collectPhysicalPaths(state.program).some(path => (
@@ -5131,77 +5647,100 @@
         paintCutPathPreview(preview, { status: "loading" });
         const request = (dialog._cncProgramPreviewRequest || 0) + 1;
         dialog._cncProgramPreviewRequest = request;
-        if (offlineApi() && offlineApi().networkUnavailable && offlineApi().networkUnavailable()) {
-            preview.innerHTML = `<p class="dco-operational-files__note" role="status">${escapeHtml(translate("Cutting path preview needs an internet connection. Stored board settings remain available."))}</p>`;
+        const modeAtRequest = normalizePerimeterJoinMode(state.perimeterJoinMode);
+        const applyProgram = (program) => {
+            if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
+            if (!acceptPerimeterPreview(state, request, dialog._cncProgramPreviewRequest, modeAtRequest, program || {})) return;
+            const liveBody = dialogRoot(dialog);
+            const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
+            if (!livePreview) return;
+            livePreview.__cutSheet = sheet;
+            livePreview.__hiddenAssociations = state.hiddenAssociations || {};
+            if (dialog._almdinaSheet) dialog._almdinaSheet.program = program;
+            state.program = program;
+            markProgramFresh(state, frm, workspace, sheet);
+            persistLocalDraft(frm.doc.name, sheet, state, {
+                calculated_locally: shouldUseLocalEngine(),
+                program,
+                toolpath_snapshots: sheet.toolpath_snapshots || [],
+                reversed_path_keys: sheet.reversed_path_keys || [],
+            });
+            const physical = collectPhysicalPaths(program);
+            restoreSelectedPhysicalPath(state, physical);
+            syncPhysicalPathList(liveBody, workspace, sheet, state, program, dialog);
+            paintCutPathPreview(livePreview, {
+                status: "ready",
+                program,
+                sheet,
+                state,
+                selectedExecutionPathId: state.selectedExecutionPathId || "",
+                selectedVectorIds: state.vectorSelection || [],
+                layout: livePreview.getAttribute("data-preview-layout") || livePreview.__cutPreviewLayout || "",
+                zoom: livePreview.__cutPreviewZoom,
+                pan: livePreview.__cutPreviewPan,
+                hiddenOperations: livePreview.__cutPreviewHidden,
+                placement: placementPreviewPayload(workspace, state),
+                boardLayout: workspace.layout || livePreview.__cutBoardLayout || null,
+                sheetNo: sheet.sheet_no,
+            });
+            paintBoardAppearance(liveBody, sheet, state);
+            syncArtcamPerimeterSource(dialog, workspace, sheet, state);
+            state.shownPreviewFailure = false;
+            if (shouldUseLocalEngine() && window.frappe && frappe.show_alert) {
+                frappe.show_alert({
+                    message: translate("Toolpaths were calculated locally and were not saved officially."),
+                    indicator: "orange",
+                });
+            }
+            if (state.reportPerimeterIssues) {
+                state.reportPerimeterIssues = false;
+                const perimeter = perimeterIssues(program);
+                if (perimeter.length) {
+                    showSheetIssueDialog(
+                        translate("The connected sheet perimeter could not be formed."),
+                        perimeter
+                    );
+                }
+            }
+        };
+        const failPreview = (error) => {
+            if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
+            const liveBody = dialogRoot(dialog);
+            const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
+            if (!livePreview) return;
+            paintCutPathPreview(livePreview, { status: "error" });
+            if (state.shownPreviewFailure) return;
+            state.shownPreviewFailure = true;
+            const problem = (error && error.almdina_local_message)
+                || serverErrorText(error)
+                || translate("The cutting preview could not be loaded.");
+            showSheetIssueDialog(translate("The cutting preview could not be loaded."), [{
+                problem,
+                target: String((sheet && sheet.sheet_no) || ""),
+                action: translate("Open the sheet again. If this continues, the approved plan or the sheet settings need to be checked."),
+            }]);
+        };
+        if (shouldUseLocalEngine()) {
+            runLocal("compile", frm.doc.name, sheet.sheet_no, localSheetExtras(frm, workspace, sheet, state))
+                .then(applyProgram)
+                .catch(failPreview);
             return;
         }
         if (!window.frappe || typeof frappe.call !== "function") {
             paintCutPathPreview(preview, { status: "error" });
             return;
         }
-        const modeAtRequest = normalizePerimeterJoinMode(state.perimeterJoinMode);
-        frappe.call({
+        callServerWithLocalFallback({
             method: `${METHOD}.get_cnc_sheet_program`,
             args: sheetGenerateArgs(frm, workspace, sheet, state),
-            silent: true,
-            callback(response) {
-                if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
-                if (!acceptPerimeterPreview(state, request, dialog._cncProgramPreviewRequest, modeAtRequest, (response && response.message) || {})) return;
-                const liveBody = dialogRoot(dialog);
-                const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
-                if (!livePreview) return;
-                livePreview.__cutSheet = sheet;
-                livePreview.__hiddenAssociations = state.hiddenAssociations || {};
-                const program = (response && response.message) || {};
-                if (dialog._almdinaSheet) dialog._almdinaSheet.program = program;
-                state.program = program;
-                const physical = collectPhysicalPaths(program);
-                restoreSelectedPhysicalPath(state, physical);
-                syncPhysicalPathList(liveBody, workspace, sheet, state, program, dialog);
-                paintCutPathPreview(livePreview, {
-                    status: "ready",
-                    program,
-                    sheet,
-                    state,
-                    selectedExecutionPathId: state.selectedExecutionPathId || "",
-                    selectedVectorIds: state.vectorSelection || [],
-                    layout: livePreview.getAttribute("data-preview-layout") || livePreview.__cutPreviewLayout || "",
-                    zoom: livePreview.__cutPreviewZoom,
-                    pan: livePreview.__cutPreviewPan,
-                    hiddenOperations: livePreview.__cutPreviewHidden,
-                    placement: placementPreviewPayload(workspace, state),
-                    boardLayout: workspace.layout || livePreview.__cutBoardLayout || null,
-                    sheetNo: sheet.sheet_no,
-                });
-                paintBoardAppearance(liveBody, sheet, state);
-                syncArtcamPerimeterSource(dialog, workspace, sheet, state);
-                state.shownPreviewFailure = false;
-                if (state.reportPerimeterIssues) {
-                    state.reportPerimeterIssues = false;
-                    const perimeter = perimeterIssues(program);
-                    if (perimeter.length) {
-                        showSheetIssueDialog(
-                            translate("The connected sheet perimeter could not be formed."),
-                            perimeter
-                        );
-                    }
-                }
+            localAction: "compile",
+            localArgs: {
+                orderName: frm.doc.name,
+                sheetNo: sheet.sheet_no,
+                extras: localSheetExtras(frm, workspace, sheet, state),
             },
-            error(error) {
-                if (!previewResponseIsCurrent(dialog, state, request, modeAtRequest)) return;
-                const liveBody = dialogRoot(dialog);
-                const livePreview = liveBody && liveBody.querySelector("[data-sheet-preview]");
-                if (!livePreview) return;
-                paintCutPathPreview(livePreview, { status: "error" });
-                if (state.shownPreviewFailure) return;
-                state.shownPreviewFailure = true;
-                const problem = serverErrorText(error) || translate("The cutting preview could not be loaded.");
-                showSheetIssueDialog(translate("The cutting preview could not be loaded."), [{
-                    problem,
-                    target: String((sheet && sheet.sheet_no) || ""),
-                    action: translate("Open the sheet again. If this continues, the approved plan or the sheet settings need to be checked."),
-                }]);
-            },
+            onSuccess: applyProgram,
+            onError: failPreview,
         });
     }
 
@@ -5403,6 +5942,12 @@
 
     function loadProgramForIssues(args) {
         return new Promise(resolve => {
+            if (shouldUseLocalEngine()) {
+                runLocal("compile", args.order_name, args.sheet_no, args)
+                    .then((program) => resolve(program))
+                    .catch(() => resolve(null));
+                return;
+            }
             if (offlineApi() && offlineApi().networkUnavailable && offlineApi().networkUnavailable()) {
                 resolve(null);
                 return;
@@ -5453,10 +5998,14 @@
         if (!canGenerateNc) return;
         generate.onclick = () => {
             if (!window.frappe || typeof frappe.call !== "function") return;
-            if (serverActionBlocked()) return;
+            if (!shouldUseLocalEngine() && serverActionBlocked()) return;
             if (dialog._cncNcInFlight) return;
             if (!canPrepare && !sheetHasTrustedNcSettings(context.sheet)) {
                 frappe.msgprint(translate("Save the sheet settings before generating the NC file."));
+                return;
+            }
+            if (programIsStale(context.frm, context.workspace, context.sheet, context.state) && context.state.program) {
+                frappe.msgprint(translate("The calculated toolpaths are out of date. Calculate again before downloading the file."));
                 return;
             }
             if (canPrepare) {
@@ -5509,10 +6058,7 @@
                     sheet_no: context.sheetNo || (context.sheet && context.sheet.sheet_no),
                     viewed_plan_token: `${liveWorkspace.cutting_plan || ""}::${liveWorkspace.plan_revision || ""}`,
                 };
-            frappe.call({
-                method: `${METHOD}.generate_cnc_sheet_nc`,
-                args,
-                callback(response) {
+            const finishNc = (payload) => {
                     if (dialog._cncNcRequest !== request) return;
                     dialog._cncNcInFlight = false;
                     applyGenerateNcControl(root, generateNcControlState({
@@ -5520,7 +6066,6 @@
                         canGenerateNc,
                         sheet: context.sheet,
                     }));
-                    const payload = (response && response.message) || {};
                     const verification = payload.verification || {};
                     if (!payload.filename || !payload.content_b64 || verification.ok !== true) {
                         showGenerationIssueDialog(
@@ -5545,15 +6090,29 @@
                         return;
                     }
                     if (payload.nc_file_current && context.sheet) context.sheet.nc_file_current = true;
+                    persistLocalDraft(
+                        (context.frm && context.frm.doc && context.frm.doc.name) || liveWorkspace.order_name,
+                        context.sheet,
+                        context.state,
+                        { nc_generated_locally: shouldUseLocalEngine() }
+                    );
                     if (window.frappe && frappe.show_alert) {
                         frappe.show_alert({
-                            message: translate("NC file generated successfully."),
-                            indicator: "green",
+                            message: shouldUseLocalEngine()
+                                ? translate("NC file generated locally and was not saved officially.")
+                                : translate("NC file generated successfully."),
+                            indicator: shouldUseLocalEngine() ? "orange" : "green",
                         }, 7);
                     }
                     if (context.frm) render(context.frm);
-                },
-                error(err) {
+            };
+            if (shouldUseLocalEngine()) {
+                runLocal(
+                    "nc",
+                    (context.frm && context.frm.doc && context.frm.doc.name) || liveWorkspace.order_name,
+                    context.sheet.sheet_no,
+                    localSheetExtras(context.frm, liveWorkspace, context.sheet, context.state)
+                ).then(finishNc).catch((error) => {
                     if (dialog._cncNcRequest !== request) return;
                     dialog._cncNcInFlight = false;
                     applyGenerateNcControl(root, generateNcControlState({
@@ -5561,25 +6120,111 @@
                         canGenerateNc,
                         sheet: context.sheet,
                     }));
-                    if (!canPrepare) {
-                        if (window.frappe && typeof frappe.msgprint === "function") {
-                            const fallback = translate("The NC file could not be prepared.");
-                            const frontend = window.AlmdinaFrontend;
-                            const message = frontend && typeof frontend.normalizeError === "function"
-                                ? frontend.normalizeError(err, { fallback }).message
-                                : fallback;
-                            frappe.msgprint(message);
-                        }
-                        return;
-                    }
-                    loadProgramForIssues(args).then(program => {
-                        if (dialog._cncNcRequest !== request) return;
-                        showGenerationIssueDialog(err, program, context.sheetNo);
-                    });
+                    showGenerationIssueDialog(
+                        { message: (error && error.almdina_local_message) || error.message || translate("The NC file could not be prepared.") },
+                        null,
+                        context.sheetNo
+                    );
+                });
+                return;
+            }
+            callServerWithLocalFallback({
+                method: `${METHOD}.generate_cnc_sheet_nc`,
+                args,
+                localAction: "nc",
+                localArgs: {
+                    orderName: (context.frm && context.frm.doc && context.frm.doc.name) || liveWorkspace.order_name,
+                    sheetNo: context.sheet.sheet_no,
+                    extras: localSheetExtras(context.frm, liveWorkspace, context.sheet, context.state),
                 },
-                silent: true,
+                onSuccess: finishNc,
+                onError(err) {
+                    if (dialog._cncNcRequest !== request) return;
+                    dialog._cncNcInFlight = false;
+                    applyGenerateNcControl(root, generateNcControlState({
+                        canPrepare,
+                        canGenerateNc,
+                        sheet: context.sheet,
+                    }));
+                    showGenerationIssueDialog(err, null, context.sheetNo);
+                },
             });
         };
+    }
+
+    function downloadGeneratedFile(filename, contentB64, mime) {
+        const name = String(filename || "").trim();
+        const encoded = String(contentB64 || "").trim();
+        if (!name || !encoded || !document.body) return false;
+        const blob = new Blob([decodeBase64Bytes(encoded)], { type: mime || "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        setTimeout(() => {
+            if (anchor.parentNode) anchor.parentNode.removeChild(anchor);
+            URL.revokeObjectURL(url);
+        }, 500);
+        return true;
+    }
+
+    function bindLocalFileActions(dialog, root, context) {
+        if (!root || !context) return;
+        const preview = root.querySelector("[data-cnc-preview-nc]");
+        const dxf = root.querySelector("[data-cnc-generate-dxf]");
+        const runSheetFile = (action) => ensureLocalEngine().then((engine) => engine.run(
+            action,
+            (context.frm && context.frm.doc && context.frm.doc.name) || (context.workspace && context.workspace.order_name),
+            context.sheet && context.sheet.sheet_no,
+            localSheetExtras(context.frm, context.workspace, context.sheet, context.state)
+        ));
+        if (preview) {
+            preview.onclick = () => {
+                if (programIsStale(context.frm, context.workspace, context.sheet, context.state) && context.state.program) {
+                    frappe.msgprint(translate("The calculated toolpaths are out of date. Calculate again before downloading the file."));
+                    return;
+                }
+                const show = (payload) => {
+                    const text = (payload && (payload.text || "")) || "";
+                    if (!text) {
+                        frappe.msgprint(translate("The NC file could not be prepared."));
+                        return;
+                    }
+                    frappe.msgprint({
+                        title: translate("Preview NC program"),
+                        message: `<pre class="dco-cnc-nc-preview" dir="ltr">${escapeHtml(text)}</pre>`,
+                    });
+                };
+                if (shouldUseLocalEngine() || (localEngine() && typeof localEngine().run === "function" && offlineApi() && offlineApi().networkUnavailable && offlineApi().networkUnavailable())) {
+                    runSheetFile("nc").then(show).catch((error) => {
+                        frappe.msgprint((error && error.almdina_local_message) || translate("The NC file could not be prepared."));
+                    });
+                    return;
+                }
+                frappe.call({
+                    method: `${METHOD}.generate_cnc_sheet_nc`,
+                    args: sheetGenerateArgs(context.frm, context.workspace, context.sheet, context.state),
+                    callback(response) { show((response && response.message) || {}); },
+                });
+            };
+        }
+        if (dxf) {
+            dxf.onclick = () => {
+                if (programIsStale(context.frm, context.workspace, context.sheet, context.state) && context.state.program) {
+                    frappe.msgprint(translate("The calculated toolpaths are out of date. Calculate again before downloading the file."));
+                    return;
+                }
+                runSheetFile("dxf").then((payload) => {
+                    if (!downloadGeneratedFile(payload.filename, payload.content_b64, "application/dxf")) {
+                        frappe.msgprint(translate("The operational DXF could not be prepared."));
+                    }
+                }).catch((error) => {
+                    frappe.msgprint((error && error.almdina_local_message) || translate("The operational DXF could not be prepared."));
+                });
+            };
+        }
     }
 
     window.AlmdinaOperationalFilesUX = Object.freeze({

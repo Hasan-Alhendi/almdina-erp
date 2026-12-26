@@ -99,6 +99,15 @@
         "/assets/almdina_erp/js/cnc/cnc_tool_picker.js",
         "/assets/almdina_erp/js/cnc/cnc_profile_tool_binding.js",
         "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
+        "/assets/almdina_erp/js/cnc/cnc_local_engine.js",
+        "/assets/almdina_erp/js/cnc/cnc_local_engine_worker.js",
+        "/assets/almdina_erp/cnc_engine/manifest.json",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.js",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.mjs",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.js",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.wasm",
+        "/assets/almdina_erp/cnc_engine/pyodide/python_stdlib.zip",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide-lock.json",
         "/assets/almdina_erp/js/cnc/order_operational_settings_ux.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
@@ -177,14 +186,24 @@
         return Boolean(await cache.match(key));
     }
 
-    async function waitForAssets(cache, assets) {
-        for (let attempt = 0; attempt < 40; attempt += 1) {
+    async function waitForAssets(cache, assets, attempts = 40) {
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
             const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
             if (cached.every(Boolean)) return { cached, complete: true };
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
         const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
         return { cached, complete: cached.every(Boolean) };
+    }
+
+    async function cacheMissingAssets(cache, assets) {
+        for (const asset of assets) {
+            if (await cache.match(asset) || await cache.match(asset, { ignoreSearch: true })) continue;
+            try {
+                const response = await fetch(asset, { credentials: "same-origin" });
+                if (response && response.ok) await cache.put(asset, response.clone());
+            } catch (_) { /* a later prepare retries the missing asset */ }
+        }
     }
 
     function postWorkerMessage(worker, message) {
@@ -760,6 +779,17 @@
             const worker = await waitForActiveWorker(registration);
             const scope = currentScope();
             const assets = collectRuntimeAssets();
+            try {
+                const manifestResponse = await fetch("/assets/almdina_erp/cnc_engine/manifest.json", { credentials: "same-origin" });
+                if (manifestResponse && manifestResponse.ok) {
+                    const manifest = await manifestResponse.json();
+                    (manifest.files || []).forEach((file) => {
+                        if (file && file.path) {
+                            assets.push(`/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${file.path}`);
+                        }
+                    });
+                }
+            } catch (_) { /* engine files stay listed when the manifest is already cached */ }
             if (worker) worker.postMessage({ type: "DCO_PRECACHE", assets, site: scope.site, user: scope.user });
             const online = navigator.onLine !== false;
             let deskStored = false;
@@ -821,7 +851,14 @@
                     )))
                 ).every(Boolean);
             }
-            const operationalFilesAssetState = await waitForAssets(cache, OPERATIONAL_FILES_ASSETS);
+            let operationalFilesAssetState = await waitForAssets(cache, OPERATIONAL_FILES_ASSETS, 120);
+            if (!operationalFilesAssetState.complete && online) {
+                await cacheMissingAssets(cache, assets.filter((asset) => (
+                    OPERATIONAL_FILES_ASSETS.includes(asset)
+                    || String(asset).includes("/cnc_engine/")
+                )));
+                operationalFilesAssetState = await waitForAssets(cache, OPERATIONAL_FILES_ASSETS, 20);
+            }
             const cacheReady = assetState.complete && deskCached && metadataCached && listSettingsCached;
             const controlled = Boolean(navigator.serviceWorker.controller);
             const activated = Boolean(registration.active && registration.active.state === "activated");

@@ -36,6 +36,7 @@
         next_retry_at: null,
         at: null,
     };
+    let preferLocalEngine = false;
     let preparedAssetsToken = "";
     let assetsReady = false;
     let assetsReason = "operational_files_assets_not_checked";
@@ -63,6 +64,9 @@
         `${scopeKey}::${encodeURIComponent(orderName)}`
     );
     const catalogKey = (scopeKey) => `${scopeKey}::${CATALOG_STORE_KEY}`;
+    const draftKey = (scopeKey, orderName, sheetNo) => (
+        `${scopeKey}::draft::${encodeURIComponent(orderName)}::${Number(sheetNo)}`
+    );
 
     function translate(message, replacements) {
         if (window.AlmdinaLocale?.translate) return window.AlmdinaLocale.translate(message, replacements);
@@ -137,6 +141,9 @@
         if (String(payload.order_name || "").trim() !== orderName) return false;
         if (!payload.workspace || typeof payload.workspace !== "object") return false;
         if (payload.eligible === true && !Array.isArray(payload.workspace.sheets)) return false;
+        if (payload.eligible === true && (!payload.manufacturing || !payload.manufacturing.snapshot || !Array.isArray(payload.manufacturing.pieces))) {
+            return false;
+        }
         return true;
     }
 
@@ -144,10 +151,13 @@
         const workspace = (payload && payload.workspace) || {};
         const sheets = Array.isArray(payload && payload.sheet_revisions) ? payload.sheet_revisions : [];
         return [
+            payload && payload.schema_version || 0,
             payload && payload.cutting_plan || workspace.cutting_plan || "",
             payload && payload.plan_revision || workspace.plan_revision || "",
             String(payload && payload.order_settings_revision || workspace.order_settings_revision || 0),
             sheets.map((row) => `${row.sheet_no}:${row.settings_revision}`).join(","),
+            payload && payload.manufacturing && payload.manufacturing.schema_version || 0,
+            catalogFingerprint((payload && payload.catalogs) || {}),
         ].join("|");
     }
 
@@ -169,7 +179,9 @@
             if (!store.indexNames.contains("scope_key")) return requestValue(store.getAll());
             return requestValue(store.index("scope_key").getAll(current.scopeKey));
         });
-        return (Array.isArray(rows) ? rows : []).filter((row) => row && row.order_name && row.order_name !== CATALOG_STORE_KEY);
+        return (Array.isArray(rows) ? rows : []).filter((row) => (
+            row && row.order_name && row.order_name !== CATALOG_STORE_KEY && row.kind !== "draft"
+        ));
     }
 
     async function readCatalogs() {
@@ -600,6 +612,9 @@
         if (row && row.payload && row.payload.eligible && !row.payload.order_settings) {
             reasons.push("order_settings_missing");
         }
+        if (row && row.payload && row.payload.eligible && !row.payload.manufacturing) {
+            reasons.push("manufacturing_inputs_missing");
+        }
         return reasons;
     }
 
@@ -651,6 +666,14 @@
         };
     }
 
+    async function readStoredPayload(orderName) {
+        const name = String(orderName || "").trim();
+        if (!name || !permissionAllowed()) return null;
+        const row = await readRecord(name);
+        if (!row || row.permission_invalidated || !payloadComplete(row.payload, name)) return null;
+        return row.payload;
+    }
+
     async function readWorkspace(orderName) {
         const local = await readForOpen(orderName, null, { requirePages: false });
         if (local.ready && local.workspace) {
@@ -675,6 +698,7 @@
             order_not_cached: translate("The order is not stored on this device."),
             operational_projection_not_prepared: translate("Operational files data is not prepared on this device."),
             operational_workspace_missing: translate("Operational files workspace data is missing."),
+            manufacturing_inputs_missing: translate("Manufacturing geometry for operational files is not prepared on this device."),
             order_settings_missing: translate("Order operational settings are not prepared on this device."),
             board_layout_missing: translate("Approved board layout is not available locally."),
             sheet_not_prepared: translate("This sheet is not prepared on this device."),
@@ -689,13 +713,69 @@
         return unique.map((reason) => labels[reason] || reason).join(" ");
     }
 
+    function localEngineReady() {
+        const engine = window.AlmdinaCncLocalEngine;
+        return Boolean(engine && typeof engine.isReady === "function" && engine.isReady());
+    }
+
     function requiresServer(action) {
-        if (!networkUnavailable()) return false;
-        const message = translate("This action needs an internet connection.");
+        if (!networkUnavailable() && !preferLocalEngine) return false;
+        if (localEngineReady() && action !== "official_save") return false;
+        const message = localEngineReady()
+            ? translate("Official save needs an internet connection. Local edits stay on this device.")
+            : translate("The local operational-file engine is not ready.");
         if (window.frappe && typeof frappe.msgprint === "function") {
-            frappe.msgprint({ message, indicator: "orange", title: translate("Internet connection required") });
+            frappe.msgprint({
+                message,
+                indicator: "orange",
+                title: translate(localEngineReady() ? "Saved locally" : "Local engine not ready"),
+            });
         }
         return true;
+    }
+
+    async function saveDraft(orderName, sheetNo, draft) {
+        const current = scope();
+        const name = String(orderName || "").trim();
+        if (!current.scopeKey || !name || sheetNo == null || sheetNo === "") return null;
+        const record = {
+            cache_key: draftKey(current.scopeKey, name, sheetNo),
+            scope_key: current.scopeKey,
+            site: current.site,
+            user: current.user,
+            factory: current.factory,
+            order_name: name,
+            sheet_no: Number(sheetNo),
+            kind: "draft",
+            draft: draft || {},
+            saved_at: new Date().toISOString(),
+        };
+        await withStore("readwrite", (store) => { store.put(record); });
+        return record;
+    }
+
+    async function readDraft(orderName, sheetNo) {
+        const current = scope();
+        const name = String(orderName || "").trim();
+        if (!current.scopeKey || !name || sheetNo == null || sheetNo === "") return null;
+        const row = await withStore("readonly", (store) => requestValue(store.get(draftKey(current.scopeKey, name, sheetNo))));
+        return row && row.kind === "draft" ? row : null;
+    }
+
+    async function clearDraft(orderName, sheetNo) {
+        const current = scope();
+        const name = String(orderName || "").trim();
+        if (!current.scopeKey || !name) return;
+        if (sheetNo == null || sheetNo === "") {
+            const rows = await withStore("readonly", (store) => requestValue(store.getAll()));
+            const keys = (Array.isArray(rows) ? rows : [])
+                .filter((row) => row && row.kind === "draft" && row.order_name === name)
+                .map((row) => row.cache_key);
+            if (!keys.length) return;
+            await withStore("readwrite", (store) => { keys.forEach((key) => store.delete(key)); });
+            return;
+        }
+        await withStore("readwrite", (store) => { store.delete(draftKey(current.scopeKey, name, sheetNo)); });
     }
 
     function noteOpen(details) {
@@ -752,6 +832,10 @@
                 retries: failed,
             },
             last_open: lastOpen,
+            prefer_local_engine: preferLocalEngine,
+            engine: window.AlmdinaCncLocalEngine && typeof window.AlmdinaCncLocalEngine.diagnostics === "function"
+                ? window.AlmdinaCncLocalEngine.diagnostics()
+                : { ready: false, reason: "engine_script_not_loaded" },
             orders: rows.map((row) => ({
                 order_name: row.order_name,
                 plan_name: row.plan_name,
@@ -773,12 +857,17 @@
         resume,
         inspect,
         readForOpen,
+        readStoredPayload,
         readWorkspace,
         readOrderSettings,
         diagnostics,
         missingMessage,
         requiresServer,
         networkUnavailable,
+        localEngineReady,
+        saveDraft,
+        readDraft,
+        clearDraft,
         noteOpen,
         prepareOrder,
         storePayload: (orderName, payload) => storeProjection(
@@ -789,6 +878,8 @@
         payloadComplete,
         revisionToken,
         permissionAllowed,
+        get preferLocalEngine() { return preferLocalEngine; },
+        set preferLocalEngine(value) { preferLocalEngine = Boolean(value); },
     };
 
     window.AlmdinaCncOperationalOffline = api;

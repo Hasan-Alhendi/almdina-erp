@@ -52,9 +52,15 @@ assert.match(uxSource, /loadOnline\(\)\.then\(\(response\) => deliver\(response,
 assert.match(bootstrapSource, /door_cutting_order_operational_files\.css\?v=25/);
 assert.match(source, /order_settings_revision/);
 assert.match(uxSource, /This action needs an internet connection.|serverActionBlocked/);
-assert.match(uxSource, /Cutting path preview needs an internet connection/);
+assert.match(uxSource, /shouldUseLocalEngine/);
+assert.match(uxSource, /sheetPageHasPaint/);
+assert.match(uxSource, /The local operational-file engine is not ready/);
 assert.match(orderSource, /readOrderSettings/);
 assert.match(serviceSource, /def get_cnc_operational_offline_projection/);
+assert.match(serviceSource, /"schema_version": 2/);
+assert.match(serviceSource, /manufacturing/);
+assert.match(bootstrapSource, /cnc_local_engine\.js/);
+assert.match(bootstrapSource, /pyodide\.asm\.wasm/);
 assert.match(serviceSource, /persist_if_missing=False/);
 assert.match(
     serviceSource.split("def get_cnc_operational_offline_projection", 2)[1].split("def _revision", 1)[0],

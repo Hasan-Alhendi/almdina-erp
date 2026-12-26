@@ -4857,3 +4857,19 @@ The local access context is not valid.,سياق الوصول المحلي غير
 Operational files are not available in the local copy.,الملفات التشغيلية غير متاحة في النسخة المحلية.
 Cutting path preview needs an internet connection. Stored board settings remain available.,معاينة مسارات القص تحتاج إلى اتصال بالإنترنت. إعدادات اللوح المخزّنة تبقى متاحة.
 Default operations are not prepared on this device. Connect to the internet to prepare them.,العمليات الافتراضية غير مجهّزة على هذا الجهاز. اتصل بالإنترنت لتجهيزها.
+The local operational-file engine is not ready.,محرك الملفات التشغيلية المحلي غير جاهز.
+Toolpaths were calculated locally and were not saved officially.,حُسبت المسارات محلياً ولم تُحفظ رسمياً.
+Sheet settings were kept on this device and were not saved officially.,حُفظت إعدادات اللوح على هذا الجهاز ولم تُحفظ رسمياً.
+Official save needs an internet connection. Local edits stay on this device.,الحفظ الرسمي يحتاج إلى اتصال بالإنترنت. التعديلات المحلية تبقى على هذا الجهاز.
+Saved locally,حُفظ محلياً
+Local engine not ready,المحرك المحلي غير جاهز
+NC file generated locally and was not saved officially.,وُلّد ملف NC محلياً ولم يُحفظ رسمياً.
+Manufacturing geometry for operational files is not prepared on this device.,هندسة التصنيع للملفات التشغيلية غير مجهّزة على هذا الجهاز.
+The association was calculated locally and was not saved officially.,حُسبت العملية محلياً ولم تُحفظ رسمياً.
+The calculated toolpaths are out of date. Calculate again before downloading the file.,مسارات التشغيل المحسوبة غير محدّثة. أعد الحساب قبل تنزيل الملف.
+Preview NC program,معاينة برنامج NC
+Download operational DXF,تنزيل DXF التشغيلي
+The operational DXF could not be prepared.,تعذّر تجهيز ملف DXF التشغيلي.
+Order operational settings were kept on this device and were not saved officially.,حُفظت إعدادات تشغيل الطلب على هذا الجهاز ولم تُحفظ رسمياً.
+Official settings changed on the server. Your local draft was kept and was not saved.,تغيّرت الإعدادات الرسمية على السيرفر. بقيت مسودتك المحلية ولم تُحفظ.
+Default operations could not be prepared on this device.,تعذّر تجهيز العمليات الافتراضية على هذا الجهاز.

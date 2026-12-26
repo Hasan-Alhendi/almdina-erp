@@ -127,6 +127,21 @@ async function run() {
     assert.match(main.innerHTML, /permission|صلاحية|Retry|إعادة/);
     assert.match(main.innerHTML, /data-cnc-sheet-retry/);
 
+    route = ["cnc-sheet-settings", "ORDER-A", "1"];
+    window.AlmdinaOperationalFilesUX.mountSheetSettingsPage(main, { orderName: "ORDER-A", sheetNo: 1 });
+    await flush();
+    rpc.shift().callback({ message: workspace("ORDER-A", "PLAN-A") });
+    await flush();
+    const painted = main.innerHTML;
+    assert.match(painted, /PLAN-A|dco-cnc-sheet-page/);
+    window.AlmdinaOperationalFilesUX.mountSheetSettingsPage(main, { orderName: "ORDER-A", sheetNo: 1 });
+    await flush();
+    assert.doesNotMatch(main.innerHTML, /Loading sheet settings/);
+    rpc.shift().callback({ message: workspace("ORDER-A", "PLAN-A") });
+    await flush();
+    assert.doesNotMatch(main.innerHTML, /Loading sheet settings/);
+    assert.ok(main.__cncSheetPageUi);
+
     console.log("cnc_sheet_settings_load.test.js passed");
 }
 

@@ -328,9 +328,14 @@ async function bufferDeskResponse(response) {
 }
 
 async function matchAsset(request) {
+    const entry = await matchAssetEntry(request);
+    return entry ? entry.response : null;
+}
+
+async function matchAssetEntry(request) {
     const cache = await caches.open(RUNTIME_CACHE);
     const exact = await cache.match(request);
-    if (exact) return exact;
+    if (exact) return { response: exact, url: request.url };
     const url = new URL(request.url);
     const matches = [];
     for (const cachedRequest of await cache.keys()) {
@@ -341,8 +346,14 @@ async function matchAsset(request) {
     }
     // One cached copy per pathname keeps the current runtime build from mixing
     // two JavaScript/CSS versions. Ambiguous leftovers fall through to network.
-    if (matches.length === 1) return cache.match(matches[0]);
+    if (matches.length === 1) {
+        return { response: await cache.match(matches[0]), url: matches[0].url };
+    }
     return null;
+}
+
+function shouldRevalidateAsset(url) {
+    return /\.(?:js|css|json|mjs|svg)$/i.test(url.pathname);
 }
 
 async function storeCurrentAsset(request, response) {
@@ -363,11 +374,25 @@ async function storeCurrentAsset(request, response) {
 }
 
 async function cacheFirstAsset(request) {
-    const cached = await matchAsset(request);
-    if (cached) return cached;
-    const response = await fetch(request);
-    try { await storeCurrentAsset(request, response); } catch (_) { /* keep the live asset response */ }
-    return response;
+    const cached = await matchAssetEntry(request);
+    const url = new URL(request.url);
+    const online = self.navigator ? self.navigator.onLine !== false : true;
+    const refresh = fetch(request).then(async (response) => {
+        try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep the cached asset */ }
+        return response;
+    }).catch(() => null);
+    if (cached && cached.response) {
+        if (online && cached.url !== request.url) {
+            const response = await refresh;
+            if (response && response.ok) return response;
+        } else if (online && shouldRevalidateAsset(url)) {
+            refresh.catch(() => {});
+        }
+        return cached.response;
+    }
+    const response = await refresh;
+    if (response) return response;
+    return offlineDenied("This asset is not prepared for offline use.");
 }
 
 async function cacheDoctypeMeta(request, response) {

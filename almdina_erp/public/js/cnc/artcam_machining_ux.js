@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 3;
+    const ASSET_REVISION = 4;
     if (window.AlmdinaArtcamMachining?.assetRevision === ASSET_REVISION) return;
 
     const METHOD = "almdina_erp.almdina_erp.services.cnc_operational_file_service";
@@ -596,6 +596,38 @@
 
     function call(method, args) {
         const offline = window.AlmdinaCncOperationalOffline;
+        const engine = window.AlmdinaCncLocalEngine;
+        const useLocal = (
+            (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable())
+            || Boolean(offline && offline.preferLocalEngine)
+        ) && (engine || window.AlmdinaOperationalFilesUX);
+        const localRun = (action, payload) => {
+            const runner = window.AlmdinaCncLocalEngine;
+            if (runner && typeof runner.run === "function") return runner.run(action, payload.order_name, payload.sheet_no, payload);
+            return new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1";
+                script.onload = () => {
+                    const loaded = window.AlmdinaCncLocalEngine;
+                    if (!loaded) reject(new Error("engine_script_missing"));
+                    else resolve(loaded.run(action, payload.order_name, payload.sheet_no, payload));
+                };
+                script.onerror = () => reject(new Error("engine_script_missing"));
+                document.head.appendChild(script);
+            });
+        };
+        if (useLocal && String(method || "").endsWith("calculate_cnc_association_toolpath")) {
+            return localRun("calculate_one", args).then((result) => ({
+                local_calculation: true,
+                local_result: result,
+            }));
+        }
+        if (useLocal && String(method || "").endsWith("delete_cnc_association")) {
+            return localRun("delete", args).then((result) => ({
+                local_calculation: true,
+                local_result: result,
+            }));
+        }
         if (offline && typeof offline.requiresServer === "function" && offline.requiresServer()) {
             return Promise.reject(Object.assign(new Error("offline"), { almdina_offline: true }));
         }
@@ -700,7 +732,23 @@
                 if (!mutationRequest) return;
                 call(`${METHOD}.delete_cnc_association`, Object.assign({}, context.getArgs ? context.getArgs() : {}, {
                     association_id: id,
+                    associations: machining(context.sheet).associations || [],
+                    toolpath_snapshots: (context.sheet && context.sheet.toolpath_snapshots) || [],
                 })).then(workspace => {
+                    if (workspace && workspace.local_calculation && workspace.local_result) {
+                        const result = workspace.local_result;
+                        context.sheet.machining = Object.assign({}, machining(context.sheet), {
+                            associations: result.associations || [],
+                            profiles: result.profiles || machining(context.sheet).profiles || [],
+                        });
+                        context.sheet.toolpath_snapshots = result.toolpath_snapshots || [];
+                        workspace = Object.assign({}, context.workspace || {}, {
+                            local_calculation: true,
+                            sheets: ((context.workspace && context.workspace.sheets) || []).map((item) => (
+                                Number(item.sheet_no) === Number(context.sheet.sheet_no) ? context.sheet : item
+                            )),
+                        });
+                    }
                     if (context.finishMutation && !context.finishMutation(mutationRequest)) return;
                     if (context.state.artcamForm && context.state.artcamForm.association_id === id) {
                         context.state.artcamForm = blankForm();
@@ -800,6 +848,20 @@
             vector_associations: rows,
             calculation_request_id: state.calculationRequestId,
         })).then(workspace => {
+            if (workspace && workspace.local_calculation && workspace.local_result) {
+                const result = workspace.local_result;
+                context.sheet.machining = Object.assign({}, machining(context.sheet), {
+                    associations: result.associations || [],
+                    profiles: result.profiles || machining(context.sheet).profiles || [],
+                });
+                context.sheet.toolpath_snapshots = result.toolpath_snapshots || [];
+                workspace = Object.assign({}, context.workspace || {}, {
+                    local_calculation: true,
+                    sheets: ((context.workspace && context.workspace.sheets) || []).map((item) => (
+                        Number(item.sheet_no) === Number(context.sheet.sheet_no) ? context.sheet : item
+                    )),
+                });
+            }
             if (context.finishMutation && !context.finishMutation(mutationRequest)) return;
             if (!editorViewIsCurrent(state, submittedView)) {
                 state.artcamBusy = false;
@@ -810,7 +872,9 @@
             state.vectorSelection = [];
             state.calculationRequestId = "";
             state.artcamBusy = false;
-            status(host, translate("The association was saved and calculated."), false);
+            status(host, workspace && workspace.local_calculation
+                ? translate("The association was calculated locally and was not saved officially.")
+                : translate("The association was saved and calculated."), false);
             if (typeof context.onWorkspace === "function") context.onWorkspace(workspace);
         }).catch(error => {
             const problem = window.AlmdinaFrontend && window.AlmdinaFrontend.normalizeError

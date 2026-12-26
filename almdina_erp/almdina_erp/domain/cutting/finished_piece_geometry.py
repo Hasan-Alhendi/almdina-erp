@@ -17,7 +17,7 @@ from almdina_erp.almdina_erp.domain.cutting.dxf_geometry_snapshot import (
     serialize_geometry_from_cm,
     serialize_geometry_mm,
 )
-from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import (
+from almdina_erp.almdina_erp.domain.cutting.finished_outline import (
     finished_part_geometry_cm,
     material_outline_cm,
 )

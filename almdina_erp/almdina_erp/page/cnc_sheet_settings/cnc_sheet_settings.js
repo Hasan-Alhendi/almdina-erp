@@ -5,8 +5,9 @@
     const STYLE = "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30";
     const ASSETS = Object.freeze([
         "/assets/almdina_erp/js/almdina_ui.js",
-        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
+        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
+        "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=7",
     ]);
 
     function translate(message, replacements) {

@@ -563,6 +563,18 @@
                     busy = false;
                     if (disposed) return null;
                     state = createState(local.payload);
+                    if (offline && typeof offline.readDraft === "function") {
+                        offline.readDraft(orderName, 0).then((row) => {
+                            const draft = row && row.draft && row.draft.order_settings;
+                            if (!draft || disposed) return;
+                            replaceDrafts(state, Object.assign({}, local.payload, draft, {
+                                settings_revision: state.revision,
+                                can_edit: state.canEdit,
+                                order_name: orderName,
+                            }));
+                            paint();
+                        }).catch(() => {});
+                    }
                     paint();
                     if (!(offline.networkUnavailable && offline.networkUnavailable())) {
                         serverCall(
@@ -632,16 +644,57 @@
             }
             if (target.hasAttribute("data-restore-factory")) {
                 const offline = window.AlmdinaCncOperationalOffline;
-                if (offline && typeof offline.requiresServer === "function" && offline.requiresServer()) return;
+                const engine = window.AlmdinaCncLocalEngine;
                 const confirmText = translate("The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.");
-                const apply = () => load(true);
+                const applyLocal = () => {
+                    if (!engine || typeof engine.run !== "function") return;
+                    engine.run("factory_restore", orderName, 1, {
+                        settings_revision: state.revision,
+                        initialized: true,
+                    }).then((payload) => {
+                        replaceDrafts(state, Object.assign({}, payload, {
+                            profiles: state.profiles,
+                            machines: state.machines,
+                            presets: state.presets,
+                            order_name: orderName,
+                            can_edit: state.canEdit,
+                        }));
+                        paint();
+                        if (offline && typeof offline.saveDraft === "function") {
+                            offline.saveDraft(orderName, 0, { order_settings: savePayload(state), local: true }).catch(() => {});
+                        }
+                    }).catch((error) => {
+                        if (frappe.msgprint) {
+                            frappe.msgprint((error && error.almdina_local_message) || translate("Order operational settings could not be loaded."));
+                        }
+                    });
+                };
+                const apply = () => {
+                    if (offline && offline.networkUnavailable && offline.networkUnavailable()) {
+                        applyLocal();
+                        return;
+                    }
+                    load(true);
+                };
                 if (frappe.confirm) frappe.confirm(confirmText, apply);
                 else apply();
                 return;
             }
             if (target.hasAttribute("data-save-order-settings")) {
                 const offline = window.AlmdinaCncOperationalOffline;
-                if (offline && typeof offline.requiresServer === "function" && offline.requiresServer()) return;
+                if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
+                    if (typeof offline.saveDraft === "function") {
+                        offline.saveDraft(orderName, 0, { order_settings: savePayload(state), local: true }).catch(() => {});
+                    }
+                    if (frappe.msgprint) {
+                        frappe.msgprint({
+                            message: translate("Order operational settings were kept on this device and were not saved officially."),
+                            indicator: "orange",
+                        });
+                    }
+                    return;
+                }
+                if (offline && typeof offline.requiresServer === "function" && offline.requiresServer("official_save")) return;
                 busy = true;
                 serverCall(
                     `${METHOD}.save_cnc_order_operational_settings`,

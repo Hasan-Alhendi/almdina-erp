@@ -11,7 +11,22 @@ const staleArtcam = { markup() { return '<form data-artcam-editor><input data-fi
 const stalePanel = { dialogMarkup() { return "stale"; } };
 const windowObject = {
     location: { origin: "http://almdina.local:8000" },
-    AlmdinaFrontend: { ensureStylesheet() { return Promise.resolve(); } },
+    AlmdinaFrontend: {
+        ensureStylesheet() { return Promise.resolve(); },
+        requireAssets(assets) {
+            return Promise.all(assets.map((asset) => {
+                const url = new URL(asset, windowObject.location.origin);
+                requests.push({ path: url.pathname, url: url.href });
+                if (url.pathname.endsWith("almdina_ui.js")) return Promise.resolve();
+                const file = path.join(root, "public", url.pathname.replace("/assets/almdina_erp/", ""));
+                vm.runInNewContext(fs.readFileSync(file, "utf8"), {
+                    window: windowObject,
+                    document: { createElement() { return { dataset: {} }; }, head: { appendChild() {} } },
+                });
+                return Promise.resolve();
+            }));
+        },
+    },
     AlmdinaArtcamMachining: staleArtcam,
     AlmdinaOperationalFilesUX: stalePanel,
 };
@@ -21,21 +36,6 @@ const wrapper = { querySelector(selector) { return selector === ".layout-main-se
 const frappe = {
     pages: { "cnc-sheet-settings": {} },
     utils: { escape_html(value) { return String(value); } },
-    assets: {
-        load_asset(assetPath, url) {
-            requests.push({ path: assetPath, url });
-            assert.equal(new URL(url).pathname, assetPath);
-            const expectedVersion = path.basename(assetPath) === "artcam_machining_ux.js" ? "3" : "1";
-            assert.equal(new URL(url).searchParams.get("v"), expectedVersion);
-            const file = path.join(root, "public", assetPath.replace("/assets/almdina_erp/", ""));
-            vm.runInNewContext(fs.readFileSync(file, "utf8"), { window: windowObject });
-            return Promise.resolve();
-        },
-    },
-    require(asset) {
-        assert.equal(asset, "/assets/almdina_erp/js/almdina_ui.js");
-        return Promise.resolve();
-    },
 };
 const context = {
     window: windowObject, frappe, URL, Promise,
@@ -47,12 +47,18 @@ async function mainTest() {
     frappe.pages["cnc-sheet-settings"].on_page_load(wrapper);
     await wrapper.__almdinaCncSheetBoot;
     assert.deepEqual(requests.map(row => path.basename(row.path)), [
-        "artcam_machining_ux.js", "door_cutting_order_operational_files_ux.js",
+        "almdina_ui.js",
+        "artcam_machining_ux.js",
+        "cnc_local_engine.js",
+        "door_cutting_order_operational_files_ux.js",
     ]);
+    assert.equal(new URL(requests[1].url).searchParams.get("v"), "4");
+    assert.equal(new URL(requests[2].url).searchParams.get("v"), "cnc-local-1");
+    assert.equal(new URL(requests[3].url).searchParams.get("v"), "7");
     assert.notEqual(windowObject.AlmdinaArtcamMachining, staleArtcam);
     assert.notEqual(windowObject.AlmdinaOperationalFilesUX, stalePanel);
-    assert.equal(windowObject.AlmdinaArtcamMachining.assetRevision, 3);
-    assert.equal(windowObject.AlmdinaOperationalFilesUX.assetRevision, 1);
+    assert.equal(windowObject.AlmdinaArtcamMachining.assetRevision, 4);
+    assert.equal(windowObject.AlmdinaOperationalFilesUX.assetRevision, 7);
     const sheet = { sheet_no: 1, machining: { profiles: [], associations: [] } };
     const workspace = { can_prepare: false, cnc_machines: [] };
     const editor = windowObject.AlmdinaArtcamMachining.markup(workspace, sheet, {});

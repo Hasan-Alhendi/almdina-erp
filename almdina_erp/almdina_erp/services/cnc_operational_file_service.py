@@ -39,6 +39,7 @@ from almdina_erp.almdina_erp.application.cnc.workspace import (
     prepare_sheet_settings,
     resolve_sheet_placement,
 )
+from almdina_erp.almdina_erp.application.orders.plan_snapshot_security import is_financial_plan_key
 from almdina_erp.almdina_erp.domain.cnc.artcam_machining import (
     MachiningSetupError,
     archive_association,
@@ -542,6 +543,8 @@ def get_cnc_operational_offline_projection(order_name: str) -> dict[str, Any]:
         "presets": workspace.get("presets") or [],
         "profiles": workspace.get("machining_profile_catalog") or [],
         "operation_defaults": workspace.get("operation_defaults") or [],
+        "factory_operation_defaults": factory_cnc_operation_default_rows(),
+        "factory_machine": factory_default_operational_machine(),
     }
     sheet_revisions = [
         {
@@ -551,13 +554,17 @@ def get_cnc_operational_offline_projection(order_name: str) -> dict[str, Any]:
         for sheet in (workspace.get("sheets") or [])
         if isinstance(sheet, Mapping)
     ]
+    manufacturing = None
+    if workspace.get("eligible"):
+        manufacturing = _offline_manufacturing_inputs(order, workspace)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "order_name": str(order.name),
         "eligible": bool(workspace.get("eligible")),
         "workspace": workspace,
         "order_settings": order_settings,
         "catalogs": catalogs,
+        "manufacturing": manufacturing,
         "cutting_plan": workspace.get("cutting_plan"),
         "plan_revision": workspace.get("plan_revision"),
         "plan_source_type": workspace.get("plan_source_type"),
@@ -565,6 +572,47 @@ def get_cnc_operational_offline_projection(order_name: str) -> dict[str, Any]:
         "sheet_revisions": sheet_revisions,
         "can_prepare": bool(workspace.get("can_prepare")),
         "can_edit_order_cnc": bool(workspace.get("can_edit_order_cnc")),
+    }
+
+
+def _strip_financial_snapshot(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {
+            key: _strip_financial_snapshot(item)
+            for key, item in value.items()
+            if not is_financial_plan_key(key)
+        }
+    if isinstance(value, list):
+        return [_strip_financial_snapshot(item) for item in value]
+    return value
+
+
+def _offline_manufacturing_inputs(order: Any, workspace: Mapping[str, Any]) -> dict[str, Any]:
+    """Prepare compiler inputs while online. This does not compile or write NC."""
+
+    snapshot = approved_plan_snapshot(order)
+    sheets = {}
+    for sheet in workspace.get("sheets") or []:
+        if not isinstance(sheet, Mapping):
+            continue
+        sheet_no = int(sheet.get("sheet_no") or 0)
+        if sheet_no <= 0:
+            continue
+        mode, uploaded = _manufacturing_inputs(order, sheet_no)
+        saved = _existing_sheet(str(order.name), approved_plan_ref(order), sheet_no) or {}
+        sheets[str(sheet_no)] = {
+            "manufacturing_mode": mode,
+            "uploaded": uploaded,
+            "toolpath_snapshots": list(saved.get("toolpath_snapshots") or []),
+            "vector_associations": list(saved.get("vector_associations") or []),
+            "reversed_path_keys": list(saved.get("reversed_path_keys") or []),
+        }
+    return {
+        "schema_version": 2,
+        "pieces": placed_piece_views(order),
+        "snapshot": _strip_financial_snapshot(snapshot) if snapshot else None,
+        "known_presets": known_tool_presets(),
+        "sheets": sheets,
     }
 
 
