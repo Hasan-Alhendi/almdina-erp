@@ -109,6 +109,43 @@ async function run() {
     assert.match(main.innerHTML, /dco-cnc-sheet-page/);
     assert.doesNotMatch(main.innerHTML, /Loading sheet settings/);
 
+    let indexedDbReads = 0;
+    window.AlmdinaCncOperationalOffline = {
+        readWorkspace() {
+            indexedDbReads += 1;
+            return Promise.reject(new Error("IndexedDB open failed"));
+        },
+        networkUnavailable() { return false; },
+    };
+    route = ["cnc-sheet-settings", "ORDER-D", "4"];
+    window.AlmdinaOperationalFilesUX.mountSheetSettingsPage(main, { orderName: "ORDER-D", sheetNo: 4 });
+    await flush();
+    assert.equal(indexedDbReads, 1, "online open still attempts the local copy");
+    assert.equal(rpc.length, 1, "IndexedDB failure must fall back to the server while online");
+    assert.equal(rpc[0].args.order_name, "ORDER-D");
+    rpc.shift().callback({ message: workspace("ORDER-D", "PLAN-D") });
+    await flush();
+    assert.match(main.innerHTML, /PLAN-D|dco-cnc-sheet-page/);
+    assert.doesNotMatch(main.innerHTML, /Sheet settings could not be loaded/);
+
+    let hangingReads = 0;
+    window.AlmdinaCncOperationalOffline = {
+        readWorkspace() {
+            hangingReads += 1;
+            return new Promise(() => {});
+        },
+        networkUnavailable() { return false; },
+    };
+    route = ["cnc-sheet-settings", "ORDER-E", "4"];
+    window.AlmdinaOperationalFilesUX.mountSheetSettingsPage(main, { orderName: "ORDER-E", sheetNo: 4 });
+    await flush();
+    assert.equal(hangingReads, 1);
+    assert.equal(rpc.length, 1, "online open must not wait for IndexedDB before contacting the server");
+    rpc.shift().callback({ message: workspace("ORDER-E", "PLAN-E") });
+    await flush();
+    assert.match(main.innerHTML, /PLAN-E|dco-cnc-sheet-page/);
+    window.AlmdinaCncOperationalOffline = null;
+
     route = ["cnc-sheet-settings", "ORDER-B", "1"];
     window.AlmdinaOperationalFilesUX.mountSheetSettingsPage(main, { orderName: "ORDER-B", sheetNo: 1 });
     await flush();

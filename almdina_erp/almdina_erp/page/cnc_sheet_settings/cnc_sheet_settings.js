@@ -7,7 +7,7 @@
         "/assets/almdina_erp/js/almdina_ui.js",
         "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
         "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=7",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=8",
     ]);
 
     function translate(message, replacements) {
@@ -55,11 +55,53 @@
         return frappe.require(STYLE.split("?")[0]);
     }
 
+    function requireAsset(asset) {
+        const raw = String(asset || "");
+        const splitAt = raw.indexOf("?");
+        const path = splitAt === -1 ? raw : raw.slice(0, splitAt);
+        // Frappe v16 AssetManager.extn() treats the query string as the file
+        // extension. `artcam_machining_ux.js?v=4` becomes handler key "v=4",
+        // so frappe.require throws TypeError: handler is not a function.
+        // Keep the cache token on the request URL and pass a clean path.
+        if (splitAt === -1) return frappe.require(path);
+        if (!window.frappe || !frappe.assets || typeof frappe.assets.load_asset !== "function") {
+            return Promise.reject(new Error("Frappe asset loader is unavailable"));
+        }
+        const url = new URL(raw, window.location.origin).toString();
+        return frappe.assets.load_asset(path, url);
+    }
+
+    function forgetExecuted(asset) {
+        const path = String(asset || "").split("?")[0];
+        const executed = window.frappe && frappe.assets && frappe.assets._executed;
+        if (!path || !Array.isArray(executed)) return;
+        frappe.assets._executed = executed.filter((item) => item !== path && item !== asset);
+    }
+
+    function moduleIsCurrent() {
+        const artcam = window.AlmdinaArtcamMachining;
+        const ux = window.AlmdinaOperationalFilesUX;
+        const engine = window.AlmdinaCncLocalEngine;
+        return Boolean(
+            artcam && artcam.assetRevision === 4
+            && ux && ux.assetRevision === 8
+            && engine && engine.ENGINE_VERSION === "cnc-local-1"
+        );
+    }
+
     function loadAssets() {
-        const frontend = window.AlmdinaFrontend;
-        return frontend && typeof frontend.requireAssets === "function"
-            ? frontend.requireAssets(ASSETS)
-            : Promise.resolve(frappe.require(ASSETS));
+        return Promise.all(ASSETS.map(requireAsset)).then(() => {
+            if (moduleIsCurrent()) return ASSETS;
+            ASSETS.forEach(forgetExecuted);
+            return Promise.all(ASSETS.map(requireAsset));
+        });
+    }
+
+    function bootFailureMessage(error) {
+        const fallback = translate("Sheet settings could not be loaded.");
+        const detail = String((error && (error.message || error.almdina_local_message)) || "").trim();
+        if (!detail || detail === fallback) return fallback;
+        return `${fallback} ${detail}`;
     }
 
     function pageModule() {
@@ -157,7 +199,7 @@
         });
         bootstrap(wrapper).catch(error => {
             console.error("CNC sheet settings bootstrap failed", error);
-            bootMessage(wrapper, translate("Sheet settings could not be loaded."), true);
+            bootMessage(wrapper, bootFailureMessage(error), true);
         });
     };
 
@@ -170,7 +212,7 @@
             })
             .catch(error => {
                 console.error("CNC sheet settings open failed", error);
-                bootMessage(wrapper, translate("Sheet settings could not be loaded."), true);
+                bootMessage(wrapper, bootFailureMessage(error), true);
             });
     };
 })();

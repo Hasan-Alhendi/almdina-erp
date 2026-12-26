@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 7;
+    const ASSET_REVISION = 8;
     const SERVER_FALLBACK_MS = 8000;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
@@ -400,48 +400,71 @@
             finish(callback, payload, background);
         };
         const api = offlineApi();
-        Promise.resolve(api && typeof api.readWorkspace === "function" ? api.readWorkspace(orderName) : null)
-            .then((local) => {
-                if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) {
-                    clearTimeout(timer);
-                    if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
-                    return null;
-                }
+        const offline = Boolean(api && typeof api.networkUnavailable === "function" && api.networkUnavailable());
+        const readLocal = () => Promise.resolve(
+            api && typeof api.readWorkspace === "function" ? api.readWorkspace(orderName) : null
+        ).catch(() => null);
+        const abandonIfStale = () => {
+            if (sheetPageIsCurrent(main, request, orderName, sheetNo, session)) return false;
+            clearTimeout(timer);
+            if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
+            return true;
+        };
+        const prepareLocalCopy = () => {
+            Promise.resolve(api && typeof api.prepareOrder === "function"
+                ? api.prepareOrder(orderName, { force: true })
+                : null).catch(() => {});
+        };
+
+        if (offline) {
+            readLocal().then((local) => {
+                if (abandonIfStale()) return;
                 if (local && local.message) {
                     deliver({ message: local.message }, "local", false);
-                    if (!(api && api.networkUnavailable && api.networkUnavailable())) {
-                        Promise.resolve(api.prepareOrder ? api.prepareOrder(orderName, { force: true }) : null).catch(() => {});
-                        network().then((response) => {
-                            if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) return;
-                            deliver(response, "server", true);
-                        }).catch((failure) => {
-                            if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) return;
-                            if (sheetPermissionDenied(failure) && typeof error === "function") error(failure);
-                        });
-                    }
-                    return null;
-                }
-                if (api && typeof api.networkUnavailable === "function" && api.networkUnavailable()) {
-                    throw localMissingError(local && local.reasons);
-                }
-                return network().then((response) => deliver(response, "server", false));
-            })
-            .catch((failure) => {
-                if (!sheetPageIsCurrent(main, request, orderName, sheetNo, session)) {
-                    clearTimeout(timer);
-                    if (main.__cncSheetPageTimer === timer) main.__cncSheetPageTimer = null;
                     return;
                 }
-                if (failure && failure.almdina_local_missing) {
-                    finish(error, failure, false);
-                    return;
-                }
-                if (api && typeof api.networkUnavailable === "function" && api.networkUnavailable()) {
-                    finish(error, localMissingError(["operational_projection_not_prepared"]), false);
-                    return;
-                }
-                finish(error, failure, false);
+                finish(error, localMissingError((local && local.reasons) || ["operational_projection_not_prepared"]), false);
             });
+            return;
+        }
+
+        // Online first open must not wait for IndexedDB or asset-cache readiness.
+        // Local storage is a paint optimization; the server remains authoritative.
+        let localSettled = false;
+        let serverFailure = null;
+        readLocal().then((local) => {
+            localSettled = true;
+            if (abandonIfStale()) return;
+            if (local && local.message) {
+                if (!settled) {
+                    deliver({ message: local.message }, "local", false);
+                    prepareLocalCopy();
+                }
+                return;
+            }
+            if (serverFailure && !settled) finish(error, serverFailure, false);
+        });
+        network().then((response) => {
+            if (abandonIfStale()) return;
+            if (settled) {
+                deliver(response, "server", true);
+                return;
+            }
+            deliver(response, "server", false);
+        }).catch((failure) => {
+            if (abandonIfStale()) return;
+            if (sheetPermissionDenied(failure)) {
+                if (settled) {
+                    if (typeof error === "function") error(failure);
+                } else {
+                    finish(error, failure, false);
+                }
+                return;
+            }
+            serverFailure = failure;
+            if (settled) return;
+            if (localSettled) finish(error, failure, false);
+        });
     }
 
     function nextCutPreviewScope() {

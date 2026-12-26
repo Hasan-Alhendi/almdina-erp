@@ -556,7 +556,7 @@
             });
             const offline = window.AlmdinaCncOperationalOffline;
             const localFirst = !factorySeed && offline && typeof offline.readOrderSettings === "function"
-                ? offline.readOrderSettings(orderName)
+                ? Promise.resolve(offline.readOrderSettings(orderName)).catch(() => null)
                 : Promise.resolve(null);
             return Promise.resolve(localFirst).then((local) => {
                 if (local && local.payload) {
@@ -602,6 +602,29 @@
                 }
                 if (factorySeed && offline && typeof offline.requiresServer === "function" && offline.requiresServer()) {
                     busy = false;
+                    return null;
+                }
+                return serverCall(
+                    `${METHOD}.get_cnc_order_operational_settings`,
+                    { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
+                )
+                    .then(payload => {
+                        busy = false;
+                        if (disposed) return null;
+                        if (factorySeed) replaceDrafts(state, payload);
+                        else state = createState(payload);
+                        paint();
+                        return payload;
+                    })
+                    .catch(error => {
+                        busy = false;
+                        if (!disposed) showLoadError(error);
+                        return null;
+                    });
+            }).catch((failure) => {
+                if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
+                    busy = false;
+                    if (!disposed) showLoadError(failure);
                     return null;
                 }
                 return serverCall(

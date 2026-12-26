@@ -39,6 +39,7 @@ jobs:
           node --check almdina_erp/tests/js/cnc_order_settings_page_loading.test.js
           node --check almdina_erp/tests/js/cnc_sheet_restore_lifecycle.test.js
           node --check almdina_erp/tests/js/cnc_sheet_settings_load.test.js
+          node --check almdina_erp/tests/js/cnc_sheet_settings_page_loading.test.js
 
       - name: Enforce batched page asset loading
         run: |
@@ -53,6 +54,8 @@ jobs:
           node almdina_erp/tests/js/cnc_order_settings_page_loading.test.js
           node almdina_erp/tests/js/cnc_sheet_restore_lifecycle.test.js
           node almdina_erp/tests/js/cnc_sheet_settings_load.test.js
+          node almdina_erp/tests/js/cnc_sheet_settings_page_loading.test.js
+          node almdina_erp/tests/js/cnc_sheet_asset_freshness.test.js
 
       - name: Simulate cached-foundation deploy skew
         run: node almdina_erp/tests/js/modular_page_asset_compatibility.test.js
