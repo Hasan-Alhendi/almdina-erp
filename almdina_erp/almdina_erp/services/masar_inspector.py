@@ -76,7 +76,7 @@ def run(order_name: str, mode: str = "summary", piece_instance_id: str = ""):
         recorder.inspection_settings = settings
         with observe_search(recorder):
             try:
-                candidates, _ = _validated_candidates(order, source, settings)
+                candidates, _seeds = _validated_candidates(order, source, settings)
             except Exception as error:
                 recorder.failure("preview", error)
                 recorder.emit("stop", reason="preview_failed", error=type(error).__name__)
@@ -90,13 +90,13 @@ def run(order_name: str, mode: str = "summary", piece_instance_id: str = ""):
 
 @frappe.whitelist(methods=["POST"])
 def view(order_name: str, run_id: str):
-    _, store = _access(order_name)
+    _order, store = _access(order_name)
     return html(_read(store, run_id), frappe.lang, _).decode()
 
 
 @frappe.whitelist(methods=["POST"])
 def download(order_name: str, run_id: str):
-    _, store = _access(order_name)
+    _order, store = _access(order_name)
     content = bundle(_read(store, run_id), frappe.lang, _)
     frappe.local.response.update(type="download", filename=f"masar-{run_id}.zip",
                                  filecontent=content, content_type="application/zip")
@@ -104,7 +104,7 @@ def download(order_name: str, run_id: str):
 
 @frappe.whitelist(methods=["POST"])
 def compare_runs(order_name: str, first: str, second: str):
-    _, store = _access(order_name)
+    _order, store = _access(order_name)
     try:
         return compare(_read(store, first), _read(store, second))
     except ValueError:
@@ -114,7 +114,7 @@ def compare_runs(order_name: str, first: str, second: str):
 
 @frappe.whitelist(methods=["POST"])
 def import_result(order_name: str, run_id: str, result: str):
-    _, store = _access(order_name)
+    _order, store = _access(order_name)
     report = _read(store, run_id)
     try:
         if not isinstance(result, str) or len(result) > 4000:

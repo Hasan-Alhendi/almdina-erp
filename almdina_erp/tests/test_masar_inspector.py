@@ -112,6 +112,64 @@ def test_scope_and_expiry_storage():
     assert store.get(other["manifest"]["run_id"]) is None
 
 
+def test_inspector_service_scope_and_download(monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from almdina_erp.tests.frappe_test_stub import install_if_unavailable
+    install_if_unavailable()
+    from almdina_erp.almdina_erp.services import masar_inspector as svc
+    from almdina_erp.almdina_erp.domain.cutting.plan_settings import normalize_plan_settings
+
+    class Cache(dict):
+        def set_value(self, key, value, expires_in_sec):
+            self[key] = value
+
+        def get_value(self, key):
+            return self.get(key)
+
+    @contextmanager
+    def lease(self):
+        yield True
+
+    def throw(message, exception):
+        raise exception(message)
+
+    site = "masar-qa.inspect"
+    for key, value in {"MASAR_INSPECTOR": "1", "MASAR_NESTING_ENGINE": "unified_v1",
+                       "MASAR_ACCEPTANCE_SITE": site}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(svc.frappe, "cache", Cache(), raising=False)
+    monkeypatch.setattr(svc.frappe, "lang", "ar", raising=False)
+    monkeypatch.setattr(svc.frappe, "local", SimpleNamespace(site=site, response={}))
+    monkeypatch.setattr(svc.frappe, "session", SimpleNamespace(user="cutting-qa"))
+    monkeypatch.setattr(svc.frappe, "throw", throw)
+    monkeypatch.setattr(svc.EvidenceStore, "lease", lease)
+    order = SimpleNamespace(name="TEST")
+    source = SimpleNamespace(kerf_mm=3)
+    settings = normalize_plan_settings(optimization_mode="smart", machine_type="CNC Router",
+        optimization_time_limit_sec=3, kerf_mm=3, preferred_trim_mm=0, deduct_edge_thickness=True)
+    _, snapshot = fixture()
+    monkeypatch.setattr(svc, "_preview_order", lambda name: order)
+    monkeypatch.setattr(svc, "_system_draft", lambda *args: source)
+    monkeypatch.setattr(svc, "_settings_from_plan", lambda plan: settings)
+    monkeypatch.setattr(svc, "_apply_factory_settings", lambda values: None)
+    monkeypatch.setattr(svc, "_settings_authority", lambda *args: None)
+    monkeypatch.setattr(svc, "_validated_candidates", lambda *args: ({"id": {"snapshot": snapshot}}, []))
+
+    assert svc.available("TEST")
+    with pytest.raises(svc.frappe.ValidationError):
+        svc.run("TEST", "wrong")
+    run_id = svc.run("TEST", "full")["run_id"]
+    assert 'dir="rtl"' in svc.view("TEST", run_id)
+    svc.download("TEST", run_id)
+    assert svc.frappe.local.response["filecontent"].startswith(b"PK")
+    svc.frappe.session.user = "another-user-with-order-access"
+    with pytest.raises(svc.frappe.PermissionError):
+        svc.download("TEST", run_id)
+    svc.frappe.local.site = "other-site"
+    assert not svc.available("TEST")
+
+
 def test_observer_failure_is_contained():
     class Broken:
         def emit(self, *args, **kwargs):
