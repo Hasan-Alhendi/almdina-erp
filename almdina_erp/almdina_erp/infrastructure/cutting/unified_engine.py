@@ -12,6 +12,9 @@ from almdina_erp.almdina_erp.domain.cutting.unified_nesting import search
 from . import checkpoint_engine
 
 
+from ...domain.cutting.search_trace import trace_event, traced
+
+
 def enabled():
     return os.environ.get('MASAR_NESTING_ENGINE') == 'unified'
 
@@ -56,6 +59,7 @@ def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_li
     started=time.monotonic()
     remaining=deadline-started
     if os.name!='posix' or remaining<1.05:
+        trace_event("eligibility", name="checkpoint_portfolio", status="INELIGIBLE", remaining_sec=remaining)
         return
     attempt=dict(purpose=purpose, rectangles=len(sizes), board_limit=board_limit,
                  budget_sec=round(remaining, 4), status='invalid_result')
@@ -106,11 +110,13 @@ def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_li
         attempt['status']=type(error).__name__
         return
     finally:
+        trace_event("worker_end", name="checkpoint_portfolio", **attempt)
         if observe is not None:
             attempt['elapsed_sec']=round(time.monotonic()-started,4)
             observe(attempt)
 
 
+@traced("optimize")
 def optimize(pieces, limits: Constraints, budget, run_native, *, exact_piece_limit=20):
     started = time.monotonic()
     deadline = started + budget

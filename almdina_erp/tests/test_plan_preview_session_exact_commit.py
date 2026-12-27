@@ -62,9 +62,12 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         builder = ast.unparse(functions["_build_session"])
         session_guard = ast.unparse(functions["_session"])
         response = ast.unparse(functions["_response"])
-        self.assertIn("calculate_system_plan(order, preview_plan", builder)
+        calculation = ast.unparse(functions["_validated_candidates"])
+        self.assertIn("_validated_candidates(order, source, settings", builder)
+        self.assertIn("calculate_system_plan(order, preview_plan", calculation)
+        self.assertNotIn("FrappeCuttingPlanPreviewStore", calculation)
         self.assertIn("_build_session(order, source_plan, settings)", preview)
-        for body in (preview, builder, ast.unparse(functions["_system_draft"])):
+        for body in (preview, builder, calculation, ast.unparse(functions["_system_draft"])):
             self.assertNotIn("save_document", body)
             self.assertNotIn(".insert(", body)
         self.assertNotIn("save_document", preview)

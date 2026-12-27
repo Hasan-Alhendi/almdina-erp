@@ -1,6 +1,7 @@
 """Experimental, request-local cooperation. Not wired into production dispatch."""
 from copy import deepcopy
 from collections import Counter
+from .search_trace import candidate as observe_candidate, observe_search, trace_event, trace_enabled, worker_trace
 from .unified_geometry import Constraints, make_part
 from .glass_opening_nesting import finished_part_geometry_cm, material_outline_cm
 from .evaluation import validate_plan, placement_permission_errors
@@ -8,8 +9,8 @@ from .dxf_geometry import polygon_area
 from .optimizer import enrich_plan_metrics, _free_rectangles_for_sheet
 from .registry import METHOD_CONFIGS
 from .primitives import make_placed_piece, orientations_for
-from ...infrastructure.cutting.guillotine_proof import is_guillotine
-from ...infrastructure.cutting.checkpoint_geometry import special_errors
+from .guillotine_proof import is_guillotine
+from .checkpoint_geometry import special_errors
 from .plan_portfolio import manufacturing_export_rejection, geometry_signature, retain_diverse_finals
 from dataclasses import dataclass
 from hashlib import sha256
@@ -73,7 +74,13 @@ class Deadline:
         return max(0., self.end - time.monotonic())
 
     def stopped(self):
-        return self.cancelled() or self.remaining() == 0
+        if self.cancelled():
+            trace_event("stop", reason="cancelled", status="CANCELLED")
+            return True
+        if self.remaining() == 0:
+            trace_event("stop", reason="deadline", status="TIMEOUT")
+            return True
+        return False
 
 
 @dataclass(frozen=True)
@@ -118,72 +125,80 @@ class CandidateStore:
         return deepcopy(self._items[0]) if self._items else None
 
     def offer(self, plan, operator, parents, budget):
-        if budget.stopped() or not set(parents) <= self._lineage.keys():
+        def reject(reason, **evidence):
+            if trace_enabled():
+                observe_candidate(plan, reason, operator=operator, parents=parents,
+                                  before=self.candidate_ids(), after=self.candidate_ids(), **evidence)
             return False
+
+        if budget.stopped():
+            return reject("budget")
+        if not set(parents) <= self._lineage.keys():
+            return reject("invalid_parent")
         pieces, c = self.context.read()
         if not isinstance(plan, dict):
-            return False
+            return reject("invalid_payload")
         try:
             raw = json.dumps(dict(sheets=[{k:v for k,v in sh.items() if k != 'free_rects'}
                 for sh in plan['sheets']], unplaced=plan.get('unplaced'), method_key=plan.get('method_key'),
                 kerf_cm=plan.get('kerf_cm', c['kerf'])), sort_keys=True, allow_nan=False)
         except (ValueError, TypeError, KeyError, AttributeError):
-            return False
+            return reject("invalid_payload")
         # A previously retained exact manufacturing payload cannot improve
         # its canonical rank just by changing diagnostics or derived totals.
         # This can only REJECT a duplicate, never admit an unvalidated plan.
         if self._validate is None and raw in self._retained_raw.values():
-            return False
+            return reject("duplicate_payload")
         # Each gallery entry is a distinct proposal. Never publish a nested,
         # unvalidated gallery through an otherwise valid main candidate.
         copy = deepcopy({k:v for k,v in plan.items() if k not in ('smart_candidates','smart_research_candidates')})
         # Unsupported resource and shape cohorts remain quarantined.
         if any(p.get("piece_type") not in {"Regular", "L-Shaped Corner", "Clipped Corner", "Glass", "Special"} or p.get("resource_kind") != "FULL_BOARD" for p in pieces):
-            return False
+            return reject("unsupported_source")
         if copy.get('kerf_cm', c['kerf']) != c['kerf']:
-            return False
+            return reject("kerf_mismatch")
         if copy.get('unplaced') or not copy.get('sheets'):
-            return False
+            return reject("incomplete")
         try:
             json.dumps(copy, allow_nan=False)
             sheets = copy['sheets']
             if any(sh.get('resource_kind','FULL_BOARD') != 'FULL_BOARD' or any(sh.get(k,0) != 0 for k in ('applied_trim_width_cm','applied_trim_length_cm')) or any(sh.get(k) for k in ('stock_id','material_id')) for sh in sheets):
-                return False
+                return reject("invalid_resource")
             if any(not sh['pieces'] or sh['w'] != c['width'] or sh['h'] != c['height'] for sh in sheets):
-                return False
+                return reject("invalid_sheet")
             if len({sh['sheet_no'] for sh in sheets}) != len(sheets):
-                return False
+                return reject("duplicate_sheet")
             sources = {p['id']: p for p in pieces}
             for sh in sheets:
                 for p in sh['pieces']:
                     src = sources[p['id']]
                     if not isinstance(p.get('display_label', ''), str) or 'piece_instance_id' not in p:
-                        return False
+                        return reject("identity_missing")
                     if any(p.get(k) != src.get(k) for k in ('material_id','stock_id')):
-                        return False
+                        return reject("resource_mismatch")
                     if any(p.get(k) != src.get(k) for k in ('piece_type','source_piece_no','copy_no','resource_kind','special_shape_geometry_json')):
-                        return False
+                        return reject("source_mismatch")
                     if any(type(p[k]) not in (int,float) or p[k] <= 0 for k in ('w','h')):
-                        return False
+                        return reject("invalid_dimensions")
         except (ValueError, TypeError, KeyError):
-            return False
+            return reject("malformed_sheet")
         expected = Counter((p['id'], p['piece_instance_id']) for p in pieces)
         actual = Counter((p['id'], p['piece_instance_id']) for s in copy['sheets'] for p in s['pieces'])
         if expected != actual or any(n != 1 for n in expected.values()):
-            return False
+            return reject("identity_mismatch")
         # Existing CNC paths retain machining and double metadata. Do not grant
         # machining/shape eligibility to Panel Saw.
         if c['machine_type'] == 'Panel Saw' and any(
             p['piece_type'] != 'Regular' or any(p.get(k) for k in (
                 'extra_double','extra_liner','extra_back_groove','extra_recessed_handle_cutout'))
             for p in pieces):
-            return False
+            return reject("machine_constraint")
         limits = Constraints(c['width'], c['height'], c['kerf'], c['machine_type'], c['mirroring_allowed'], tuple(c['remnant']))
         # Native/Checkpoint use make_placed_piece's legacy 0/90-degree
         # representation. Unified adds explicit quarter-turn/mirror fields.
         # Both must be reconstructed from source, not from producer claims.
         if budget.stopped():
-            return False
+            return reject("budget")
         if self._source_variants is None:
             # Context is immutable. Reconstruct the exact source variants once
             # per store; every offered row still has to match one of them.
@@ -193,43 +208,49 @@ class CandidateStore:
         variants = self._source_variants
         for sheet in copy['sheets']:
             if budget.stopped():
-                return False
+                return reject("budget")
             for row in sheet['pieces']:
                 if budget.stopped():
-                    return False
+                    return reject("budget")
                 # Narrow cohort: canonical quarter-turn records only. Compare
                 # all source-derived placement fields, not candidate metadata.
                 if any(type(row.get(k)) not in (int,float) for k in ('x','y')):
-                    return False
+                    return reject("invalid_coordinates")
                 if any(row.get(k) for k in ('placement_outline_cm','geometry','blank_reservation_cm')):
-                    return False
+                    return reject("unsupported_placement")
                 if not any(set(row) <= set(variant) | {'glass_host_piece_id', 'display_label'} and all(row.get(k) == v for k,v in variant.items() if k not in ('x','y'))
                            for variant in variants[row['id']]):
-                    return False
+                    return reject("source_variant_mismatch")
                 if finished_part_geometry_cm(row) is None:
-                    return False
-        if validate_plan(copy, pieces, c['width'], c['height'], kerf_cm=c['kerf'], deadline_monotonic=budget.end):
-            return False
-        if (c['machine_type'] == 'Panel Saw' and not is_guillotine(copy['sheets'], c['kerf'])) or special_errors(copy, pieces, c['kerf']):
-            return False
-        if placement_permission_errors(copy, pieces, mirroring_allowed=c['mirroring_allowed']) or manufacturing_export_rejection(copy):
-            return False
-        if (self._validate is not None and not self._validate(deepcopy(copy))) or budget.stopped():
-            return False
+                    return reject("invalid_geometry")
+        if errors := validate_plan(copy, pieces, c['width'], c['height'], kerf_cm=c['kerf'], deadline_monotonic=budget.end):
+            return reject("geometry_validation", error_count=len(errors))
+        if c['machine_type'] == 'Panel Saw' and not is_guillotine(copy['sheets'], c['kerf']):
+            return reject("guillotine_required")
+        if special_errors(copy, pieces, c['kerf']):
+            return reject("special_geometry")
+        if placement_permission_errors(copy, pieces, mirroring_allowed=c['mirroring_allowed']):
+            return reject("permission_rejected")
+        if code := manufacturing_export_rejection(copy):
+            return reject("export_rejected", code=code)
+        if self._validate is not None and not self._validate(deepcopy(copy)):
+            return reject("custom_validation")
+        if budget.stopped():
+            return reject("budget")
         # Recompute from certified finished contours, never producer totals.
         areas = []
         reserved_areas = []
         for sheet in copy['sheets']:
             if budget.stopped():
-                return False
+                return reject("budget")
             sheet['free_rects'] = _free_rectangles_for_sheet(sheet)
             for row in sheet['pieces']:
                 if budget.stopped():
-                    return False
+                    return reject("budget")
                 geometry = finished_part_geometry_cm(row)
                 outline = material_outline_cm(row)
                 if geometry is None or outline is None:
-                    return False
+                    return reject("invalid_geometry")
                 holes = sum(polygon_area(h) for h in geometry.holes)
                 areas.append((polygon_area(outline) - holes) / 10000)
                 reserved_areas.append((polygon_area(geometry.outer) - holes) / 10000)
@@ -241,11 +262,11 @@ class CandidateStore:
         total = len(copy['sheets']) * c['width'] * c['height'] / 10000
         method = copy.get('method_key')
         if method not in METHOD_CONFIGS and method != 'Optimal Search':
-            return False
+            return reject("unknown_method")
         complexity = METHOD_CONFIGS[method][3] if method in METHOD_CONFIGS else 50
         copy.update(used_area_m2=used, envelope_area_m2=used, finished_geometry_area_m2=finished, reserved_material_area_m2=reserved, total_board_area_m2=total, waste_area_m2=max(0.,total-used), complexity=complexity, kerf_cm=c['kerf'])
         if budget.stopped():
-            return False
+            return reject("budget")
         certified = deepcopy(copy)
         copy = enrich_plan_metrics(copy, copy['method_key'], c['machine_type'], *c['remnant'],
                                    tuple(sh['free_rects'] for sh in copy['sheets']))
@@ -257,13 +278,16 @@ class CandidateStore:
         metrics = {'industrial_metrics', 'industrial_rank', 'score'}
         if not isinstance(copy, dict) or ({k:v for k,v in copy.items() if k not in metrics}
                 != {k:v for k,v in certified.items() if k not in metrics}):
-            return False
+            return reject("enricher_mutation")
         if budget.stopped():
-            return False
+            return reject("budget")
         signature = geometry_signature(copy)
         duplicate = next((item for item in self._items if self._retained_signatures[item.serial] == signature), None)
+        if trace_enabled():
+            observe_candidate(copy, "certified", operator=operator, parents=parents, validation="passed")
         if duplicate is not None and tuple(duplicate.plan['industrial_rank']) <= tuple(copy['industrial_rank']):
-            return False
+            return reject("duplicate_rank", compared_to=duplicate.serial,
+                          rank=copy["industrial_rank"], previous_rank=duplicate.plan["industrial_rank"])
         self._serial += 1
         candidate = Candidate(self._serial, copy, operator, parents)
         pool = [item for item in self._items if item is not duplicate] + [candidate]
@@ -274,10 +298,17 @@ class CandidateStore:
         for item in ranked:
             size += candidate_size if item is candidate else self._retained_sizes[item.serial]
             if size > self.max_bytes or len(retained) >= self.max_candidates:
+                trace_event("pruning", reason="byte_limit" if size > self.max_bytes else "candidate_limit",
+                            size=size, limit=self.max_bytes, candidate_limit=self.max_candidates)
                 break
             retained.append(item)
-        if budget.stopped() or candidate not in retained:
-            return False
+        if budget.stopped():
+            return reject("budget")
+        if candidate not in retained:
+            return reject("portfolio_limit", rank=copy["industrial_rank"],
+                          ranked=[item.serial for item in ranked], bytes=size)
+        if trace_enabled():
+            before_ids = self.candidate_ids()
         self._items = retained
         kept = {item.serial for item in retained}
         self._retained_raw = {serial: payload for serial, payload in self._retained_raw.items() if serial in kept}
@@ -290,6 +321,10 @@ class CandidateStore:
         if self._validate is None and sum(len(v.encode()) for v in self._retained_raw.values()) + len(raw.encode()) <= min(self.max_bytes // 8, 1_048_576):
             self._retained_raw[candidate.serial] = raw
         self._lineage[candidate.serial] = (operator, parents)
+        if trace_enabled():
+            observe_candidate(copy, "retained", operator=operator, parents=parents, serial=candidate.serial,
+                              before=before_ids, after=self.candidate_ids(), incumbent=retained[0] is candidate,
+                              ranked=[item.serial for item in ranked], validation="passed")
         return True
 
 
@@ -319,18 +354,25 @@ def run_operators(context, budget, store, operators: Iterable[tuple[str, Operato
         name, operator = entry[:2]
         consumes = entry[2] if len(entry) == 3 else True
         if budget.stopped():
+            trace_event("stop", reason="outer_budget", operator=name)
             break
         phase = budget if allocate is None else Deadline(min(budget.remaining(), allocate(index, budget)), cancelled=budget.cancelled)
         phase.end = min(phase.end, budget.end)
         start = time.monotonic()
+        if trace_enabled():
+            trace_event("operator_start", operator=name, allocation_sec=max(0., phase.end-start),
+                        remaining_sec=budget.remaining(), inputs=store.candidate_ids() if consumes else (),
+                        isolated=isolated)
         # Do not copy the full portfolio for an already exhausted phase.
         if phase.stopped():
             trace.append(dict(operator=name, inputs=(), offered_ids=store.candidate_ids() if consumes else (), outcomes=[], accepted=0, rejected=0, elapsed=0., context=context.fingerprint, error=None, allocation=0., skipped="no_operator_budget"))
+            trace_event("operator_end", operator=name, status="SKIPPED", reason="no_operator_budget")
             continue
         inputs = store.snapshot() if consumes else ()
         parents = tuple(item.serial for item in inputs)
         if phase.stopped():
             trace.append(dict(operator=name, inputs=(), offered_ids=parents, outcomes=[], accepted=0, rejected=0, elapsed=time.monotonic()-start, context=context.fingerprint, error=None, allocation=max(0.,phase.end-start), skipped="snapshot_consumed_budget"))
+            trace_event("operator_end", operator=name, status="SKIPPED", reason="snapshot_consumed_budget")
             continue
         accepted = rejected = 0
         consumed = set()
@@ -345,6 +387,8 @@ def run_operators(context, budget, store, operators: Iterable[tuple[str, Operato
             valid_parents = set(actual) <= set(parents)
             if valid_parents:
                 consumed.update(actual)
+            if not valid_parents:
+                observe_candidate(payload, "invalid_parent", operator=name, parents=actual)
             ok = valid_parents and store.offer(payload, name, actual, budget)
             outcomes.append(dict(consumed_ids=actual, accepted=ok, at=time.monotonic()-start))
             if ok:
@@ -362,6 +406,11 @@ def run_operators(context, budget, store, operators: Iterable[tuple[str, Operato
                     accept(plan)
         except Exception as exc:
             error = type(exc).__name__
+        if trace_enabled():
+            status = "TIMEOUT" if error == "Timeout" else "FAILED" if error else "COMPLETED"
+            trace_event("operator_end", operator=name, status=status, error=error, accepted=accepted,
+                        rejected=rejected, elapsed_ms=(time.monotonic()-start)*1000,
+                        remaining_sec=phase.remaining(), consumed=sorted(consumed))
         trace.append(dict(operator=name, inputs=tuple(sorted(consumed)), offered_ids=parents, outcomes=outcomes, accepted=accepted,
                           rejected=rejected, elapsed=time.monotonic()-start,
                           context=context.fingerprint, error=error, allocation=max(0, phase.end-start)))
@@ -414,6 +463,7 @@ def _isolated_results(operator, context, budget, inputs, diagnostics=None):
     import multiprocessing as mp
     import os, signal
     receiver, sender = mp.get_context('fork').Pipe(False)
+    child = worker_trace()
     def work():
         receiver.close()
         os.setsid()
@@ -424,11 +474,12 @@ def _isolated_results(operator, context, budget, inputs, diagnostics=None):
             def publish(result):
                 if not budget.stopped():
                     sender.send(('result', (result, diagnostics)))
-            if isinstance(operator, StreamingOperator):
-                operator.run(context, budget, inputs, publish)
-            else:
-                for result in operator(context, budget, inputs):
-                    publish(result)
+            with observe_search(child):
+                if isinstance(operator, StreamingOperator):
+                    operator.run(context, budget, inputs, publish)
+                else:
+                    for result in operator(context, budget, inputs):
+                        publish(result)
             sender.send(('done', diagnostics))
         except (BrokenPipeError, EOFError):
             pass
@@ -439,6 +490,11 @@ def _isolated_results(operator, context, budget, inputs, diagnostics=None):
                 pass
         finally:
             sender.close()
+            if child is not None:
+                try:
+                    child.finish_worker()
+                except Exception:
+                    pass  # The parent records a missing completion marker.
     proc = mp.get_context('fork').Process(target=work)
     proc.start(); sender.close()
     try:
@@ -448,7 +504,9 @@ def _isolated_results(operator, context, budget, inputs, diagnostics=None):
                 if kind == 'done':
                     if diagnostics is not None and value is not None: diagnostics.update(value)
                     return
-                if kind == 'error': raise RuntimeError(value)
+                if kind == 'error':
+                    trace_event("worker_error", error=value)
+                    raise RuntimeError(value)
                 result, partial_details = value
                 if diagnostics is not None and partial_details is not None:
                     diagnostics.update(partial_details)
@@ -463,3 +521,5 @@ def _isolated_results(operator, context, budget, inputs, diagnostics=None):
             try: os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError: proc.kill()
         proc.join(.025)
+        if child is not None:
+            trace_event("worker_batch", child=child)

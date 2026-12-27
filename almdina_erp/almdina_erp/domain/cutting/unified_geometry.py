@@ -1,6 +1,7 @@
 """Geometry views for the experimental nesting search, in usable board cm."""
 from __future__ import annotations
 
+from .search_trace import position, trace_event, trace_enabled
 from dataclasses import dataclass
 from functools import lru_cache
 import math
@@ -83,14 +84,18 @@ def make_part(piece, limits):
     for row in records:
         outer = occupancy_outline_cm(row)
         if not outer or polygon_area(outer) <= EPS:
+            position(row, 0, 0, "invalid_geometry", stage="orientation")
             continue
         width, height = row['w'], row['h']
         if not (EPS < width <= limits.width + EPS and EPS < height <= limits.height + EPS):
+            position(row, 0, 0, "outside_board", stage="orientation")
             continue
         hole = opening_board_rect(row)
         if kind == 'Glass' and hole is None:
+            position(row, 0, 0, "invalid_opening", stage="orientation")
             continue
         opening = None if hole is None else (hole['x'], hole['y'], hole['x'] + hole['w'], hole['y'] + hole['h'])
+        position(row, 0, 0, "eligible", stage="orientation")
         variants.append(Orientation(row, width, height, outer, opening))
     if not variants:
         return Part(piece['id'], kind, (), 0., bool(piece.get('allow_rotation')))
@@ -173,9 +178,15 @@ def prove_placement(orientation, x, y, board, kerf):
                 or bottom + kerf <= current.y + EPS or current.bottom + kerf <= y + EPS):
             continue
         if not material_clear(current.orientation.outer,orientation.outer,x-current.x,y-current.y,kerf):
+            position(orientation.row, x, y, "material_clearance", kerf=kerf,
+                     blocker=current.orientation.row.get("piece_instance_id"))
             return None
     if host is None:
         return Placement(orientation, x, y)
+    if trace_enabled():
+        trace_event("nesting", group=host.id, piece_instance_id=orientation.row.get("piece_instance_id"),
+                    depth=host.depth+1, x=x, y=y, limit=MAX_NESTING_DEPTH)
     if host.depth < MAX_NESTING_DEPTH:
         return Placement(orientation, x, y, host.id, host.depth + 1)
+    position(orientation.row, x, y, "nesting_depth", group=host.id)
     return None

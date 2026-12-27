@@ -1,6 +1,7 @@
 """Temporary envelope formations and global allocation of rectangular guests."""
 from __future__ import annotations
 
+from .search_trace import position, trace_event, trace_enabled
 from dataclasses import dataclass
 from itertools import combinations, product
 import time
@@ -71,6 +72,9 @@ def envelope(placements, parts, limits):
             if len(rotated) == len(normalized):
                 turned = tuple(p.record() for p in rotated)
                 break
+    if trace_enabled():
+        trace_event("group", group=normalized[0].id, pieces=[p.orientation.row.get("piece_instance_id")
+                    for p in normalized], width=width, height=height, turned=turned)
     return Envelope(0.,0.,width,height,tuple(p.record() for p in normalized),turned)
 
 
@@ -110,7 +114,10 @@ def _place_guest(part, occupants, free, kerf):
             for px,py in anchors:
                 point=prove_placement(variant,px,py,occupants,kerf)
                 if point is not None:
+                    position(variant.row, px, py, "guest_feasible", group=host.id, search_score=rank)
                     options.append((rank,point,dict(x=px,y=py,w=w,h=h)))
+                else:
+                    position(variant.row, px, py, "guest_rejected", group=host.id)
     return options
 
 
@@ -137,6 +144,7 @@ def cavity_partition(parts, limits, deadline, *, order_by, prefer_small_cavities
             continue
         _,key,placed,used=min(options,key=lambda v:(v[0],v[1],v[2].x,v[2].y))
         groups[key].append(placed)
+        position(placed.orientation.row, placed.x, placed.y, "guest_selected", group=key)
         free[key]=prune_free_rects([r for rect in free[key] for r in split_free_rect(rect,used)])
     catalog={p.id:p for p in parts}
     return [envelope(group,catalog,limits) for group in groups.values()]+[
@@ -170,6 +178,7 @@ def _pair_options(first,second,limits,deadline):
                     or not material_clear(a.outer,b.outer,x,y,limits.kerf)):
                 continue
             best[aspect]=(Placement(a,-left,-top),Placement(b,x-left,y-top))
+            position(b.row, x-left, y-top, "pair_feasible", group=first.id, search_score=aspect)
     values=list(best.items())
     # Remove only dominated bounding dimensions for the same pair of identities.
     return [body for (w,h),body in values if not any(u<=w and v<=h and (u<w or v<h)

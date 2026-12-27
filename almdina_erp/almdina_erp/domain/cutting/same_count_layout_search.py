@@ -490,6 +490,10 @@ def _movable_sources(plan, sources, kerf):
     return [p for p in sources if p["id"] in eligible]
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
+@traced("improve_fixed_board_layout")
 def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
         policy=FixedBoardSearchPolicy(), machine_type="CNC Router", metric_kwargs=None,
         cancelled=lambda: False, mirroring_allowed=False):
@@ -591,6 +595,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                 before, after = plan_cut_line_quality(best, kerf), plan_cut_line_quality(ranked, kerf)
                 equal_remnant = ranked["industrial_rank"][3] == best["industrial_rank"][3]
                 keys = final_system_sort_keys([best, ranked])
+                trace_event("comparison", name="final_system_sort_keys", keys=keys)
                 if keys[1] >= keys[0]:
                     reason = "no_final_improvement"
                 elif equal_remnant and (before is None or after is None or after[0] > before[0]+1e-5 or after[1] > before[1]):
@@ -611,6 +616,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                         stat["improvements"] += 1
                         scores[op] += 5 if not equal_remnant else 2
                         pending = streams()
+        record_candidate(candidate, reason or "improved", operator=op, elapsed_ms=(time.monotonic()-start)*1000)
         if reason:
             stat["rejects"][reason] = stat["rejects"].get(reason, 0)+1
         stat["seconds"] += time.monotonic()-start
@@ -621,5 +627,6 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                     weights[operator] = max(.05, .8*weights[operator]+.2*scores[operator]/uses[operator])
             scores.clear()
             uses.clear()
+    trace_event("stop", reason=trace["stop"], attempts=trace["attempts"])
     trace["weights"] = weights
     return [deepcopy(plan), *[p for p in portfolio if material_signature(p) != material_signature(plan)][:4]], trace

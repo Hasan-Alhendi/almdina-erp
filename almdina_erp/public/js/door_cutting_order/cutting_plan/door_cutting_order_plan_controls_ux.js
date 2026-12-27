@@ -796,6 +796,74 @@
         bindRecalculationAction(frm, button);
     }
 
+    const inspectionAccess = new WeakMap();
+
+    function openInspector(frm) {
+        const name = frm.doc.name;
+        const dialog = new frappe.ui.Dialog({
+            title: __("MASAR Inspector"),
+            size: "extra-large",
+            fields: [
+                {fieldname: "mode", fieldtype: "Select", label: __("Inspection mode"),
+                    options: ["Summary", "Full Debug", "Focused Debug"].map((label, index) => ({
+                        label: __(label), value: ["summary", "full", "focused"][index],
+                    })), default: "summary"},
+                {fieldname: "piece", fieldtype: "Data", label: __("Piece instance ID"),
+                    depends_on: "eval:doc.mode=='focused'"},
+                {fieldname: "output", fieldtype: "HTML"},
+            ],
+            primary_action_label: __("Run inspection"),
+            primary_action: async ({mode, piece}) => {
+                if (frm.doc.name !== name || frm.is_dirty() || !can(frm, "recalculate_plan")) return;
+                if (mode === "focused" && !piece) {
+                    frappe.msgprint(__("Enter a piece instance ID"));
+                    return;
+                }
+                const primary = dialog.get_primary_btn().prop("disabled", true);
+                const output = dialog.fields_dict.output.$wrapper.empty()[0];
+                try {
+                    const args = {order_name: name, mode, piece_instance_id: piece || ""};
+                    const run = await api().inspect(args);
+                    const request = {order_name: name, run_id: run.run_id};
+                    const result = await api().inspectView(request);
+                    if (frm.doc.name !== name || !dialog.is_visible) return;
+                    const download = document.createElement("button");
+                    download.className = "btn btn-default btn-sm";
+                    download.textContent = __("Download evidence");
+                    download.onclick = () => api().downloadEvidence(request);
+                    const frame = document.createElement("iframe");
+                    frame.setAttribute("sandbox", "allow-scripts");
+                    frame.title = __("MASAR Inspector");
+                    frame.style.cssText = "width:100%;height:65vh;border:0;margin-top:12px";
+                    frame.srcdoc = result;
+                    output.append(download, frame);
+                } finally {
+                    primary.prop("disabled", false);
+                }
+            },
+        });
+        dialog.show();
+    }
+
+    function syncInspector(frm, wrapper) {
+        wrapper.find(".dco-masar-inspector").remove();
+        if (!canTuneCuttingAlgorithm(frm) || !can(frm, "recalculate_plan") || !api()?.inspectionAvailable) return;
+        const name = frm.doc.name;
+        let access = inspectionAccess.get(frm);
+        if (!access || access.name !== name) {
+            access = {name, available: api().inspectionAvailable(name).catch(() => false)};
+            inspectionAccess.set(frm, access);
+        }
+        access.available.then(enabled => {
+            if (!enabled || frm.doc.name !== name || !canTuneCuttingAlgorithm(frm) || !can(frm, "recalculate_plan")
+                || wrapper.find(".dco-masar-inspector").length) return;
+            const button = uiButton({label: __("MASAR Inspector"), variant: "secondary",
+                size: "btn-sm", className: "dco-masar-inspector"});
+            button.on("click", () => openInspector(frm));
+            wrapper.append(button);
+        });
+    }
+
     function simplifyActions(frm) {
         const wrapper = actionWrapper(frm);
         if (!wrapper || !workspaceReady(frm)) return;
@@ -804,6 +872,7 @@
         const duplicated = wrapper.find(DUPLICATED_ACTIONS);
         duplicated.remove();
         syncRecalculateButton(frm);
+        syncInspector(frm, wrapper);
     }
 
     function apply(frm) {

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from copy import deepcopy
 from collections.abc import Callable
+from .search_trace import trace_event, trace_enabled, position, candidate as record_candidate, traced, span
 from dataclasses import dataclass
 from functools import partial
 import math
@@ -83,23 +84,31 @@ def _spots(orientation, board, limits, contact, axis_bias):
     return sorted(positions, key=priority)
 
 
-def _placements(part, board, limits, contact, axis_bias, deadline, stats):
+def _placements(part, board, limits, contact, axis_bias, deadline, stats, sheet_no=None):
     found = []
     for orientation in part.variants:
         count = 0
-        for x, y in _spots(orientation, board, limits, contact, axis_bias)[:96]:
+        generated = _spots(orientation, board, limits, contact, axis_bias)
+        if trace_enabled():
+            trace_event("positions", piece_instance_id=orientation.row.get("piece_instance_id"),
+                        sheet_no=sheet_no, generated=len(generated), limit=96, unexamined=max(0, len(generated)-96))
+        for index, (x, y) in enumerate(generated[:96]):
             if time.monotonic() >= deadline:
+                trace_event("stop", reason="deadline", unexamined=min(len(generated),96)-index)
                 return found
             stats['tested'] += 1
             placement = prove_placement(orientation, x, y, board.pieces, limits.kerf)
             if placement is None or (placement.host is not None and any(
                     orientation.row.get(addon.enabled_field) for addon in MACHINING_ADDONS)):
+                position(orientation.row, x, y, "placement_failed" if placement is None else "guest_addon", sheet_no=sheet_no)
                 stats['rejected'] += 1
                 continue
+            position(orientation.row, x, y, "feasible", group=placement.host, depth=placement.depth, sheet_no=sheet_no)
             stats['feasible'] += 1
             found.append(board.append(placement))
             count += 1
             if count == 2:
+                trace_event("stop", reason="feasible_limit", unexamined=min(len(generated),96)-index-1)
                 break
     return found
 
@@ -118,6 +127,7 @@ def _state_key(boards):
                         for b in boards))
 
 
+@traced("_beam")
 def _beam(order, boards, board_limit, limits, deadline, *, contact, axis_bias, width, stats):
     beam = [boards]
     for part in order:
@@ -129,20 +139,29 @@ def _beam(order, boards, board_limit, limits, deadline, *, contact, axis_bias, w
                 if time.monotonic() >= deadline:
                     break
                 board = state[index] if index < len(state) else Board()
-                for updated in _placements(part, board, limits, contact, axis_bias, deadline, stats):
+                for updated in _placements(part, board, limits, contact, axis_bias, deadline, stats, index+1):
                     proposal = (*state[:index], updated, *state[index + 1:])
                     proposals.append((_key(proposal, axis_bias), proposal))
         if not proposals:
+            trace_event("stop", reason="no_proposals", piece_id=part.id)
             return []
         beam, seen = [], set()
-        for _, proposal in sorted(proposals, key=lambda option: option[0]):
+        for index, (score, proposal) in enumerate(sorted(proposals, key=lambda option: option[0])):
             key = _state_key(proposal)
             if key in seen:
+                trace_event("pruning", reason="duplicate_state", search_score=score)
                 continue
             seen.add(key)
             beam.append(proposal)
+            if trace_enabled():
+                trace_event("state", reason="beam_retained", search_score=score, piece_id=part.id,
+                            sheets=[dict(sheet_no=i, w=limits.width, h=limits.height,
+                                         pieces=[p.record() for p in b.pieces])
+                                    for i,b in enumerate(proposal, 1)])
             if len(beam) == width:
+                trace_event("pruning", reason="beam_limit", width=width, unexamined=len(proposals)-index-1)
                 break
+    trace_event("pruning", reason="beam_output_limit", unexamined=max(0, len(beam)-2))
     return beam[:2]
 
 
@@ -156,20 +175,24 @@ def _sheets(boards, limits):
     return result
 
 
+@traced("_certify")
 def _certify(sheets, pieces, limits, stats):
     candidate = {'sheets': sheets, 'unplaced': []}
     expected = Counter((p['id'], p['piece_instance_id']) for p in pieces)
     actual = Counter((p['id'], p['piece_instance_id']) for sheet in sheets for p in sheet['pieces'])
     if actual != expected or validate_plan(candidate, pieces, limits.width, limits.height, kerf_cm=limits.kerf):
         stats['invalid_geometry'] += 1
+        record_candidate(candidate, "invalid_geometry")
         return None
     if placement_permission_errors(candidate, pieces, mirroring_allowed=limits.mirror) or manufacturing_export_rejection(candidate):
         stats['invalid_manufacturing'] += 1
+        record_candidate(candidate, "invalid_manufacturing")
         return None
     raw = evaluate_plan(candidate, pieces, limits.width, limits.height, METHOD, _PACKING_METHOD, 3,
                         present_rectangular_packing=False)
     raw = enrich_plan_metrics(raw, _PACKING_METHOD, limits.machine, *limits.remnant)
     raw.update(kerf_cm=limits.kerf, optimization_mode='Smart Search')
+    record_candidate(raw, "geometry_certified", validation="passed")
     return raw
 
 
@@ -181,6 +204,8 @@ def _retain(finals, candidate):
         if geometry_signature(existing) == key:
             if tuple(candidate['industrial_rank']) < tuple(existing['industrial_rank']):
                 finals[index] = candidate
+            else:
+                record_candidate(candidate, "duplicate_rank", previous_rank=existing["industrial_rank"])
             break
     else:
         finals.append(candidate)
@@ -188,6 +213,9 @@ def _retain(finals, candidate):
     # Same board count is a minimum quality gate for displaying alternatives.
     best = finals[0]['industrial_rank'][:3]
     finals[:] = [p for p in finals if p['industrial_rank'][:3] == best][:5]
+    if trace_enabled():
+        record_candidate(candidate, "geometry_retained" if any(p is candidate for p in finals)
+                         else "geometry_not_retained", best_prefix=best)
 
 
 def _restore_board(sheet, parts, limits):
@@ -235,6 +263,9 @@ def _repair(incumbent, order, limits, deadline, stats):
             ids.update(released)
             retained = [dict(sheet, pieces=[p for p in sheet['pieces'] if p['id'] not in released])
                         for sheet in retained]
+        if trace_enabled():
+            trace_event("state", reason="removed", sheets=retained, removed_sheets=removed,
+                        removed_piece_ids=sorted(ids), sheet_index_base=0)
         fixed = tuple(_restore_board(sheet, parts, limits) for sheet in retained if sheet['pieces'])
         if any(board is None for board in fixed):
             continue
@@ -304,24 +335,33 @@ class Strategy:
         return (self.reward + self.prior / (4 * self.attempts)) / max(.01,self.estimate)
 
 
+@traced("_schedule")
 def _schedule(strategies, finals, deadline, trace):
     """Allocate cooperative slices using observed whole-plan utility and cost."""
     while time.monotonic()<deadline:
         remaining=deadline-time.monotonic()
         ready=[s for s in strategies if s.attempts<s.limit and s.estimate<=remaining*1.5 and s.ready()]
         if not ready:
+            trace_event("stop", reason="no_ready_strategy", remaining_sec=remaining)
             break
         arm=max(ready,key=lambda s:s.priority())
         started=time.monotonic()
         previous=tuple(finals[0]['industrial_rank']) if finals else None
         # A slice can finish early. Its measured cost updates the next race.
         share=min(remaining,max(.08,arm.estimate*2))
-        arm.run(min(deadline,started+share),arm.attempts)
+        if trace_enabled():
+            with span(arm.name, attempt=arm.attempts, allocation_sec=share, remaining_sec=remaining,
+                      priority=arm.priority(), limit=arm.limit, ready=[s.name for s in ready]):
+                arm.run(min(deadline,started+share),arm.attempts)
+        else:
+            arm.run(min(deadline,started+share),arm.attempts)
         elapsed=max(.001,time.monotonic()-started)
         current=tuple(finals[0]['industrial_rank']) if finals else None
         gain=0.
         if current is not None and (previous is None or current<previous):
             gain=10. if previous is None else (max(0,previous[1]-current[1])*10 + 1)
+        trace_event("attempt", name=arm.name, elapsed_ms=elapsed*1000, previous_rank=previous,
+                    rank=current, status="IMPROVED" if gain else "COMPLETED")
         stats=trace[arm.name]
         stats['attempts']+=1
         stats['seconds']+=round(elapsed,5)
@@ -333,9 +373,11 @@ def _schedule(strategies, finals, deadline, trace):
         arm.estimate=.6*arm.estimate+.4*elapsed
 
 
+@traced("search")
 def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=None, portfolio_packer=None,
            native_search=None, final_candidate_callback=None):
     """Search source geometry under a single deadline and retain complete plans."""
+    trace_event("start", name="geometry_search", deadline=deadline)
     trace = {name: Counter() for name in ('axis','contact','material','group_material','single','cavity','pair','checkpoint','checkpoint_tail','repack','native','validation')}
     finals = []
     for plan in seeds:
@@ -351,6 +393,7 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
         return finals, trace
     parts = [make_part(piece, limits) for piece in pieces]
     if any(not part.variants for part in parts):
+        trace_event("stop", reason="unsupported_geometry")
         trace['validation']['unsupported_geometry'] += 1
         return finals, trace
 
@@ -516,5 +559,12 @@ def search(pieces, limits: Constraints, deadline, *, seeds=(), rectangle_packer=
                              ready=lambda:bool(feasible_tails()) or has_regular_tail()))
     if native_search:
         arms.append(Strategy('native',native,.4+complexity*.003,1,1.5))
+    if trace_enabled():
+        trace_event("schedule", operators=[s.name for s in arms], material_floor=material_floor,
+                    envelope_floor=envelope_floor, corners=corners, complexity=complexity)
+    if trace_enabled():
+        trace_event("state", reason="empty_board", sheets=[dict(sheet_no=1, w=limits.width,
+                    h=limits.height, pieces=[])])
     _schedule(arms,finals,deadline,trace)
+    trace_event("statistics", strategies=trace)
     return finals, trace

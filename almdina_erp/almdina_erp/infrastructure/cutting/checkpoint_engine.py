@@ -29,6 +29,9 @@ LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent / "checkpoint122"
 
 
+from ...domain.cutting.search_trace import trace_event, traced, candidate as record_candidate
+
+
 def enabled():
     return os.environ.get("MASAR_NESTING_ENGINE") == "checkpoint122"
 
@@ -81,14 +84,17 @@ def worker_available():
     )
 
 
+@traced("_invoke")
 def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=False):
     if not worker_available():
+        trace_event("eligibility", status="INELIGIBLE", reason="helpers_missing")
         raise RuntimeError("checkpoint122 helpers not installed")
     env = dict(os.environ)
     for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         env[key] = "1"
     # Keep the whole descendant process group within the timeout; the worker's
     # internal solver deadlines alone are not a wall-clock guarantee.
+    trace_event("worker_start", name="checkpoint122", budget_sec=budget, machine=machine_type, exact_limit=exact_piece_limit)
     with subprocess.Popen(
         [os.environ.get("MASAR_NESTING_PYTHON") or sys.executable, "-I", "-c",
          "import sys,runpy; sys.path.insert(0,sys.argv[1]); runpy.run_path(sys.argv[1]+'/worker.py',run_name='__main__')",
@@ -101,7 +107,9 @@ def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=
                                                   "machine_type": machine_type, "exact_piece_limit": exact_piece_limit,
                                                   "capture_portfolio": capture_portfolio}),
                                       timeout=budget)
-        except BaseException:
+        except BaseException as error:
+            trace_event("worker_error", error=type(error).__name__,
+                        status="TIMEOUT" if isinstance(error, subprocess.TimeoutExpired) else "FAILED")
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -109,10 +117,15 @@ def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=
             proc.communicate()
             raise
         if proc.returncode:
+            trace_event("worker_error", exit_code=proc.returncode, status="FAILED")
             raise RuntimeError("checkpoint122 worker failed")
-    return json.loads(out)
+    result = json.loads(out)
+    trace_event("worker_end", name="checkpoint122", settings=result.get("settings_trace"),
+                boards=result.get("boards"), status="COMPLETED")
+    return result
 
 
+@traced("_materialize")
 def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC Router"):
     if (result["requested"] != len(pieces) or result["unplaced"] != 0
             or result["boards"] != len(result["sheets"]) or not result["sheets"]
@@ -158,6 +171,7 @@ def _materialize(result, pieces, width, length, kerf, remnant, machine_type="CNC
     return raw
 
 
+@traced("try_optimize")
 def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exact_piece_limit, capture_portfolio=False):
     started = time.monotonic()
     try:
@@ -185,11 +199,14 @@ def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exa
                     candidate = _materialize(entry['plan'], pieces, width, length, kerf, remnant, machine_type)
                     candidate['checkpoint_stage'] = str(entry['stage'])
                     alternatives.append(candidate)
+                    record_candidate(candidate, "checkpoint_stage", stage=candidate["checkpoint_stage"])
                 except (ValueError, KeyError, TypeError, ArithmeticError, RuntimeError) as exc:
+                    trace_event("worker_error", reason="stage_rejected", error=type(exc).__name__)
                     LOGGER.warning("checkpoint122 stage rejected: %s", type(exc).__name__)
             plan['smart_candidates'] = alternatives
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan
     except (OSError, ValueError, ArithmeticError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+        trace_event("fallback", name="checkpoint122", error=type(exc).__name__)
         LOGGER.warning("checkpoint122 fallback: %s", type(exc).__name__)
         return None

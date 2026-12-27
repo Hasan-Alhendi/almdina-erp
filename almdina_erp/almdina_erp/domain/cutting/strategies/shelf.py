@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..search_trace import position
 from ..primitives import make_placed_piece, orientations_for
 
 
@@ -41,6 +42,8 @@ def pack_shelf_horizontal(
                         orientation["rotated"],
                     )
                 )
+                placed = sheet["pieces"][-1]
+                position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
                 sheet["_x"] += orientation["w"] + kerf_cm
                 sheet["_row_h"] = max(
                     sheet["_row_h"], orientation["h"] + kerf_cm
@@ -64,6 +67,8 @@ def pack_shelf_horizontal(
                         orientation["rotated"],
                     )
                 )
+                placed = sheet["pieces"][-1]
+                position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
                 sheet["_x"] += orientation["w"] + kerf_cm
                 sheet["_row_h"] = max(
                     sheet["_row_h"], orientation["h"] + kerf_cm
@@ -126,6 +131,8 @@ def pack_shelf_vertical(
                         orientation["rotated"],
                     )
                 )
+                placed = sheet["pieces"][-1]
+                position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
                 sheet["_y"] += orientation["h"] + kerf_cm
                 sheet["_col_w"] = max(
                     sheet["_col_w"], orientation["w"] + kerf_cm
@@ -149,6 +156,8 @@ def pack_shelf_vertical(
                         orientation["rotated"],
                     )
                 )
+                placed = sheet["pieces"][-1]
+                position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
                 sheet["_y"] += orientation["h"] + kerf_cm
                 sheet["_col_w"] = max(
                     sheet["_col_w"], orientation["w"] + kerf_cm
@@ -210,6 +219,8 @@ def pack_shelf_first_fit(
                             orientation["rotated"],
                         )
                     )
+                    placed = sheet["pieces"][-1]
+                    position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
                     shelf["x"] += orientation["w"] + kerf_cm
                     return True
         current_y = 0.0
@@ -230,6 +241,8 @@ def pack_shelf_first_fit(
                         orientation["rotated"],
                     )
                 )
+                placed = sheet["pieces"][-1]
+                position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
                 sheet["shelves"].append(
                     {
                         "y": current_y,
@@ -293,6 +306,8 @@ def pack_shelf_next_fit(
                 orientation["rotated"],
             )
         )
+        placed = sheet["pieces"][-1]
+        position(placed, placed["x"], placed["y"], "placed", sheet_no=sheet["sheet_no"])
         x += orientation["w"] + kerf_cm
         row_h = max(row_h, orientation["h"] + kerf_cm)
 

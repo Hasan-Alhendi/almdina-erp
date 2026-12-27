@@ -59,6 +59,9 @@ _ROTATED_CORNER = {
 _REPACK_METHOD = "MaxRects Best Short Side"
 
 
+from .search_trace import trace_event, traced
+
+
 def nesting_time_budget_sec(time_limit_sec: float) -> float:
     """Bound the post-pass to a slice of the caller's existing time limit."""
 
@@ -611,6 +614,7 @@ def _select_guests(
     return [assignment["guest"] for assignment in assignments]
 
 
+@traced("_place_guests")
 def _place_guests(
     plan: dict[str, Any],
     guests: list[dict[str, Any]],
@@ -649,6 +653,9 @@ def _place_guests(
         )
         placed[GLASS_HOST_PIECE_ID] = opening["host_id"]
         sheet.setdefault("pieces", []).append(placed)
+        trace_event("nesting", reason="guest_placed", group=opening["host_id"],
+                    piece_instance_id=placed.get("piece_instance_id"), sheet_no=sheet.get("sheet_no"),
+                    x=placed["x"], y=placed["y"])
     plan["unplaced"] = []
     return plan
 

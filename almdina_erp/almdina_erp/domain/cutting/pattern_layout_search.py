@@ -348,6 +348,10 @@ def _beam_repair(skeleton,remaining,pool,deadline,*,order,urgent=()):
     return states[0][1],[],probes
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
+@traced("refine_pattern_layout")
 def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                           machine_type,mirroring_allowed,metric_kwargs,solver=None,formation_seeds=(),row_solver=None):
     started=time.monotonic()
@@ -383,6 +387,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         if signature in offered:
             return
         before,after=final_system_sort_keys([best,checked])
+        record_candidate(checked, "improved" if after<before else "no_final_improvement", keys=[before,after])
         if after<before:
             offered.add(signature)
             best=checked
@@ -587,4 +592,5 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     keys=final_system_sort_keys(candidates)
     ranked=[p for _,p in sorted(zip(keys,candidates),key=lambda item:item[0])]
     original=material_signature(incumbent)
+    trace_event("stop", reason=trace["stop"])
     return [deepcopy(incumbent),*[p for p in ranked if material_signature(p)!=original][:4]],trace

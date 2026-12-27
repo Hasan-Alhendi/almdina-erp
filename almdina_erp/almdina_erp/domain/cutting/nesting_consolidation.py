@@ -57,6 +57,10 @@ class NestingPlacementGroup:
         return sum(num(piece.get("w")) * num(piece.get("h")) for piece in self.pieces)
 
 
+from .search_trace import traced
+
+
+@traced("consolidate_nested_boards")
 def consolidate_nested_boards(
     plan: dict[str, Any],
     pieces: list[dict[str, Any]],

@@ -16,12 +16,16 @@ from almdina_erp.almdina_erp.domain.cutting.catalog import require_engine_mode
 from almdina_erp.almdina_erp.domain.cutting.unified_nesting import Constraints, eligible as unified_eligible
 
 
+from ...domain.cutting.search_trace import trace_event, traced
+
+
 class DomainCuttingEngineAdapter:
     """Adapt the pure cutting Domain to the Application cutting engine port."""
 
     def expand_pieces(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return expand_piece_groups(rows)
 
+    @traced("domain_engine")
     def optimize(
         self,
         pieces: list[dict[str, Any]],
@@ -55,6 +59,7 @@ class DomainCuttingEngineAdapter:
                 machine_type, exact_piece_limit,
             )
             if candidate is not None:
+                trace_event("selection", name="checkpoint122")
                 return candidate
             experimental_status = "fallback"
             time_limit_sec = max(0.0, time_limit_sec - (time.monotonic() - started))
@@ -76,10 +81,12 @@ class DomainCuttingEngineAdapter:
                 (min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2),
             )
             if unified_eligible(pieces, limits):
+                trace_event("selection", name="unified")
                 plan = unified_engine.optimize(pieces, limits, time_limit_sec, run_native,
                                                exact_piece_limit=exact_piece_limit)
                 plan['kerf_cm'] = limits.kerf
                 return plan
+        trace_event("selection", name="native", checkpoint_status=experimental_status)
         plan = run_native(time_limit_sec)
         if experimental_enabled and selected_mode == "Smart Search":
             plan["smart_search"] = dict(plan.get("smart_search") or {})

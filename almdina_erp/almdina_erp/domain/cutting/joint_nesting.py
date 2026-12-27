@@ -27,6 +27,9 @@ _MAX_COMPLETED = 12
 _REASSIGNMENT_DEPTH = 2
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
 def has_joint_sources(pieces: list[dict[str, Any]], machine_type: str) -> bool:
     """Cheap gate: actual opening/void compatibility is proved inside the budget."""
     return machine_type != 'Panel Saw' and any(p.get('piece_type') in _CORNERS for p in pieces) and any(
@@ -44,6 +47,7 @@ def _glass_ids(plan):
             if p.get('glass_host_piece_id') not in (None, '') for i in (p['id'], p['glass_host_piece_id'])}
 
 
+@traced("complete_shape_candidate")
 def complete_shape_candidate(candidate, pieces, width, height, kerf, *, machine_type,
                              mirroring_allowed, deadline, metric_kwargs, excluded=frozenset()):
     """Complete a proven shape seed without repeating formation enumeration."""
@@ -95,6 +99,7 @@ def _release_guest(plan, piece_id, width, height, kerf, deadline):
     return copied
 
 
+@traced("joint_nesting_candidates")
 def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *,
                              machine_type, mirroring_allowed, deadline, metric_kwargs):
     """Return up to four proven finals and small diagnostics within one deadline."""
@@ -134,28 +139,35 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
         diagnostics['joint_candidates_generated'] += 1
         if time.monotonic() >= deadline:
             rejected['deadline'] += 1
+            record_candidate(candidate, "joint_deadline")
             return
         export_rejection = manufacturing_export_rejection(candidate)
         if export_rejection:
             rejected[export_rejection] += 1
+            record_candidate(candidate, "joint_export_rejected", code=export_rejection)
             return
         errors = validate_plan(candidate, pieces, width, height, kerf_cm=kerf, deadline_monotonic=deadline)
         if errors:
             rejected['geometry_or_identity'] += 1
+            record_candidate(candidate, "joint_geometry_or_identity")
             return
         if placement_permission_errors(candidate, pieces, mirroring_allowed=mirroring_allowed):
             rejected['permissions'] += 1
+            record_candidate(candidate, "joint_permissions")
             return
         candidate = enrich_plan_metrics(candidate, str(candidate.get('method_key') or ''), machine_type, **metric_kwargs)
         signature = geometry_signature(candidate)
         if signature in seen:
             rejected['duplicate'] += 1
+            record_candidate(candidate, "joint_duplicate")
             return
         seen.add(signature)
         diagnostics['joint_candidates_valid'] += 1
         beam.append(candidate)
         beam.sort(key=lambda p: tuple(p['industrial_rank']))
         del beam[_BEAM_WIDTH:]
+        record_candidate(candidate, "joint_retained" if any(p is candidate for p in beam)
+                         else "joint_beam_pruned", validation="passed")
 
     def complete(candidate, excluded=frozenset()):
         if time.monotonic() >= deadline or diagnostics['joint_candidates_generated'] >= _MAX_COMPLETED:
@@ -212,4 +224,5 @@ def joint_nesting_candidates(baseline, incumbent, pieces, width, height, kerf, *
         if not parents:
             break
     diagnostics['rejection_reasons'] = dict(rejected)
+    trace_event("statistics", name="joint", rejected=dict(rejected), retained=len(beam))
     return beam, diagnostics

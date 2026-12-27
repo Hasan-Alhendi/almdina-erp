@@ -2,7 +2,11 @@
 from .v1_foundation import CandidateStore, Deadline, run_operators, Produced
 from .optimizer import optimize_plan
 from .same_count_layout_search import improve_fixed_board_layout
-from ...infrastructure.cutting import checkpoint_engine
+from ..v1_ports import load_ports
+from .checkpoint_geometry import corner_errors, special_errors, glass_errors
+from .plan_portfolio import manufacturing_export_rejection
+
+checkpoint_engine = load_ports().checkpoint
 
 
 def search(context, seconds, *, cancelled=lambda: False):
@@ -21,8 +25,8 @@ def search(context, seconds, *, cancelled=lambda: False):
         plan = checkpoint_engine.try_optimize(pieces,c['width'],c['height'],c['kerf'],allocation,c['remnant'],c['machine_type'],c.get('exact_piece_limit',5))
         details['checkpoint']='accepted_by_worker_gate' if plan else 'no_candidate'
         if plan:
-            errors = checkpoint_engine.corner_errors(plan,pieces) + checkpoint_engine.special_errors(plan,pieces,c["kerf"]) + checkpoint_engine.glass_errors(plan,pieces,c["kerf"])
-            if not errors and not checkpoint_engine.manufacturing_export_rejection(plan):
+            errors = corner_errors(plan,pieces) + special_errors(plan,pieces,c["kerf"]) + glass_errors(plan,pieces,c["kerf"])
+            if not errors and not manufacturing_export_rejection(plan):
                 yield plan
     def alns(ctx,b,inputs):
         if not inputs: return

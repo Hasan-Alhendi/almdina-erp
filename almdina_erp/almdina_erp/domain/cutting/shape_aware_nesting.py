@@ -54,6 +54,9 @@ _MAX_VOID_SPOTS = 24
 _NEST_BUDGET_FRACTION = 0.25
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
 def void_edge_angle_deg(cut_width_cm: float, cut_length_cm: float) -> float | None:
     """Angle of a clipped-corner void edge, measured from the width axis."""
 
@@ -88,6 +91,7 @@ def non_quarter_rotation_is_admitted(
     )
 
 
+@traced("apply_shape_aware_nesting")
 def apply_shape_aware_nesting(
     plan: dict[str, Any],
     pieces: list[dict[str, Any]],
@@ -135,6 +139,7 @@ def apply_shape_aware_nesting(
         formation_alternatives=formation_alternatives and len(plan.get("sheets") or []) > 1,
     )
     if not partitions:
+        trace_event("stop", reason="no_corner_groups")
         plan["shape_nesting_diagnostics"] = {
             "outcome": "kept_baseline",
             "reason": "no_corner_groups",
@@ -191,6 +196,10 @@ def apply_shape_aware_nesting(
             "reserved_ids": sorted(reserved),
             "dropped": dropped,
         }
+        record_candidate(enriched, "shape_selected" if better else "shape_not_selected",
+                         search_score=key, previous_score=best_key,
+                         groups=enriched["shape_nesting_diagnostics"]["formation_ids"],
+                         guests=enriched["shape_nesting_diagnostics"]["void_guests"])
         if better:
             for preserved in (
                 "search_elapsed_sec",

@@ -3,9 +3,12 @@ from __future__ import annotations
 import math
 from copy import deepcopy
 import time
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Protocol
 
+from almdina_erp.almdina_erp.domain.cutting.search_trace import (
+    trace_event, trace_enabled, traced, candidate as record_candidate,
+)
 from almdina_erp.almdina_erp.application.cutting.execution_trace import (
     build_cutting_execution_trace,
 )
@@ -25,6 +28,7 @@ from almdina_erp.almdina_erp.domain.cutting.plan_settings import (
 )
 from almdina_erp.almdina_erp.domain.cutting.evaluation import placement_permission_errors
 from almdina_erp.almdina_erp.domain.cutting.optimizer import enrich_plan_metrics
+from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import geometry_signature
 from almdina_erp.almdina_erp.domain.cutting.abc_search import ABCSearchPolicy
 from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import polygon_area
 from almdina_erp.almdina_erp.domain.cutting.glass_opening_dxf import placed_glass_hole_mm
@@ -134,6 +138,7 @@ class OptimizationOutcome:
     search_seeds: tuple[dict[str, Any], ...] = ()
 
 
+@traced("optimize_order_plan")
 def optimize_order_plan(
     command: OptimizeOrderPlanCommand,
     *,
@@ -148,6 +153,12 @@ def optimize_order_plan(
     deadline = started + command.optimizer.time_limit_sec
     rows = [dict(row) for row in command.piece_rows]
     expanded = engine.expand_pieces(rows)
+    if trace_enabled():
+        trace_event("application_input", pieces=expanded, settings=dict(
+            board=asdict(board), optimizer=asdict(command.optimizer), plan=asdict(plan_settings),
+            engine=type(engine).__name__, engine_version=command.engine_version,
+            search_round=command.search_round, mirroring=command.allow_piece_mirroring,
+            seeds=[geometry_signature(seed) for seed in command.seed_plans]))
     preferred_trim = AppliedTrim(
         width_trim_cm=max(0.0, board.trim_cm),
         length_trim_cm=max(0.0, board.trim_cm),
@@ -191,6 +202,8 @@ def optimize_order_plan(
         alignment_budget["remaining_candidates"] = max(1, native_count - candidate_index)
         result = _snapshot_outcome(command,engine,deepcopy(raw),expanded,applied_trim,trim_decision,plan_settings,
                                    alignment_budget=alignment_budget)
+        record_candidate(result.snapshot, "snapshot_valid" if result.snapshot["validation"]["is_valid"]
+                         else "snapshot_rejected", raw_slot=candidate_index+1)
         if result.snapshot['validation']['is_valid']:
             if outcome is None:
                 outcome = result
@@ -210,13 +223,13 @@ def optimize_order_plan(
         # Never mix unproven special geometry with exact scores.
         from almdina_erp.almdina_erp.domain.cutting.cut_line_quality import final_system_sort_keys
         keys = final_system_sort_keys(snapshots)
+        trace_event("comparison", name="final_system_sort_keys", keys=keys)
         ranked = [(snapshot, seed) for _, snapshot, seed in
                   sorted(zip(keys, snapshots, raw_seeds), key=lambda item: item[0])]
         snapshots = [snapshot for snapshot, _ in ranked]
         raw_seeds = [seed for _, seed in ranked]
         # Final compaction can make two raw alternatives identical. Keep the
         # best visible copy while retaining every raw warm seed for continuation.
-        from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import geometry_signature
         seen = set()
         unique = []
         for snapshot in snapshots:
@@ -224,6 +237,8 @@ def optimize_order_plan(
             if signature not in seen:
                 seen.add(signature)
                 unique.append(snapshot)
+            else:
+                record_candidate(snapshot, "final_duplicate")
         snapshots = unique[:5]
         # Preserve the completed native gallery, including its full alignment
         # allowance. Refinement has its own *additional*, bounded stage; it
@@ -343,10 +358,14 @@ def optimize_order_plan(
         if key in outcome.snapshot:
             final.snapshot[key] = outcome.snapshot[key]
     final.snapshot["total_elapsed_sec"] = round(time.monotonic() - started, 3)
+    if trace_enabled():
+        for slot, item in enumerate(finalized, 1):
+            record_candidate(item.snapshot, "application_final", slot=slot)
     return replace(final, candidate_snapshots=tuple(item.snapshot for item in finalized) if snapshots else (),
                    search_seeds=tuple(raw_seeds))
 
 
+@traced("_refine_smart_gallery")
 def _refine_smart_gallery(command, engine, expanded, raw, incumbent, applied_trim,
                           trim_decision, plan_settings, seconds, *, formation_seeds=None):
     """One shared refinement deadline, then the existing snapshot/validation port.
@@ -402,6 +421,7 @@ def _refine_smart_gallery(command, engine, expanded, raw, incumbent, applied_tri
     return additions, summary
 
 
+@traced("_refine_pattern_gallery")
 def _refine_pattern_gallery(command,engine,expanded,seeds,incumbent,applied_trim,
                             trim_decision,plan_settings,seconds,formation_seeds=(),*,corner_only=False):
     from almdina_erp.almdina_erp.domain.cutting.pattern_layout_search import refine_pattern_layout
@@ -464,6 +484,7 @@ def _refine_pattern_gallery(command,engine,expanded,seeds,incumbent,applied_trim
     return additions,trace
 
 
+@traced("_snapshot_outcome")
 def _snapshot_outcome(command, engine, plan, expanded, applied_trim, trim_decision, plan_settings, *,
                       alignment_budget=None, final_positioning=False):
     """One manufacturing snapshot projection for the default and every alternative."""

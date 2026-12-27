@@ -1,6 +1,7 @@
 """Construct whole-demand layouts using free regions of real orthogonal material."""
 from __future__ import annotations
 
+from .search_trace import position, trace_event, trace_enabled
 from dataclasses import dataclass
 import math
 import time
@@ -20,6 +21,7 @@ class FreeBoard:
         return cls((),(dict(x=0.,y=0.,w=limits.width+limits.kerf,h=limits.height+limits.kerf),))
 
     def with_piece(self,placed,kerf):
+        position(placed.orientation.row, placed.x, placed.y, "placed", group=placed.host)
         v=placed.orientation
         if v.opening:
             a,b,c,d=v.opening
@@ -65,6 +67,7 @@ def _rect_options(part,board,limits,score,*,four_corners=True):
         w,h=v.width+limits.kerf,v.height+limits.kerf
         for r in board.free:
             if w>r['w']+EPS or h>r['h']+EPS:
+                position(v.row, r["x"], r["y"], "free_rectangle_too_small")
                 continue
             short,long=sorted((r['w']-w,r['h']-h))
             waste=r['w']*r['h']-w*h
@@ -76,7 +79,9 @@ def _rect_options(part,board,limits,score,*,four_corners=True):
             for x,y in corners:
                 p=prove_placement(v,x,y,board.pieces,limits.kerf)
                 if p is None or (p.host is not None and any(v.row.get(a.enabled_field) for a in MACHINING_ADDONS)):
+                    position(v.row, x, y, "placement_failed" if p is None else "guest_addon")
                     continue
+                position(v.row, x, y, "feasible", search_score=rank, group=p.host)
                 options.append(((*rank,y,x),p))
                 if not four_corners:
                     break
@@ -212,6 +217,7 @@ def construct(parts,limits,cap,deadline,stats,*,mode,shape_options,residual_pack
                 for placement in best:
                     key=(round(placement.x,5),round(placement.y,5),placement.orientation.outer)
                     if key in seen:
+                        trace_event("pruning", reason="duplicate_placement", piece_id=part.id)
                         continue
                     seen.add(key)
                     updated=board.with_piece(placement,limits.kerf)
@@ -231,6 +237,8 @@ def construct(parts,limits,cap,deadline,stats,*,mode,shape_options,residual_pack
             if len(grouped[count])<2:
                 grouped[count].append(state)
         beam=[state for states in list(grouped.values())[:3] for state in states]
+        trace_event("pruning", reason="material_beam_limit", generated=len(candidates),
+                    retained=len(beam), per_count=2, count_limit=3)
     for state in beam:
         if time.monotonic()>=deadline:
             return
@@ -287,6 +295,8 @@ def construct_groups(groups,parts,limits,cap,deadline,stats,*,mode,residual_pack
             if len(buckets.setdefault(count,[]))<2:
                 buckets[count].append(state)
         beam=[state for states in list(buckets.values())[:3] for state in states]
+        trace_event("pruning", reason="group_beam_limit", generated=len(options),
+                    retained=len(beam), per_count=2, count_limit=3)
     for state in beam:
         if time.monotonic()>=deadline:
             break

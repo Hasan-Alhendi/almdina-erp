@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..search_trace import trace_event, trace_enabled
 from ..primitives import make_placed_piece, orientations_for, round_value
 
 
@@ -77,13 +78,22 @@ def skyline_find_position(
                 orientation["h"],
             )
             if not position:
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), skyline_index=index, reason="skyline_fit_failed",
+                            rotated=orientation["rotated"])
                 continue
             if mode == "best_fit":
                 waste = _skyline_waste(sheet, index, orientation["w"], position["y"])
                 score = waste * 1000000 + position["y"] * 1000 + position["x"]
             else:
                 score = position["y"] * 100000 + position["x"]
-            if best is None or score < best["score"]:
+            better = best is None or score < best["score"]
+            if trace_enabled():
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), x=position["x"], y=position["y"],
+                            rotated=orientation["rotated"], search_score=score,
+                            reason="better_score" if better else "rank_rejected")
+            if better:
                 best = {
                     "index": index,
                     "x": position["x"],
@@ -162,6 +172,9 @@ def pack_skyline(
                         position["rotated"],
                     )
                 )
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), x=position["x"], y=position["y"],
+                            rotated=position["rotated"], reason="placed")
                 skyline_add_level(sheet, position, kerf_cm)
                 placed = True
                 break
@@ -183,6 +196,9 @@ def pack_skyline(
                         position["rotated"],
                     )
                 )
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), x=position["x"], y=position["y"],
+                            rotated=position["rotated"], reason="placed")
                 skyline_add_level(sheet, position, kerf_cm)
                 sheets.append(sheet)
             else:
