@@ -47,7 +47,7 @@ function values(e,k){
  if(!fields){fields=new Map();valuesByEvent.set(e.id,fields)}
  if(fields.has(k))return fields.get(k);
  const values=[e[k]];
- if(k==="piece_instance_id")values.push(...(e.pieces||[]));
+ if(k==="piece_instance_id"&&Array.isArray(e.pieces))values.push(...e.pieces);
  if(e.frame)for(const id of r.geometry.frames[e.frame]){
   const board=r.geometry.boards[id];
   if(k==="sheet_no")values.push(board.sheet_no);

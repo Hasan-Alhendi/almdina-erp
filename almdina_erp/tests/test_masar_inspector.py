@@ -320,6 +320,26 @@ def test_pressure_preserves_worker_evidence_and_totals():
     assert not report["coverage"]["errors"]
 
 
+def test_inspector_filters_handle_count_and_identity_list(tmp_path):
+    import shutil
+    import subprocess
+    from almdina_erp.almdina_erp.presentation.cutting.inspector import html
+
+    if not shutil.which("node"):
+        pytest.skip("Node is required for the filter contract")
+    _, report = collect()
+    source = html(report).decode().split("<script>")[-1].split("</script>")[0]
+    start = source.index("function values(")
+    end = source.index("function matches(")
+    script = tmp_path / "filters.js"
+    script.write_text("const valuesByEvent=new Map();\n" + source[start:end] + """
+const assert=require("node:assert/strict");
+assert.deepEqual(values({id:"a",pieces:43},"piece_instance_id"),[]);
+assert.deepEqual(values({id:"b",pieces:["p1","p2"]},"piece_instance_id"),["p1","p2"]);
+""", encoding="utf8")
+    subprocess.run(["node", str(script)], check=True)
+
+
 def test_two_million_probes_leave_room_for_engine_evidence():
     from almdina_erp.almdina_erp.domain.cutting.search_trace import position, trace_event
 
