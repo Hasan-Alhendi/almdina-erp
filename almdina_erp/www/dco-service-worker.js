@@ -117,6 +117,13 @@ function parseBoot(html) {
     return null;
 }
 
+function deskBundleSignature(html) {
+    const source = String(html || "");
+    const form = source.match(/door_cutting_order_form\.bundle\.[A-Z0-9]+\.js/);
+    const globalBundle = source.match(/almdina_global\.bundle\.[A-Z0-9]+\.js/);
+    return `${form ? form[0] : ""}|${globalBundle ? globalBundle[0] : ""}`;
+}
+
 function deskIdentity(html) {
     const boot = parseBoot(html);
     const site = String(boot?.sitename || boot?.site || boot?.site_name || "").trim();
@@ -280,6 +287,7 @@ function rememberScope(data) {
 
 async function cacheSanitizedDesk(response, expected) {
     const html = await response.clone().text();
+    cacheSanitizedDesk.shellChanged = false;
     if (!html.includes("frappe.boot")) return false;
     const identity = deskIdentity(html);
     if (!identity) return false;
@@ -298,7 +306,13 @@ async function cacheSanitizedDesk(response, expected) {
         },
     });
     const cache = await caches.open(RUNTIME_CACHE);
-    await cache.put(routeApi().deskDocumentKey(identity.site, identity.user), sanitized);
+    const key = routeApi().deskDocumentKey(identity.site, identity.user);
+    const previous = await cache.match(key);
+    const previousHtml = previous ? await previous.clone().text() : "";
+    await cache.put(key, sanitized);
+    cacheSanitizedDesk.shellChanged = Boolean(
+        previousHtml && deskBundleSignature(previousHtml) !== deskBundleSignature(html),
+    );
     return true;
 }
 
@@ -710,33 +724,48 @@ self.addEventListener("fetch", (event) => {
                     return Response.redirect(`${url.origin}${deskPath}${url.search}`, 302);
                 }
             }
-            const networkResult = fetch(request).then(async (response) => {
+            // Fetch the document URL, not the navigate Request. Re-fetching the
+            // navigate request can re-enter this handler and rewrite the cached
+            // shell with the same stale HTML, which keeps old hashed bundles alive.
+            const networkResult = fetch(request.url, { credentials: "include", cache: "no-store" }).then(async (response) => {
                 if (response.status === 401 || response.status === 403) {
                     return { kind: "denied", response };
                 }
                 const buffered = await bufferDeskResponse(response);
+                let shellChanged = false;
                 if (isCacheableDeskResponse(buffered)) {
-                    event.waitUntil(cacheSanitizedDesk(buffered.clone()).catch(() => {}));
+                    try {
+                        await cacheSanitizedDesk(buffered.clone());
+                        shellChanged = cacheSanitizedDesk.shellChanged === true;
+                    } catch (_) { /* keep the live Desk response even if cache write fails */ }
                 }
-                return { kind: "network", response: buffered };
+                return { kind: "network", response: buffered, shellChanged };
             }).catch((error) => ({ kind: "error", error }));
 
             const context = await readOfflineIdentity({ requireReady: false });
             const cached = context ? await matchScopedDesk(context) : null;
             if (cached) {
                 event.waitUntil(networkResult.then(async (settled) => {
-                    if (settled.kind !== "denied") return;
-                    try {
-                        const cache = await caches.open(RUNTIME_CACHE);
-                        await cache.delete(routeApi().deskDocumentKey(context.site, context.user));
-                    } catch (_) { /* denial still fails closed on the next navigation */ }
-                    const windows = await self.clients.matchAll({ type: "window" });
-                    windows.forEach((client) => {
-                        client.postMessage({
-                            type: "DCO_DESK_ACCESS_DENIED",
-                            status: settled.response.status,
+                    if (settled.kind === "denied") {
+                        try {
+                            const cache = await caches.open(RUNTIME_CACHE);
+                            await cache.delete(routeApi().deskDocumentKey(context.site, context.user));
+                        } catch (_) { /* denial still fails closed on the next navigation */ }
+                        const windows = await self.clients.matchAll({ type: "window" });
+                        windows.forEach((client) => {
+                            client.postMessage({
+                                type: "DCO_DESK_ACCESS_DENIED",
+                                status: settled.response.status,
+                            });
                         });
-                    });
+                        return;
+                    }
+                    if (settled.kind === "network" && settled.shellChanged) {
+                        const windows = await self.clients.matchAll({ type: "window" });
+                        windows.forEach((client) => {
+                            client.postMessage({ type: "DCO_DESK_SHELL_UPDATED" });
+                        });
+                    }
                 }).catch(() => {}));
                 return cached;
             }

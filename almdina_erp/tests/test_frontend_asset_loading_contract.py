@@ -27,6 +27,7 @@ class FrontendAssetLoadingContractTest(unittest.TestCase):
                 if entry in {
                     PAGE_ROOT / "board_editor" / "board_editor.js",
                     PAGE_ROOT / "cnc_sheet_settings" / "cnc_sheet_settings.js",
+                    registry,
                 }:
                     # Clean path to Frappe's extension detector, versioned URL to loader.
                     self.assertIn("const path = splitAt === -1 ? raw : raw.slice(0, splitAt)", source)

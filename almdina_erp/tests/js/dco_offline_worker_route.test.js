@@ -148,6 +148,9 @@ function createHarness({
         fetch: async (input) => {
             const url = typeof input === "string" ? input : input.url;
             fetchCalls.push(url);
+            if (input && typeof input === "object" && input.mode === "navigate") {
+                throw new Error("navigate Request must not be re-fetched");
+            }
             if (networkDelayMs) await new Promise((resolve) => setTimeout(resolve, networkDelayMs));
             if (!online) throw new Error("offline");
             if (String(url).includes("getdoctype")) {
@@ -275,6 +278,9 @@ async function main() {
     const cachedOnline = await navigate(online, "/desk/almdina-erp/door-cutting-order/view/list");
     assert.equal(cachedOnline.status, 200);
     assert.match(await cachedOnline.text(), /frappe.csrf_token = ""/);
+    const refreshedDesk = await online.store.get(DESK_KEY).clone().text();
+    assert.match(refreshedDesk, /frappe.boot/);
+    assert.doesNotMatch(refreshedDesk, /secret-token/);
     let restorePending;
     await online.handlers.fetch({
         request: {
@@ -290,6 +296,21 @@ async function main() {
     const restored = await restorePending;
     assert.equal(restored.status, 200);
     assert.match(await restored.text(), /secret-token/);
+    const staleShell = createHarness({
+        online: true,
+        html: `${DESK_HTML}<script src="/assets/almdina_erp/dist/js/door_cutting_order_form.bundle.NEWHASH2.js"></script>`,
+    });
+    staleShell.store.set(DESK_KEY, new Response(
+        `${cachedHtml}<!-- door_cutting_order_form.bundle.OLDHASH1.js -->`,
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+    ));
+    const staleNav = await navigate(staleShell, "/desk/almdina-erp/door-cutting-order/view/list");
+    assert.equal(staleNav.status, 200);
+    assert.match(await staleNav.text(), /OLDHASH1/);
+    const updatedShell = await staleShell.store.get(DESK_KEY).clone().text();
+    assert.match(updatedShell, /door_cutting_order_form\.bundle\.NEWHASH2\.js/);
+    assert.doesNotMatch(updatedShell, /OLDHASH1/);
+
     const cachedAfterRestore = await online.store.get(DESK_KEY).text();
     assert.match(cachedAfterRestore, /frappe.csrf_token = ""/);
     assert.doesNotMatch(cachedAfterRestore, /secret-token/);

@@ -74,6 +74,7 @@ jobs:
           node --check almdina_erp/public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_board_presenter.js
           node --check almdina_erp/public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_content_ux.js
           node --check almdina_erp/tests/js/dco_workspace_asset_registry.test.js
+          node --check almdina_erp/tests/js/dco_workspace_asset_frappe_loader.test.js
           node --check almdina_erp/tests/js/dco_workspace_asset_activation.test.js
           node --check almdina_erp/tests/js/dco_workspace_lifecycle.test.js
           node --check almdina_erp/tests/js/dco_cost_assets_tab_guard.test.js
@@ -151,6 +152,9 @@ jobs:
 
       - name: Simulate DCO workspace asset registry
         run: node almdina_erp/tests/js/dco_workspace_asset_registry.test.js
+
+      - name: Load operational-files assets through the real Frappe AssetManager
+        run: node almdina_erp/tests/js/dco_workspace_asset_frappe_loader.test.js
 
       - name: Simulate asset-before-data workspace activation
         run: node almdina_erp/tests/js/dco_workspace_asset_activation.test.js

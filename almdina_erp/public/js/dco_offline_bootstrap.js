@@ -689,6 +689,52 @@
         return `${window.location.origin}/desk/almdina-erp/door-cutting-order/view/list`;
     }
 
+    function deskBundleSignature(html) {
+        const source = String(html || "");
+        const form = source.match(/door_cutting_order_form\.bundle\.[A-Z0-9]+\.js/);
+        const globalBundle = source.match(/almdina_global\.bundle\.[A-Z0-9]+\.js/);
+        return `${form ? form[0] : ""}|${globalBundle ? globalBundle[0] : ""}`;
+    }
+
+    function runningDeskBundleSignature() {
+        const scripts = Array.from(document.scripts || []).map((node) => String(node.src || ""));
+        const form = scripts.find((src) => src.includes("door_cutting_order_form.bundle."));
+        const globalBundle = scripts.find((src) => src.includes("almdina_global.bundle."));
+        const formName = form && (form.match(/door_cutting_order_form\.bundle\.[A-Z0-9]+\.js/) || [])[0];
+        const globalName = globalBundle && (globalBundle.match(/almdina_global\.bundle\.[A-Z0-9]+\.js/) || [])[0];
+        return `${formName || ""}|${globalName || ""}`;
+    }
+
+    async function refreshOnlineDeskShell() {
+        const scope = currentScope();
+        if (!scope.site || !scope.user || scope.user === "Guest") return { reload: false };
+        try {
+            const registration = await navigator.serviceWorker.getRegistration("/");
+            if (registration) await registration.update().catch(() => {});
+        } catch (_) { /* keep the current worker if the update check fails */ }
+        const stored = await persistDeskDocument(scope).catch(() => false);
+        if (!stored) return { reload: false };
+        const cache = await caches.open(CACHE_NAME);
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const cached = routeApi?.deskDocumentKey
+            ? await cache.match(routeApi.deskDocumentKey(scope.site, scope.user))
+            : null;
+        if (!cached) return { reload: false };
+        const next = deskBundleSignature(await cached.text());
+        const current = runningDeskBundleSignature();
+        if (!next || next === "|" || !current || current === "|" || next === current) {
+            return { reload: false };
+        }
+        const flag = `almdina-dco-shell-reload:${next}`;
+        try {
+            if (window.sessionStorage.getItem(flag) === "1") return { reload: false };
+            window.sessionStorage.setItem(flag, "1");
+        } catch (_) {
+            return { reload: false };
+        }
+        return { reload: true };
+    }
+
     async function persistDeskDocument(scope) {
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const response = await fetch(deskDocumentUrl(), { credentials: "same-origin", cache: "no-store" });
@@ -1099,6 +1145,13 @@
                     assets_ready: true,
                 });
             }
+            if (navigator.onLine !== false) {
+                const refreshed = await refreshOnlineDeskShell().catch(() => ({ reload: false }));
+                if (refreshed && refreshed.reload) {
+                    window.location.reload();
+                    return durable.result;
+                }
+            }
             if (!durable.operationalFilesReady) prepareOperationalFilesInBackground();
             return durable.result;
         }
@@ -1194,6 +1247,12 @@
             if (event.data && event.data.type === "DCO_DESK_ACCESS_DENIED") {
                 if (window.__almdinaDcoDeskReloadIssued) return;
                 window.__almdinaDcoDeskReloadIssued = true;
+                window.location.reload();
+                return;
+            }
+            if (event.data && event.data.type === "DCO_DESK_SHELL_UPDATED") {
+                if (window.__almdinaDcoShellReloadIssued) return;
+                window.__almdinaDcoShellReloadIssued = true;
                 window.location.reload();
             }
         });

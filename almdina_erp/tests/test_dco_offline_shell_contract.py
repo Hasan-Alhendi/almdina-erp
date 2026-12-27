@@ -75,6 +75,8 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "isOfflineDeskPath" in bootstrap
     assert "DCO_CACHE_DESK" in bootstrap
     assert "persistDeskDocument" in bootstrap
+    assert "refreshOnlineDeskShell" in bootstrap
+    assert "DCO_DESK_SHELL_UPDATED" in bootstrap
     assert "almdina-dco-runtime-v4" in bootstrap
     assert "metadata_cached" in bootstrap
     assert "list_settings_cached" in bootstrap
@@ -149,6 +151,8 @@ def test_form_open_adapter_keeps_original_formfactory():
     assert "dco-offline-shell" not in adapter
     worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
     assert "DCO_DESK_ACCESS_DENIED" in worker
+    assert "DCO_DESK_SHELL_UPDATED" in worker
+    assert "cache: \"no-store\"" in worker
     translations = (ROOT / "translations" / "ar.csv").read_text(encoding="utf-8")
     assert "أنت تشاهد نسخة محلية من الطلب، جارٍ التحقق من أحدث نسخة." in translations
     assert "أنت تشاهد نسخة محلية من الطلب." in translations

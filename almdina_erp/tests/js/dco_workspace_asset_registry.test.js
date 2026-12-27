@@ -34,7 +34,10 @@ class CustomEvent {
     const calls = [];
     const events = [];
     const flights = [];
+    const versionedLoads = [];
+    const uxFlight = deferred();
     const fakeWindow = {
+        location: { origin: "https://site1.local", href: "https://site1.local/desk" },
         dispatchEvent(event) {
             events.push(event);
             return true;
@@ -47,10 +50,29 @@ class CustomEvent {
                 return flight.promise;
             },
         },
+        frappe: {
+            require(asset) {
+                calls.push([String(asset)]);
+                return Promise.resolve();
+            },
+            assets: {
+                bundled_asset(value) { return value; },
+                _executed: [],
+                load_asset(path, url) {
+                    versionedLoads.push({ path: String(path), url: String(url) });
+                    if (String(path).endsWith("door_cutting_order_operational_files_ux.js")) {
+                        return uxFlight.promise;
+                    }
+                    return Promise.resolve();
+                },
+            },
+        },
     };
 
     const context = vm.createContext({
         window: fakeWindow,
+        frappe: fakeWindow.frappe,
+        location: fakeWindow.location,
         console,
         Promise,
         Object,
@@ -58,6 +80,7 @@ class CustomEvent {
         Map,
         Set,
         String,
+        URL,
         CustomEvent,
     });
 
@@ -165,8 +188,12 @@ class CustomEvent {
     require("./offcut_plan_presentation.test.js");
 
     const operational = registry.ensureForTab("operational_files_tab");
-    assert.equal(calls.length, 5);
-    const operationalAssets = calls[4].map(asset => asset.split("/").pop());
+    for (let i = 0; i < 30 && versionedLoads.length < 3; i += 1) {
+        await Promise.resolve();
+    }
+    const operationalClean = calls.slice(4).map(entry => String(entry[0]).split("/").pop());
+    const operationalVersioned = versionedLoads.map(item => item.path.split("/").pop());
+    const operationalAssets = operationalClean.concat(operationalVersioned);
     const edgeIndex = operationalAssets.indexOf("door_cutting_order_edge_display.js");
     const rendererIndex = operationalAssets.indexOf("door_cutting_order_cutting_plan_renderer.js");
     const presentationIndex = operationalAssets.indexOf("door_cutting_order_plan_source_presentation.js");
@@ -174,18 +201,39 @@ class CustomEvent {
         "Operational files must load edge display before the cutting-plan renderer");
     assert.ok(presentationIndex > rendererIndex,
         "Operational files must reinstall board labels after the raw renderer");
+    assert.deepEqual(operationalClean, [
+        "door_cutting_order_piece_geometry.js",
+        "door_cutting_order_edge_display.js",
+        "door_cutting_order_cutting_plan_renderer.js",
+        "door_cutting_order_plan_source_presentation.js",
+    ]);
+    assert.deepEqual(operationalVersioned, [
+        "artcam_machining_ux.js",
+        "cnc_local_engine.js",
+        "door_cutting_order_operational_files_ux.js",
+    ]);
+    assert.equal(versionedLoads[0].url.includes("artcam_machining_ux.js?v=4"), true);
+    assert.equal(versionedLoads[1].url.includes("cnc_local_engine.js?v=cnc-local-1"), true);
+    assert.equal(versionedLoads[2].url.includes("door_cutting_order_operational_files_ux.js?v=11"), true);
+    assert.equal(calls.slice(4).some(entry => String(entry[0]).includes("?")), false,
+        "versioned operational scripts must not be passed to frappe.require");
     assert.equal(registry.isLoaded("operational_files"), false);
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = fakeWindow.AlmdinaCuttingPlanPieceGeometry || {};
     fakeWindow.AlmdinaEdgeDisplay = {};
     fakeWindow.AlmdinaCuttingPlanRender = {};
     fakeWindow.AlmdinaPlanSourcePresentation = fakeWindow.AlmdinaPlanSourcePresentation || { install() { return true; } };
     fakeWindow.AlmdinaOperationalFilesUX = {};
-    flights[4].resolve(calls[4]);
+    uxFlight.resolve();
     assert.equal(await operational, true);
+    const operationalCalls = calls.length;
+    const operationalVersionedCount = versionedLoads.length;
+    assert.equal(await registry.ensure("operational_files"), true);
+    assert.equal(calls.length, operationalCalls, "loaded operational assets must not be requested again");
+    assert.equal(versionedLoads.length, operationalVersionedCount);
 
     const prepared = await registry.prepare();
     assert.deepEqual(prepared.results.map(item => item.feature), ["plan", "cost"]);
-    assert.equal(calls.length, 5, "first-load display preparation must not fetch operational assets");
+    assert.equal(calls.length, operationalCalls, "first-load display preparation must not fetch operational assets");
     assert.equal(prepared.results.every(item => item.ok), true);
 
     console.log("DCO workspace asset registry simulation passed");
