@@ -4863,3 +4863,5 @@ Another inspection is running,يوجد فحص آخر قيد التشغيل
 External result,نتيجة خارجية
 Externally reported,كما أبلغت الأداة الخارجية
 Invalid external benchmark result,نتيجة المقارنة الخارجية غير صالحة
+Reserved stock only,مساحة خام محجوزة دون محيط قص
+Undrawn Special stock requires a cut outline.,تحتاج الدرفة الخاصة الخام إلى محيط قص قبل التصنيع.

@@ -15,6 +15,7 @@ class WorkerEvidence(Protocol):
 
 class SearchTraceSink(Protocol):
     def emit(self, kind: str, **data: Any) -> Any: ...
+    def sample_position(self) -> bool: ...
     def worker(self) -> WorkerEvidence | None: ...
     def failure(self, boundary: str, error: Exception) -> None: ...
 
@@ -41,10 +42,28 @@ def trace_enabled() -> bool:
     return _sink.get() is not NULL_SINK
 
 
+def _sample_position(sink):
+    sample = getattr(sink, "sample_position", None)
+    try:
+        return sample is None or sample()
+    except Exception as error:
+        try:
+            sink.failure("position", error)
+        except Exception:
+            pass
+        return False
+
+
 def trace_event(kind: str, **data: Any) -> Any:
     sink = _sink.get()
     if sink is NULL_SINK:
         return None
+    if kind == "position" and not _sample_position(sink):
+        return None
+    return _emit(sink, kind, data)
+
+
+def _emit(sink, kind, data):
     try:
         return sink.emit(kind, span_id=_span.get(), **data)
     except Exception as error:
@@ -122,7 +141,8 @@ def candidate(plan, reason, **data):
 
 
 def position(row, x, y, reason, **data):
-    if trace_enabled():
-        trace_event("position", piece_instance_id=row.get("piece_instance_id"),
-                    x=x, y=y, turns=row.get("corner_rotation_quarter_turns"),
-                    rotated=row.get("rotated"), mirrored=row.get("mirrored"), reason=reason, **data)
+    sink = _sink.get()
+    if sink is not NULL_SINK and _sample_position(sink):
+        _emit(sink, "position", dict(piece_instance_id=row.get("piece_instance_id"),
+              x=x, y=y, turns=row.get("corner_rotation_quarter_turns"),
+              rotated=row.get("rotated"), mirrored=row.get("mirrored"), reason=reason, **data))

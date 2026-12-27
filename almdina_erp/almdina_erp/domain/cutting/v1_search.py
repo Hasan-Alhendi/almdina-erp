@@ -73,8 +73,14 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
             and regular_board_floor_proven(inputs[0].plan, pieces, c['width'], c['height']))
         warm = () if independent_quality else (tuple(p.plan for p in inputs) if mode == SMART_SEARCH and inputs else seeds)
         details['native_independent_quality'] = bool(independent_quality)
-        trace_event("selection", name="native", independent_quality=bool(independent_quality),
-                    warm_count=len(warm), mode=mode)
+        if trace_enabled():
+            reason = ("certified_regular_board_floor" if independent_quality else
+                      "shared_portfolio" if mode == SMART_SEARCH and inputs else
+                      "trusted_seeds" if seeds else "no_eligible_seed")
+            trace_event("selection", name="native", independent_quality=bool(independent_quality),
+                        warm_count=len(warm), mode=mode, reason=reason,
+                        seed_candidate_ids=[item.serial for item in inputs[:5]] if reason == "shared_portfolio" else [])
+
         if mode == SMART_SEARCH and not warm and not independent_quality and not round_no and c.get("research_abc") is None:
             best_raw = None
             def raw_candidate(candidate):
@@ -147,6 +153,9 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
     if geometry_eligible(pieces,limits): operators.append(('consolidation',consolidation,True))
     operators.append(('alns',alns,True))
     def system(ctx,b,inputs):
+        if not inputs:
+            trace_event("stop", reason="no_inputs")
+            return
         for i,parent in enumerate(inputs):
             if b.stopped(): break
             end=min(b.end, __import__('time').monotonic()+b.remaining()/(len(inputs)-i))
@@ -166,10 +175,16 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
             operators.append(('pattern_search',pattern,True))
     if trace_enabled():
         scheduled = [item[0] for item in operators]
+        excluded = {
+            "geometry": "geometry_eligibility",
+            "consolidation": "geometry_eligibility",
+            "system_refinement": "machine_ineligible",
+            "pattern_search": ("machine_ineligible" if limits.machine not in ("Auto", "CNC Router")
+                               else "shape_cohort_ineligible"),
+        }
         trace_event("schedule", operators=scheduled, regular=regular, machine=limits.machine,
-                    cooperative=cooperative, excluded=[name for name in
-                    ("geometry", "consolidation", "system_refinement", "pattern_search")
-                    if name not in scheduled])
+                    piece_types=sorted({p["piece_type"] for p in pieces}), cooperative=cooperative,
+                    exclusions={name: reason for name, reason in excluded.items() if name not in scheduled})
     # Retain the original Checkpoint policy budget (.7 worker + fallback).
     # Do not grant the isolated process the whole remaining horizon: a stuck
     # worker must not consume Native's opportunity. Geometry gets a bounded
@@ -190,5 +205,6 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
         return max(0., b.remaining()-.05)/max(1,len(operators)-i-(2 if regular else 1)) if operators[i][0] in ('native','geometry') else max(0., b.remaining()-.05)/max(1,len(operators)-i)
     trace=run_operators(context,budget,store,operators,isolated=isolated,allocate=allocate,diagnostics=details)
     if trace_enabled():
-        trace_event("portfolio", retained=store.candidate_ids(), remaining_sec=budget.remaining())
+        trace_event("portfolio", retained=store.candidate_ids(), remaining_sec=budget.remaining(),
+                    reason="schedule_drained" if len(trace) == len(operators) else "schedule_interrupted")
     return store.snapshot(),trace,details

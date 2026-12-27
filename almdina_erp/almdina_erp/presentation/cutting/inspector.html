@@ -127,15 +127,19 @@ function replay(){
   prev.disabled=idx===0;next.disabled=idx===list.length-1;seek.value=idx;
   caption.textContent=[idx+1+"/"+list.length,event.at_ms+" ms",event.operator,event.reason].filter(Boolean).join(" · ");
   sheets.replaceChildren();
+  if(r.geometry.frames[event.frame].some(id=>r.geometry.boards[id].pieces.some(p=>p.stock_reservation)))
+   make("p",L["Reserved stock only"],sheets);
   for(const id of r.geometry.frames[event.frame]){
    const b=r.geometry.boards[id];if(selection.sheet_no&&selection.sheet_no!==String(b.sheet_no))continue;
    const fig=make("figure",null,sheets);make("figcaption",L.Board+" "+b.sheet_no+" · "+b.w+" × "+b.h+" cm",fig);
    const canvas=svg("svg",fig,{viewBox:"0 0 "+b.w+" "+b.h,role:"img","aria-label":L["Recorded geometry"]});
    for(const p of b.pieces){
-    const path=[p.outer,...p.holes].map(ring=>"M"+ring.map(pt=>pt.join(",")).join("L")+"Z").join("");
+    const stock=p.stock_reservation;
+    const path=(stock?[stock]:[p.outer,...p.holes]).map(ring=>"M"+ring.map(pt=>pt.join(",")).join("L")+"Z").join("");
     const color=p.piece_instance_id===selection.piece_instance_id?"#efb45a":p.glass_host_piece_id?"#80d6ce":"#bdd4dd";
     const shape=svg("path",canvas,{d:path,fill:color,"fill-rule":"evenodd",stroke:"#154750","stroke-width":.3});
-    svg("title",shape,{}).textContent=p.piece_instance_id;
+    if(stock){shape.setAttribute("fill","#fde4ba");shape.setAttribute("stroke-dasharray","2 1")}
+    svg("title",shape,{}).textContent=p.piece_instance_id+(stock?" · "+L["Reserved stock only"]:"");
     svg("text",canvas,{x:p.x+1,y:p.y+5,"font-size":4,fill:"#153640",direction:"ltr"}).textContent=p.source_piece_no+"."+p.copy_no;
    }
    details(fig,L.Piece,b.pieces);

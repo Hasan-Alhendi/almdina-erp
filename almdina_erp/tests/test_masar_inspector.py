@@ -300,3 +300,41 @@ def test_worker_outcomes():
     assert any(e.get("name") == "before_timeout" for e in report["events"])
     assert "private" not in json.dumps(report)
     assert report["coverage"]["status"] == "PARTIAL"
+
+def test_pressure_preserves_worker_evidence_and_totals():
+    from almdina_erp.almdina_erp.domain.cutting.search_trace import trace_event
+
+    parent = Recorder("full")
+    worker = parent.worker()
+    with observe_search(worker):
+        for i in range(12000):
+            trace_event("span_start", name="packing", method="x" * 100)
+            trace_event("position", piece_instance_id="a", x=i)
+        trace_event("stop", reason="deadline")
+    worker.finish_worker()
+    parent.merge_worker(worker)
+    report = parent.report()
+    assert report["coverage"]["counts"]["position"] == 12000
+    assert report["coverage"]["lost"]["position"] > 11000
+    assert report["events"][-1]["reason"] == "deadline"
+    assert not report["coverage"]["errors"]
+
+
+def test_two_million_probes_leave_room_for_engine_evidence():
+    from almdina_erp.almdina_erp.domain.cutting.search_trace import position, trace_event
+
+    context, plan = fixture()
+    recorder = Recorder("full", max_events=64)
+    with observe_search(recorder):
+        recorder.problem(context)
+        row = {"piece_instance_id": "a:1"}
+        for _ in range(2_000_000):
+            position(row, 0, 0, "chosen")
+        trace_event("operator_start", operator="checkpoint122", allocation_sec=1)
+        assert CandidateStore(context).offer(plan, "checkpoint122", (), Deadline(10))
+        trace_event("operator_end", operator="checkpoint122", status="COMPLETED")
+    report = recorder.report()
+    assert report["coverage"]["counts"]["position"] >= 2_000_000
+    assert report["coverage"]["lost"]["position"] > 1_990_000
+    assert [c["reason"] for c in report["candidates"]] == ["certified", "retained"]
+    assert report["events"][-1]["kind"] == "operator_end"

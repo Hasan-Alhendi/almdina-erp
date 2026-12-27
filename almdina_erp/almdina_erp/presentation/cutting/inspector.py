@@ -19,6 +19,7 @@ LABELS = {
     "Search score": "درجة البحث", "Industrial rank": "الترتيب الصناعي", "Frame": "الحالة",
  "Different inputs or settings": "المدخلات أو الإعدادات مختلفة",
     "Invalid report": "تقرير غير صالح", "Recorded geometry": "الهندسة المسجلة",
+    "Reserved stock only": "مساحة خام محجوزة دون محيط قص",
     "Load summary": "اختر ملف ملخص التشغيل", "No geometry": "لا توجد هندسة مسجلة",
     "Search": "بحث", "Download evidence": "تنزيل الأدلة", "MASAR Inspector": "مختبر MASAR",
     "Open frame": "عرض الحالة",

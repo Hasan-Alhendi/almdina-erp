@@ -67,6 +67,28 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
             self.assertTrue(report["summary"]["published"])
             self.assertEqual(self._plan(order).snapshot_json, before)
 
+    def test_undrawn_special_preview_and_exact_save_preserve_approval_gate(self):
+        order, _ = self._order(rows=[
+            dict(piece_type="Special", width_cm=30, length_cm=40, qty=1, allow_rotation=1),
+            dict(piece_type="Regular", width_cm=25, length_cm=30, qty=2),
+        ])
+        preview = previews.preview_cutting_plan(order.name, packing_mode="smart",
+            cutting_machine_type="CNC Router", kerf_mm=3, trim_margin_mm=0,
+            optimization_time_limit_sec=5)
+        self.assertEqual(preview["plan"]["smart_search"]["experiment_engine"], "unified_v1")
+        self.assertTrue(preview["plan"]["validation"]["is_valid"])
+        previews.commit_cutting_plan_preview(order.name, preview["preview_id"], preview["candidate_id"])
+        plan = self._plan(order)
+        saved = json.loads(plan.snapshot_json)
+        raw = next(piece for sheet in saved["sheets"] for piece in sheet["pieces"]
+                   if piece["piece_type"] == "Special")
+        self.assertFalse(raw.get("special_shape_geometry_json"))
+        self.assertFalse(raw.get("geometry"))
+        with self.assertRaises(frappe.ValidationError):
+            commands.approve_order_plan(order, "System", plan_name=plan.name)
+        plan.reload()
+        self.assertEqual(plan.status, "Draft")
+
     def test_preview_continue_exact_save_approve_dxf(self):
         import ezdxf
         for width,height,trim,rows in CASES:

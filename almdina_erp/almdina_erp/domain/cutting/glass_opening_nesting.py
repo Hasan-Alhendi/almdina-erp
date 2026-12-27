@@ -18,6 +18,7 @@ further piece, and no host chain may go deeper than that.
 
 from __future__ import annotations
 
+import math
 import json
 import time
 from copy import deepcopy
@@ -919,6 +920,27 @@ def layout_pair_fault(
     if gap and not rects_have_clearance(rect_a, rect_b, gap, tolerance):
         return "kerf"
     return None
+
+
+def is_undrawn_special(piece: Mapping[str, Any]) -> bool:
+    """Only absence of a drawing permits the CNC-raw planning contract."""
+    raw = piece.get("special_shape_geometry_json")
+    return piece.get("piece_type") == "Special" and (
+        raw is None or isinstance(raw, str) and not raw.strip()
+    )
+
+
+def raw_special_reservation_cm(piece: Mapping[str, Any]) -> tuple[tuple[float, float], ...] | None:
+    """Posed stock envelope for a canonical undrawn Special. No cut outline."""
+    if not is_undrawn_special(piece) or any(piece.get(key) for key in (
+        "placement_outline_cm", "geometry", "blank_reservation_cm", "glass_host_piece_id",
+        "glass_hole_local_mm",
+    )):
+        return None
+    if not all(type(piece.get(key)) in (int, float) and math.isfinite(piece[key])
+               for key in ("x", "y", "w", "h")):
+        return None
+    return _rectangle_outline(piece)
 
 
 def geometry_reserves_blank(piece: Mapping[str, Any]) -> bool:

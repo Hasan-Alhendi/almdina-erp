@@ -3,7 +3,9 @@ from copy import deepcopy
 from collections import Counter
 from .search_trace import candidate as observe_candidate, observe_search, trace_event, trace_enabled, worker_trace
 from .unified_geometry import Constraints, make_part
-from .glass_opening_nesting import finished_part_geometry_cm, material_outline_cm
+from .glass_opening_nesting import (
+    finished_part_geometry_cm, is_undrawn_special, material_outline_cm, raw_special_reservation_cm,
+)
 from .evaluation import validate_plan, placement_permission_errors
 from .dxf_geometry import polygon_area
 from .optimizer import enrich_plan_metrics, _free_rectangles_for_sheet
@@ -127,7 +129,7 @@ class CandidateStore:
     def offer(self, plan, operator, parents, budget):
         def reject(reason, **evidence):
             if trace_enabled():
-                observe_candidate(plan, reason, operator=operator, parents=parents,
+                observe_candidate(plan, reason, operator=operator, parents=parents, admission=True,
                                   before=self.candidate_ids(), after=self.candidate_ids(), **evidence)
             return False
 
@@ -173,13 +175,17 @@ class CandidateStore:
                 for p in sh['pieces']:
                     src = sources[p['id']]
                     if not isinstance(p.get('display_label', ''), str) or 'piece_instance_id' not in p:
-                        return reject("identity_missing")
+                        return reject("identity_missing", stage="source_identity",
+                                      piece_instance_id=src["piece_instance_id"], sheet_no=sh["sheet_no"])
                     if any(p.get(k) != src.get(k) for k in ('material_id','stock_id')):
-                        return reject("resource_mismatch")
+                        return reject("resource_mismatch", stage="source_identity",
+                                      piece_instance_id=src["piece_instance_id"], sheet_no=sh["sheet_no"])
                     if any(p.get(k) != src.get(k) for k in ('piece_type','source_piece_no','copy_no','resource_kind','special_shape_geometry_json')):
-                        return reject("source_mismatch")
+                        return reject("source_mismatch", stage="source_identity",
+                                      piece_instance_id=src["piece_instance_id"], sheet_no=sh["sheet_no"])
                     if any(type(p[k]) not in (int,float) or p[k] <= 0 for k in ('w','h')):
-                        return reject("invalid_dimensions")
+                        return reject("invalid_dimensions", stage="source_identity",
+                                      piece_instance_id=src["piece_instance_id"], sheet_no=sh["sheet_no"])
         except (ValueError, TypeError, KeyError):
             return reject("malformed_sheet")
         expected = Counter((p['id'], p['piece_instance_id']) for p in pieces)
@@ -202,10 +208,17 @@ class CandidateStore:
         if self._source_variants is None:
             # Context is immutable. Reconstruct the exact source variants once
             # per store; every offered row still has to match one of them.
-            self._source_variants = {p['id']: [v.row for v in make_part(p, limits).variants] + [
-                make_placed_piece(p, 0, 0, o['w'], o['h'], o['rotated'])
-                for o in orientations_for(p)] for p in pieces}
+            self._source_variants = {}
+            for piece in pieces:
+                # A blank only has the native stock orientations, never a shape-nesting variant.
+                variants = [] if is_undrawn_special(piece) else [v.row for v in make_part(piece, limits).variants]
+                variants.extend(make_placed_piece(piece, 0, 0, o['w'], o['h'], o['rotated'])
+                                for o in orientations_for(piece))
+                self._source_variants[piece['id']] = variants
         variants = self._source_variants
+        areas = []
+        reserved_areas = []
+        unfinished_stock_count = 0
         for sheet in copy['sheets']:
             if budget.stopped():
                 return reject("budget")
@@ -215,45 +228,49 @@ class CandidateStore:
                 # Narrow cohort: canonical quarter-turn records only. Compare
                 # all source-derived placement fields, not candidate metadata.
                 if any(type(row.get(k)) not in (int,float) for k in ('x','y')):
-                    return reject("invalid_coordinates")
+                    return reject("invalid_coordinates", stage="source_placement",
+                                  piece_instance_id=row["piece_instance_id"], sheet_no=sheet["sheet_no"])
                 if any(row.get(k) for k in ('placement_outline_cm','geometry','blank_reservation_cm')):
-                    return reject("unsupported_placement")
+                    return reject("unsupported_placement", stage="source_placement",
+                                  piece_instance_id=row["piece_instance_id"], sheet_no=sheet["sheet_no"])
                 if not any(set(row) <= set(variant) | {'glass_host_piece_id', 'display_label'} and all(row.get(k) == v for k,v in variant.items() if k not in ('x','y'))
                            for variant in variants[row['id']]):
-                    return reject("source_variant_mismatch")
-                if finished_part_geometry_cm(row) is None:
-                    return reject("invalid_geometry")
+                    return reject("source_variant_mismatch", stage="source_placement",
+                                  piece_instance_id=row["piece_instance_id"], sheet_no=sheet["sheet_no"])
+                geometry = finished_part_geometry_cm(row)
+                if geometry is None:
+                    reservation = raw_special_reservation_cm(row)
+                    if reservation is None:
+                        return reject("invalid_geometry", stage="source_geometry",
+                                      piece_instance_id=row["piece_instance_id"], sheet_no=sheet["sheet_no"])
+                    unfinished_stock_count += 1
+                    reserved_areas.append(polygon_area(reservation) / 10000)
+                else:
+                    outline = material_outline_cm(row)
+                    if outline is None:
+                        return reject("invalid_geometry", stage="source_geometry",
+                                      piece_instance_id=row["piece_instance_id"], sheet_no=sheet["sheet_no"])
+                    holes = sum(polygon_area(h) for h in geometry.holes)
+                    areas.append((polygon_area(outline) - holes) / 10000)
+                    reserved_areas.append((polygon_area(geometry.outer) - holes) / 10000)
         if errors := validate_plan(copy, pieces, c['width'], c['height'], kerf_cm=c['kerf'], deadline_monotonic=budget.end):
-            return reject("geometry_validation", error_count=len(errors))
+            return reject("geometry_validation", stage="layout", error_count=len(errors))
         if c['machine_type'] == 'Panel Saw' and not is_guillotine(copy['sheets'], c['kerf']):
             return reject("guillotine_required")
         if special_errors(copy, pieces, c['kerf']):
-            return reject("special_geometry")
+            return reject("special_geometry", stage="stock_clearance")
         if placement_permission_errors(copy, pieces, mirroring_allowed=c['mirroring_allowed']):
-            return reject("permission_rejected")
+            return reject("permission_rejected", stage="orientation")
         if code := manufacturing_export_rejection(copy):
-            return reject("export_rejected", code=code)
+            return reject("export_rejected", stage="manufacturing", code=code)
         if self._validate is not None and not self._validate(deepcopy(copy)):
             return reject("custom_validation")
         if budget.stopped():
             return reject("budget")
-        # Recompute from certified finished contours, never producer totals.
-        areas = []
-        reserved_areas = []
         for sheet in copy['sheets']:
             if budget.stopped():
                 return reject("budget")
             sheet['free_rects'] = _free_rectangles_for_sheet(sheet)
-            for row in sheet['pieces']:
-                if budget.stopped():
-                    return reject("budget")
-                geometry = finished_part_geometry_cm(row)
-                outline = material_outline_cm(row)
-                if geometry is None or outline is None:
-                    return reject("invalid_geometry")
-                holes = sum(polygon_area(h) for h in geometry.holes)
-                areas.append((polygon_area(outline) - holes) / 10000)
-                reserved_areas.append((polygon_area(geometry.outer) - holes) / 10000)
         finished = sum(areas)
         reserved = sum(reserved_areas)
         # Preserve the historical envelope-demand metric even when envelopes
@@ -264,7 +281,10 @@ class CandidateStore:
         if method not in METHOD_CONFIGS and method != 'Optimal Search':
             return reject("unknown_method")
         complexity = METHOD_CONFIGS[method][3] if method in METHOD_CONFIGS else 50
-        copy.update(used_area_m2=used, envelope_area_m2=used, finished_geometry_area_m2=finished, reserved_material_area_m2=reserved, total_board_area_m2=total, waste_area_m2=max(0.,total-used), complexity=complexity, kerf_cm=c['kerf'])
+        copy.update(used_area_m2=used, envelope_area_m2=used, finished_geometry_area_m2=finished,
+                    reserved_material_area_m2=reserved, unfinished_stock_count=unfinished_stock_count,
+                    total_board_area_m2=total, waste_area_m2=max(0.,total-used),
+                    complexity=complexity, kerf_cm=c['kerf'])
         if budget.stopped():
             return reject("budget")
         certified = deepcopy(copy)
@@ -284,7 +304,7 @@ class CandidateStore:
         signature = geometry_signature(copy)
         duplicate = next((item for item in self._items if self._retained_signatures[item.serial] == signature), None)
         if trace_enabled():
-            observe_candidate(copy, "certified", operator=operator, parents=parents, validation="passed")
+            observe_candidate(copy, "certified", operator=operator, parents=parents, validation="passed", admission=True)
         if duplicate is not None and tuple(duplicate.plan['industrial_rank']) <= tuple(copy['industrial_rank']):
             return reject("duplicate_rank", compared_to=duplicate.serial,
                           rank=copy["industrial_rank"], previous_rank=duplicate.plan["industrial_rank"])

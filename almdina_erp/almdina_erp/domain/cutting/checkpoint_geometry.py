@@ -14,6 +14,7 @@ from almdina_erp.almdina_erp.domain.cutting.dxf_geometry import polygon_area, va
 from almdina_erp.almdina_erp.domain.cutting.glass_opening_dxf import placed_glass_hole_mm
 from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import (
     material_outline_cm, opening_board_rect, finished_part_geometry_cm,
+    is_undrawn_special, raw_special_reservation_cm,
 )
 from almdina_erp.almdina_erp.domain.cutting.dxf_topology import polygon_strictly_contains_polygon
 from almdina_erp.almdina_erp.domain.cutting.liner_geometry import printable_corner_outline_cm
@@ -23,14 +24,9 @@ CORNERS = frozenset({"Clipped Corner", "L-Shaped Corner"})
 TOL = 1e-7
 
 
-def _blank_special(piece):
-    raw = piece.get("special_shape_geometry_json")
-    return raw is None or isinstance(raw, str) and not raw.strip()
-
-
 def _special_outline_supported(piece):
     """Accept only a native CNC blank or a proven door-local polygon."""
-    if _blank_special(piece):
+    if is_undrawn_special(piece):
         return True  # Calculation only; native approval still requires a cut outline.
     raw = piece.get("special_shape_geometry_json")
     try:
@@ -153,9 +149,9 @@ def special_errors(plan, requested, kerf):
                     raise ValueError("Special source geometry differs")
                 actual = material_outline_cm(placed)
                 canonical = material_outline_cm(expected)
-                if _blank_special(source):
+                if is_undrawn_special(source):
                     # Never turn an undrawn blank into a proven cut contour.
-                    if actual is not None or placed.get("geometry"):
+                    if raw_special_reservation_cm(placed) is None:
                         raise ValueError("undrawn Special has invented contour")
                 elif (not actual or not canonical or validate_polygon(actual, TOL)
                       or not _same_ring(actual, canonical)):

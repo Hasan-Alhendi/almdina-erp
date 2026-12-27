@@ -10,7 +10,9 @@ import time
 from uuid import uuid4
 
 from ...domain.cutting.dxf_geometry import polygon_area
-from ...domain.cutting.glass_opening_nesting import finished_part_geometry_cm, material_outline_cm
+from ...domain.cutting.glass_opening_nesting import (
+    finished_part_geometry_cm, material_outline_cm, raw_special_reservation_cm,
+)
 from ...domain.cutting.plan_portfolio import geometry_signature
 from ...domain.cutting.search_trace import trace_event
 
@@ -19,6 +21,24 @@ MODES = ("off", "summary", "full", "focused")
 FOCUS = {"piece_instance_id", "sheet_no", "operator", "candidate_id", "group"}
 LIMITS = {"events": 12000, "bytes": 4_000_000, "geometry": 2_000_000,
           "final_bytes": 1_000_000, "worker_bytes": 384_000}
+POSITION_SAMPLES = 128
+DETAIL_KINDS = {"position", "positions", "state", "group", "comparison", "pruning"}
+REPEATED_SPANS = {"packing", "pack_with_stable_kerf", "_run_preordered_method", "_accept_candidate"}
+GALLERY_REASONS = {"published", "retained", "application_final", "snapshot_valid", "checkpoint_stage"}
+FRAME_REASONS = {"published", "checkpoint_stage"}
+
+
+def detail_event(kind, data):
+    return (
+        kind in DETAIL_KINDS
+        or kind in ("span_start", "span_end") and data.get("name") in REPEATED_SPANS
+        or kind == "candidate" and not (
+            data.get("admission") or data.get("reason") in GALLERY_REASONS
+            or data.get("reason") == "certified"
+        )
+    )
+
+
 SOURCE = ("id", "piece_instance_id", "source_piece_no", "copy_no", "piece_type", "width_cm",
           "length_cm", "allow_rotation", "clipped_corner_position", "clipped_corner_width_cm",
           "clipped_corner_length_cm", "special_shape_geometry_json", "liner_specs_json",
@@ -29,13 +49,22 @@ POSE = ("id", "piece_instance_id", "source_piece_no", "copy_no", "piece_type", "
         "glass_host_piece_id", "extra_double", "extra_liner", "extra_back_groove",
         "extra_recessed_handle_cutout")
 METRICS = ("industrial_metrics", "industrial_rank", "score", "finished_geometry_area_m2",
-           "envelope_area_m2", "reserved_material_area_m2", "total_board_area_m2", "waste_area_m2")
+           "envelope_area_m2", "reserved_material_area_m2", "unfinished_stock_count", "total_board_area_m2", "waste_area_m2")
 GAPS = ("native_internal_positions", "checkpoint_compiled_search", "unvisited_space",
         "unreported_stop_causes", "machine_nc", "intermediate_mutations")
 
 
 def encoded(value):
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+
+
+def snapshot_record(value):
+    """Detach event payloads while retaining references to immutable values."""
+    if isinstance(value, dict):
+        return {key: snapshot_record(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [snapshot_record(item) for item in value]
+    return value
 
 
 def digest(value):
@@ -52,10 +81,14 @@ def board_record(sheet):
     for row in sheet["pieces"]:
         shape = finished_part_geometry_cm(row)
         outline = material_outline_cm(row)
-        if shape is None or outline is None:
-            raise ValueError("unproven_contour")
-        board["pieces"].append(dict(select(row, POSE), outer=outline, holes=shape.holes))
-    return json.loads(encoded(board))
+        if shape is not None and outline is not None:
+            board["pieces"].append(dict(select(row, POSE), outer=outline, holes=shape.holes))
+        else:
+            reservation = raw_special_reservation_cm(row)
+            if reservation is None:
+                raise ValueError("unproven_contour")
+            board["pieces"].append(dict(select(row, POSE), outer=None, holes=[], stock_reservation=reservation))
+    return snapshot_record(board)
 
 
 def replay(geometry, frame):
@@ -129,6 +162,8 @@ class Recorder:
         self.mode = mode
         self.focus = focus or {}
         self.max_events = min(max_events, LIMITS["events"])
+        self.details_used = self.detail_events = self.position_seen = self.position_sampled = 0
+        self.engine_wall_ms = 0.
         self.start = time.monotonic()
         self.cpu = time.process_time()
         self.run_id = uuid4().hex
@@ -158,6 +193,26 @@ class Recorder:
         self.operator_scope = None
         self.spans = {}
         self.cost = 0.
+
+    def sample_position(self):
+        if self.mode == "off":
+            return False
+        self.position_seen += 1
+        if self.mode == "summary" or self.position_sampled >= POSITION_SAMPLES:
+            return False
+        # Keep a sample near startup and spread the remaining sample over the run.
+        if self.position_seen <= POSITION_SAMPLES // 2 or self.position_seen % 1024 == 0:
+            self.position_sampled += 1
+            return True
+        return False
+
+    def position_totals(self):
+        counts, lost = self.counts.copy(), self.lost.copy()
+        omitted = self.position_seen - self.position_sampled
+        counts["position"] += omitted
+        if self.mode != "summary":
+            lost["position"] += omitted
+        return +counts, +lost
 
     def problem(self, context):
         pieces, settings = context.read()
@@ -194,10 +249,13 @@ class Recorder:
         return child
 
     def finish_worker(self):
-        import resource
-        self.journal.append(dict(counts=self.counts, lost=self.lost, errors=self.errors,
-                                 cpu=time.process_time() - self.cpu, cost=self.cost,
-                                 peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
+        peak = None
+        if sys.platform == "linux":
+            import resource
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        counts, lost = self.position_totals()
+        self.journal.append(dict(counts=counts, lost=lost, errors=self.errors,
+                                 cpu=time.process_time(), cost=self.cost, peak=peak))
 
     def merge_worker(self, child):
         counts = Counter()
@@ -245,7 +303,7 @@ class Recorder:
             rows = [p for key in keys for p in self.geometry["boards"][key]["pieces"]]
             event["contour_area_m2"] = sum(
                 polygon_area(p["outer"]) - sum(polygon_area(hole) for hole in p["holes"])
-                for p in rows) / 10000
+                for p in rows if p["outer"] is not None) / 10000
             event["bounds_area_m2"] = sum(p["w"] * p["h"] for p in rows) / 10000
 
     def _capture(self, event, sheets):
@@ -257,29 +315,41 @@ class Recorder:
             boards[key] = board
         self._geometry(event, keys, boards)
 
+    def _over_quota(self, final=False, detail=False, size=1):
+        if final:
+            return self.final_used + size > LIMITS["final_bytes"]
+        if detail and (self.detail_events >= self.max_events // 8
+                       or self.details_used + size > LIMITS["bytes"] // 8):
+            return True
+        return len(self.events) >= self.max_events or self.used + size > LIMITS["bytes"]
+
     def _append(self, event):
+        kind = event["kind"]
+        final = event.get("reason") == "published"
+        detail = detail_event(kind, event)
         size = len(encoded(event)) + 1
-        if event.get("reason") == "published":
-            if self.final_used + size > LIMITS["final_bytes"]:
-                self.lost["published"] += 1
-                return
-            self.final_used += size
-        else:
-            if len(self.events) >= self.max_events or self.used + size > LIMITS["bytes"]:
-                self.lost[event["kind"]] += 1
-                return
-            self.used += size
+        if self._over_quota(final, detail, size):
+            self.lost[kind] += 1
+            return
+        reserve = 4096 + (LIMITS["worker_bytes"] // 2 if detail else 0)
         if self.journal is not None:
             record = {"event": event}
             if event.get("frame"):
                 keys = self.geometry["frames"][event["frame"]]
                 record.update(keys=keys, boards={k:self.geometry["boards"][k] for k in keys
                                                 if k not in self.sent_boards})
-            if not self.journal.append(record, reserve=4096):
+            if not self.journal.append(record, reserve=reserve):
                 self.lost[event["kind"]] += 1
                 return
             if event.get("frame"):
                 self.sent_boards.update(keys)
+        if final:
+            self.final_used += size
+        else:
+            self.used += size
+        if detail:
+            self.detail_events += 1
+            self.details_used += size
         self.events.append(event)
 
     def emit(self, kind, span_id=None, **data):
@@ -303,8 +373,19 @@ class Recorder:
         if kind == "worker_batch":
             self.merge_worker(data["child"])
             return
+        if kind == "engine_timing":
+            self.engine_wall_ms += data["elapsed_ms"]
+        detail = detail_event(kind, data)
+        final = data.get("reason") == "published"
         self.counts[kind] += 1
         self.sequence += 1
+        if self.mode == "summary" and detail:
+            return None
+        worker_reserve = 4096 + (LIMITS["worker_bytes"] // 2 if detail else 0)
+        if not final and (self._over_quota(detail=detail) or self.worker_id
+                          and self.journal.length.value >= LIMITS["worker_bytes"] - worker_reserve):
+            self.lost[kind] += 1
+            return None
         key = f"{self.worker_id or self.run_id}:{self.sequence}"
         elapsed = round((now - self.start) * 1000, 3)
         active_span = self.parent_span if kind != "operator_start" else None
@@ -328,19 +409,12 @@ class Recorder:
             self.parent_span = self.operator = self.operator_scope = None
         if kind == "worker_error":
             self.errors["worker"] += 1
-        if self.mode == "summary" and kind in ("position", "state", "group", "comparison", "positions", "validation"):
-            return key
-        final = data.get("reason") == "published"
         if kind == "candidate" and data.get("validation") == "passed" and self.first_valid is None:
             self.first_valid = elapsed
         if kind == "candidate" and data.get("incumbent") and len(self.best_history) < 1000:
             self.best_at = elapsed
             self.best_history.append({"at_ms": elapsed, "serial": data["serial"]})
             self.best = None
-        if not final and (len(self.events) >= self.max_events or self.used >= LIMITS["bytes"]
-                          or self.worker_id and self.journal.length.value >= LIMITS["worker_bytes"] - 4096):
-            self.lost[kind] += 1
-            return key
         plan = event.pop("plan", None)
         sheets = event.pop("sheets", None)
         if kind == "candidate":
@@ -365,8 +439,14 @@ class Recorder:
                     self.errors["fingerprint"] += 1
                     event["geometry_fingerprint"] = None
                 if final:
+                    event["unfinished_stock_count"] = sum(
+                        raw_special_reservation_cm(piece) is not None
+                        for sheet in sheets for piece in sheet["pieces"]
+                    )
                     self.published.append(json.loads(encoded(select(event, (
-                        "slot", "geometry_fingerprint", "boards", "industrial_rank", "industrial_metrics")))))
+                        "slot", "geometry_fingerprint", "boards", "industrial_rank", "industrial_metrics",
+                        "unfinished_stock_count",
+                    )))))
                 if data["reason"] in ("retained", "published") and plan.get("industrial_rank"):
                     if self.first_valid is None:
                         self.first_valid = elapsed
@@ -384,11 +464,18 @@ class Recorder:
                 if event.get(field) != value:
                     return key
         if sheets is not None and self.mode != "summary":
-            try:
-                self._capture(event, sheets)
-            except (TypeError, ValueError, KeyError, ArithmeticError, AttributeError):
-                self.errors["geometry"] += 1
-        self._append(json.loads(encoded(event)))
+            capture = kind != "candidate" or data.get("reason") in FRAME_REASONS or data.get("incumbent")
+            if not capture:
+                if data.get("reason") in GALLERY_REASONS:
+                    self.lost["candidate_frames"] += 1
+            elif final or self.shapes < LIMITS["geometry"]:
+                try:
+                    self._capture(event, sheets)
+                except (TypeError, ValueError, KeyError, ArithmeticError, AttributeError):
+                    self.errors["geometry"] += 1
+            else:
+                self.lost["geometry"] += 1
+        self._append(snapshot_record(event))
         return key
 
     def report(self):
@@ -397,7 +484,8 @@ class Recorder:
         if sys.platform == "linux":
             import resource
             peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        status = "PARTIAL" if self.errors else "TRUNCATED" if self.lost else "BOUNDED"
+        counts, lost = self.position_totals()
+        status = "PARTIAL" if self.errors else "TRUNCATED" if lost else "BOUNDED"
         settings = dict(self.settings)
         if self.inspection_settings:
             settings["preview"] = self.inspection_settings
@@ -409,10 +497,11 @@ class Recorder:
                     candidates=[e for e in events if e["kind"] == "candidate"],
                     performance=dict(wall_ms=round((time.monotonic()-self.start)*1000, 3),
                                      cpu_ms=round((time.process_time()-self.cpu)*1000, 3),
+                                     engine_wall_ms=round(self.engine_wall_ms, 3),
                                      worker_cpu_ms=round(self.worker_cpu*1000, 3),
                                      process_peak_kib=peak, worker_peak_kib=self.worker_peak, observer_ms=round(self.cost*1000, 3),
                                      first_valid_ms=self.first_valid, best_at_ms=self.best_at,
                                      best_fingerprint=self.best, incumbents=self.best_history),
-                    coverage=dict(status=status, lost=dict(self.lost), errors=dict(self.errors),
-                                  counts=dict(self.counts), limits=dict(LIMITS, events=self.max_events),
+                    coverage=dict(status=status, lost=dict(lost), errors=dict(self.errors),
+                                  counts=dict(counts), limits=dict(LIMITS, events=self.max_events, position_samples_per_process=POSITION_SAMPLES),
                                   gaps=list(GAPS)))

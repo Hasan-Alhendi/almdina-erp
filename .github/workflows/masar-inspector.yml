@@ -41,5 +41,6 @@ jobs:
           MASAR_NESTING_ENGINE=checkpoint122 python -m pytest -q \
             almdina_erp/tests/test_checkpoint122_engine.py \
             almdina_erp/tests/test_checkpoint122_acceptance.py
+          node almdina_erp/tests/js/secure_dxf_topology_export.test.js
           node almdina_erp/tests/js/plan_preview_state_ownership.test.js
           node almdina_erp/tests/js/plan_preview_locale.test.js
