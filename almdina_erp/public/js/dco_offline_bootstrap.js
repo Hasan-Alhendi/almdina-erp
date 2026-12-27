@@ -116,7 +116,7 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
         "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=9",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
         "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
@@ -190,24 +190,95 @@
         return Boolean(await cache.match(key));
     }
 
+    async function cacheHasAsset(cache, asset) {
+        if (await cache.match(asset)) return true;
+        try {
+            const url = new URL(asset, window.location.origin);
+            if (url.search) return false;
+        } catch (_) { /* fall through to a path-only lookup for unversioned assets */ }
+        return Boolean(await cache.match(asset, { ignoreSearch: true }));
+    }
+
     async function assetsPresent(cache, assets) {
-        const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
+        const cached = await Promise.all(assets.map((asset) => cacheHasAsset(cache, asset)));
         return { cached, complete: cached.length > 0 && cached.every(Boolean) };
     }
 
     async function waitForAssets(cache, assets, attempts = 40) {
         for (let attempt = 0; attempt < attempts; attempt += 1) {
-            const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
+            const cached = await Promise.all(assets.map((asset) => cacheHasAsset(cache, asset)));
             if (cached.every(Boolean)) return { cached, complete: true };
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
+        const cached = await Promise.all(assets.map((asset) => cacheHasAsset(cache, asset)));
         return { cached, complete: cached.every(Boolean) };
+    }
+
+    async function sha256Hex(buffer) {
+        if (!window.crypto || !window.crypto.subtle) return "";
+        const digest = await window.crypto.subtle.digest("SHA-256", buffer);
+        return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function verifyEngineFile(cache, url, expectedSha) {
+        const cached = await cache.match(url);
+        if (cached) {
+            if (!expectedSha) return true;
+            const hash = await sha256Hex(await cached.clone().arrayBuffer());
+            if (hash && hash === expectedSha) return true;
+            await cache.delete(url);
+        }
+        try {
+            const response = await fetch(url, { credentials: "same-origin" });
+            if (!response || !response.ok) return false;
+            const buffer = await response.clone().arrayBuffer();
+            if (expectedSha) {
+                const hash = await sha256Hex(buffer);
+                if (hash && hash !== expectedSha) return false;
+            }
+            await cache.put(url, response.clone());
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function verifyEngineManifest(cache) {
+        try {
+            const manifestUrl = "/assets/almdina_erp/cnc_engine/manifest.json";
+            let manifestResponse = await cache.match(manifestUrl);
+            if (!manifestResponse) {
+                manifestResponse = await fetch(manifestUrl, { credentials: "same-origin" });
+                if (manifestResponse && manifestResponse.ok) await cache.put(manifestUrl, manifestResponse.clone());
+            }
+            if (!manifestResponse || !manifestResponse.ok) {
+                window.__almdinaCncEngineStorageReady = false;
+                return { complete: false, reason: "engine_manifest_missing", missing: [manifestUrl] };
+            }
+            const manifest = await manifestResponse.clone().json();
+            if (String(manifest.engine_version || "") !== "cnc-local-1") {
+                window.__almdinaCncEngineStorageReady = false;
+                return { complete: false, reason: "engine_version_mismatch", missing: [] };
+            }
+            const missing = [];
+            for (const file of manifest.files || []) {
+                if (!file || !file.path) continue;
+                const url = `/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${file.path}`;
+                const ok = await verifyEngineFile(cache, url, String(file.sha256 || ""));
+                if (!ok) missing.push(url);
+            }
+            const complete = missing.length === 0;
+            window.__almdinaCncEngineStorageReady = complete;
+            return { complete, reason: complete ? null : "engine_files_incomplete", missing, engine_version: manifest.engine_version };
+        } catch (_) {
+            window.__almdinaCncEngineStorageReady = false;
+            return { complete: false, reason: "engine_manifest_unreadable", missing: [] };
+        }
     }
 
     async function cacheMissingAssets(cache, assets) {
         for (const asset of assets) {
-            if (await cache.match(asset) || await cache.match(asset, { ignoreSearch: true })) continue;
+            if (await cacheHasAsset(cache, asset)) continue;
             try {
                 const response = await fetch(asset, { credentials: "same-origin" });
                 if (response && response.ok) await cache.put(asset, response.clone());
@@ -428,10 +499,6 @@
         return UNSAFE_METHODS.includes(String(method || "GET").toUpperCase());
     }
 
-    function isPageDefinitionRead(url) {
-        return Boolean(url && url.origin === window.location.origin && url.pathname === "/api/method/frappe.desk.desk_page.getpage");
-    }
-
     function requestUrl(input) {
         try {
             if (typeof input === "string") return new URL(input, window.location.origin);
@@ -487,7 +554,6 @@
                     && url
                     && url.origin === window.location.origin
                     && !isSessionRestoreFetch(input, init)
-                    && !isPageDefinitionRead(url)
                 ) {
                     if (!csrfReady()) {
                         await ensureSessionReady();
@@ -526,15 +592,8 @@
                 try {
                     sameOrigin = new URL(xhr.__almdinaDcoUrl, window.location.origin).origin === window.location.origin;
                 } catch (_) { sameOrigin = true; }
-                const pageRead = (() => {
-                    try {
-                        return isPageDefinitionRead(new URL(xhr.__almdinaDcoUrl, window.location.origin));
-                    } catch (_) {
-                        return false;
-                    }
-                })();
                 const finishSend = () => {
-                    if (isUnsafeMethod(method) && sameOrigin && !pageRead) {
+                    if (isUnsafeMethod(method) && sameOrigin) {
                         if (!csrfReady()) {
                             settleFailedXhr(xhr);
                             return;
@@ -546,7 +605,7 @@
                     }
                     originalSend.call(xhr, body);
                 };
-                if (!isUnsafeMethod(method) || !sameOrigin || csrfReady() || pageRead) {
+                if (!isUnsafeMethod(method) || !sameOrigin || csrfReady()) {
                     finishSend();
                     return undefined;
                 }
@@ -738,7 +797,7 @@
             "/assets/almdina_erp/js/dco_offline_route.js",
         ];
         const assetsCached = required.length
-            ? (await Promise.all(required.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)))).every(Boolean)
+            ? (await Promise.all(required.map((asset) => cacheHasAsset(cache, asset)))).every(Boolean)
             : false;
         const deskCached = Boolean(await cache.match(routeApi.deskDocumentKey(scope.site, scope.user)));
         const metadataCached = (
@@ -754,7 +813,10 @@
             )))
         ).every(Boolean);
         const operationalAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
-        const operationalFilesReady = operationalPagesCached && operationalAssetState.complete;
+        const engineStorage = window.__almdinaCncEngineStorageReady === true
+            ? { complete: true }
+            : await verifyEngineManifest(cache);
+        const operationalFilesReady = operationalPagesCached && operationalAssetState.complete && engineStorage.complete;
         const ready = Boolean(
             cacheState.enabled
             && cacheState.context?.valid
@@ -884,13 +946,13 @@
                     )))
                 ).every(Boolean);
             }
-            let operationalFilesAssetState = await waitForAssets(cache, OPERATIONAL_FILES_ASSETS, 120);
-            if (!operationalFilesAssetState.complete && online) {
-                await cacheMissingAssets(cache, assets.filter((asset) => (
+            let operationalFilesAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
+            const engineStorage = await verifyEngineManifest(cache);
+            if ((!operationalFilesAssetState.complete || !engineStorage.complete) && online) {
+                cacheMissingAssets(cache, assets.filter((asset) => (
                     OPERATIONAL_FILES_ASSETS.includes(asset)
                     || String(asset).includes("/cnc_engine/")
-                )));
-                operationalFilesAssetState = await waitForAssets(cache, OPERATIONAL_FILES_ASSETS, 20);
+                ))).then(() => verifyEngineManifest(cache)).catch(() => {});
             }
             const cacheReady = assetState.complete && deskCached && metadataCached && listSettingsCached;
             const controlled = Boolean(navigator.serviceWorker.controller);
@@ -918,7 +980,14 @@
                 board_editor_page_cached: boardEditorPageCached,
                 operational_files_assets_cached: operationalFilesAssetState.complete,
                 operational_files_pages_cached: operationalFilesPagesCached,
-                operational_files_ready: Boolean(operationalFilesPagesCached && operationalFilesAssetState.complete),
+                operational_files_ready: Boolean(
+                    operationalFilesPagesCached
+                    && operationalFilesAssetState.complete
+                    && engineStorage.complete
+                ),
+                engine_storage_ready: engineStorage.complete,
+                engine_storage_reason: engineStorage.reason,
+                engine_missing_files: engineStorage.missing || [],
                 context_valid: context.valid,
                 context_reason: context.reason || null,
                 ready,
@@ -963,29 +1032,36 @@
             return { ready: false, waiting_for: "desk_session_unavailable", reasons: lastReasons };
         }
         const durable = await inspectDurableReady();
-        if (durable.ready && durable.operationalFilesReady) {
+        if (durable.ready) {
             autoAttempts = 0;
             clearRetry();
             lastResult = durable.result;
-            lastReasons = [];
+            lastReasons = durable.operationalFilesReady ? [] : ["operational_files_not_ready"];
             if (window.almdina?.dcoCache?.persistOfflineContext) {
                 await window.almdina.dcoCache.persistOfflineContext({
                     service_worker_ready: true,
                     assets_ready: true,
                 });
             }
+            if (!durable.operationalFilesReady) prepareOperationalFilesInBackground();
             return durable.result;
         }
         autoAttempts += 1;
         const result = await prepare();
         lastReasons = failureReasons(result);
-        if (result?.ready && result.operational_files_ready) {
+        if (result?.ready) {
             autoAttempts = 0;
             clearRetry();
+            if (!result.operational_files_ready) prepareOperationalFilesInBackground();
             return result;
         }
         scheduleRetry(trigger);
         return { ...result, reasons: lastReasons, attempts: autoAttempts, trigger };
+    }
+
+    function prepareOperationalFilesInBackground() {
+        if (prepareInFlight) return;
+        prepare().catch(() => {});
     }
 
     function diagnostics() {
@@ -999,6 +1075,9 @@
             board_editor_assets: BOARD_EDITOR_ASSETS.slice(),
             operational_files_assets: OPERATIONAL_FILES_ASSETS.slice(),
             operational_files_pages: OPERATIONAL_FILES_PAGES.slice(),
+            operational_files_ready: Boolean(lastResult?.operational_files_ready),
+            engine_storage_ready: Boolean(lastResult?.engine_storage_ready || window.__almdinaCncEngineStorageReady),
+            engine_missing_files: (lastResult && lastResult.engine_missing_files) || [],
             online: navigator.onLine !== false,
             desk_session_ready: deskSessionReady(),
             on_dco_surface: currentPath(),
@@ -1052,6 +1131,8 @@
         window.__almdinaDcoDeskAccessDenied = true;
         navigator.serviceWorker.addEventListener("message", (event) => {
             if (event.data && event.data.type === "DCO_DESK_ACCESS_DENIED") {
+                if (window.__almdinaDcoDeskReloadIssued) return;
+                window.__almdinaDcoDeskReloadIssued = true;
                 window.location.reload();
             }
         });

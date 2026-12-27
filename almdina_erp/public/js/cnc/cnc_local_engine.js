@@ -3,6 +3,8 @@
 
     const ENGINE_VERSION = "cnc-local-1";
     const WORKER_URL = "/assets/almdina_erp/js/cnc/cnc_local_engine_worker.js";
+    const START_TIMEOUT_MS = 45000;
+    const CALL_TIMEOUT_MS = 60000;
     let worker = null;
     let nextId = 1;
     let startPromise = null;
@@ -17,7 +19,22 @@
     };
 
     function isReady() {
-        return Boolean(window.Worker && window.AlmdinaCncOperationalOffline);
+        if (!window.Worker || !window.AlmdinaCncOperationalOffline) return false;
+        if (window.__almdinaCncEngineStorageReady === false) return false;
+        return true;
+    }
+
+    function rejectPending(error) {
+        pending.forEach((waiter) => waiter.reject(error));
+        pending.clear();
+    }
+
+    function resetWorker() {
+        if (worker) {
+            try { worker.terminate(); } catch (_) { /* already stopped */ }
+        }
+        worker = null;
+        startPromise = null;
     }
 
     function ensureWorker() {
@@ -28,6 +45,7 @@
             const waiter = pending.get(message.id);
             if (!waiter) return;
             pending.delete(message.id);
+            window.clearTimeout(waiter.timer);
             if (message.ok) waiter.resolve(message.result);
             else waiter.reject(Object.assign(new Error(message.error || "engine_failed"), {
                 code: message.code,
@@ -35,8 +53,8 @@
             }));
         };
         worker.onerror = (event) => {
-            pending.forEach((waiter) => waiter.reject(new Error(event.message || "engine_worker_failed")));
-            pending.clear();
+            rejectPending(new Error(event.message || "engine_worker_failed"));
+            resetWorker();
         };
         return worker;
     }
@@ -46,8 +64,14 @@
         const id = nextId;
         nextId += 1;
         const started = Date.now();
+        const timeoutMs = action === "start" ? START_TIMEOUT_MS : CALL_TIMEOUT_MS;
         return new Promise((resolve, reject) => {
-            pending.set(id, { resolve, reject });
+            const timer = window.setTimeout(() => {
+                pending.delete(id);
+                resetWorker();
+                reject(Object.assign(new Error("engine_timeout"), { code: "engine_timeout" }));
+            }, timeoutMs);
+            pending.set(id, { resolve, reject, timer });
             runtime.postMessage({ id, action, request: request || {} });
         }).then((result) => {
             last = {
@@ -78,16 +102,16 @@
             return result;
         }).catch((error) => {
             startPromise = null;
+            resetWorker();
             throw error;
         });
         return startPromise;
     }
 
     function stop() {
-        if (worker) worker.terminate();
-        worker = null;
-        startPromise = null;
-        pending.clear();
+        rejectPending(new Error("engine_stopped"));
+        resetWorker();
+        startedMs = null;
     }
 
     function extrasAssociations(sheet, sheetInputs) {
@@ -98,15 +122,10 @@
 
     async function manufacturingRequest(orderName, sheetNo, extras) {
         const api = window.AlmdinaCncOperationalOffline;
-        const stored = api && typeof api.readStoredPayload === "function"
-            ? await api.readStoredPayload(orderName)
+        const local = api && typeof api.readForOpen === "function"
+            ? await api.readForOpen(orderName, sheetNo, { requirePages: false })
             : null;
-        const local = stored ? { payload: stored, reasons: [] } : (
-            api && typeof api.readForOpen === "function"
-                ? await api.readForOpen(orderName, sheetNo, { requirePages: false })
-                : null
-        );
-        const payload = (stored || (local && local.payload));
+        const payload = local && local.ready ? local.payload : null;
         const manufacturing = payload && payload.manufacturing;
         if (!manufacturing || !manufacturing.snapshot || !Array.isArray(manufacturing.pieces)) {
             const reasons = (local && local.reasons && local.reasons.length)
@@ -160,15 +179,18 @@
         await start();
         if (action === "factory_restore") {
             const api = window.AlmdinaCncOperationalOffline;
-            const stored = api && typeof api.readStoredPayload === "function"
-                ? await api.readStoredPayload(orderName)
+            const local = api && typeof api.readForOpen === "function"
+                ? await api.readForOpen(orderName, null, { requirePages: false })
                 : null;
-            const local = stored ? { payload: stored, order_settings: stored.order_settings } : (
-                api && typeof api.readForOpen === "function"
-                    ? await api.readForOpen(orderName, null, { requirePages: false })
-                    : null
-            );
-            const catalogs = (local && local.payload && local.payload.catalogs) || {};
+            if (!local || !local.ready || !local.payload) {
+                const reasons = (local && local.reasons) || ["operational_projection_not_prepared"];
+                throw Object.assign(new Error("operational_projection_not_prepared"), {
+                    almdina_local_missing: true,
+                    reasons,
+                    almdina_local_message: api && api.missingMessage ? api.missingMessage(reasons) : "",
+                });
+            }
+            const catalogs = (local.payload && local.payload.catalogs) || {};
             return call(action, Object.assign({
                 factory_operation_defaults: catalogs.factory_operation_defaults || catalogs.operation_defaults || [],
                 factory_machine: catalogs.factory_machine || "",
@@ -185,6 +207,8 @@
         return {
             ready: isReady(),
             worker: Boolean(worker),
+            started: Boolean(startPromise && startedMs != null),
+            engine_storage_ready: window.__almdinaCncEngineStorageReady === true,
             engine_version: ENGINE_VERSION,
             technology: "pyodide-shared-python",
             started_ms: startedMs,

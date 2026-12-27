@@ -4873,3 +4873,5 @@ The operational DXF could not be prepared.,تعذّر تجهيز ملف DXF ال
 Order operational settings were kept on this device and were not saved officially.,حُفظت إعدادات تشغيل الطلب على هذا الجهاز ولم تُحفظ رسمياً.
 Official settings changed on the server. Your local draft was kept and was not saved.,تغيّرت الإعدادات الرسمية على السيرفر. بقيت مسودتك المحلية ولم تُحفظ.
 Default operations could not be prepared on this device.,تعذّر تجهيز العمليات الافتراضية على هذا الجهاز.
+Local edits could not be stored on this device.,تعذّر حفظ التعديلات المحلية على هذا الجهاز.
+A local draft exists for an older plan or sheet revision and was not applied.,توجد مسودة محلية لإصدار أقدم من الخطة أو اللوح ولم تُطبَّق.

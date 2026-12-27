@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const routeSource = fs.readFileSync(path.resolve(__dirname, "../../public/js/dco_offline_route.js"), "utf8");
 const workerSource = fs.readFileSync(path.resolve(__dirname, "../../www/dco-service-worker.js"), "utf8");
 
-const DESK_HTML = '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "secret-token";</html>';
+const DESK_HTML = '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "secret-token";<script src="/assets/frappe/dist/js/desk.bundle.js"></script></html>';
 const DESK_KEY = "/__almdina_dco_desk_document__/site1.local/accountant%40gmail.com";
 const LIST_KEY = "/__almdina_dco_list_settings__/site1.local/accountant%40gmail.com";
 const PAGE_KEY = "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor";
@@ -619,8 +619,8 @@ async function main() {
         versionedAsset,
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js?v=2",
     );
-    assert.equal(await versionedHit.text(), "owner-v1");
-    assert.equal(versionedAsset.fetchCalls.length, 0);
+    assert.equal(await versionedHit.text(), DESK_HTML);
+    assert.equal(versionedAsset.fetchCalls.length, 1, "a different asset revision must load the current network file");
 
     const mixedAsset = createHarness({ online: true });
     mixedAsset.store.set(

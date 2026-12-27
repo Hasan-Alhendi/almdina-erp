@@ -758,10 +758,16 @@
             total -= Number(row.payload_size_bytes || 0);
         }
         if (!remove.length) return;
+        const removedNames = [];
         await transaction([META_STORE, PAYLOAD_STORE], "readwrite", (stores) => {
             if (!contextValid(context)) return;
             remove.forEach((key) => { stores[META_STORE].delete(key); stores[PAYLOAD_STORE].delete(key); });
         });
+        remove.forEach((key) => {
+            const row = rows.find((item) => item && item.cache_key === key);
+            if (row && row.name) removedNames.push(row.name);
+        });
+        removedNames.forEach((name) => notifyOperationalFilesForget(name));
     }
     async function commitSnapshot(payload, extras = {}) {
         const name = String(payload && payload.name || "").trim();

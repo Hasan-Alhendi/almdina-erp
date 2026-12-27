@@ -147,6 +147,15 @@ function offlineDenied(message) {
     });
 }
 
+function offlineDeskUnavailable(message) {
+    const text = String(message || "Desk document is not prepared for offline use.");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Desk unavailable</title></head><body style="font-family:sans-serif;padding:24px;"><p>${text}</p><p><button type="button" onclick="location.reload()">Retry</button></p></body></html>`;
+    return new Response(html, {
+        status: 503,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
+}
+
 function requestValue(request) {
     return new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
@@ -310,6 +319,7 @@ async function matchScopedDesk(context) {
     const cached = await cache.match(routeApi().deskDocumentKey(context.site, context.user));
     if (!cached) return null;
     const html = await cached.clone().text();
+    if (!html.includes("frappe.boot") || !html.includes("/assets/")) return null;
     const identity = deskIdentity(html);
     if (!identitiesMatch(identity, context)) return null;
     return cached;
@@ -344,16 +354,13 @@ async function matchAssetEntry(request) {
         catch (_) { continue; }
         if (cachedUrl.pathname === url.pathname) matches.push(cachedRequest);
     }
-    // One cached copy per pathname keeps the current runtime build from mixing
-    // two JavaScript/CSS versions. Ambiguous leftovers fall through to network.
-    if (matches.length === 1) {
+    // Exact URL match is required when the request carries a version token.
+    // A single leftover copy may be used offline only when the request itself
+    // has no search string, so incompatible ?v= builds are never mixed.
+    if (matches.length === 1 && !url.search) {
         return { response: await cache.match(matches[0]), url: matches[0].url };
     }
     return null;
-}
-
-function shouldRevalidateAsset(url) {
-    return /\.(?:js|css|json|mjs|svg)$/i.test(url.pathname);
 }
 
 async function storeCurrentAsset(request, response) {
@@ -374,24 +381,23 @@ async function storeCurrentAsset(request, response) {
 }
 
 async function cacheFirstAsset(request) {
-    const cached = await matchAssetEntry(request);
-    const url = new URL(request.url);
+    const cache = await caches.open(RUNTIME_CACHE);
+    const exact = await cache.match(request);
+    if (exact) return exact;
     const online = self.navigator ? self.navigator.onLine !== false : true;
-    const refresh = fetch(request).then(async (response) => {
-        try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep the cached asset */ }
-        return response;
-    }).catch(() => null);
-    if (cached && cached.response) {
-        if (online && cached.url !== request.url) {
-            const response = await refresh;
-            if (response && response.ok) return response;
-        } else if (online && shouldRevalidateAsset(url)) {
-            refresh.catch(() => {});
+    if (online) {
+        try {
+            const response = await fetch(request);
+            try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep the live asset response */ }
+            return response;
+        } catch (_) {
+            const fallback = await matchAssetEntry(request);
+            if (fallback && fallback.response) return fallback.response;
+            return offlineDenied("This asset is not prepared for offline use.");
         }
-        return cached.response;
     }
-    const response = await refresh;
-    if (response) return response;
+    const fallback = await matchAssetEntry(request);
+    if (fallback && fallback.response) return fallback.response;
     return offlineDenied("This asset is not prepared for offline use.");
 }
 
@@ -727,6 +733,10 @@ self.addEventListener("fetch", (event) => {
             if (cached) {
                 event.waitUntil(networkResult.then(async (settled) => {
                     if (settled.kind !== "denied") return;
+                    try {
+                        const cache = await caches.open(RUNTIME_CACHE);
+                        await cache.delete(routeApi().deskDocumentKey(context.site, context.user));
+                    } catch (_) { /* denial still fails closed on the next navigation */ }
                     const windows = await self.clients.matchAll({ type: "window" });
                     windows.forEach((client) => {
                         client.postMessage({
@@ -746,7 +756,7 @@ self.addEventListener("fetch", (event) => {
             if (winner.kind === "denied" || winner.kind === "network") return winner.response;
             const settled = winner.kind === "timeout" ? await networkResult : winner;
             if (settled.kind === "denied" || settled.kind === "network") return settled.response;
-                return offlineDenied("Desk document is not prepared for offline use.");
+            return offlineDeskUnavailable("Desk document is not prepared for offline use.");
         })());
         return;
     }

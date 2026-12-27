@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 9;
+    const ASSET_REVISION = 11;
     const SERVER_FALLBACK_MS = 8000;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
@@ -58,11 +58,16 @@
         return Boolean(api.preferLocalEngine);
     }
 
-    ensureLocalEngine().catch(() => {});
-
     function markPreferLocalEngine() {
         const api = offlineApi();
         if (api) api.preferLocalEngine = true;
+    }
+
+    if (typeof window.addEventListener === "function") {
+        window.addEventListener("online", () => {
+            const api = offlineApi();
+            if (api && api.networkUnavailable && !api.networkUnavailable()) api.preferLocalEngine = false;
+        });
     }
 
     function accessDenied(error) {
@@ -206,11 +211,22 @@
             },
             machining: sheet.machining || {},
             program: state.program || null,
+            programFingerprint: state.programFingerprint || null,
+            engine_version: (localEngine() && localEngine().ENGINE_VERSION) || "",
             toolpath_snapshots: sheet.toolpath_snapshots || [],
             reversed_path_keys: sheet.reversed_path_keys || [],
             sheet_stops: state.sheetStops || null,
             saved_officially: false,
-        }, extra || {})).catch(() => {});
+            local_revision: Date.now(),
+        }, extra || {})).catch((error) => {
+            if (window.frappe && typeof frappe.msgprint === "function") {
+                frappe.msgprint({
+                    message: translate("Local edits could not be stored on this device."),
+                    indicator: "red",
+                });
+            }
+            return error;
+        });
     }
 
     function localMissingError(reasons) {
@@ -1739,24 +1755,71 @@
         return board;
     }
 
+    function presentedBoardSources(layout) {
+        const presentation = window.AlmdinaPlanSourcePresentation;
+        if (!presentation || typeof presentation.project !== "function") return new Map();
+        const bySheetNo = new Map();
+        presentation.project(layout).forEach((row) => {
+            if (!row || row.sheet_no == null || row.sheet_no === "") return;
+            bySheetNo.set(Number(row.sheet_no), row);
+        });
+        return bySheetNo;
+    }
+
+    function applyPresentedBoardTitles(holder, layout) {
+        if (!holder || typeof holder.querySelectorAll !== "function") return;
+        const sources = presentedBoardSources(layout);
+        if (!sources.size) return;
+        const sheets = Array.isArray(layout && layout.sheets) ? layout.sheets : [];
+        const cards = holder.querySelectorAll(".dco-sheet-card");
+        sheets.forEach((sheet, index) => {
+            const card = cards[index];
+            const sheetNo = Number(sheet && sheet.sheet_no);
+            const source = Number.isFinite(sheetNo) ? sources.get(sheetNo) : null;
+            if (!card || !source) return;
+            const title = card.querySelector(".dco-sheet-title > div");
+            if (title) title.textContent = source.primary_label;
+            if (card.dataset) {
+                card.dataset.sheetNo = String(sheetNo);
+                if (source.full_board_no != null) card.dataset.fullBoardNo = String(source.full_board_no);
+                else delete card.dataset.fullBoardNo;
+            }
+        });
+    }
+
     function boardsBySheet(frm, layout) {
         const boards = new Map();
         const render = window.AlmdinaCuttingPlanRender;
         if (!layout || !render || typeof render.build !== "function") return boards;
-        if (window.AlmdinaPlanSourcePresentation && typeof window.AlmdinaPlanSourcePresentation.install === "function") {
-            window.AlmdinaPlanSourcePresentation.install();
+        const presentation = window.AlmdinaPlanSourcePresentation;
+        if (presentation && typeof presentation.install === "function") {
+            presentation.install();
         }
         let html = "";
         try {
-            html = window.AlmdinaCuttingPlanRender.build(frm, layout) || "";
+            const current = window.AlmdinaCuttingPlanRender || render;
+            html = current.build(frm, layout) || "";
+            if (
+                presentation
+                && typeof presentation.decorateHtml === "function"
+                && current
+                && !current.__almadina179SourcePresentation
+            ) {
+                html = presentation.decorateHtml(html, layout);
+            }
         } catch (error) {
             return boards;
         }
         const holder = document.createElement("div");
         holder.innerHTML = html;
+        applyPresentedBoardTitles(holder, layout);
         const cards = holder.querySelectorAll(".dco-sheet-card");
         (layout.sheets || []).forEach((sheet, index) => {
-            const card = cards[index];
+            const sheetNo = Number(sheet && sheet.sheet_no);
+            const identified = Number.isFinite(sheetNo) && typeof holder.querySelector === "function"
+                ? holder.querySelector(`.dco-sheet-card[data-sheet-no="${sheetNo}"]`)
+                : null;
+            const card = identified || cards[index];
             const board = card && card.querySelector(".dco-sheet-board");
             if (!board) return;
             const pieces = Array.isArray(sheet.pieces) ? sheet.pieces : [];
@@ -1765,7 +1828,7 @@
                 if (piece.piece_instance_id) node.dataset.pieceInstanceId = String(piece.piece_instance_id);
                 if (piece.label != null && piece.label !== "") node.dataset.pieceLabel = String(piece.label);
             });
-            boards.set(Number(sheet.sheet_no), card);
+            if (Number.isFinite(sheetNo)) boards.set(sheetNo, card);
         });
         return boards;
     }
@@ -3789,9 +3852,30 @@
                     draftApi.readDraft(orderName, sheetNo).then((row) => {
                         const draft = row && row.draft;
                         if (!draft || !draft.state || !ui.isCurrent()) return;
+                        const planMatches = draft.base_plan_revision == null
+                            || String(draft.base_plan_revision) === String(state.planRevision || "");
+                        const settingsMatches = draft.base_settings_revision == null
+                            || Number(draft.base_settings_revision) === Number(state.settingsRevision || sheet.settings_revision || 0);
+                        if (!planMatches || !settingsMatches) {
+                            const notice = document.createElement("p");
+                            notice.className = "dco-operational-files__note";
+                            notice.setAttribute("role", "status");
+                            notice.textContent = translate("A local draft exists for an older plan or sheet revision and was not applied.");
+                            const host = pageRoot || dialogRoot(ui);
+                            if (host) host.insertBefore(notice, host.firstChild);
+                            return;
+                        }
                         Object.assign(state, draft.state);
                         if (draft.machining) sheet.machining = draft.machining;
-                        if (draft.program) state.program = draft.program;
+                        const engineVersion = (localEngine() && localEngine().ENGINE_VERSION) || "";
+                        if (draft.program && draft.engine_version && engineVersion && draft.engine_version !== engineVersion) {
+                            state.program = null;
+                            state.programStale = true;
+                        } else if (draft.program) {
+                            state.program = draft.program;
+                            state.programFingerprint = draft.programFingerprint || null;
+                            state.programStale = programIsStale(frm, workspace, sheet, state);
+                        }
                         if (draft.toolpath_snapshots) sheet.toolpath_snapshots = draft.toolpath_snapshots;
                         if (draft.reversed_path_keys) sheet.reversed_path_keys = draft.reversed_path_keys;
                         if (draft.sheet_stops) state.sheetStops = draft.sheet_stops;
@@ -6265,6 +6349,7 @@
         paintNcPanel,
         collectProgramIssues,
         sheetCardActions,
+        boardsBySheet,
         sheetState,
         SHEET_PERIMETER_PATH_KEY,
         SHEET_PERIMETER_OPERATION_KEY,

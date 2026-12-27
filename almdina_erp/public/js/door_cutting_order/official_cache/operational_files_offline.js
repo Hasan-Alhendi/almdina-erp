@@ -37,6 +37,7 @@
         at: null,
     };
     let preferLocalEngine = false;
+    let lastHttpReachable = null;
     let preparedAssetsToken = "";
     let assetsReady = false;
     let assetsReason = "operational_files_assets_not_checked";
@@ -89,8 +90,21 @@
         return true;
     }
 
+    async function refreshReachability() {
+        const cache = cacheApi();
+        if (!cache || typeof cache.status !== "function") return lastHttpReachable;
+        try {
+            const status = await cache.status();
+            lastHttpReachable = status && Object.prototype.hasOwnProperty.call(status, "http_reachable")
+                ? status.http_reachable
+                : lastHttpReachable;
+        } catch (_) { /* keep the last known reachability */ }
+        return lastHttpReachable;
+    }
+
     function networkUnavailable() {
         if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+        if (lastHttpReachable === false) return true;
         return false;
     }
 
@@ -103,10 +117,21 @@
                 try { request.transaction.abort(); } catch (_) { /* official cache owns schema upgrades */ }
                 reject(new Error("CNC operational cache schema is not ready"));
             };
-            request.onsuccess = () => resolve(request.result);
+            request.onsuccess = () => {
+                const db = request.result;
+                db.onversionchange = () => {
+                    try { db.close(); } catch (_) { /* already closed */ }
+                    dbPromise = null;
+                };
+                resolve(db);
+            };
             request.onerror = () => {
                 dbPromise = null;
                 reject(request.error || new Error("IndexedDB open failed"));
+            };
+            request.onblocked = () => {
+                dbPromise = null;
+                reject(Object.assign(new Error("IndexedDB upgrade blocked"), { code: "open_blocked" }));
             };
         });
         return dbPromise;
@@ -157,7 +182,34 @@
             String(payload && payload.order_settings_revision || workspace.order_settings_revision || 0),
             sheets.map((row) => `${row.sheet_no}:${row.settings_revision}`).join(","),
             payload && payload.manufacturing && payload.manufacturing.schema_version || 0,
+            payload && payload.plan_source_type || workspace.plan_source_type || "",
+            payload && payload.engine_version || "cnc-local-1",
             catalogFingerprint((payload && payload.catalogs) || {}),
+            manufacturingFingerprint(payload && payload.manufacturing),
+        ].join("|");
+    }
+
+    function manufacturingFingerprint(manufacturing) {
+        if (!manufacturing || typeof manufacturing !== "object") return "";
+        try {
+            return JSON.stringify({
+                schema_version: manufacturing.schema_version || 0,
+                pieces: manufacturing.pieces || [],
+                sheets: manufacturing.sheets || {},
+            });
+        } catch (_) {
+            return "";
+        }
+    }
+
+    function workspaceFreshnessToken(workspace) {
+        const sheets = Array.isArray(workspace && workspace.sheets) ? workspace.sheets : [];
+        return [
+            workspace && workspace.cutting_plan || "",
+            workspace && workspace.plan_revision || "",
+            String(workspace && workspace.order_settings_revision || 0),
+            workspace && workspace.plan_source_type || "",
+            sheets.map((sheet) => `${sheet.sheet_no}:${sheet.settings_revision || 0}`).join(","),
         ].join("|");
     }
 
@@ -253,7 +305,7 @@
         return Boolean(approved && approved.name);
     }
 
-    async function storageWouldExceed(extraBytes) {
+    async function storageWouldExceed(extraBytes, orderName) {
         const api = cacheApi();
         if (!api || typeof api.status !== "function") return false;
         const status = await api.status();
@@ -263,7 +315,9 @@
         const catalogs = await readCatalogs();
         const extra = rows.reduce((sum, row) => sum + Number(row.payload_size_bytes || 0), 0)
             + Number(catalogs && catalogs.payload_size_bytes || 0);
-        return (used + extra + extraBytes) > limit;
+        const existing = orderName ? rows.find((row) => row && row.order_name === orderName) : null;
+        const previous = Number(existing && existing.payload_size_bytes || 0);
+        return (used + extra - previous + extraBytes) > limit;
     }
 
     function serverCall(orderName) {
@@ -313,7 +367,7 @@
             return { stored: false, reason: "incomplete_projection" };
         }
         const size = bytesOf(payload);
-        if (await storageWouldExceed(size)) return { stored: false, reason: "storage_limit" };
+        if (await storageWouldExceed(size, orderName)) return { stored: false, reason: "storage_limit" };
         const existing = await readRecord(orderName);
         if (
             existing
@@ -400,13 +454,7 @@
             && payloadComplete(existing.payload, name)
             && existing.assets_token === currentAssetToken()
             && snapshot
-            && String(existing.cutting_plan || "") === String(snapshot.cutting_plan || existing.cutting_plan || "")
-            && String(existing.plan_revision || "") === String(snapshot.plan_revision || existing.plan_revision || "")
-            && String(existing.order_settings_revision || 0) === String(
-                snapshot.order_settings_revision == null
-                    ? existing.order_settings_revision || 0
-                    : snapshot.order_settings_revision,
-            )
+            && workspaceFreshnessToken(existing.payload.workspace || {}) === workspaceFreshnessToken(snapshot)
             && extras.force !== true
         ) {
             return { stored: true, skipped: true, reason: "unchanged_revision" };
@@ -534,7 +582,10 @@
             const cache = await caches.open(cacheName);
             const assets = token.split("|").filter(Boolean);
             const matches = await Promise.all(assets.map(async (asset) => {
-                if (await cache.match(asset, { ignoreSearch: false })) return true;
+                if (await cache.match(asset)) return true;
+                try {
+                    if (new URL(asset, window.location.origin).search) return false;
+                } catch (_) { /* unversioned assets may fall back to a path match */ }
                 return Boolean(await cache.match(asset, { ignoreSearch: true }));
             }));
             assetsReady = matches.length > 0 && matches.every(Boolean);
@@ -622,6 +673,7 @@
         const name = String(orderName || "").trim();
         const reasons = [];
         const requirePages = options.requirePages !== false;
+        await refreshReachability();
         const context = cacheApi()?.offlineContextStatus ? await cacheApi().offlineContextStatus() : { valid: false, reason: "official_cache_unavailable" };
         if (!context.valid) reasons.push(context.reason || "offline_context_invalid");
         if (!permissionAllowed()) reasons.push("view_cnc_operational_files_denied");
@@ -667,11 +719,8 @@
     }
 
     async function readStoredPayload(orderName) {
-        const name = String(orderName || "").trim();
-        if (!name || !permissionAllowed()) return null;
-        const row = await readRecord(name);
-        if (!row || row.permission_invalidated || !payloadComplete(row.payload, name)) return null;
-        return row.payload;
+        const local = await readForOpen(orderName, null, { requirePages: false });
+        return local.ready ? local.payload : null;
     }
 
     async function readWorkspace(orderName) {
@@ -738,6 +787,14 @@
         const current = scope();
         const name = String(orderName || "").trim();
         if (!current.scopeKey || !name || sheetNo == null || sheetNo === "") return null;
+        const savedAt = new Date().toISOString();
+        const existing = await readDraft(name, sheetNo);
+        if (existing && existing.saved_at && existing.saved_at > savedAt) return existing;
+        if (existing && existing.draft && existing.draft.local_revision
+            && draft && draft.local_revision != null
+            && Number(existing.draft.local_revision) > Number(draft.local_revision)) {
+            return existing;
+        }
         const record = {
             cache_key: draftKey(current.scopeKey, name, sheetNo),
             scope_key: current.scopeKey,
@@ -748,7 +805,7 @@
             sheet_no: Number(sheetNo),
             kind: "draft",
             draft: draft || {},
-            saved_at: new Date().toISOString(),
+            saved_at: savedAt,
         };
         await withStore("readwrite", (store) => { store.put(record); });
         return record;
@@ -769,7 +826,12 @@
         if (sheetNo == null || sheetNo === "") {
             const rows = await withStore("readonly", (store) => requestValue(store.getAll()));
             const keys = (Array.isArray(rows) ? rows : [])
-                .filter((row) => row && row.kind === "draft" && row.order_name === name)
+                .filter((row) => (
+                    row
+                    && row.kind === "draft"
+                    && row.order_name === name
+                    && row.scope_key === current.scopeKey
+                ))
                 .map((row) => row.cache_key);
             if (!keys.length) return;
             await withStore("readwrite", (store) => { keys.forEach((key) => store.delete(key)); });
@@ -885,5 +947,14 @@
     window.AlmdinaCncOperationalOffline = api;
     if (cacheApi() && typeof cacheApi().registerOperationalFiles === "function") {
         cacheApi().registerOperationalFiles(api);
+    }
+    if (typeof window.addEventListener === "function") {
+        window.addEventListener("online", () => {
+            const cache = cacheApi();
+            const settle = (reachable) => {
+                if (reachable !== false) preferLocalEngine = false;
+            };
+            refreshReachability().then((reachable) => settle(reachable)).catch(() => settle(navigator.onLine !== false));
+        });
     }
 })();

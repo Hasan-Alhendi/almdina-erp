@@ -940,3 +940,19 @@ test("preparing state stays on the form host and never hides the desk body", () 
     assert.equal(source.includes("body.classList.remove(\"almdina-dco-open-preparing\")"), true);
     assert.equal(source.includes("deferUntilLocalFormVisible"), true);
 });
+
+test("re-enabling local-first during an in-flight open still paints the same order", async () => {
+    const harness = boot({ deferRead: true });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await Promise.resolve();
+    await harness.api.configure({ enabled: true, fromCache: true, syncCache: false });
+    harness.state.releaseRead();
+    await opened;
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+    const status = await harness.api.diagnostics();
+    assert.equal(status.open.displayed_name, "DCO-1");
+    assert.notEqual(status.open.render_state, "open_requested");
+});

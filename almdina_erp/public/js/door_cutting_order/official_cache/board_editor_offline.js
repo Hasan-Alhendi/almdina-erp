@@ -75,10 +75,21 @@
                 try { request.transaction.abort(); } catch (_) { /* official cache owns schema upgrades */ }
                 reject(new Error("Board editor cache schema is not ready"));
             };
-            request.onsuccess = () => resolve(request.result);
+            request.onsuccess = () => {
+                const db = request.result;
+                db.onversionchange = () => {
+                    try { db.close(); } catch (_) { /* already closed */ }
+                    dbPromise = null;
+                };
+                resolve(db);
+            };
             request.onerror = () => {
                 dbPromise = null;
                 reject(request.error || new Error("IndexedDB open failed"));
+            };
+            request.onblocked = () => {
+                dbPromise = null;
+                reject(Object.assign(new Error("IndexedDB upgrade blocked"), { code: "open_blocked" }));
             };
         });
         return dbPromise;

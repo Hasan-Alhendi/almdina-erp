@@ -1128,6 +1128,7 @@
             revisitSavedOrder(activeRoute) {
                 const name = (activeRoute || []).slice(2).join("/");
                 if ((activeRoute || [])[1] !== DOCTYPE || !canLocalOpen(name) || dirtyDocument(name)) return;
+                if (openState.requested_name === name && openState.stage === "open_requested") return;
                 viewedName = name;
                 const token = beginToken(name);
                 revalidateOpenPage(name, token);
@@ -1155,7 +1156,7 @@
                     return super.show_doc(activeRoute);
                 }
                 viewedName = name;
-                const token = beginToken(name);
+                let token = beginToken(name);
                 metrics.open_attempts += 1;
                 openSerial += 1;
                 const serial = openSerial;
@@ -1175,7 +1176,21 @@
                 setStage("open_requested");
                 setPreparing(displayedForm(), true);
                 return openFromLocal(name, token).then(async (outcome) => {
-                    if (outcome === "stale" || !currentAttempt(name, token) || serial !== openSerial) return null;
+                    if (serial !== openSerial || orderName() !== name) return null;
+                    if (outcome === "stale" || !currentAttempt(name, token)) {
+                        token = beginToken(name);
+                        outcome = await openFromLocal(name, token);
+                        if (serial !== openSerial || orderName() !== name) return null;
+                        if (outcome === "stale" || !currentAttempt(name, token)) {
+                            setPreparing(displayedForm(), false);
+                            lastSource = "network";
+                            openState.blocking_network = true;
+                            return Promise.resolve(super.show_doc(activeRoute)).catch(() => {
+                                presentFailure(name, "no_local_snapshot");
+                                return null;
+                            });
+                        }
+                    }
                     if (outcome === "resources") {
                         presentFailure(name, "form_resources_unavailable");
                         return null;
@@ -1560,8 +1575,9 @@
         installHooks();
         if (options.enabled === true) {
             if (options.fromCache && explicitlyDisabled()) return status();
+            const alreadyEnabled = enabled;
             enabled = true;
-            epoch += 1;
+            if (!alreadyEnabled) epoch += 1;
             if (lastReason === "disabled") lastReason = null;
             try {
                 window.localStorage?.removeItem(`${DISABLED_FLAG}:${scope().scopeKey}`);

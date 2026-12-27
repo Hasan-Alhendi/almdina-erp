@@ -567,11 +567,19 @@
                         offline.readDraft(orderName, 0).then((row) => {
                             const draft = row && row.draft && row.draft.order_settings;
                             if (!draft || disposed) return;
+                            if (row.draft.base_settings_revision != null
+                                && Number(row.draft.base_settings_revision) !== Number(state.revision || 0)) {
+                                if (frappe.msgprint) {
+                                    frappe.msgprint(translate("A local draft exists for an older plan or sheet revision and was not applied."));
+                                }
+                                return;
+                            }
                             replaceDrafts(state, Object.assign({}, local.payload, draft, {
                                 settings_revision: state.revision,
                                 can_edit: state.canEdit,
                                 order_name: orderName,
                             }));
+                            state.localDraft = true;
                             paint();
                         }).catch(() => {});
                     }
@@ -582,6 +590,7 @@
                             { order_name: orderName, factory_seed: 0 }
                         ).then((payload) => {
                             if (disposed || !payload) return;
+                            if (state && state.localDraft) return;
                             state = createState(payload);
                             paint();
                         }).catch(() => {});
@@ -670,8 +679,7 @@
                 const engine = window.AlmdinaCncLocalEngine;
                 const confirmText = translate("The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.");
                 const applyLocal = () => {
-                    if (!engine || typeof engine.run !== "function") return;
-                    engine.run("factory_restore", orderName, 1, {
+                    const runRestore = (runtime) => runtime.run("factory_restore", orderName, 1, {
                         settings_revision: state.revision,
                         initialized: true,
                     }).then((payload) => {
@@ -684,13 +692,43 @@
                         }));
                         paint();
                         if (offline && typeof offline.saveDraft === "function") {
-                            offline.saveDraft(orderName, 0, { order_settings: savePayload(state), local: true }).catch(() => {});
+                            offline.saveDraft(orderName, 0, {
+                                order_settings: savePayload(state),
+                                local: true,
+                                local_revision: Date.now(),
+                                base_settings_revision: state.revision,
+                            }).catch(() => {
+                                if (frappe.msgprint) {
+                                    frappe.msgprint(translate("Local edits could not be stored on this device."));
+                                }
+                            });
                         }
                     }).catch((error) => {
                         if (frappe.msgprint) {
                             frappe.msgprint((error && error.almdina_local_message) || translate("Order operational settings could not be loaded."));
                         }
                     });
+                    if (engine && typeof engine.run === "function") {
+                        runRestore(engine);
+                        return;
+                    }
+                    const script = document.createElement("script");
+                    script.src = "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1";
+                    script.onload = () => {
+                        if (window.AlmdinaCncLocalEngine && typeof window.AlmdinaCncLocalEngine.run === "function") {
+                            runRestore(window.AlmdinaCncLocalEngine);
+                            return;
+                        }
+                        if (frappe.msgprint) {
+                            frappe.msgprint(translate("The local operational-file engine is not ready."));
+                        }
+                    };
+                    script.onerror = () => {
+                        if (frappe.msgprint) {
+                            frappe.msgprint(translate("The local operational-file engine is not ready."));
+                        }
+                    };
+                    document.head.appendChild(script);
                 };
                 const apply = () => {
                     if (offline && offline.networkUnavailable && offline.networkUnavailable()) {
@@ -707,12 +745,32 @@
                 const offline = window.AlmdinaCncOperationalOffline;
                 if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
                     if (typeof offline.saveDraft === "function") {
-                        offline.saveDraft(orderName, 0, { order_settings: savePayload(state), local: true }).catch(() => {});
+                        offline.saveDraft(orderName, 0, {
+                            order_settings: savePayload(state),
+                            local: true,
+                            local_revision: Date.now(),
+                            base_settings_revision: state.revision,
+                        }).then(() => {
+                            if (frappe.msgprint) {
+                                frappe.msgprint({
+                                    message: translate("Order operational settings were kept on this device and were not saved officially."),
+                                    indicator: "orange",
+                                });
+                            }
+                        }).catch(() => {
+                            if (frappe.msgprint) {
+                                frappe.msgprint({
+                                    message: translate("Local edits could not be stored on this device."),
+                                    indicator: "red",
+                                });
+                            }
+                        });
+                        return;
                     }
                     if (frappe.msgprint) {
                         frappe.msgprint({
-                            message: translate("Order operational settings were kept on this device and were not saved officially."),
-                            indicator: "orange",
+                            message: translate("Local edits could not be stored on this device."),
+                            indicator: "red",
                         });
                     }
                     return;

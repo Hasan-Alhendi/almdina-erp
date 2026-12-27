@@ -156,6 +156,7 @@ function createHarness({
             return {
                 async match(key) { return cacheStore.get(String(key)) || null; },
                 async put(key, value) { cacheStore.set(String(key), value); },
+                async delete(key) { return cacheStore.delete(String(key)); },
             };
         },
         async match(key) { return cacheStore.get(String(key)) || null; },
@@ -386,6 +387,49 @@ test("failed CSRF restore settles unsafe XHR without sending it", async () => {
     const pageRead = new harness.FakeXMLHttpRequest();
     pageRead.open("POST", "/api/method/frappe.desk.desk_page.getpage");
     pageRead.send("name=cnc-sheet-settings");
-    assert.equal(pageRead.sent, true, "page-definition reads must not wait for a CSRF token");
+    assert.equal(pageRead.sent, undefined, "POST getpage must not be sent without a CSRF token");
     assert.equal(harness.sentRequests.some((request) => String(request.url).includes("frappe.client.save")), false);
+    assert.equal(harness.sentRequests.some((request) => String(request.url).includes("getpage")), false);
+});
+
+test("POST getpage waits for CSRF restore and sends the live token once", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreDelayMs: 30,
+        pathname: "/desk",
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.setRequestHeader("X-Frappe-CSRF-Token", "stale-token");
+    xhr.send("name=Workspaces");
+    assert.equal(harness.sentRequests.length, 0);
+    await harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(harness.sentRequests.length, 1);
+    assert.equal(xhr.headers["x-frappe-csrf-token"], "live-token");
+    assert.equal(String(xhr.headers["x-frappe-csrf-token"]).includes(","), false);
+
+    const posted = await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        headers: { "X-Frappe-CSRF-Token": "" },
+        body: "name=cnc-sheet-settings",
+    });
+    assert.equal(posted.status, 503);
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 1);
+    assert.equal(pageCalls[0].headers.get("X-Frappe-CSRF-Token"), "live-token");
+});
+
+test("POST getpage with a live CSRF token is sent once without duplicating the header", async () => {
+    const harness = createHarness({
+        csrfToken: "token",
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.setRequestHeader("X-Frappe-CSRF-Token", "token");
+    xhr.send("name=cnc-order-settings");
+    assert.equal(xhr.sent, true);
+    assert.equal(xhr.headers["x-frappe-csrf-token"], "token");
+    assert.equal(String(xhr.headers["x-frappe-csrf-token"]).includes(","), false);
 });
