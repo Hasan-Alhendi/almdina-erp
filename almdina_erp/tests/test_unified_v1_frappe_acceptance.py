@@ -1,4 +1,4 @@
-"""Run only on an isolated masar-qa database with V1 explicitly selected.
+"""Run only on an explicitly enabled, isolated Unified V1 test database.
 
 Uses the actual preview/continuation/exact save/approval/export APIs. It is not
 an offline test; failure to run this module is not evidence of QA parity.
@@ -6,7 +6,6 @@ an offline test; failure to run this module is not evidence of QA parity.
 import base64
 import json
 import os
-import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -18,10 +17,12 @@ from frappe.tests.utils import FrappeTestCase
 from almdina_erp.tests import test_smart_cutting_integration as fixtures
 from almdina_erp.tests.test_smart_cutting_manufacturing import CASES, import_saved_plan
 from almdina_erp.tests.test_cutting_industrial_gaps import export_real_js
+from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import unified_v1_enabled_for_site
 from almdina_erp.almdina_erp.services import (
     cutting_plan_command_service as commands,
     cutting_plan_preview_service as previews,
     dxf_export_service as export,
+    masar_inspector as inspector,
 )
 
 
@@ -33,10 +34,8 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
     def setUp(self):
         self.ready=False
         site=str(frappe.local.site or '')
-        if (not re.fullmatch(r'masar-qa(?:[.-][a-zA-Z0-9.-]+)?',site)
-                or os.environ.get('MASAR_ACCEPTANCE_SITE')!=site
-                or os.environ.get('MASAR_NESTING_ENGINE')!='unified_v1'):
-            self.skipTest('Requires isolated masar-qa site, explicit site match and unified_v1')
+        if not unified_v1_enabled_for_site(site):
+            self.skipTest("Requires an explicitly pinned Unified V1 test site")
         super().setUp()
         frappe.set_user('Administrator')
         self.orders=[]
@@ -55,6 +54,19 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
         frappe.clear_cache()
         super().tearDown()
 
+    def test_recalculate_and_inspector_use_unified_v1(self):
+        order, _ = self._order()
+        commands.recalculate_order_plan(order.name, optimization_time_limit_sec=3)
+        before = self._plan(order).snapshot_json
+        self.assertEqual(json.loads(before)["smart_search"]["experiment_engine"], "unified_v1")
+        with patch.dict(os.environ, {"MASAR_INSPECTOR": "1"}):
+            result = inspector.run(order.name)
+            _, store = inspector._access(order.name)
+            report = store.get(result["run_id"])
+            self.assertEqual(report["summary"]["settings"]["engine"], "V1DomainCuttingEngineAdapter")
+            self.assertTrue(report["summary"]["published"])
+            self.assertEqual(self._plan(order).snapshot_json, before)
+
     def test_preview_continue_exact_save_approve_dxf(self):
         import ezdxf
         for width,height,trim,rows in CASES:
@@ -70,6 +82,7 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
                 second=previews.continue_cutting_plan_search(order.name,first['preview_id'])
                 self.assertLessEqual(tuple(second['plan']['industrial_rank']),tuple(first['plan']['industrial_rank']))
                 self.assertEqual(second['search_round'],1)
+                self.assertEqual(second['plan']['smart_search']['experiment_engine'], 'unified_v1')
                 self.assertEqual(self._plan(order).snapshot_json,before)
                 with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('optimizer called during exact commit')):
                     selected=previews.select_cutting_plan_candidate(order.name,second['preview_id'],second['candidate_id'])

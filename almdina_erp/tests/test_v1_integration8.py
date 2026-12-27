@@ -77,6 +77,32 @@ def test_qa_activation_is_explicit_and_site_bound(monkeypatch):
     assert isinstance(engine_for_current_site(),V1DomainCuttingEngineAdapter)
 
 
+@pytest.mark.parametrize("site,expected", [
+    ("almadina-2.horizontechco.com", True),
+    ("almadina.horizontechco.com", False),
+    ("almadina-20.horizontechco.com", False),
+    ("almadina-2.horizontechco.com.example", False),
+    ("almadina-2.local", False),
+])
+def test_city2_activation_requires_exact_site_and_pin(monkeypatch, site, expected):
+    import sys
+    from types import SimpleNamespace
+    from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import engine_for_current_site
+    from almdina_erp.almdina_erp.infrastructure.cutting.v1_domain_engine import V1DomainCuttingEngineAdapter
+
+    monkeypatch.setitem(sys.modules, "frappe", SimpleNamespace(local=SimpleNamespace(site=site)))
+    monkeypatch.setenv("MASAR_NESTING_ENGINE", "unified_v1")
+    monkeypatch.setenv("MASAR_ACCEPTANCE_SITE", site)
+    if expected:
+        assert isinstance(engine_for_current_site(), V1DomainCuttingEngineAdapter)
+        monkeypatch.setenv("MASAR_ACCEPTANCE_SITE", "masar-qa.local")
+        with pytest.raises(RuntimeError):
+            engine_for_current_site()
+    else:
+        with pytest.raises(RuntimeError):
+            engine_for_current_site()
+
+
 @pytest.mark.skipif(not cp.worker_available(),reason='original C++ helpers unavailable')
 @pytest.mark.parametrize('machine',['CNC Router','Panel Saw'])
 def test_application_actual_checkpoint_gallery_roundtrip(machine,tmp_path,monkeypatch):

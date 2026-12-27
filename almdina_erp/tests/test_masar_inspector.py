@@ -134,7 +134,7 @@ def test_inspector_service_scope_and_download(monkeypatch):
     def throw(message, exception):
         raise exception(message)
 
-    site = "masar-qa.inspect"
+    site = "almadina-2.horizontechco.com"
     for key, value in {"MASAR_INSPECTOR": "1", "MASAR_NESTING_ENGINE": "unified_v1",
                        "MASAR_ACCEPTANCE_SITE": site}.items():
         monkeypatch.setenv(key, value)
@@ -166,7 +166,7 @@ def test_inspector_service_scope_and_download(monkeypatch):
     svc.frappe.session.user = "another-user-with-order-access"
     with pytest.raises(svc.frappe.PermissionError):
         svc.download("TEST", run_id)
-    svc.frappe.local.site = "other-site"
+    svc.frappe.local.site = "almadina.horizontechco.com"
     assert not svc.available("TEST")
 
 

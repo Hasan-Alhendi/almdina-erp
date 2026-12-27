@@ -12,7 +12,7 @@ from ..domain.cutting.search_trace import observe_search
 from ..domain.cutting.tool_diameters import TOOL_DIAMETER_FIELDS, diameters_for_record
 from ..domain.security.authorization import Capability
 from ..infrastructure.frappe.inspector_store import EvidenceStore
-from ..infrastructure.frappe.v1_qa_engine import engine_for_current_site
+from ..infrastructure.frappe.v1_qa_engine import unified_v1_enabled_for_site
 from ..presentation.cutting.inspector import bundle, html
 from .cutting_plan_preview_service import (
     _apply_factory_settings, _preview_order, _settings_authority, _settings_from_plan,
@@ -21,13 +21,8 @@ from .cutting_plan_preview_service import (
 
 
 def _enabled():
-    if os.environ.get("MASAR_INSPECTOR") != "1" or os.environ.get("MASAR_NESTING_ENGINE") != "unified_v1":
-        return False
-    try:
-        engine_for_current_site()
-    except RuntimeError:
-        return False
-    return True
+    site = str(getattr(frappe.local, "site", "") or "")
+    return os.environ.get("MASAR_INSPECTOR") == "1" and unified_v1_enabled_for_site(site)
 
 
 def _access(order_name):
