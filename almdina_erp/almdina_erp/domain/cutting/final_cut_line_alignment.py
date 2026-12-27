@@ -6,6 +6,7 @@ Only rigid translations within an existing FULL_BOARD are considered.
 
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 import math
 import time
 from copy import deepcopy
@@ -217,6 +218,7 @@ def _contact_preserving_groups(
         stack = [piece_id]
         members: set[int] = set()
         while stack:
+            check_cancelled()
             current = stack.pop()
             if current in members:
                 continue
@@ -339,6 +341,7 @@ def _candidate_moves(
                 _contact_preserving_groups(sheet, kerf_cm, eligible)
             )
             for ids in sorted(candidate_groups, key=lambda group: (len(group), group)):
+                check_cancelled()
                 if deadline is not None and time.monotonic() >= deadline:
                     break
                 if not set(ids).issubset(eligible):
@@ -474,6 +477,7 @@ def align_regular_cut_lines(
     if plan.get("unplaced") or len(plan.get("industrial_rank") or ()) != 8:
         diag["reason"] = "incomplete"
         return plan
+    check_cancelled()
     if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         diag["reason"] = "deadline"
         return plan
@@ -527,6 +531,7 @@ def align_regular_cut_lines(
         # that can win this round pays for authoritative validation/enrichment.
         # Every published move still passes all original manufacturing gates.
         for choice in sorted(choices, key=lambda item: item["key"]):
+            check_cancelled()
             if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
                 diag["reason"] = "deadline"
                 return None
@@ -555,6 +560,7 @@ def align_regular_cut_lines(
         return None
 
     for sweep_index in range(_MAX_SWEEPS):
+        check_cancelled()
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             diag["reason"] = "deadline"
             return best
@@ -579,6 +585,7 @@ def align_regular_cut_lines(
             if attempts >= _MAX_TRIALS:
                 diag["reason"] = "trial_limit"
                 break
+            check_cancelled()
             if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
                 diag["reason"] = "deadline"
                 break

@@ -48,6 +48,7 @@ class TestSystemPlanRecalculationJobService(unittest.TestCase):
         self.assertNotIn("frappe.enqueue", on_update)
         self.assertNotIn("recalculate", on_update.lower())
         self.assertNotIn("enqueue_system_plan_recalculation", on_update)
+        self.assertIn("begin_order_save_priority", controller)
 
     def test_job_service_reuses_plan_command_and_never_embeds_cost_in_realtime(self) -> None:
         service = JOB_SERVICE.read_text(encoding="utf-8")
@@ -56,10 +57,22 @@ class TestSystemPlanRecalculationJobService(unittest.TestCase):
         self.assertIn("frappe.enqueue(", service)
         self.assertIn('queue="long"', service)
         self.assertIn("enqueue_after_commit=True", service)
-        self.assertIn("recalculate_system_plan(order)", service)
+        self.assertIn("prepare_system_plan_recalculation(order)", service)
+        self.assertIn("calculate_system_plan_result(order, plan)", service)
+        self.assertIn("persist_system_plan_result(", service)
+        self.assertIn("cancellation_scope", service)
+        self.assertIn("prepare_system_plan_recalculation", service)
+        self.assertIn("_lock_order_row", service)
         self.assertIn("require_cutting_plan_capability", service)
+        self.assertIn("begin_order_save_priority", CONTROLLER.read_text(encoding="utf-8"))
         self.assertIn("Capability.RECALCULATE_PLAN", service)
         self.assertIn("pending_rerun", service)
+        self.assertNotIn(
+            "select name from `tabDoor Cutting Order` where name = %s for update",
+            service.split("def run_system_plan_recalculation_job", 1)[1].split(
+                "prepared = prepare_system_plan_recalculation", 1
+            )[0],
+        )
         self.assertNotIn("mdf_cost_usd", service)
         self.assertNotIn("total_cost_usd", service)
         self.assertNotIn("board_rate_usd", store)

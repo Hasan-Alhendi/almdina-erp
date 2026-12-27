@@ -5,6 +5,7 @@ import time
 
 from . import checkpoint_engine
 from almdina_erp.almdina_erp.domain.cutting.abc_search import ABCSearchPolicy
+from almdina_erp.almdina_erp.domain.cutting.calculation_control import check_cancelled
 
 from almdina_erp.almdina_erp.domain.cutting import (
     expand_piece_groups,
@@ -39,6 +40,7 @@ class DomainCuttingEngineAdapter:
         search_round: int = 0,
         research_abc: ABCSearchPolicy | None = None,
     ) -> dict[str, Any]:
+        check_cancelled()
         selected_mode = require_engine_mode(selected_mode)
         experimental_enabled = checkpoint_engine.enabled()
         experimental_status = "skipped_ineligible"

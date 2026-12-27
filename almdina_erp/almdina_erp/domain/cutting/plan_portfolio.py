@@ -1,5 +1,6 @@
 """Temporary geometry identity for completed optimizer alternatives (no storage)."""
 from __future__ import annotations
+from .calculation_control import check_cancelled
 import hashlib
 import json
 from typing import Any
@@ -30,6 +31,7 @@ def nesting_coverage(plan: dict[str, Any]) -> frozenset[str]:
             ancestors=set()
             host=p.get('glass_host_piece_id')
             while host not in (None,'') and int(host) in located and int(host) not in ancestors:
+                check_cancelled()
                 ancestors.add(int(host))
                 host=located[int(host)].get('glass_host_piece_id')
             interlock = any(p['id'] != q['id'] and

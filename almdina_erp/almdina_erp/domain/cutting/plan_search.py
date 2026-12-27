@@ -11,6 +11,7 @@ grows. Fewer boards remain better than a larger remnant.
 
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 import time
 from copy import deepcopy
 from itertools import combinations
@@ -64,12 +65,14 @@ def improve_plan_search(
 ) -> dict[str, Any]:
     """Drop cancellable boards, then try bounded same-count remnant moves."""
 
+    check_cancelled()
     if machine_type == "Panel Saw" or time_limit_sec <= 0:
         return plan
     if plan.get("unplaced") or not plan.get("sheets"):
         return plan
     if deadline_monotonic is None:
         deadline_monotonic = time.monotonic() + float(time_limit_sec)
+    check_cancelled()
     if time.monotonic() >= deadline_monotonic:
         return plan
     from .evaluation import placement_permission_errors, validate_plan
@@ -142,6 +145,7 @@ def improve_plan_search(
         # First Fit can consume the only gap that fits a later piece. Retry
         # that victim once, visiting the same destination boards in reverse.
         for reverse_destinations in (False, True):
+            check_cancelled()
             if time.monotonic() >= deadline_monotonic:
                 break
             candidate = _move_sheet_onto_others(
@@ -232,6 +236,7 @@ def _regular_layout_quality(plan, kerf_cm):
 def improve_same_count_layout(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
         machine_type, mirroring_allowed, metric_kwargs, deadline):
     """At most three dense regular-board pairs; no cancellation/shape policy change."""
+    check_cancelled()
     if machine_type not in {"Auto", "CNC Router"} or time.monotonic() >= deadline:
         return plan
     if not regular_board_floor_proven(plan, pieces, board_w_cm, board_h_cm):
@@ -250,6 +255,7 @@ def improve_same_count_layout(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
     attempts = 0
     for left in range(min(3, len(eligible))):
         for right in range(left+1, min(3, len(eligible))):
+            check_cancelled()
             if attempts >= 3 or time.monotonic() >= deadline:
                 return best
             i, first = eligible[left]
@@ -275,6 +281,7 @@ def improve_same_count_layout(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
                 machine_type=machine_type, mirroring_allowed=mirroring_allowed, metric_kwargs=metric_kwargs,
                 enrich_plan_metrics=enrich_plan_metrics, validate_plan=validate_plan,
                 permission_errors=placement_permission_errors, is_better=_candidate_is_better, deadline=deadline)
+            check_cancelled()
             if accepted is not None and time.monotonic() < deadline:
                 best = accepted
     return best
@@ -298,6 +305,7 @@ def improve_board_regrouping(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
     for candidate in _regrouped_board_candidates(
         plan, pieces, board_w_cm, board_h_cm, kerf_cm, deadline,
     ):
+        check_cancelled()
         if time.monotonic() >= deadline:
             break
         accepted = _accept_candidate(candidate, best, pieces, board_w_cm, board_h_cm, kerf_cm,
@@ -305,6 +313,7 @@ def improve_board_regrouping(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
             metric_kwargs=metric_kwargs, enrich_plan_metrics=enrich_plan_metrics,
             validate_plan=validate_plan, permission_errors=placement_permission_errors,
             is_better=_candidate_is_better, deadline=deadline)
+        check_cancelled()
         if accepted is not None and time.monotonic() < deadline:
             best = accepted
             if candidate_callback is not None:
@@ -321,6 +330,7 @@ def _regrouped_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, d
     """
     from .optimizer import _run_preordered_method, order_pieces
 
+    check_cancelled()
     if time.monotonic() >= deadline:
         return
     source = {int(piece["id"]): piece for piece in pieces}
@@ -352,6 +362,7 @@ def _regrouped_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, d
         for ordering in ("long_side_desc", "area_desc", "short_side_desc"):
             for method in ("MaxRects Bottom Left", "MaxRects Contact Point",
                            "MaxRects Best Short Side", "MaxRects Best Area"):
+                check_cancelled()
                 if attempts >= 24 or time.monotonic() >= deadline:
                     return
                 if attempt_budget is not None and not attempt_budget.take("regroup"):
@@ -378,6 +389,7 @@ def _regrouped_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, d
                 candidate["sheets"] = kept + replacements
                 for number, sheet in enumerate(candidate["sheets"], 1):
                     sheet["sheet_no"] = number
+                check_cancelled()
                 if time.monotonic() >= deadline:
                     return
                 yield candidate
@@ -420,6 +432,7 @@ def _repacked_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, de
         for ordering in orderings:
             sequence = order_pieces(subset, ordering)
             for method in ("MaxRects Contact Point", "MaxRects Best Short Side", "MaxRects Best Area", "MaxRects Bottom Left"):
+                check_cancelled()
                 if time.monotonic() >= deadline or attempts >= _MAX_REPACK_ATTEMPTS:
                     return None
                 attempts += 1
@@ -438,6 +451,7 @@ def _repacked_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, de
     attempted = set()
     for victim in eligible[:3]:
         for target in eligible[:4]:
+            check_cancelled()
             if time.monotonic() >= deadline:
                 return
             if victim is target or attempts >= _MAX_WHOLE_REPACK_ATTEMPTS:
@@ -467,6 +481,7 @@ def _repacked_board_candidates(plan, pieces, board_w_cm, board_h_cm, kerf_cm, de
             for piece in moving:
                 inserted = False
                 for target in targets:
+                    check_cancelled()
                     if time.monotonic() >= deadline or attempts >= _MAX_REPACK_ATTEMPTS:
                         return
                     if target["sheet_no"] not in eligible_numbers:
@@ -495,11 +510,13 @@ def _compaction_candidates(plan, kerf_cm, board_w_cm, board_h_cm, deadline):
     attempts = 0
     # Three boards, four groups each: no layout-size-dependent candidate growth.
     for sheet in list(plan.get("sheets") or [])[:3]:
+        check_cancelled()
         if time.monotonic() >= deadline:
             return
         groups = extract_placement_groups({"sheets": [sheet]})
         groups.sort(key=lambda group: group.origin_x + group.origin_y)
         for group in groups[:4]:
+            check_cancelled()
             if time.monotonic() >= deadline or attempts >= _MAX_REMNANT_ATTEMPTS:
                 return
             attempts += 1
@@ -554,11 +571,13 @@ def _move_sheet_onto_others(
         reverse=True,
     )
     for piece in moving:
+        check_cancelled()
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return None
         source = _source_from_placed(piece)
         destination = None
         for sheet in reversed(kept) if reverse_destinations else kept:
+            check_cancelled()
             if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
                 return None
             spot = _spot_on_sheet(sheet, source, kerf_cm, deadline_monotonic=deadline_monotonic)
@@ -600,6 +619,7 @@ def _spot_on_sheet(
     *,
     deadline_monotonic: float | None = None,
 ) -> dict[str, float] | None:
+    check_cancelled()
     if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         return None
     occupied = [
@@ -613,6 +633,7 @@ def _spot_on_sheet(
     ]
     gap = max(0.0, kerf_cm)
     for rect in _free_rectangles(sheet):
+        check_cancelled()
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return None
         inset = _inset(rect, kerf_cm)
@@ -835,6 +856,7 @@ def _improve_remnants(
     best = plan
     attempts = 0
     for move in _remnant_moves(best, deadline=deadline):
+        check_cancelled()
         if attempts >= _MAX_REMNANT_ATTEMPTS or time.monotonic() > deadline:
             break
         attempts += 1
@@ -869,6 +891,7 @@ def _remnant_moves(plan: dict[str, Any], *, deadline: float | None = None) -> li
     sheets = list(plan.get("sheets") or [])
     ranked: list[tuple[float, tuple[tuple[int, int], ...]]] = []
     for source in sheets:
+        check_cancelled()
         if deadline is not None and time.monotonic() >= deadline:
             return []
         movable = [
@@ -883,6 +906,7 @@ def _remnant_moves(plan: dict[str, Any], *, deadline: float | None = None) -> li
         chosen = movable[:2]
         for piece in chosen:
             for destination in sheets:
+                check_cancelled()
                 if deadline is not None and time.monotonic() >= deadline:
                     return []
                 if destination.get("sheet_no") == source.get("sheet_no"):
@@ -895,6 +919,7 @@ def _remnant_moves(plan: dict[str, Any], *, deadline: float | None = None) -> li
                 )
         if len(chosen) == 2:
             for destination in sheets:
+                check_cancelled()
                 if deadline is not None and time.monotonic() >= deadline:
                     return []
                 if destination.get("sheet_no") == source.get("sheet_no"):
@@ -910,6 +935,7 @@ def _remnant_moves(plan: dict[str, Any], *, deadline: float | None = None) -> li
                 )
     for left_index, left in enumerate(sheets):
         for right in sheets[left_index + 1 :]:
+            check_cancelled()
             if deadline is not None and time.monotonic() >= deadline:
                 return []
             left_piece = _smallest_movable(left, locked)

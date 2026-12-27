@@ -3,6 +3,7 @@
 The backend assigns row quantities to slots, not individual source geometry.
 Rows and columns are real legal source orientations, with no virtual parts.
 """
+from .calculation_control import check_cancelled
 from collections import defaultdict, deque
 from copy import deepcopy
 import math
@@ -119,6 +120,7 @@ def row_patterns(families,width,height,kerf,transpose,deadline,limit=512):
         for qty in sorted({1,maximum},reverse=True):
             single.append(add(((group,orientation,qty),)))
     for index,(g,w,h,orientation) in enumerate(options):
+        check_cancelled()
         if time.monotonic()>=deadline:
             break
         maximum=min(len(families[g]),64,int((width+kerf)/(w+kerf)))
@@ -135,6 +137,7 @@ def row_patterns(families,width,height,kerf,transpose,deadline,limit=512):
     # shelves without changing the height or width of any original piece.
     pairs=sorted((p for p in generated.values() if len(p['members'])==2),key=lambda p:p['quality'])[:32]
     for pair in pairs:
+        check_cancelled()
         if time.monotonic()>=deadline:
             break
         used_groups={g for g,_,_ in pair['members']}
@@ -171,6 +174,7 @@ def row_patterns(families,width,height,kerf,transpose,deadline,limit=512):
 def price_shelf_layout(frame,template,sources,width,height,kerf,*,deadline,solver,
                        min_remnant_m2,transpose=False,column_order='source',cut_work=False):
     trace=dict(status='not_run',rows=0,slots=0,transpose=transpose,target_remnant_m2=min_remnant_m2)
+    check_cancelled()
     if solver is None or time.monotonic()>=deadline:
         return None,trace
     movable={p['id'] for p in _movable_sources(frame,sources,kerf)}
@@ -210,6 +214,7 @@ def price_shelf_layout(frame,template,sources,width,height,kerf,*,deadline,solve
         capacities.append(round((h+kerf)*_UNIT))
     columns=tuple(tuple(p['column'] for p in choices) for choices in options)
     trace.update(rows=sum(map(len,columns)),slots=len(slots))
+    check_cancelled()
     if time.monotonic()>=deadline:
         trace['status']='deadline'
         return None,trace

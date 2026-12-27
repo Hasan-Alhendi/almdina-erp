@@ -1,4 +1,5 @@
 """Coupled legal corner frames and coherent guest rows inside real voids."""
+from .calculation_control import check_cancelled
 from collections import defaultdict
 from copy import deepcopy
 import math
@@ -65,6 +66,7 @@ def guest_row_blocks(block, sources, kerf, width, height, *, deadline, limit=6):
     proposals=[]
     signatures=set()
     for void in block.get('voids') or []:
+        check_cancelled()
         if time.monotonic()>=deadline:
             break
         rows=row_patterns(families,void['w'],void['h'],kerf,False,deadline,limit=512)
@@ -75,6 +77,7 @@ def guest_row_blocks(block, sources, kerf, width, height, *, deadline, limit=6):
         # three-row nest behind larger single-row rectangles.
         rows.sort(key=lambda r:-repetitions(r)*sum(q*o['w']*o['h'] for _,o,q in r['members']))
         for row in rows:
+            check_cancelled()
             if time.monotonic()>=deadline:
                 break
             counts=row['column'].counts
@@ -84,6 +87,7 @@ def guest_row_blocks(block, sources, kerf, width, height, *, deadline, limit=6):
                     continue
                 h=n*(row['height']+kerf)-kerf
                 for x,y in _row_spots(void,row['used_width'],h,hosts,kerf):
+                    check_cancelled()
                     if time.monotonic()>=deadline:
                         break
                     guests=[]
@@ -139,6 +143,7 @@ def corner_frames(template, sources, width, height, kerf, *, deadline, mirroring
             elif variant==2:
                 pending=list(reversed(pending))
             while len(pending)>=4:
+                check_cancelled()
                 if time.monotonic()>=deadline:return
                 quad=shape._take_quad(pending,width,height,kerf,mirroring_allowed=mirroring_allowed)
                 if quad is None:break
@@ -152,6 +157,7 @@ def corner_frames(template, sources, width, height, kerf, *, deadline, mirroring
     choices=(1,0,2,3) if all(p['piece_type']=='L-Shaped Corner' for p in corners) else (0,1,2,3)
     for choice in choices:
         for blocks in partitions:
+            check_cancelled()
             if time.monotonic()>=deadline:return
             seated=[]
             used={p['id'] for b in blocks for p in b['pieces']}
@@ -175,6 +181,7 @@ def corner_frames(template, sources, width, height, kerf, *, deadline, mirroring
                     found=False
                     for sheet in sorted(frame['sheets'],key=lambda s:bool(s['pieces'])) if spread else frame['sheets']:
                         for body in _body_rotations(block['pieces'],sources):
+                            check_cancelled()
                             if time.monotonic()>=deadline:return
                             pos=best_rigid_translation(sheet,body,kerf,width,height,
                                 constraint='pair' if block['kind']=='pair' else '',deadline=deadline)
@@ -208,6 +215,7 @@ def _contact_repair(trial,sources,ids,receivers,kerf,deadline,*,fixed_axes=False
         for priority,board in enumerate(receivers):
             sheet=trial['sheets'][board]
             for free in sheet['free_rects']:
+                check_cancelled()
                 if time.monotonic()>=deadline:return False
                 for orientation in orientations_for(source):
                     if fixed_axes and orientation['rotated']:continue
@@ -246,6 +254,7 @@ def local_guest_exchanges(plan,sources,width,height,kerf,*,deadline,machine_type
         x,y=min(p['x'] for p in hosts),min(p['y'] for p in hosts)
         options=guest_row_blocks(block,allowed,kerf,width,height,deadline=deadline,limit=4)
         for option in options:
+            check_cancelled()
             if time.monotonic()>=deadline:return
             incoming={p['id'] for p in option['guests']}
             owner_parts=([p for p in plan['sheets'][region.sheet_index]['pieces']
@@ -260,6 +269,7 @@ def local_guest_exchanges(plan,sources,width,height,kerf,*,deadline,machine_type
                     _cache(sheet,kerf,region.rectangle() if region is not None and i==region.sheet_index else None)
                 remaining=(old_guests|owner_ids)-incoming
                 for fixed_axes in (True,False):
+                    check_cancelled()
                     if time.monotonic()>=deadline:return
                     trial=deepcopy(template)
                     receivers=tuple([board,*[i for i in range(len(trial['sheets'])) if i!=board]])
@@ -337,15 +347,18 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     grid_end=started+(deadline-started)*.56
     corner_grid_end=started+(deadline-started)*.38
     for frame in frames:
+        check_cancelled()
         if time.monotonic()>=corner_grid_end:break
         used={p['id'] for s in frame['sheets'] for p in s['pieces']}
         families,_=source_families([p for p in sources if p['id'] not in used])
         families.sort(key=lambda f:-len(f)*f[0]['area_m2'])
         for rotated in (None,True,False):
+            check_cancelled()
             if time.monotonic()>=corner_grid_end:break
             trial=deepcopy(frame)
             for sheet in trial['sheets']:pool.add(sheet,'fresh_corner_frame')
             for family in families[:5]:
+                check_cancelled()
                 if time.monotonic()>=corner_grid_end:break
                 result=_place_family_grid(trial,family,width,height,kerf,corner_grid_end,
                     occupied_first=True,prefer_rotated=rotated)
@@ -353,6 +366,7 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                     board=result[1]['board']
                     pool.add(trial['sheets'][board],'corner_family_grid')
             for order in ('area_desc','long_side_desc'):
+                check_cancelled()
                 if time.monotonic()>=corner_grid_end:break
                 filled=deepcopy(trial)
                 used_ids={p['id'] for s in filled['sheets'] for p in s['pieces']}
@@ -360,6 +374,7 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                 _repair(filled,sources,remaining,tuple(range(len(filled['sheets']))),kerf,
                     order,'contact_point',corner_grid_end,prioritize_receivers=True,allow_empty=True)
                 for sheet in filled['sheets']:
+                    check_cancelled()
                     if time.monotonic()>=corner_grid_end:break
                     pool.add(sheet,'coupled_native_repair')
     regular,_=source_families([p for p in sources if p['piece_type']=='Regular'])
@@ -373,6 +388,7 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     for i,a in enumerate(regular[:8]):
         for b in regular[i+1:8]:pairs.extend(((a,b),(b,a)))
     for a,b in pairs:
+        check_cancelled()
         if time.monotonic()>=grid_end:break
         for rotated in (False,True):
             trial=deepcopy(blank)
@@ -383,6 +399,7 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     trace['patterns']=len(pool.patterns)
     trace['pattern_origins']={kind:sum(p.origin==kind for p in pool.patterns)
         for kind in {p.origin for p in pool.patterns}}
+    check_cancelled()
     if solver is not None and pool.patterns and time.monotonic()<deadline:
         master_end=min(deadline,started+(deadline-started)*.72)
         columns=tuple(p.column for p in pool.patterns)
@@ -399,6 +416,7 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         (frame,False,floor,True) for frame in frames]+[
         (frame,True,floor,False) for frame in frames]
     for index,(frame,transpose,target,work) in enumerate(jobs):
+        check_cancelled()
         if time.monotonic()>=row_end:break
         # CBC's first cover gets only part of this allowance. Very short
         # slices can return not_solved while leaving most stage time unused.
@@ -409,6 +427,7 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         stage['cut_work']=work
         trace['row_pricing'].append(stage)
         offer(trial)
+    check_cancelled()
     if time.monotonic()<deadline-.1 and len(candidates)>1:
         tail,tail_trace=improve_fixed_board_layout(best,sources,width,height,kerf,
             deadline=deadline-.05,machine_type=machine_type,mirroring_allowed=mirroring_allowed,

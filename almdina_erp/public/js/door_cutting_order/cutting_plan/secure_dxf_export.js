@@ -1571,7 +1571,58 @@
         });
     }
 
+    function dxfCache() {
+        return window.almdina && window.almdina.dcoCache;
+    }
+
+    function explainMissingStoredDxf() {
+        if (!frappe || typeof frappe.msgprint !== "function") return;
+        frappe.msgprint({
+            title: __("DXF file unavailable"),
+            indicator: "orange",
+            message: __("The cutting plan file is not available on this device. Connect to the internet to download the file."),
+        });
+    }
+
+    function serveStoredDxf(orderName, planSource, options) {
+        const identity = options && options.planIdentity;
+        if (!canExportDxf(options && options.frm)) {
+            if (frappe && typeof frappe.msgprint === "function") {
+                frappe.msgprint({
+                    title: __("DXF export is not permitted"),
+                    indicator: "red",
+                    message: __("Reading this order does not allow DXF export."),
+                });
+            }
+            return Promise.resolve(null);
+        }
+        const cache = dxfCache();
+        if (!cache || typeof cache.readOfficialDxf !== "function" || !identity || !identity.name) {
+            explainMissingStoredDxf();
+            return Promise.resolve(null);
+        }
+        return cache.readOfficialDxf({
+            order_name: orderName,
+            plan_name: identity.name,
+            plan_revision: identity.revision,
+            plan_modified: identity.modified || "",
+            plan_source: planSource || identity.source,
+            permission_fingerprint: identity.permission_fingerprint || null,
+            export_authorized: true,
+        }).then((stored) => {
+            if (!stored || !stored.content || !stored.filename) {
+                explainMissingStoredDxf();
+                return null;
+            }
+            download(stored.filename, stored.content, "application/dxf");
+            return stored;
+        });
+    }
+
     function exportOrderDxf(orderName, planSource = null, options = null) {
+        if (window.navigator && window.navigator.onLine === false) {
+            return serveStoredDxf(orderName, planSource, options);
+        }
         const args = { order_name: orderName };
         // By-name exports are independent of the visible Desk form. If a caller
         // supplies form-only add-on data, freeze the matching order at invocation.

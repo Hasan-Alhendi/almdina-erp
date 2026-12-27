@@ -22,6 +22,7 @@ from .primitives import (
     sort_pieces,
     split_free_rect,
 )
+from .calculation_control import check_cancelled
 from .registry import METHOD_CONFIGS, PACKING_OPTIONS, STRATEGY_BY_KEY, run_single_method
 
 AUTO_FAST = "Auto"
@@ -395,6 +396,7 @@ def _alternating_large_small(
     result: list[dict[str, Any]] = []
     left, right = 0, len(ordered) - 1
     while left <= right:
+        check_cancelled()
         result.append(ordered[left])
         left += 1
         if left <= right:
@@ -472,6 +474,7 @@ def _local_sequences(
                 pending = deque(deque(group) for group in groups[start:] + groups[:start])
                 sequence = []
                 while pending:
+                    check_cancelled()
                     group = pending.popleft()
                     sequence.append(group.popleft())
                     if group:
@@ -497,6 +500,7 @@ def auto_fast(
     best: dict[str, Any] | None = None
     attempts = 0
     for method in methods:
+        check_cancelled()
         if best is not None and deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             break
         candidate = run_single_method(
@@ -634,7 +638,9 @@ def deep_search(
     deadline = started + (max(0.0,float(time_limit_sec)) if initial_plan is not None else max(0.5,float(time_limit_sec or 10.0)))
 
     seen_orders = known_orders if known_orders is not None else set()
+    check_cancelled()
     while attempts < max_attempts and time.monotonic() < deadline:
+        check_cancelled()
         method = methods[attempts % len(methods)]
         sequence = deepcopy(pieces)
         rng.shuffle(sequence)
@@ -843,7 +849,33 @@ def _solve_cp_sat(
     solver.parameters.max_time_in_seconds = max(0.5, float(time_limit_sec))
     solver.parameters.num_search_workers = 8
     solver.parameters.random_seed = 0
-    status = solver.solve(model)
+    check_cancelled()
+    stop_watch = None
+    watcher = None
+    token = None
+    try:
+        from .calculation_control import current_cancellation_token
+        import threading
+
+        token = current_cancellation_token()
+        if token is not None:
+            stop_watch = threading.Event()
+
+            def _watch_cancel() -> None:
+                while stop_watch is not None and not stop_watch.wait(0.05):
+                    if token is not None and token.is_cancelled():
+                        solver.StopSearch()
+                        return
+
+            watcher = threading.Thread(target=_watch_cancel, daemon=True)
+            watcher.start()
+        status = solver.solve(model)
+    finally:
+        if stop_watch is not None:
+            stop_watch.set()
+        if watcher is not None:
+            watcher.join(timeout=0.2)
+    check_cancelled()
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None
 
@@ -1041,6 +1073,7 @@ def smart_search(
     all but a rectangular winner before shape/Glass passes. Warm finals survive
     every continuation even if the next search produces no improvement.
     """
+    check_cancelled()
     capture = ({"discarded_direct_callback": discarded_direct_callback}
                if discarded_direct_callback is not None else {})
     from .evaluation import placement_permission_errors
@@ -1124,6 +1157,7 @@ def smart_search(
     seed_rank = list(initial.get('industrial_rank') or [])
     from .joint_nesting import has_joint_sources, joint_nesting_candidates
     joint_diagnostics = None
+    check_cancelled()
     if finals and has_joint_sources(pieces, machine_type) and time.monotonic() < deadline:
         joint, joint_diagnostics = joint_nesting_candidates(seed, initial, pieces,
             board_w_cm, board_h_cm, kerf_cm, machine_type=machine_type,
@@ -1133,6 +1167,7 @@ def smart_search(
             offer(candidate)
     from .geometry_nesting import geometry_first_candidates, has_shape_sources
     shape_diagnostics = None
+    check_cancelled()
     if has_shape_sources(pieces,machine_type) and time.monotonic()<deadline:
         shaped,shape_diagnostics = geometry_first_candidates(seed,pieces,board_w_cm,board_h_cm,kerf_cm,
             machine_type=machine_type,mirroring_allowed=mirroring_allowed,
@@ -1172,6 +1207,7 @@ def smart_search(
             choices.append(batch[-1] if any(p.get('piece_type') in {'Glass','L-Shaped Corner','Clipped Corner'} for p in pieces)
                            else batch[min(1,len(batch)-1)])
         for raw in choices:
+            check_cancelled()
             if completed>=8 or time.monotonic()>=deadline:
                 break
             finished = finish(raw,max(0,deadline-time.monotonic())/max(2,16-completed))
@@ -1193,6 +1229,7 @@ def smart_search(
         selected = [methods[0]] if name.startswith('dimension_cycle_') else list(dict.fromkeys(
             [methods[0],seed['method_key'],methods[index%len(methods)]]))
         for method in selected:
+            check_cancelled()
             if trials>=500 or completed>=8 or time.monotonic()>=deadline:
                 break
             signature = packing_signature(method,sequence)
@@ -1212,11 +1249,14 @@ def smart_search(
                 research.consider(ranked_raw, deadline=deadline)
             if len(batch)>=12:
                 finish_batch()
+        check_cancelled()
         if trials>=500 or completed>=8 or time.monotonic()>=deadline:
             break
     finish_batch()
+    check_cancelled()
     if time.monotonic()<deadline and finals:
         def deep_candidate(raw):
+            check_cancelled()
             if completed<16 and time.monotonic()<deadline:
                 finish(raw,min(.5,max(0,deadline-time.monotonic())*.2))
         warm = dict(finals[0])
@@ -1226,6 +1266,7 @@ def smart_search(
             initial_plan=warm,candidate_callback=deep_candidate,known_orders=seen_orders,
             signature_key=packing_signature,**capture,**metric_kwargs)
         attempts += int(deep.get('attempts') or 0)
+        check_cancelled()
         if completed<16 and time.monotonic()<deadline:
             finish(deep,max(0,deadline-time.monotonic())*.5)
     best = finals[0] if finals else initial
@@ -1236,10 +1277,12 @@ def smart_search(
         exact = _solve_cp_sat(pieces,board_w_cm,board_h_cm,kerf_cm,len(best['sheets'])-1,max(.001,deadline-time.monotonic()))
         if exact is not None:
             finish(enrich_plan_metrics(exact,OPTIMAL_SEARCH,machine_type,**metric_kwargs),max(0,deadline-time.monotonic()))
+    check_cancelled()
     if finals and time.monotonic() < overall_deadline:
         repaired = improve_same_count_layout(finals[0], pieces, board_w_cm, board_h_cm, kerf_cm,
             machine_type=machine_type, mirroring_allowed=mirroring_allowed,
             metric_kwargs=metric_kwargs, deadline=overall_deadline)
+        check_cancelled()
         if repaired is not finals[0] and time.monotonic() < overall_deadline:
             offer(repaired)
     # Opt-in research only: adoption gates have not passed. Run after all
@@ -1312,6 +1355,7 @@ def optimize_plan(
     search_round: int = 0,
     research_abc: ABCSearchPolicy | None = None,
 ) -> dict[str, Any]:
+    check_cancelled()
     mode = selected_mode or AUTO_FAST
     metric_kwargs = {
         "min_remnant_width_cm": min_remnant_width_cm,
@@ -1396,6 +1440,7 @@ def _finish_plan_search(
     final_candidates: list[dict[str, Any]] | None = None,
     final_candidate_callback: Any = None,
 ) -> dict[str, Any]:
+    check_cancelled()
     from .glass_opening_nesting import nest_glass_openings
     from .plan_search import improve_plan_search
     from .shape_aware_nesting import apply_shape_aware_nesting

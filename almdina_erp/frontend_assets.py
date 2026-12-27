@@ -63,6 +63,20 @@ app_include_js_sources = [
     "/assets/almdina_erp/js/almdina_language_switcher.js",
     "/assets/almdina_erp/js/permission_context.js",
     "/assets/almdina_erp/js/frontend_foundation.js?v=2",
+    # Route-aware, non-executing preload for the DCO form bundle. The actual
+    # frappe.require() gate remains owned by doctype_js/bootstrap.
+    "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_preloader.js",
+    # Official DCO cache and the local-first form adapter. Both are disabled by
+    # default. The adapter replaces only the document source for an existing
+    # Door Cutting Order form. It does not own list queries, Recovery drafts,
+    # or write/submit.
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=3",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/board_editor_offline.js?v=3",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js",
+    "/assets/almdina_erp/js/dco_offline_route.js",
+    # DCO-only offline Desk bootstrap. It registers the root-scoped worker
+    # that serves the original Desk document and assets when the network fails.
+    "/assets/almdina_erp/js/dco_offline_bootstrap.js",
     "/assets/almdina_erp/js/almdina_ui.js?v=2",
     "/assets/almdina_erp/js/notes/notes_panel.js",
     "/assets/almdina_erp/js/notes/notes_dco_list_integration.js?v=14",

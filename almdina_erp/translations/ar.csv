@@ -3709,6 +3709,11 @@ The selected cutting plan is not available for this order.,خطة القص ال�
 Could not load the board editor,تعذر تحميل محرر الألواح
 Reload the page or return to the order and try again.,أعد تحميل الصفحة أو ارجع إلى الطلب ثم حاول مجددًا.
 Could not load the board editor. Reload the page and try again.,تعذر تحميل محرر الألواح. أعد تحميل الصفحة ثم حاول مجددًا.
+You are viewing a local copy of the board editor.,أنت تشاهد نسخة محلية من محرر الألواح.
+Checking for the latest version.,جارٍ التحقق من أحدث نسخة.
+The server could not be reached. Saving still requires a connection.,تعذر الوصول إلى السيرفر. الحفظ ما زال يتطلب اتصالًا.
+Board editor is not prepared for offline use,محرر الألواح غير مجهّز للعمل دون اتصال
+This cutting plan was not prepared for offline use. Connect to the server and open the order while online.,خطة القص هذه لم تُجهَّز للعمل دون اتصال. اتصل بالسيرفر وافتح الطلب أثناء وجود الاتصال.
 No board editor data,لا توجد بيانات لمحرر الألواح
 The selected cutting plan has no displayable geometry.,خطة القص المحددة لا تحتوي على هندسة قابلة للعرض.
 Hosted,مستضافة
@@ -4834,3 +4839,22 @@ Edit order operational settings,تعديل إعدادات تشغيل الطلب
 "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",تعديل ماكينة الطلب وطريقة المحيط وأسماء العمليات والبروفايلات والقيم التشغيلية المحلية وترتيب المصادر. لا يغير إعدادات المعمل ولا الألواح التي تم تجهيزها.
 Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
 Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech
+The requested cache response is too large.,استجابة التخزين المؤقت المطلوبة كبيرة جداً.
+Local data — verifying,بيانات محلية — جارٍ التحقق
+You are viewing a local copy of this order. Checking for the latest version.,أنت تشاهد نسخة محلية من الطلب، جارٍ التحقق من أحدث نسخة.
+You are viewing a local copy of this order.,أنت تشاهد نسخة محلية من الطلب.
+Data is current,البيانات محدثة
+You are viewing a locally saved copy. The order may have changed since the last sync.,أنت تعرض نسخة محفوظة محلياً، وقد تكون بيانات الطلب تغيرت منذ آخر مزامنة.
+A newer copy is available — updating,توجد بيانات أحدث — جارٍ التحديث
+Updating access to this order,جارٍ تحديث صلاحية عرض هذا الطلب
+This view is not available in the local copy,هذه البيانات غير متاحة في النسخة المحلية
+Unable to open this order,تعذر فتح هذا الطلب
+"The saved copy of this order is on this device, but the form is not ready to show it. Reconnect and try again.","النسخة المحفوظة من هذا الطلب موجودة على هذا الجهاز، لكن النموذج غير جاهز لعرضها. أعد الاتصال ثم حاول مرة أخرى."
+No saved copy of this order is available on this device.,لا توجد نسخة محفوظة من هذا الطلب على هذا الجهاز.
+The saved copy of this order could not be shown. Try again.,تعذر عرض النسخة المحفوظة من هذا الطلب. حاول مرة أخرى.
+Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية
+DXF export is not permitted,تصدير DXF غير مسموح
+Reading this order does not allow DXF export.,عرض هذا الطلب لا يمنح صلاحية تصدير DXF.
+DXF file unavailable,ملف DXF غير متوفر
+The cutting plan file is not available on this device. Connect to the internet to download the file.,ملف خطة القص غير متوفر محلياً. يرجى الاتصال بالإنترنت لتنزيل الملف.
+"Local copy — {0} cached orders; this is not the server total.","نسخة محلية — {0} طلبات مخزّنة؛ هذا ليس إجمالي السيرفر."

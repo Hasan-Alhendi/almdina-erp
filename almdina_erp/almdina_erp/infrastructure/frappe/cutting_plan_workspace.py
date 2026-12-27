@@ -28,6 +28,7 @@ from almdina_erp.almdina_erp.domain.orders.cut_dimensions import (
     calculate_cut_dimensions,
 )
 from almdina_erp.almdina_erp.domain.cutting.offcut_policy import decision_from_values
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 from almdina_erp.almdina_erp.domain.cutting.physical_execution_contract import (
     with_physical_execution_contract,
 )
@@ -245,16 +246,19 @@ def backfill_piece_instance_ids(order: Any) -> bool:
     from uuid import uuid4
 
     order_name = str(getattr(order, "name", "") or "").strip()
-    if order_name:
+    missing = [
+        row
+        for row in (getattr(order, "pieces", None) or [])
+        if not str(getattr(row, "piece_instance_id", "") or "").strip()
+    ]
+    if order_name and missing:
         frappe.db.sql(
             "SELECT name FROM `tabDoor Cutting Order` WHERE name = %s FOR UPDATE",
             (order_name,),
         )
 
     changed = False
-    for row in getattr(order, "pieces", None) or []:
-        if str(getattr(row, "piece_instance_id", "") or "").strip():
-            continue
+    for row in missing:
         identity = f"piece:{uuid4().hex}"
         row.piece_instance_id = identity
         frappe.db.set_value(
@@ -262,6 +266,8 @@ def backfill_piece_instance_ids(order: Any) -> bool:
             update_modified=False,
         )
         changed = True
+    if changed and order_name:
+        bump_order_cache_revision(order_name)
     return changed
 
 
@@ -660,11 +666,20 @@ def _reject_addon_spans(order: Any, plan: Any) -> None:
         frappe.throw("\n".join(messages), frappe.ValidationError)
 
 
-def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=0) -> OptimizationOutcome:
+def calculate_system_plan(
+    order: Any,
+    plan: Any,
+    *,
+    seed_plans=(),
+    search_round=0,
+    apply_outcome: bool = True,
+) -> OptimizationOutcome:
     """Calculate one Draft System plan without mutating Door Cutting Order.
 
     Door Cutting Order is only the source of customer requirements. Optimizer
     settings and every calculated plan artifact are owned by Cutting Plan.
+    When ``apply_outcome`` is false, the geometric result stays in memory so a
+    later persist step can accept or reject it after reloading live inputs.
     """
 
     width_mm, length_mm = _board_dimensions_mm(order)
@@ -734,7 +749,8 @@ def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=
         engine=domain_cutting_engine,
     )
     outcome = _reject_or_repair_addon_cutters(plan, outcome)
-    apply_calculation_outcome(order, plan, outcome, fingerprint=fingerprint)
+    if apply_outcome:
+        apply_calculation_outcome(order, plan, outcome, fingerprint=fingerprint)
     return outcome
 
 

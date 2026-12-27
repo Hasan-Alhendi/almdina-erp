@@ -121,6 +121,14 @@ assert.equal(older.generation, 4);
 const ignored = job.applyState(frm, { status: "completed", generation: 2 });
 assert.equal(ignored.status, "queued", "older realtime completions must not clobber a newer generation");
 assert.equal(ignored.generation, 4);
+const cancelled = job.applyState(frm, { status: "cancelled", generation: 4, error: "nope" }, { force: true });
+assert.equal(cancelled.status, "idle", "cooperative cancel is a normal terminal state");
+assert.equal(cancelled.error, "");
+assert.match(jobSource, /POLL_BACKUP_MS/);
+assert.match(jobSource, /STATUS_INFLIGHT_KEY/);
+assert.match(jobSource, /frappe\.realtime\.on\("connect"/);
+const staleActive = job.applyState(frm, { status: "running", generation: 4 });
+assert.equal(staleActive.status, "idle", "an old running event must not revive a cancelled generation");
 
 (async () => {
     frm.__almdinaWorkspaceMutationImpact = {
