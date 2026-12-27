@@ -1771,11 +1771,12 @@
         const sources = presentedBoardSources(layout);
         if (!sources.size) return;
         const sheets = Array.isArray(layout && layout.sheets) ? layout.sheets : [];
-        const cards = holder.querySelectorAll(".dco-sheet-card");
-        sheets.forEach((sheet, index) => {
-            const card = cards[index];
+        sheets.forEach((sheet) => {
             const sheetNo = Number(sheet && sheet.sheet_no);
             const source = Number.isFinite(sheetNo) ? sources.get(sheetNo) : null;
+            const card = Number.isFinite(sheetNo)
+                ? holder.querySelector(`.dco-sheet-card[data-sheet-no="${sheetNo}"]`)
+                : null;
             if (!card || !source) return;
             const title = card.querySelector(".dco-sheet-title > div");
             if (title) title.textContent = source.primary_label;

@@ -151,6 +151,7 @@ function createHarness({
             },
         },
     };
+    window.navigator = navigator;
     const caches = {
         async open() {
             return {
@@ -432,4 +433,29 @@ test("POST getpage with a live CSRF token is sent once without duplicating the h
     assert.equal(xhr.sent, true);
     assert.equal(xhr.headers["x-frappe-csrf-token"], "token");
     assert.equal(String(xhr.headers["x-frappe-csrf-token"]).includes(","), false);
+});
+
+test("offline cached getpage reaches the Service Worker without waiting for CSRF", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/cnc-sheet-settings/DCO-1/5",
+        restoreStatus: 503,
+    });
+    harness.cacheStore.set(
+        "/__almdina_dco_page_doc__/site1.local/accountant%40example.com/cnc-sheet-settings",
+        new Response(JSON.stringify({ message: { name: "cnc-sheet-settings" } }), { status: 200 }),
+    );
+    harness.window.caches = {
+        async open() {
+            return { match: async (key) => harness.cacheStore.get(String(key)) || null };
+        },
+    };
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.send("name=cnc-sheet-settings");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(xhr.sent, true);
+    assert.equal(harness.sentRequests.length, 1);
+    assert.equal(harness.window.frappe.csrf_token, "");
 });

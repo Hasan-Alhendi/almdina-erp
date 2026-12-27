@@ -366,17 +366,10 @@ async function matchAssetEntry(request) {
 async function storeCurrentAsset(request, response) {
     if (!response || !response.ok) return;
     const cache = await caches.open(RUNTIME_CACHE);
-    const url = new URL(request.url);
-    const stale = [];
-    for (const cachedRequest of await cache.keys()) {
-        let cachedUrl;
-        try { cachedUrl = new URL(cachedRequest.url); }
-        catch (_) { continue; }
-        if (cachedUrl.pathname === url.pathname && cachedRequest.url !== request.url) {
-            stale.push(cachedRequest);
-        }
-    }
-    await Promise.all(stale.map((cachedRequest) => cache.delete(cachedRequest)));
+    // Versioned assets are addressable by the active Desk build. Do not delete
+    // another query-string variant here: an already controlled tab may still
+    // be executing that exact resource while a newer tab is being prepared.
+    // Activation/cache rotation remains responsible for retiring old shells.
     await cache.put(request, response.clone());
 }
 

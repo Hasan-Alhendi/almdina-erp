@@ -69,6 +69,8 @@ function createMiniDocument() {
         const blocks = String(html || "").match(cardRe) || [];
         blocks.forEach((block) => {
             const card = makeNode("dco-sheet-card");
+            const sheetMatch = block.match(/data-sheet-no="([^"]+)"/);
+            card.dataset.sheetNo = sheetMatch ? sheetMatch[1] : "";
             const titleMatch = block.match(/<div class="dco-sheet-title"[^>]*>\s*<div>([\s\S]*?)<\/div>/);
             const titleWrap = makeNode("dco-sheet-title");
             const titleLabel = makeNode("", { role: "sheet-title-label", textContent: titleMatch ? titleMatch[1] : "" });

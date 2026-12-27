@@ -91,16 +91,13 @@
     ]);
     const OPERATIONAL_FILES_ASSETS = Object.freeze([
         "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
-        "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=25",
         "/assets/almdina_erp/css/cnc_order_settings.css?v=1",
         "/assets/almdina_erp/js/almdina_ui.js",
         "/assets/almdina_erp/js/almdina_locale.js",
         "/assets/almdina_erp/js/cnc/cnc_field_labels.js",
         "/assets/almdina_erp/js/cnc/cnc_tool_picker.js",
         "/assets/almdina_erp/js/cnc/cnc_profile_tool_binding.js",
-        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
         "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
-        "/assets/almdina_erp/js/cnc/cnc_local_engine.js",
         "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
         "/assets/almdina_erp/js/cnc/cnc_local_engine_worker.js",
         "/assets/almdina_erp/cnc_engine/manifest.json",
@@ -115,13 +112,22 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
         "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
         "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-SemiBold.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Bold.woff2",
+    ]);
+    const OPERATIONAL_FILES_DISPLAY_ASSETS = Object.freeze([
+        "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
+        "/assets/almdina_erp/js/almdina_ui.js",
+        "/assets/almdina_erp/js/almdina_locale.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
     ]);
 
     function translate(message) {
@@ -512,6 +518,25 @@
         return headers.get(SESSION_RESTORE_HEADER) === "1";
     }
 
+    async function hasOfflineGetpageCopy(input, init, body = null) {
+        const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
+        if (method !== "POST" || typeof navigator === "undefined" || navigator.onLine !== false) return false;
+        const url = requestUrl(input);
+        if (!url || url.origin !== window.location.origin || url.pathname !== "/api/method/frappe.desk.desk_page.getpage") return false;
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!routeApi) return false;
+        let pageName = String(url.searchParams.get("name") || "").trim();
+        if (!pageName && body != null) {
+            try { pageName = String(new URLSearchParams(String(body)).get("name") || "").trim(); }
+            catch (_) { pageName = ""; }
+        }
+        if (!pageName || !routeApi.isOfflinePageName?.(pageName)) return false;
+        // The Service Worker is the authority for the scoped cache lookup and
+        // will return a prepared page or a fail-closed 503. The gate must not
+        // require a CSRF token before that read-only lookup can run.
+        return true;
+    }
+
     function csrfHeaderName(name) {
         return String(name || "").toLowerCase() === "x-frappe-csrf-token";
     }
@@ -555,6 +580,11 @@
                     && url.origin === window.location.origin
                     && !isSessionRestoreFetch(input, init)
                 ) {
+                    // A cached page definition is a read-only offline path.
+                    // Let the request reach the Service Worker cache even when
+                    // the Desk document has no CSRF token. Online requests and
+                    // cache misses still go through the normal CSRF gate.
+                    if (await hasOfflineGetpageCopy(input, init)) return nativeFetch(input, init);
                     if (!csrfReady()) {
                         await ensureSessionReady();
                         await sessionReady;
@@ -592,8 +622,35 @@
                 try {
                     sameOrigin = new URL(xhr.__almdinaDcoUrl, window.location.origin).origin === window.location.origin;
                 } catch (_) { sameOrigin = true; }
+                const offlineGetpageRequest = (() => {
+                    if (csrfReady() || window.navigator?.onLine !== false) return false;
+                    let pagePath = "";
+                    let pageName = "";
+                    try {
+                        const parsed = new URL(xhr.__almdinaDcoUrl, window.location.origin);
+                        pagePath = parsed.pathname;
+                        pageName = String(parsed.searchParams.get("name") || "").trim();
+                    } catch (_) { /* body parsing below may still identify the page */ }
+                    if (!pageName) {
+                        try { pageName = String(new URLSearchParams(String(body || "")).get("name") || "").trim(); }
+                        catch (_) { pageName = ""; }
+                    }
+                    return String(method || "").toUpperCase() === "POST"
+                        && pagePath === "/api/method/frappe.desk.desk_page.getpage"
+                        && ["board-editor", "cnc-sheet-settings", "cnc-order-settings"].includes(pageName);
+                })();
+                if (offlineGetpageRequest) {
+                    originalSend.call(xhr, body);
+                    return undefined;
+                }
                 const finishSend = () => {
                     if (isUnsafeMethod(method) && sameOrigin) {
+                        sendWithCsrf();
+                        return;
+                    }
+                    originalSend.call(xhr, body);
+                };
+                const sendWithCsrf = () => {
                         if (!csrfReady()) {
                             settleFailedXhr(xhr);
                             return;
@@ -602,7 +659,6 @@
                             originalSetHeader.call(xhr, "X-Frappe-CSRF-Token", csrfTokenValue());
                             xhr.__almdinaDcoCsrfApplied = true;
                         }
-                    }
                     originalSend.call(xhr, body);
                 };
                 if (!isUnsafeMethod(method) || !sameOrigin || csrfReady()) {
@@ -1061,7 +1117,11 @@
 
     function prepareOperationalFilesInBackground() {
         if (prepareInFlight) return;
-        prepare().catch(() => {});
+        prepare().then((result) => {
+            if (!result?.operational_files_ready) scheduleRetry("operational_files");
+        }).catch(() => {
+            scheduleRetry("operational_files");
+        });
     }
 
     function diagnostics() {
@@ -1121,6 +1181,7 @@
         sessionDiagnostics,
         boardEditorAssets: () => BOARD_EDITOR_ASSETS.slice(),
         operationalFilesAssets: () => OPERATIONAL_FILES_ASSETS.slice(),
+        operationalFilesDisplayAssets: () => OPERATIONAL_FILES_DISPLAY_ASSETS.slice(),
         operationalFilesPages: () => OPERATIONAL_FILES_PAGES.slice(),
     });
 

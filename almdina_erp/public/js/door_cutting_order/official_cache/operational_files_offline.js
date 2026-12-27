@@ -82,6 +82,13 @@
         return list.join("|");
     }
 
+    function currentDisplayAssetToken() {
+        const list = window.AlmdinaDcoOffline?.operationalFilesDisplayAssets?.()
+            || window.AlmdinaDcoOffline?.operationalFilesAssets?.()
+            || [];
+        return list.join("|");
+    }
+
     function permissionAllowed() {
         const permissions = window.AlmdinaPermissions;
         if (permissions && typeof permissions.can === "function") {
@@ -170,6 +177,12 @@
             return false;
         }
         return true;
+    }
+
+    function displayPayloadComplete(payload, orderName) {
+        if (!payload || typeof payload !== "object") return false;
+        if (String(payload.order_name || "").trim() !== orderName) return false;
+        return Boolean(payload.workspace && typeof payload.workspace === "object");
     }
 
     function revisionToken(payload) {
@@ -565,7 +578,7 @@
     }
 
     async function refreshAssetReadiness() {
-        const token = currentAssetToken();
+        const token = currentDisplayAssetToken();
         preparedAssetsToken = token;
         if (!token) {
             assetsReady = false;
@@ -685,7 +698,7 @@
         if (official && official.metadata && official.metadata.permission_invalidated) reasons.push("order_permission_invalidated");
         const row = await readRecord(name);
         const snapshot = snapshotWorkspace(official);
-        const payload = row && payloadComplete(row.payload, name) ? row.payload : null;
+        const payload = row && displayPayloadComplete(row.payload, name) ? row.payload : null;
         const workspace = (payload && payload.workspace) || snapshot;
         if (!payload && !snapshot) reasons.push("operational_projection_not_prepared");
         if (row && row.permission_invalidated) reasons.push("projection_permission_invalidated");
@@ -694,7 +707,9 @@
             && row.permission_fingerprint !== official.metadata.permission_fingerprint) {
             reasons.push("permission_fingerprint_mismatch");
         }
-        if (row && row.assets_token && row.assets_token !== currentAssetToken()) reasons.push("assets_token_mismatch");
+        // Displaying the stored workspace only needs the display bundle. The
+        // full engine token is checked by calculation paths, not by opening
+        // the operational-files tab.
         if (sheetNo != null && sheetNo !== "") {
             const sheets = Array.isArray(workspace && workspace.sheets) ? workspace.sheets : [];
             if (!sheets.some((item) => Number(item.sheet_no) === Number(sheetNo))) reasons.push("sheet_not_prepared");
@@ -715,6 +730,15 @@
             source: payload ? "projection" : (snapshot ? "snapshot" : null),
             revision_token: row ? row.revision_token : "",
             prepared_at: row ? row.prepared_at : null,
+            calculation_ready: Boolean(
+                ready
+                && payload
+                && payload.manufacturing
+                && payload.manufacturing.snapshot
+                && payload.manufacturing.pieces
+                && row
+                && row.assets_token === currentAssetToken()
+            ),
         };
     }
 

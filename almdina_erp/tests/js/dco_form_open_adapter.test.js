@@ -422,6 +422,22 @@ test("a cached order renders before validation and does not call with_doc", asyn
     assert.equal(JSON.stringify(after).includes("Local Customer"), false);
 });
 
+test("an ordinary pending refresh keeps the last local snapshot open", async () => {
+    const harness = boot({
+        local: (name) => ({
+            ...localSnapshot(name),
+            metadata: { ...localSnapshot(name).metadata, pending_refresh: true },
+            tombstone: { generation: 1, kind: "refresh", reason: "version_check" },
+        }),
+    });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
+    assert.equal(harness.state.networkGets.length, 0);
+    assert.equal((await harness.api.diagnostics()).last_source, "local_snapshot");
+});
+
 test("FormFactory still forces a server getdoc when the error callback is present", async () => {
     const harness = boot();
     await harness.api.configure({ enabled: true });

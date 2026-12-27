@@ -634,8 +634,8 @@ async function main() {
     const mixedResponse = await getAsset(mixedAsset, "/assets/app.js?v=3");
     assert.equal(await mixedResponse.text(), DESK_HTML);
     assert.equal(mixedAsset.fetchCalls.length, 1, "ambiguous cached versions must load the current network asset");
-    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=1"), false);
-    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=2"), false);
+    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=1"), true);
+    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=2"), true);
     assert.equal(await mixedAsset.store.get("http://localhost:8001/assets/app.js?v=3").text(), DESK_HTML);
 
     const uncachedAsset = createHarness({ online: true });

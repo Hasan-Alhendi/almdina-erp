@@ -481,14 +481,14 @@
                 pending.set(normalized, { generation: nextGeneration, reason });
                 if (!value) {
                     if (inflight.has(normalized)) stores[META_STORE].put({ cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user, doctype: DOCTYPE, name: normalized, schema_version: 2, payload_present: false, pending_refresh: true, freshness_state: "stale", invalidation_generation: nextGeneration });
-                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, kind: "refresh", reason, created_at: new Date().toISOString() });
                     return;
                 }
                 value.pending_refresh = true;
                 value.freshness_state = "stale";
                 value.invalidation_generation = nextGeneration;
                 stores[META_STORE].put(value);
-                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, kind: "refresh", reason, created_at: new Date().toISOString() });
             });
         } catch (_) { /* pending state remains in coordinator memory and retries */ }
         scheduleRealtime();
@@ -519,7 +519,7 @@
                     tombstones.set(normalized, nextGeneration);
                     stores[META_STORE].delete(key);
                     stores[PAYLOAD_STORE].delete(key);
-                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, kind: "tombstone", reason: "unavailable", created_at: new Date().toISOString() });
                 });
             });
         } catch (error) {

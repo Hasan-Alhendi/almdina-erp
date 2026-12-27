@@ -315,10 +315,23 @@
         return /PermissionError|AuthenticationError|SessionExpired|Session Stopped|Not permitted/i.test(text);
     }
     function usableSnapshot(local) {
-        if (!local || local.tombstone || !local.metadata || !local.payload) return null;
+        if (!local || !local.metadata || !local.payload) return null;
         const metadata = local.metadata;
         const projectionVersion = Number(namespace.dcoCache?.config?.projectionVersion || 0);
-        if (!metadata.payload_present || metadata.permission_invalidated) return null;
+        // Refresh markers share the invalidation store with hard tombstones so
+        // generation fencing can reject late responses. They must not hide a
+        // complete last-known payload while an ordinary refresh is pending.
+        const hardTombstone = Boolean(
+            local.tombstone
+            && (
+                local.tombstone.kind === "tombstone"
+                || local.tombstone.reason === "unavailable"
+                || local.tombstone.reason === "permission_changed"
+                || local.tombstone.reason === "scope_denied"
+                || !metadata.pending_refresh
+            )
+        );
+        if (hardTombstone || !metadata.payload_present || metadata.permission_invalidated) return null;
         if (Number(metadata.projection_version) !== projectionVersion) return null;
         const payload = local.payload;
         if (Number(payload.snapshot_schema_version) !== SNAPSHOT_SCHEMA || !payload.document) return null;
@@ -521,7 +534,9 @@
         const owner = window.AlmdinaDcoFormPresentationOwner;
         recoverLocalPresentation(frm);
         if (owner && typeof owner.recover === "function" && typeof owner.isReady === "function") {
-            if (owner.isReady(frm) !== true) return false;
+            // Header/sidebar/tab adapters may settle after the document is
+            // visible. They must not keep the whole form hidden offline.
+            try { owner.isReady(frm); } catch (_) { /* best effort */ }
         }
         return localOrderLayoutReady(frm);
     }
@@ -766,10 +781,7 @@
                 }
                 if (formPainted(name, generation)) {
                     const frm = displayedForm();
-                    if (!localPresentationReady(frm)) {
-                        later(tick, 16);
-                        return;
-                    }
+                    localPresentationReady(frm);
                     setPreparing(frm, false);
                     resolve(true);
                     return;
