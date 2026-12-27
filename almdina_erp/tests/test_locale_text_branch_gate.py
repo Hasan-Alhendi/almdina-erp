@@ -184,6 +184,7 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
     def test_plan_output_visible_copy_uses_english_message_ids(self) -> None:
         """Compatibility leftovers are data or legacy detectors, not visible UI copy."""
         paths = (
+            PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_cutting_plan_print_options.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_cutting_plan_renderer.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_drawing_approval_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_drawing_plan_ux.js",

@@ -106,8 +106,8 @@ def test_financial_print_ui_uses_server_authorized_payloads_only() -> None:
     assert "specialDoorLabel(row)" in presenter
     assert "cutCornerDoorLabel(row)" in presenter
     assert "dco-invoice-total-card" in presenter
-    assert "Final invoice total" in presenter
-    assert "Current total before unpriced items" in presenter
+    assert "Order price total" in presenter
+    assert "Current total before pricing is complete" in presenter
     assert "invoiceTotalCardHtml(frm)" in presenter
     assert "#Custom-" not in presenter
     assert "#CutCorner-" not in presenter

@@ -86,9 +86,23 @@ class CustomEvent {
     const planOne = registry.ensureForTab("results_tab");
     const planTwo = registry.ensure("plan");
     assert.strictEqual(planOne, planTwo, "concurrent Plan activation must share one asset flight");
+    assert.equal(calls.length, 1);
     assert.deepEqual(calls[0], ["door_cutting_order_plan_display.bundle.js"]);
+    assert.ok(planImports.some(line => line.includes("door_cutting_order_plan_surface_bootstrap.js")));
+    assert.ok(planImports.some(line => line.includes("door_cutting_order_piece_geometry.js")));
+    const coloringIndex = planImports.findIndex(line => line.includes("door_cutting_order_plan_piece_coloring.js"));
+    const printOptionsIndex = planImports.findIndex(line => line.includes("door_cutting_order_cutting_plan_print_options.js"));
+    const planRendererIndex = planImports.findIndex(line => line.includes("door_cutting_order_cutting_plan_renderer.js"));
+    assert.ok(coloringIndex >= 0 && planRendererIndex > coloringIndex,
+        "Plan preview must load measurement coloring before the cutting-plan renderer");
+    assert.ok(printOptionsIndex >= 0 && planRendererIndex > printOptionsIndex,
+        "Plan print must load the print-options dialog before the cutting-plan renderer");
+    assert.ok(planImports.some(line => line.includes("door_cutting_order_plan_source_presentation.js")));
+    assert.ok(planImports.some(line => line.includes("door_cutting_order_plan_edit_session_ux.js")));
+    assert.ok(planImports.some(line => line.includes("secure_dxf_export.js")));
 
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = {};
+    fakeWindow.AlmdinaCuttingPlanPrintOptions = {};
     fakeWindow.AlmdinaPlanWorkspacePresenterAdapter = {};
     fakeWindow.AlmdinaCuttingPlanSurfaceBootstrap = {};
     fakeWindow.AlmdinaPlanFieldAccessAdapter = {};
@@ -168,12 +182,20 @@ class CustomEvent {
     assert.equal(calls.length, 5);
     const operationalAssets = calls[4].map(asset => asset.split("/").pop());
     const edgeIndex = operationalAssets.indexOf("door_cutting_order_edge_display.js");
+    const coloringIndexOps = operationalAssets.indexOf("door_cutting_order_plan_piece_coloring.js");
+    const printOptionsIndexOps = operationalAssets.indexOf("door_cutting_order_cutting_plan_print_options.js");
     const rendererIndex = operationalAssets.indexOf("door_cutting_order_cutting_plan_renderer.js");
     assert.ok(edgeIndex >= 0 && rendererIndex > edgeIndex,
         "Operational files must load edge display before the cutting-plan renderer");
+    assert.ok(coloringIndexOps >= 0 && rendererIndex > coloringIndexOps,
+        "Operational files must load measurement coloring before the cutting-plan renderer");
+    assert.ok(printOptionsIndexOps >= 0 && rendererIndex > printOptionsIndexOps,
+        "Operational files must load print options before the cutting-plan renderer");
     assert.equal(registry.isLoaded("operational_files"), false);
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = fakeWindow.AlmdinaCuttingPlanPieceGeometry || {};
     fakeWindow.AlmdinaEdgeDisplay = {};
+    fakeWindow.AlmdinaPlanPieceColoring = {};
+    fakeWindow.AlmdinaCuttingPlanPrintOptions = {};
     fakeWindow.AlmdinaCuttingPlanRender = {};
     fakeWindow.AlmdinaOperationalFilesUX = {};
     flights[4].resolve(calls[4]);

@@ -13,6 +13,7 @@
             getCanvasHost,
             getWorldMetrics,
             onOverlay,
+            onPreview,
             onSelectKeys,
             onEmptyClick,
             isPanKey,
@@ -22,6 +23,7 @@
         let gesture = null;
         let suppressClick = false;
         let windowBound = false;
+        let previewFrame = 0;
 
         function onWindowPointerMove(event) {
             onPointerMove(event);
@@ -51,6 +53,12 @@
             windowBound = false;
         }
 
+        function cancelPreviewFrame() {
+            if (!previewFrame) return;
+            if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(previewFrame);
+            previewFrame = 0;
+        }
+
         function clientToWorld(clientX, clientY) {
             const svg = getSvgEl && getSvgEl();
             const metrics = getWorldMetrics && getWorldMetrics();
@@ -69,6 +77,30 @@
             };
         }
 
+        function currentMode() {
+            const MarqueeGeometry = window.AlmdinaBoardEditor.MarqueeGeometry;
+            if (!gesture) return MarqueeGeometry.SELECTION_WINDOW;
+            gesture.mode = MarqueeGeometry.selectionModeFromDrag(
+                gesture.startWorldX,
+                gesture.endWorldX,
+                gesture.mode
+            );
+            return gesture.mode;
+        }
+
+        function currentRect() {
+            if (!gesture) return null;
+            const MarqueeGeometry = window.AlmdinaBoardEditor.MarqueeGeometry;
+            const rect = MarqueeGeometry.normalizeRect(
+                gesture.startWorldX,
+                gesture.startWorldY,
+                gesture.endWorldX,
+                gesture.endWorldY
+            );
+            rect.mode = currentMode();
+            return rect;
+        }
+
         function publishOverlay(rect) {
             if (onOverlay) onOverlay(rect);
             const host = getCanvasHost && getCanvasHost();
@@ -76,6 +108,71 @@
             if (host && CanvasRenderer && typeof CanvasRenderer.patchMarqueeOverlay === "function") {
                 CanvasRenderer.patchMarqueeOverlay(host, rect);
             }
+        }
+
+        function publishPreview(keys) {
+            const previewKeys = Array.isArray(keys) ? keys.slice() : null;
+            if (onPreview) onPreview(previewKeys);
+            const host = getCanvasHost && getCanvasHost();
+            const CanvasRenderer = window.AlmdinaBoardEditor && window.AlmdinaBoardEditor.CanvasRenderer;
+            const snap = store && store.snapshot ? store.snapshot() : null;
+            const metrics = getWorldMetrics && getWorldMetrics();
+            if (host && CanvasRenderer && typeof CanvasRenderer.patchMarqueePreview === "function") {
+                CanvasRenderer.patchMarqueePreview(host, previewKeys == null ? {
+                    restore: true,
+                    committedKeys: (snap && snap.selectedPieceKeys) || [],
+                    session: snap && snap.session,
+                    scale: metrics && metrics.scale,
+                } : {
+                    keys: previewKeys,
+                    committedKeys: (snap && snap.selectedPieceKeys) || [],
+                    session: snap && snap.session,
+                    scale: metrics && metrics.scale,
+                });
+            }
+        }
+
+        function candidateKeys() {
+            const MarqueeGeometry = window.AlmdinaBoardEditor.MarqueeGeometry;
+            const snap = store && store.snapshot ? store.snapshot() : null;
+            if (!snap || !snap.session || !gesture) return [];
+            const rect = currentRect();
+            const hits = MarqueeGeometry.hitTestPieceKeys(snap.session, rect, rect.mode);
+            const mode = gesture.shiftKey ? "add" : "replace";
+            return MarqueeGeometry.mergePieceKeys(snap.selectedPieceKeys, hits, mode);
+        }
+
+        function refreshPreview() {
+            if (!gesture || gesture.phase !== "selecting") return;
+            const rect = currentRect();
+            const keys = candidateKeys();
+            const signature = [
+                rect.mode,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                keys.join("|"),
+            ].join(":");
+            if (gesture.previewSignature === signature) return;
+            gesture.previewSignature = signature;
+            gesture.previewKeys = keys;
+            publishOverlay(rect);
+            publishPreview(keys);
+        }
+
+        function schedulePreview() {
+            if (!gesture || gesture.phase !== "selecting") return;
+            publishOverlay(currentRect());
+            if (typeof requestAnimationFrame !== "function") {
+                refreshPreview();
+                return;
+            }
+            if (previewFrame) return;
+            previewFrame = requestAnimationFrame(() => {
+                previewFrame = 0;
+                refreshPreview();
+            });
         }
 
         function emitPhase(phase) {
@@ -111,22 +208,13 @@
             }
         }
 
-        function currentRect() {
-            if (!gesture) return null;
-            const MarqueeGeometry = window.AlmdinaBoardEditor.MarqueeGeometry;
-            return MarqueeGeometry.normalizeRect(
-                gesture.startWorldX,
-                gesture.startWorldY,
-                gesture.endWorldX,
-                gesture.endWorldY
-            );
-        }
-
         function resetGesture() {
+            cancelPreviewFrame();
             releaseCapture();
             unbindWindowTracking();
             gesture = null;
             publishOverlay(null);
+            publishPreview(null);
             emitPhase("idle");
         }
 
@@ -156,6 +244,9 @@
                 endWorldY: world.y,
                 shiftKey: Boolean(event.shiftKey),
                 activated: false,
+                mode: null,
+                previewKeys: null,
+                previewSignature: "",
             };
             emitPhase("pending");
             bindWindowTracking();
@@ -171,7 +262,7 @@
             gesture.activated = true;
             capturePointer();
             emitPhase("selecting");
-            publishOverlay(currentRect());
+            refreshPreview();
             if (event && event.preventDefault) event.preventDefault();
             return true;
         }
@@ -196,7 +287,7 @@
             }
 
             if (gesture.phase !== "selecting") return;
-            publishOverlay(currentRect());
+            schedulePreview();
             if (event.preventDefault) event.preventDefault();
         }
 
@@ -204,7 +295,7 @@
             const MarqueeGeometry = window.AlmdinaBoardEditor.MarqueeGeometry;
             const snap = store.snapshot();
             const rect = currentRect();
-            const hits = MarqueeGeometry.hitTestPieceKeys(snap.session, rect);
+            const hits = MarqueeGeometry.hitTestPieceKeys(snap.session, rect, rect.mode);
             const mode = gesture.shiftKey ? "add" : "replace";
             const keys = MarqueeGeometry.mergePieceKeys(
                 snap.selectedPieceKeys,
@@ -212,7 +303,7 @@
                 mode
             );
             if (onSelectKeys) {
-                onSelectKeys(keys, { mode, shiftKey: Boolean(gesture.shiftKey), hits });
+                onSelectKeys(keys, { mode, shiftKey: Boolean(gesture.shiftKey), hits, selectionMode: rect.mode });
             } else if (store && typeof store.selectPieces === "function") {
                 store.selectPieces(keys, { mode: "replace" });
             }
@@ -223,8 +314,14 @@
         function finish(event) {
             if (!gesture || event.pointerId !== gesture.pointerId) return;
             if (event && typeof event.shiftKey === "boolean") gesture.shiftKey = event.shiftKey;
+            const world = event ? clientToWorld(event.clientX, event.clientY) : null;
+            if (world) {
+                gesture.endWorldX = world.x;
+                gesture.endWorldY = world.y;
+            }
             const activated = gesture.activated && gesture.phase === "selecting";
             if (activated) {
+                cancelPreviewFrame();
                 commitSelection();
                 return;
             }

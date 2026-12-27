@@ -276,6 +276,22 @@
         hideDialog(frm, CANCEL_DIALOG_KEY);
     }
 
+    function iconMarkup(name) {
+        const safe = String(name || "").replace(/[^a-z0-9-]/gi, "");
+        if (window.frappe && frappe.utils && typeof frappe.utils.icon === "function") {
+            return frappe.utils.icon(safe, "xs");
+        }
+        if (safe === "tick" || safe === "check") {
+            return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.2 11.2 3.4 8.4l-.9.9 3.7 3.7 7.3-7.3-.9-.9z"/></svg>';
+        }
+        return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm0 3a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4.5zm0 7.25a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8z"/></svg>';
+    }
+
+    function withButtonIcon(html, iconName) {
+        const icon = `<span class="dco-price-approval-btn-icon" aria-hidden="true">${iconMarkup(iconName)}</span>`;
+        return String(html || "").replace(/>([^<]*)<\/button>/, `>${icon}<span class="dco-price-approval-btn-label">$1</span></button>`);
+    }
+
     function renderActionButton(options) {
         const {
             variant,
@@ -283,9 +299,11 @@
             label,
             disabled,
             attrs,
+            icon,
         } = options;
+        let html;
         if (window.AlmdinaUi && typeof window.AlmdinaUi.button === "function") {
-            return window.AlmdinaUi.button({
+            html = window.AlmdinaUi.button({
                 variant,
                 size: "btn-sm",
                 className,
@@ -293,38 +311,160 @@
                 disabled,
                 attrs,
             });
-        }
-        const variantClass = variant === "primary"
-            ? "alm-btn-primary"
-            : (variant === "danger" ? "alm-btn-danger" : "alm-btn-secondary");
-        const attrHtml = Object.entries(attrs || {})
-            .map(([key, value]) => `${key}="${esc(value)}"`)
-            .join(" ");
-        return `<button type="button"
+        } else {
+            const variantClass = variant === "primary"
+                ? "alm-btn-primary"
+                : (variant === "danger" ? "alm-btn-danger" : "alm-btn-secondary");
+            const attrHtml = Object.entries(attrs || {})
+                .map(([key, value]) => `${key}="${esc(value)}"`)
+                .join(" ");
+            html = `<button type="button"
             class="btn ${variantClass} btn-sm ${esc(className || "")}"
             ${disabled ? "disabled" : ""}
             ${attrHtml}>
             ${esc(label)}
         </button>`;
+        }
+        return icon ? withButtonIcon(html, icon) : html;
     }
 
-    function panelHtml(frm) {
+    function pendingPriceLabels(data) {
+        if (!data || !Array.isArray(data.pending_factory_price_labels)) return [];
+        return data.pending_factory_price_labels
+            .map((label) => String(label || "").trim())
+            .filter(Boolean);
+    }
+
+    function translateServerMessage(message) {
+        const text = String(message || "").trim();
+        if (!text) return "";
+        const direct = translate(text);
+        if (direct !== text) return direct;
+        const patterns = [
+            [/^Special or corner prices are still pending: (.+)\.$/, "Special or corner prices are still pending: {0}."],
+            [/^(.+) must be a valid number\.$/, "{0} must be a valid number."],
+            [/^(.+) must be finite\.$/, "{0} must be finite."],
+            [/^(.+) cannot be negative\.$/, "{0} cannot be negative."],
+        ];
+        for (let index = 0; index < patterns.length; index += 1) {
+            const match = text.match(patterns[index][0]);
+            if (!match) continue;
+            const value = patterns[index][1].indexOf("{0}") === 0
+                ? translate(match[1])
+                : match[1];
+            return translate(patterns[index][1], [value]);
+        }
+        return direct;
+    }
+
+    function statusInnerHtml(frm) {
+        const data = presentationData(frm);
+        if (!data) {
+            return `<span class="dco-price-approval-label">${esc(translate("Price approval status"))}</span>
+                <span class="dco-price-approval-badge is-unknown">${esc(translate("Updating…"))}</span>`;
+        }
+        const approved = normalizeStatus(data.price_approval_status) === STATUS_APPROVED;
+        const pending = pendingPriceLabels(data).length > 0;
+        const ready = !approved && !pending && Boolean(data.can_approve_final_price);
+        const badgeClass = approved ? "is-approved" : (ready ? "is-ready" : "is-unapproved");
+        const badgeLabel = approved ? translate("Approved") : translate("Unapproved");
+        const icon = approved || ready
+            ? `<span class="dco-price-approval-icon" aria-hidden="true">${iconMarkup("tick")}</span>`
+            : (pending
+                ? `<span class="dco-price-approval-icon" aria-hidden="true">${iconMarkup("info")}</span>`
+                : "");
+        return `<span class="dco-price-approval-label">${esc(translate("Price approval status"))}</span>
+            <span class="dco-price-approval-badge ${badgeClass}">
+                ${icon}${esc(badgeLabel)}
+            </span>`;
+    }
+
+    function warningMessageHtml(text, chips) {
+        const chipHtml = (chips || []).length
+            ? `<div class="dco-price-status-chips">${chips.map((label) => (
+                `<span class="dco-price-status-chip">${esc(label)}</span>`
+            )).join("")}</div>`
+            : "";
+        return `<div class="dco-price-status-message is-warning" role="status">
+            <span class="dco-price-status-icon" aria-hidden="true">${iconMarkup("info")}</span>
+            <div class="dco-price-status-message-body">
+                <p>${esc(text)}</p>
+                ${chipHtml}
+            </div>
+        </div>`;
+    }
+
+    function completeMessageHtml() {
+        return `<div class="dco-price-status-message is-complete" role="status">
+            <span class="dco-price-status-icon" aria-hidden="true">${iconMarkup("tick")}</span>
+            <span>${esc(translate("All prices are complete"))}</span>
+        </div>`;
+    }
+
+    function statusMessagesHtml(frm, data, approved) {
+        const labels = pendingPriceLabels(data);
+        const messages = [];
+        if (labels.length) {
+            messages.push(warningMessageHtml(
+                translate("Complete the following door prices before approving the price."),
+                labels
+            ));
+        }
+
+        const trusted = actionsTrusted(frm);
+        const blocker = approved
+            ? data.final_price_cancellation_blocker
+            : data.final_price_approval_blocker;
+        const canAct = approved
+            ? Boolean(data.can_cancel_final_price_approval)
+            : Boolean(data.can_approve_final_price);
+        const actionVisible = approved
+            ? hasCancelCapability(frm)
+            : hasApproveCapability(frm);
+        if (
+            actionVisible
+            && !canAct
+            && blocker
+            && blocker.message
+            && blocker.code !== "pending_prices"
+            && trusted
+        ) {
+            messages.push(warningMessageHtml(translateServerMessage(blocker.message)));
+        }
+
+        if (!trusted && hasUnsavedChanges(frm)) {
+            messages.push(warningMessageHtml(translate(
+                approved
+                    ? "Save or cancel unsaved changes before cancelling the final price approval."
+                    : "Save or cancel unsaved changes before approving the final price."
+            )));
+        } else if (!trusted) {
+            const state = snapshot(frm);
+            if (state && state.freshness === "stale") {
+                messages.push(warningMessageHtml(translate(
+                    "Refresh the cost page and review the current price before approving."
+                )));
+            }
+        }
+
+        if (messages.length) return messages.join("");
+        if (!labels.length) return completeMessageHtml();
+        return "";
+    }
+
+    function panelHtml(frm, options) {
+        const includeStatus = !options || options.includeStatus !== false;
         const data = presentationData(frm);
         if (!data) {
             return `<div class="dco-price-approval-panel is-pending-data" data-price-approval-panel>
                 <div class="dco-price-approval-copy">
-                    <div class="dco-price-approval-status">
-                        <span class="dco-price-approval-label">${esc(translate("Price approval status"))}</span>
-                        <span class="dco-price-approval-badge is-unknown">${esc(translate("Updating…"))}</span>
-                    </div>
+                    ${includeStatus ? `<div class="dco-price-approval-status">${statusInnerHtml(frm)}</div>` : ""}
                 </div>
             </div>`;
         }
 
         const status = normalizeStatus(data.price_approval_status);
         const approved = status === STATUS_APPROVED;
-        const badgeClass = approved ? "is-approved" : "is-unapproved";
-        const badgeLabel = approved ? translate("Approved") : translate("Unapproved");
         const approval = data.price_approval || null;
         const meta = [];
         if (approved && approval) {
@@ -362,7 +502,7 @@
             const blocker = data.final_price_approval_blocker;
             const title = canApprove
                 ? translate("Approve final price")
-                : String(
+                : translateServerMessage(
                     (blocker && blocker.message)
                     || translate("The final price is not ready to approve yet.")
                 );
@@ -371,21 +511,19 @@
                 className: `dco-approve-final-price${busyApprove ? " is-loading" : ""}`,
                 label: busyApprove ? translate("Approving…") : translate("Approve final price"),
                 disabled: !(canApprove && !busyApprove),
+                icon: "tick",
                 attrs: {
                     "data-approve-final-price": "",
                     title,
                     "aria-disabled": canApprove && !busyApprove ? "false" : "true",
                 },
             });
-            if (!canApprove && blocker && blocker.message && trusted) {
-                actionHtml += `<small class="dco-price-approval-blocker">${esc(blocker.message)}</small>`;
-            }
         } else if (approved && hasCancelCapability(frm)) {
             const canCancel = Boolean(data.can_cancel_final_price_approval) && trusted;
             const blocker = data.final_price_cancellation_blocker;
             const title = canCancel
                 ? translate("Cancel final price approval")
-                : String(
+                : translateServerMessage(
                     (blocker && blocker.message)
                     || translate("There is no active final-price approval to cancel.")
                 );
@@ -402,48 +540,47 @@
                     "aria-disabled": canCancel && !busyCancel ? "false" : "true",
                 },
             });
-            if (!canCancel && blocker && blocker.message && trusted) {
-                actionHtml += `<small class="dco-price-approval-blocker">${esc(blocker.message)}</small>`;
-            }
         }
 
+        const messagesHtml = statusMessagesHtml(frm, data, approved);
+        const messageCardClass = messagesHtml.includes("is-warning") ? "is-warning" : "is-complete";
         return `<div class="dco-price-approval-panel ${approved ? "is-approved" : "is-unapproved"}" data-price-approval-panel>
             <div class="dco-price-approval-copy">
-                <div class="dco-price-approval-status">
-                    <span class="dco-price-approval-label">${esc(translate("Price approval status"))}</span>
-                    <span class="dco-price-approval-badge ${badgeClass}">
-                        ${approved ? `<span class="dco-price-approval-icon" aria-hidden="true">✓</span>` : ""}
-                        ${esc(badgeLabel)}
-                    </span>
+                ${includeStatus ? `<div class="dco-price-approval-status">${statusInnerHtml(frm)}</div>` : ""}
+                <div class="dco-price-status-card ${messageCardClass}">
+                    <div class="dco-price-status-card-body">
+                        ${messagesHtml}
+                        ${meta.length ? `<small class="dco-price-approval-meta">${esc(meta.join(" · "))}</small>` : ""}
+                        ${noteHtml}
+                    </div>
+                    ${actionHtml ? `<div class="dco-price-approval-actions">${actionHtml}</div>` : ""}
                 </div>
-                ${meta.length ? `<small class="dco-price-approval-meta">${esc(meta.join(" · "))}</small>` : ""}
-                ${noteHtml}
             </div>
-            ${actionHtml}
         </div>`;
     }
 
     function wrapTotalCardStructure(card) {
-        if (!card || card.querySelector("[data-price-approval-panel]")) return card;
-        const label = document.createElement("div");
-        label.className = "dco-invoice-total-label";
-        const end = document.createElement("div");
-        end.className = "dco-invoice-total-end";
-        while (card.firstChild) {
-            const child = card.firstChild;
-            if (child.nodeType === 1 && child.tagName === "B") {
-                child.classList.add("dco-invoice-total-amount");
-                end.appendChild(child);
-            } else {
-                label.appendChild(child);
-            }
+        if (!card) return card;
+        if (
+            card.querySelector("[data-price-approval-panel]")
+            && card.querySelector(".dco-invoice-total-figure")
+        ) {
+            return card;
         }
-        const panel = document.createElement("div");
-        panel.className = "dco-price-approval-slot";
-        panel.setAttribute("data-price-approval-panel", "");
-        end.insertBefore(panel, end.firstChild);
-        card.appendChild(label);
-        card.appendChild(end);
+        const amount = card.querySelector(".dco-invoice-total-amount, b");
+        const amountHtml = amount
+            ? amount.outerHTML
+            : "";
+        const existingPanel = card.querySelector("[data-price-approval-panel]");
+        const panelHtmlValue = existingPanel
+            ? existingPanel.outerHTML
+            : '<div class="dco-price-approval-slot" data-price-approval-panel></div>';
+        card.innerHTML = `<div class="dco-invoice-total-top">
+            <div class="dco-invoice-total-status" data-price-status-host></div>
+            <div class="dco-invoice-total-figure">${amountHtml}</div>
+        </div>${panelHtmlValue}`;
+        const rebuiltAmount = card.querySelector("b");
+        if (rebuiltAmount) rebuiltAmount.classList.add("dco-invoice-total-amount");
         return card;
     }
 
@@ -456,9 +593,11 @@
         const card = root.querySelector(".dco-invoice-total-card");
         if (!card) return false;
         wrapTotalCardStructure(card);
+        const statusHost = card.querySelector("[data-price-status-host]");
+        if (statusHost) statusHost.innerHTML = statusInnerHtml(frm);
         const panel = card.querySelector("[data-price-approval-panel]");
         if (!panel) return false;
-        panel.outerHTML = panelHtml(frm);
+        panel.outerHTML = panelHtml(frm, { includeStatus: !statusHost });
         bind(frm);
         return true;
     }
@@ -850,7 +989,7 @@
             const blocker = data && data.final_price_cancellation_blocker;
             frappe.msgprint({
                 title: translate("Cancel final price approval"),
-                message: String(
+                message: translateServerMessage(
                     (blocker && blocker.message)
                     || translate("There is no active final-price approval to cancel.")
                 ),

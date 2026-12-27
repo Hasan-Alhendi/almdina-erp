@@ -1,6 +1,9 @@
 (() => {
     "use strict";
 
+    const SELECTION_WINDOW = "window";
+    const SELECTION_CROSSING = "crossing";
+
     function num(value) {
         const n = Number(value);
         return Number.isFinite(n) ? n : 0;
@@ -21,6 +24,17 @@
         };
     }
 
+    function selectionModeFromDrag(startX, currentX, previousMode) {
+        const start = num(startX);
+        const current = num(currentX);
+        if (current > start) return SELECTION_WINDOW;
+        if (current < start) return SELECTION_CROSSING;
+        if (previousMode === SELECTION_CROSSING || previousMode === SELECTION_WINDOW) {
+            return previousMode;
+        }
+        return SELECTION_WINDOW;
+    }
+
     function rectIntersects(a, b) {
         if (!a || !b) return false;
         return !(
@@ -28,6 +42,16 @@
             || num(b.x) + num(b.w) <= num(a.x)
             || num(b.y) >= num(a.y) + num(a.h)
             || num(b.y) + num(b.h) <= num(a.y)
+        );
+    }
+
+    function rectContainsRect(outer, inner) {
+        if (!outer || !inner) return false;
+        return (
+            num(inner.x) >= num(outer.x) - 1e-9
+            && num(inner.y) >= num(outer.y) - 1e-9
+            && num(inner.x) + num(inner.w) <= num(outer.x) + num(outer.w) + 1e-9
+            && num(inner.y) + num(inner.h) <= num(outer.y) + num(outer.h) + 1e-9
         );
     }
 
@@ -100,6 +124,19 @@
         ];
     }
 
+    function boundsFromPoints(points) {
+        const xs = points.map((point) => num(point[0]));
+        const ys = points.map((point) => num(point[1]));
+        const minX = Math.min(...xs);
+        const minY = Math.min(...ys);
+        return {
+            x: minX,
+            y: minY,
+            w: Math.max(...xs) - minX,
+            h: Math.max(...ys) - minY,
+        };
+    }
+
     function footprintPoints(footprint) {
         if (!footprint) return null;
         if (Array.isArray(footprint.points) && footprint.points.length >= 3) {
@@ -109,31 +146,8 @@
         return rectPolygon(footprint.bounds);
     }
 
-    function polygonIntersectsRect(points, rect) {
-        if (!Array.isArray(points) || points.length < 3 || !rect) return false;
-        if (!(num(rect.w) > 0) && !(num(rect.h) > 0)) {
-            // Degenerate zero-area "rect" (click): treat as a point probe.
-            return pointInPolygon([num(rect.x), num(rect.y)], points);
-        }
-        const bounds = {
-            x: Math.min(...points.map((point) => num(point[0]))),
-            y: Math.min(...points.map((point) => num(point[1]))),
-            w: Math.max(...points.map((point) => num(point[0])))
-                - Math.min(...points.map((point) => num(point[0]))),
-            h: Math.max(...points.map((point) => num(point[1])))
-                - Math.min(...points.map((point) => num(point[1]))),
-        };
-        if (!rectIntersects(bounds, rect)) return false;
-
-        for (let i = 0; i < points.length; i += 1) {
-            if (pointInRect(points[i], rect)) return true;
-        }
-
+    function polygonEdgesIntersectRect(points, rect) {
         const corners = rectPolygon(rect);
-        for (let i = 0; i < corners.length; i += 1) {
-            if (pointInPolygon(corners[i], points)) return true;
-        }
-
         for (let i = 0; i < points.length; i += 1) {
             const a1 = points[i];
             const a2 = points[(i + 1) % points.length];
@@ -146,10 +160,130 @@
         return false;
     }
 
-    function footprintIntersectsRect(footprint, rect) {
+    function pointInAnyRing(point, rings) {
+        if (!Array.isArray(rings) || !rings.length) return false;
+        for (let i = 0; i < rings.length; i += 1) {
+            if (pointInPolygon(point, rings[i])) return true;
+        }
+        return false;
+    }
+
+    function pointOnRingBoundary(point, ring) {
+        if (!point || !Array.isArray(ring) || ring.length < 2) return false;
+        for (let i = 0; i < ring.length; i += 1) {
+            const a = ring[i];
+            const b = ring[(i + 1) % ring.length];
+            if (orientation(a, b, point) === 0 && onSegment(a, b, point)) return true;
+        }
+        return false;
+    }
+
+    function pointInHoleInterior(point, rings) {
+        if (!Array.isArray(rings) || !rings.length) return false;
+        for (let i = 0; i < rings.length; i += 1) {
+            if (pointOnRingBoundary(point, rings[i])) return false;
+            if (pointInPolygon(point, rings[i])) return true;
+        }
+        return false;
+    }
+
+    function polygonIntersectsRect(points, rect) {
+        if (!Array.isArray(points) || points.length < 3 || !rect) return false;
+        if (!(num(rect.w) > 0) && !(num(rect.h) > 0)) {
+            // Degenerate zero-area "rect" (click): treat as a point probe.
+            return pointInPolygon([num(rect.x), num(rect.y)], points);
+        }
+        const bounds = boundsFromPoints(points);
+        if (!rectIntersects(bounds, rect)) return false;
+
+        for (let i = 0; i < points.length; i += 1) {
+            if (pointInRect(points[i], rect)) return true;
+        }
+
+        const corners = rectPolygon(rect);
+        for (let i = 0; i < corners.length; i += 1) {
+            if (pointInPolygon(corners[i], points)) return true;
+        }
+
+        return polygonEdgesIntersectRect(points, rect);
+    }
+
+    function polygonContainedInRect(points, rect) {
+        if (!Array.isArray(points) || points.length < 3 || !rect) return false;
+        if (!(num(rect.w) > 0) || !(num(rect.h) > 0)) return false;
+        const bounds = boundsFromPoints(points);
+        if (!rectContainsRect(rect, bounds)) return false;
+        for (let i = 0; i < points.length; i += 1) {
+            if (!pointInRect(points[i], rect)) return false;
+        }
+        return true;
+    }
+
+    function bodyIntersectsRect(points, holes, rect) {
+        if (!polygonIntersectsRect(points, rect)) return false;
+        const rings = Array.isArray(holes) ? holes.filter((ring) => Array.isArray(ring) && ring.length >= 3) : [];
+        if (!rings.length) return true;
+
+        for (let i = 0; i < points.length; i += 1) {
+            if (pointInRect(points[i], rect)) return true;
+        }
+        if (polygonEdgesIntersectRect(points, rect)) return true;
+
+        for (let i = 0; i < rings.length; i += 1) {
+            const hole = rings[i];
+            for (let j = 0; j < hole.length; j += 1) {
+                if (pointInRect(hole[j], rect)) return true;
+            }
+            if (polygonEdgesIntersectRect(hole, rect)) return true;
+        }
+
+        const corners = rectPolygon(rect);
+        for (let i = 0; i < corners.length; i += 1) {
+            if (pointInPolygon(corners[i], points) && !pointInHoleInterior(corners[i], rings)) {
+                return true;
+            }
+        }
+
+        const probe = [num(rect.x) + (num(rect.w) * 0.5), num(rect.y) + (num(rect.h) * 0.5)];
+        if (pointInRect(probe, rect) && pointInPolygon(probe, points) && !pointInHoleInterior(probe, rings)) {
+            return true;
+        }
+        return false;
+    }
+
+    function localHoleRings(piece) {
+        if (!piece) return [];
+        if (Array.isArray(piece.opening_rings_mm) && piece.opening_rings_mm.length) {
+            return piece.opening_rings_mm
+                .filter((ring) => Array.isArray(ring) && ring.length >= 3)
+                .map((ring) => ring.map((point) => [num(point[0]), num(point[1])]));
+        }
+        if (Array.isArray(piece.glass_hole_local_mm) && piece.glass_hole_local_mm.length >= 3) {
+            return [piece.glass_hole_local_mm.map((point) => [num(point[0]), num(point[1])])];
+        }
+        return [];
+    }
+
+    function worldHoleRings(piece, boards) {
+        const local = localHoleRings(piece);
+        if (!local.length) return [];
+        const MoveGeometry = window.AlmdinaBoardEditor && window.AlmdinaBoardEditor.MoveGeometry;
+        if (MoveGeometry && typeof MoveGeometry.pointsToWorld === "function") {
+            return local.map((ring) => MoveGeometry.pointsToWorld(ring, piece && piece.sheet_no, boards));
+        }
+        return local;
+    }
+
+    function footprintIntersectsRect(footprint, rect, holes) {
         const points = footprintPoints(footprint);
         if (!points) return false;
-        return polygonIntersectsRect(points, rect);
+        return bodyIntersectsRect(points, holes, rect);
+    }
+
+    function footprintContainedInRect(footprint, rect) {
+        const points = footprintPoints(footprint);
+        if (!points) return false;
+        return polygonContainedInRect(points, rect);
     }
 
     function isSelectablePiece(piece) {
@@ -160,7 +294,17 @@
         return true;
     }
 
-    function hitTestPieceKeys(session, rect) {
+    function pieceHitsRect(piece, boards, rect, mode, MoveGeometry) {
+        const world = MoveGeometry.worldFootprint(piece, boards);
+        if (mode === SELECTION_WINDOW) {
+            if (world && world.bounds && !rectContainsRect(rect, world.bounds)) return false;
+            return footprintContainedInRect(world, rect);
+        }
+        if (world && world.bounds && !rectIntersects(world.bounds, rect)) return false;
+        return footprintIntersectsRect(world, rect, worldHoleRings(piece, boards));
+    }
+
+    function hitTestPieceKeys(session, rect, mode) {
         const MoveGeometry = window.AlmdinaBoardEditor && window.AlmdinaBoardEditor.MoveGeometry;
         if (!session || !session.pieces || !MoveGeometry || typeof MoveGeometry.worldFootprint !== "function") {
             return [];
@@ -168,13 +312,13 @@
         if (!rect || (!(num(rect.w) > 0) && !(num(rect.h) > 0))) {
             return [];
         }
+        const resolvedMode = mode === SELECTION_WINDOW ? SELECTION_WINDOW : SELECTION_CROSSING;
         const keys = [];
         const seen = new Set();
         Object.keys(session.pieces).forEach((key) => {
             const piece = session.pieces[key];
             if (!isSelectablePiece(piece)) return;
-            const world = MoveGeometry.worldFootprint(piece, session.boards);
-            if (!footprintIntersectsRect(world, rect)) return;
+            if (!pieceHitsRect(piece, session.boards, rect, resolvedMode, MoveGeometry)) return;
             if (seen.has(key)) return;
             seen.add(key);
             keys.push(key);
@@ -210,15 +354,22 @@
 
     window.AlmdinaBoardEditor = window.AlmdinaBoardEditor || {};
     window.AlmdinaBoardEditor.MarqueeGeometry = Object.freeze({
+        SELECTION_WINDOW,
+        SELECTION_CROSSING,
         normalizeRect,
+        selectionModeFromDrag,
         rectIntersects,
+        rectContainsRect,
         pointInRect,
         pointInPolygon,
         polygonIntersectsRect,
+        polygonContainedInRect,
         footprintIntersectsRect,
+        footprintContainedInRect,
         hitTestPieceKeys,
         mergePieceKeys,
         isSelectablePiece,
         rectPolygon,
+        worldHoleRings,
     });
 })();

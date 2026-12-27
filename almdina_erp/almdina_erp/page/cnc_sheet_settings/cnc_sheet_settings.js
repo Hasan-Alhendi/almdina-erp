@@ -2,9 +2,10 @@
     "use strict";
 
     const PAGE_ROUTE = "cnc-sheet-settings";
-    const STYLE = "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30";
+    const STYLE = "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=31";
     const ASSETS = Object.freeze([
         "/assets/almdina_erp/js/almdina_ui.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js",
         "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
         "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
     ]);

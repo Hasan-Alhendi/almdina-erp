@@ -18,6 +18,8 @@
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_session.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_piece_geometry.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_edge_display.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_piece_coloring.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_print_options.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_renderer.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_source_presentation.js`,
                 `${ASSET_ROOT}/cutting_plan/secure_dxf_upload.js`,
@@ -43,6 +45,7 @@
             ]),
             readyGlobals: Object.freeze([
                 "AlmdinaCuttingPlanPieceGeometry",
+                "AlmdinaCuttingPlanPrintOptions",
                 "AlmdinaPlanSourcePresentation",
                 "AlmdinaPlanWorkspacePresenterAdapter",
                 "AlmdinaCuttingPlanSurfaceBootstrap",
@@ -84,6 +87,8 @@
             assets: Object.freeze([
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_piece_geometry.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_edge_display.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_piece_coloring.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_print_options.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_renderer.js`,
                 "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
                 `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js`,
@@ -91,6 +96,8 @@
             readyGlobals: Object.freeze([
                 "AlmdinaCuttingPlanPieceGeometry",
                 "AlmdinaEdgeDisplay",
+                "AlmdinaPlanPieceColoring",
+                "AlmdinaCuttingPlanPrintOptions",
                 "AlmdinaCuttingPlanRender",
                 "AlmdinaOperationalFilesUX",
             ]),

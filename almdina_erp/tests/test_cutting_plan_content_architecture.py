@@ -43,7 +43,7 @@ def test_plan_content_is_an_orchestrator_not_a_style_or_focus_owner():
 
 def test_style_owner_preserves_existing_style_identity_and_critical_selectors():
     source = STYLES.read_text(encoding="utf-8")
-    assert 'const STYLE_ID = "dco-plan-content-layout-css-v24"' in source
+    assert 'const STYLE_ID = "dco-plan-content-layout-css-v27"' in source
     assert ".dco-operator-form .dco-plan-section-card.dco-layout-card > .section-body" in source
     assert "width:100% !important" in source
     assert "max-width:none !important" in source
@@ -154,18 +154,22 @@ def test_dark_plan_cards_and_board_hatch_use_shared_tokens():
     assert "border-color:var(--alm-nav-border,#303030) !important" in styles
     assert '[data-theme="dark"] [data-fieldname="cutting_plan_html"] .dco-sheet-board' in styles
     assert '[data-theme="dark"] .dco-board-focus .dco-sheet-board' in styles
-    assert "color-mix(in srgb,var(--alm-list-header-ink,#e5e5e5) 28%,transparent)" in styles
+    assert "background:#F3EDE0 !important" in styles
+    assert "background:#3F362C !important" in styles
+    assert "rgba(122,96,58,.14)" in styles
+    assert "rgba(214,190,150,.16)" in styles
+    assert "stroke-width:1 !important" in styles
     assert "@media print" in styles
     assert "background-color:#fff !important" in styles
 
-    assert 'const BOARD_FILL = "#ffffff"' in display
-    assert 'const HATCH = "rgba(71,85,105,.18)"' in display
+    assert 'const BOARD_FILL = "#F3EDE0"' in display
+    assert 'const HATCH = "rgba(122,96,58,.14)"' in display
     assert 'class="abe-waste-hatch-line"' in display
     assert canvas.count('class="abe-board-surface"') == 2
-    assert 'fill="#ffffff"' in canvas
+    assert "#F3EDE0" in canvas
     assert '[data-theme="dark"] .abe-board-surface' in editor
-    assert "fill: var(--alm-nav-dock, #1c1c1c);" in editor
+    assert "fill: #3F362C;" in editor
     assert '[data-theme="dark"] .abe-waste-hatch-line' in editor
-    assert "fill: #ffffff;" in preview
+    assert "fill: #F3EDE0;" in preview
     assert '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill' in preview
     assert '[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line' in preview

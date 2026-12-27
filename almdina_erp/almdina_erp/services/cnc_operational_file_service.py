@@ -481,6 +481,15 @@ def _workspace_for(order: Any, *, can_prepare: bool, can_generate_nc: bool = Tru
             if workspace["eligible"]
             else None
         )
+        workspace["order_piece_sizes"] = [
+            {
+                "width_cm": getattr(row, "width_cm", None),
+                "length_cm": getattr(row, "length_cm", None),
+                "cut_width_cm": getattr(row, "cut_width_cm", None),
+                "cut_length_cm": getattr(row, "cut_length_cm", None),
+            }
+            for row in (order.get("pieces") or [])
+        ]
     except json.JSONDecodeError as exc:
         raise frappe.ValidationError(_("The approved plan snapshot cannot be read.")) from exc
     for sheet in workspace["sheets"]:

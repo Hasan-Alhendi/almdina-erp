@@ -42,9 +42,11 @@ const moduleMatches = [...pageSource.matchAll(/\$\{ASSET_ROOT\}\/([^`]+)`/g)].ma
 moduleMatches.forEach((asset) => {
     assert.match(bootstrapSource, new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
-assert.match(bootstrapSource, /board_editor\.css\?v=59/);
+assert.match(bootstrapSource, /board_editor\.css\?v=61/);
 assert.match(bootstrapSource, /door_cutting_order_edge_display\.js\?v=18/);
 assert.match(bootstrapSource, /door_cutting_order_clipped_corner_ux\.js\?v=18/);
+assert.match(pageSource, /door_cutting_order_plan_piece_coloring\.js\?v=2/);
+assert.match(bootstrapSource, /door_cutting_order_plan_piece_coloring\.js\?v=2/);
 assert.match(bootstrapSource, /IBMPlexSansArabic-Regular\.woff2/);
 
 class FakeRequest {
