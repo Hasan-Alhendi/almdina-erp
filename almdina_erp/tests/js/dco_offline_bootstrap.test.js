@@ -382,4 +382,10 @@ test("failed CSRF restore settles unsafe XHR without sending it", async () => {
     read.open("GET", "/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order");
     read.send();
     assert.equal(read.sent, true, "GET list settings must bypass the CSRF write gate");
+
+    const pageRead = new harness.FakeXMLHttpRequest();
+    pageRead.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    pageRead.send("name=cnc-sheet-settings");
+    assert.equal(pageRead.sent, true, "page-definition reads must not wait for a CSRF token");
+    assert.equal(harness.sentRequests.some((request) => String(request.url).includes("frappe.client.save")), false);
 });

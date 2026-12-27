@@ -33,7 +33,7 @@ assert.ok(panel.includes("openSheetSettingsTab("));
 assert.ok(!panel.includes("openSheetDialog("));
 assert.ok(!panel.includes("dco-operational-sheet-dialog"));
 assert.ok(pageSource.includes('"/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4"'));
-assert.ok(pageSource.includes('"/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=8"'));
+assert.ok(pageSource.includes('"/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=9"'));
 assert.ok(pageSource.includes('door_cutting_order_operational_files.css?v=30'));
 assert.ok(pageSource.includes("frappe.assets.load_asset(path, url)"));
 assert.ok(pageSource.includes("const path = splitAt === -1 ? raw : raw.slice(0, splitAt)"));

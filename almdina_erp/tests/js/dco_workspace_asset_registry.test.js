@@ -169,12 +169,16 @@ class CustomEvent {
     const operationalAssets = calls[4].map(asset => asset.split("/").pop());
     const edgeIndex = operationalAssets.indexOf("door_cutting_order_edge_display.js");
     const rendererIndex = operationalAssets.indexOf("door_cutting_order_cutting_plan_renderer.js");
+    const presentationIndex = operationalAssets.indexOf("door_cutting_order_plan_source_presentation.js");
     assert.ok(edgeIndex >= 0 && rendererIndex > edgeIndex,
         "Operational files must load edge display before the cutting-plan renderer");
+    assert.ok(presentationIndex > rendererIndex,
+        "Operational files must reinstall board labels after the raw renderer");
     assert.equal(registry.isLoaded("operational_files"), false);
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = fakeWindow.AlmdinaCuttingPlanPieceGeometry || {};
     fakeWindow.AlmdinaEdgeDisplay = {};
     fakeWindow.AlmdinaCuttingPlanRender = {};
+    fakeWindow.AlmdinaPlanSourcePresentation = fakeWindow.AlmdinaPlanSourcePresentation || { install() { return true; } };
     fakeWindow.AlmdinaOperationalFilesUX = {};
     flights[4].resolve(calls[4]);
     assert.equal(await operational, true);

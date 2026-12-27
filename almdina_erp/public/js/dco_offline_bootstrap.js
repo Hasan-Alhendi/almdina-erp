@@ -99,7 +99,9 @@
         "/assets/almdina_erp/js/cnc/cnc_tool_picker.js",
         "/assets/almdina_erp/js/cnc/cnc_profile_tool_binding.js",
         "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
+        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
         "/assets/almdina_erp/js/cnc/cnc_local_engine.js",
+        "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
         "/assets/almdina_erp/js/cnc/cnc_local_engine_worker.js",
         "/assets/almdina_erp/cnc_engine/manifest.json",
         "/assets/almdina_erp/cnc_engine/pyodide/pyodide.js",
@@ -112,7 +114,9 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
         "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=9",
         "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
@@ -184,6 +188,11 @@
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
         return Boolean(await cache.match(key));
+    }
+
+    async function assetsPresent(cache, assets) {
+        const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
+        return { cached, complete: cached.length > 0 && cached.every(Boolean) };
     }
 
     async function waitForAssets(cache, assets, attempts = 40) {
@@ -419,6 +428,10 @@
         return UNSAFE_METHODS.includes(String(method || "GET").toUpperCase());
     }
 
+    function isPageDefinitionRead(url) {
+        return Boolean(url && url.origin === window.location.origin && url.pathname === "/api/method/frappe.desk.desk_page.getpage");
+    }
+
     function requestUrl(input) {
         try {
             if (typeof input === "string") return new URL(input, window.location.origin);
@@ -474,6 +487,7 @@
                     && url
                     && url.origin === window.location.origin
                     && !isSessionRestoreFetch(input, init)
+                    && !isPageDefinitionRead(url)
                 ) {
                     if (!csrfReady()) {
                         await ensureSessionReady();
@@ -512,8 +526,15 @@
                 try {
                     sameOrigin = new URL(xhr.__almdinaDcoUrl, window.location.origin).origin === window.location.origin;
                 } catch (_) { sameOrigin = true; }
+                const pageRead = (() => {
+                    try {
+                        return isPageDefinitionRead(new URL(xhr.__almdinaDcoUrl, window.location.origin));
+                    } catch (_) {
+                        return false;
+                    }
+                })();
                 const finishSend = () => {
-                    if (isUnsafeMethod(method) && sameOrigin) {
+                    if (isUnsafeMethod(method) && sameOrigin && !pageRead) {
                         if (!csrfReady()) {
                             settleFailedXhr(xhr);
                             return;
@@ -525,7 +546,7 @@
                     }
                     originalSend.call(xhr, body);
                 };
-                if (!isUnsafeMethod(method) || !sameOrigin || csrfReady()) {
+                if (!isUnsafeMethod(method) || !sameOrigin || csrfReady() || pageRead) {
                     finishSend();
                     return undefined;
                 }
@@ -579,19 +600,19 @@
     async function persistDeskPage(scope, pageName) {
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const routeApi = window.AlmdinaDcoOfflineRoute;
-        if (!routeApi?.pageDocKey || !csrfReady()) return false;
-        const body = new URLSearchParams({ name: pageName });
-        const response = await fetch("/api/method/frappe.desk.desk_page.getpage", {
-            method: "POST",
-            credentials: "same-origin",
-            cache: "no-store",
-            headers: {
-                Accept: "application/json",
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "X-Frappe-CSRF-Token": csrfTokenValue(),
+        if (!routeApi?.pageDocKey) return false;
+        // Page definition is a read. GET does not carry a CSRF token, so the
+        // first sync can store cnc-sheet-settings and cnc-order-settings before
+        // any of those pages is opened. Write requests stay on the CSRF gate.
+        const response = await fetch(
+            `/api/method/frappe.desk.desk_page.getpage?name=${encodeURIComponent(pageName)}`,
+            {
+                method: "GET",
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: { Accept: "application/json" },
             },
-            body: body.toString(),
-        });
+        );
         if (!response || !response.ok) return false;
         return persistJson(routeApi.pageDocKey(scope.site, scope.user, pageName), response);
     }
@@ -684,6 +705,8 @@
         if (result.metadata_cached === false) reasons.push("doctype_metadata_not_cached");
         if (result.list_settings_cached === false) reasons.push("list_settings_not_cached");
         if (result.assets_cached === false) reasons.push("runtime_assets_not_cached");
+        if (result.operational_files_pages_cached === false) reasons.push("operational_files_pages_not_cached");
+        if (result.operational_files_assets_cached === false) reasons.push("operational_files_assets_not_cached");
         if (result.context_valid === false) reasons.push(result.context_reason || "offline_context_invalid");
         if (!result.ready && !reasons.length) reasons.push("prepare_incomplete");
         return [...new Set(reasons)];
@@ -725,6 +748,13 @@
         const registration = await navigator.serviceWorker.getRegistration("/");
         const activated = Boolean(registration?.active && registration.active.state === "activated");
         const controlled = Boolean(navigator.serviceWorker.controller);
+        const operationalPagesCached = Boolean(routeApi.pageDocKey) && (
+            await Promise.all(OPERATIONAL_FILES_PAGES.map((pageName) => (
+                cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName))
+            )))
+        ).every(Boolean);
+        const operationalAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
+        const operationalFilesReady = operationalPagesCached && operationalAssetState.complete;
         const ready = Boolean(
             cacheState.enabled
             && cacheState.context?.valid
@@ -744,12 +774,15 @@
             metadata_cached: metadataCached,
             list_settings_cached: listSettingsCached,
             assets_cached: assetsCached,
+            operational_files_pages_cached: operationalPagesCached,
+            operational_files_assets_cached: operationalAssetState.complete,
+            operational_files_ready: operationalFilesReady,
             context_valid: cacheState.context?.valid === true,
             context_reason: cacheState.context?.reason || (cacheState.enabled ? null : "official_cache_disabled"),
             ready,
             durable: true,
         };
-        return { ready, reasons: failureReasons(result), result };
+        return { ready, reasons: failureReasons(result), result, operationalFilesReady };
     }
 
     async function runPrepare() {
@@ -885,6 +918,7 @@
                 board_editor_page_cached: boardEditorPageCached,
                 operational_files_assets_cached: operationalFilesAssetState.complete,
                 operational_files_pages_cached: operationalFilesPagesCached,
+                operational_files_ready: Boolean(operationalFilesPagesCached && operationalFilesAssetState.complete),
                 context_valid: context.valid,
                 context_reason: context.reason || null,
                 ready,
@@ -929,7 +963,7 @@
             return { ready: false, waiting_for: "desk_session_unavailable", reasons: lastReasons };
         }
         const durable = await inspectDurableReady();
-        if (durable.ready) {
+        if (durable.ready && durable.operationalFilesReady) {
             autoAttempts = 0;
             clearRetry();
             lastResult = durable.result;
@@ -945,7 +979,7 @@
         autoAttempts += 1;
         const result = await prepare();
         lastReasons = failureReasons(result);
-        if (result?.ready) {
+        if (result?.ready && result.operational_files_ready) {
             autoAttempts = 0;
             clearRetry();
             return result;

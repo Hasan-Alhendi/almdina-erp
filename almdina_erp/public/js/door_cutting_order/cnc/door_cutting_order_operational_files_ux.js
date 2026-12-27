@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 8;
+    const ASSET_REVISION = 9;
     const SERVER_FALLBACK_MS = 8000;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
@@ -1743,6 +1743,9 @@
         const boards = new Map();
         const render = window.AlmdinaCuttingPlanRender;
         if (!layout || !render || typeof render.build !== "function") return boards;
+        if (window.AlmdinaPlanSourcePresentation && typeof window.AlmdinaPlanSourcePresentation.install === "function") {
+            window.AlmdinaPlanSourcePresentation.install();
+        }
         let html = "";
         try {
             html = window.AlmdinaCuttingPlanRender.build(frm, layout) || "";

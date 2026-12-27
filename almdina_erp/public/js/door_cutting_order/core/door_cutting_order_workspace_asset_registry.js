@@ -85,6 +85,7 @@
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_piece_geometry.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_edge_display.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_renderer.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_source_presentation.js`,
                 "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
                 "/assets/almdina_erp/js/cnc/cnc_local_engine.js",
                 `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js`,
@@ -93,6 +94,7 @@
                 "AlmdinaCuttingPlanPieceGeometry",
                 "AlmdinaEdgeDisplay",
                 "AlmdinaCuttingPlanRender",
+                "AlmdinaPlanSourcePresentation",
                 "AlmdinaOperationalFilesUX",
             ]),
         }),
@@ -127,10 +129,11 @@
     }
 
     function finishPlanPresentation(name) {
-        if (name !== "plan") return;
+        if (name !== "plan" && name !== "operational_files") return;
         // The asset group can finish with SourcePresentation evaluated before
-        // the Renderer. Reinstall against the final Renderer once all assets
-        // have loaded, so the visible-plan print path has one fixed contract.
+        // the Renderer, and the operational-files group loads the raw renderer
+        // after the Plan bundle. Reinstall against the final Renderer so board
+        // titles keep full_board_no online and offline.
         window.AlmdinaPlanSourcePresentation?.install?.();
     }
 
