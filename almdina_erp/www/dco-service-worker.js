@@ -1,4 +1,4 @@
-importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=8");
+importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=9");
 
 const CACHE_VERSION = "v4";
 const RUNTIME_CACHE = `almdina-dco-runtime-${CACHE_VERSION}`;
@@ -15,7 +15,7 @@ const META_DOCTYPES = Object.freeze([
     "List View Settings",
     "Page",
 ]);
-const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=8"];
+const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=9"];
 const GETPAGE_PATH = "/api/method/frappe.desk.desk_page.getpage";
 
 let runtimeScope = null;
@@ -361,37 +361,58 @@ async function matchAssetEntry(request) {
     const exact = await cache.match(request);
     if (exact) return { response: exact, url: request.url };
     const url = new URL(request.url);
-    const matches = [];
+    if (!url.pathname.startsWith("/assets/")) return null;
+    const cachedUrls = [];
+    const cachedByHref = new Map();
     for (const cachedRequest of await cache.keys()) {
-        let cachedUrl;
-        try { cachedUrl = new URL(cachedRequest.url); }
-        catch (_) { continue; }
-        if (cachedUrl.pathname === url.pathname) matches.push(cachedRequest);
+        const href = cachedRequest && cachedRequest.url ? cachedRequest.url : String(cachedRequest || "");
+        cachedUrls.push(href);
+        cachedByHref.set(href, cachedRequest);
     }
-    // Exact URL match is required when the request carries a version token.
-    // A single leftover copy may be used offline only when the request itself
-    // has no search string, so incompatible ?v= builds are never mixed.
-    if (matches.length === 1 && !url.search) {
-        return { response: await cache.match(matches[0]), url: matches[0].url };
+    const selected = typeof routeApi().selectCompatibleCachedAssetUrl === "function"
+        ? routeApi().selectCompatibleCachedAssetUrl(request.url, cachedUrls, self.location.origin)
+        : "";
+    if (!selected) return null;
+    const matchedRequest = cachedByHref.get(selected) || selected;
+    const response = await cache.match(matchedRequest);
+    return response ? { response, url: selected } : null;
+}
+
+function shouldRevalidateAssetOnline(request) {
+    try {
+        const url = new URL(request.url);
+        if (typeof routeApi().isContentHashedAssetPath === "function") {
+            return !routeApi().isContentHashedAssetPath(url.pathname);
+        }
+        return !/\.bundle\.[A-Za-z0-9_-]+\.(js|css)$/i.test(url.pathname);
+    } catch (_) {
+        return true;
     }
-    return null;
 }
 
 async function storeCurrentAsset(request, response) {
     if (!response || !response.ok) return;
     const cache = await caches.open(RUNTIME_CACHE);
-    // Versioned assets are addressable by the active Desk build. Do not delete
-    // another query-string variant here: an already controlled tab may still
-    // be executing that exact resource while a newer tab is being prepared.
-    // Activation/cache rotation remains responsible for retiring old shells.
+    // Keep the requested URL for the current tab, and also store the canonical
+    // identity URL so a later Desk load with a new Date.now()/build token can
+    // reuse the same content revision. Do not delete another explicit ?v=
+    // revision: an already controlled tab may still be executing that file.
     await cache.put(request, response.clone());
+    const canonical = typeof routeApi().canonicalAssetUrl === "function"
+        ? routeApi().canonicalAssetUrl(request.url, self.location.origin)
+        : "";
+    if (canonical && canonical !== request.url) {
+        try { await cache.put(canonical, response.clone()); } catch (_) { /* the requested URL remains usable */ }
+    }
 }
 
 async function cacheFirstAsset(request) {
-    const cache = await caches.open(RUNTIME_CACHE);
-    const exact = await cache.match(request);
-    if (exact) return exact;
     const online = self.navigator ? self.navigator.onLine !== false : true;
+    const revalidateOnline = online && shouldRevalidateAssetOnline(request);
+    if (!revalidateOnline) {
+        const cached = await matchAssetEntry(request);
+        if (cached && cached.response) return cached.response;
+    }
     if (online) {
         try {
             const response = await fetch(request);

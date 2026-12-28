@@ -88,7 +88,7 @@
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_source_presentation.js`,
                 "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
                 "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
-                `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js?v=11`,
+                `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js?v=12`,
             ]),
             readyGlobals: Object.freeze([
                 "AlmdinaCuttingPlanPieceGeometry",
@@ -132,7 +132,7 @@
         if (name !== "plan" && name !== "operational_files") return;
         // The asset group can finish with SourcePresentation evaluated before
         // the Renderer, and the operational-files group loads the raw renderer
-        // after the Plan bundle. Reinstall against the final Renderer so board
+        // after the Plan bundle. Reinstall against the final Renderer so Plan
         // titles keep full_board_no online and offline.
         window.AlmdinaPlanSourcePresentation?.install?.();
     }

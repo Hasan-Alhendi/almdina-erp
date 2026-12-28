@@ -1257,6 +1257,10 @@
                         if (openState.stage === "server_validation_started") setStage("server_validation_completed");
                     });
                     return true;
+                }).catch(() => {
+                    if (serial !== openSerial || orderName() !== name) return null;
+                    presentFailure(name, "form_render_failed");
+                    return null;
                 });
             }
         }
@@ -1543,6 +1547,17 @@
         const displayed = frm ? String(frm.docname || frm.doc?.name || "") : "";
         const metadataPresent = metadataReady || Boolean(documentLocals()?.DocType?.[DOCTYPE]);
         const bundleReady = formBundleReady();
+        const formVisible = Boolean(
+            displayed
+            && openState.requested_name
+            && displayed === openState.requested_name
+            && (
+                openState.stage === "local_form_visible"
+                || openState.stage === "form_render_completed"
+                || openState.stage === "server_validation_started"
+                || openState.stage === "server_validation_completed"
+            )
+        );
         const registry = window.AlmdinaDcoWorkspaceAssetRegistry;
         return Promise.resolve({
             enabled,
@@ -1563,7 +1578,7 @@
                 snapshot_schema_compatible: openState.schema_compatible,
                 form_metadata_ready: metadataPresent,
                 form_bundle_ready: bundleReady,
-                form_ready: bundleReady && metadataPresent && openState.stage !== "form_resources_failed",
+                form_ready: Boolean(bundleReady && metadataPresent && formVisible),
                 render_state: openState.stage,
                 last_completed_stage: openState.stage,
                 failure_reason: openState.failure_reason || null,

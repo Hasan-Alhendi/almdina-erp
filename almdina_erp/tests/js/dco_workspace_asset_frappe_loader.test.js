@@ -103,7 +103,7 @@ async function versionedRequireFailsWithRealExtn() {
     assert.deepEqual(Array.from(assets, asset => String(asset).split("/").pop()), [
         "artcam_machining_ux.js?v=4",
         "cnc_local_engine.js?v=cnc-local-1",
-        "door_cutting_order_operational_files_ux.js?v=11",
+        "door_cutting_order_operational_files_ux.js?v=12",
     ]);
     for (const asset of assets) {
         let caught = null;
@@ -132,7 +132,7 @@ async function registryLoadsOperationalDependencies() {
     assert.equal(typeof context.AlmdinaPlanSourcePresentation, "object");
     assert.equal(typeof context.AlmdinaOperationalFilesUX, "object");
     assert.equal(context.AlmdinaArtcamMachining.assetRevision, 4);
-    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 11);
+    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 12);
     assert.equal(context.AlmdinaCncLocalEngine.ENGINE_VERSION, "cnc-local-1");
 
     const loaded = scriptSrcs.map(src => new URL(src, "http://almdina.local:8000"));
@@ -147,7 +147,7 @@ async function registryLoadsOperationalDependencies() {
     ]);
     assert.equal(loaded[4].searchParams.get("v"), "4");
     assert.equal(loaded[5].searchParams.get("v"), "cnc-local-1");
-    assert.equal(loaded[6].searchParams.get("v"), "11");
+    assert.equal(loaded[6].searchParams.get("v"), "12");
     loaded.forEach(url => {
         assert.equal(context.frappe.assets.extn(url.pathname), "js");
     });
@@ -174,8 +174,8 @@ async function registryRetriesAfterFailedVersionedLoad() {
     await assert.rejects(registry.ensure("operational_files"), /did not initialize completely/);
     assert.equal(registry.isLoaded("operational_files"), false);
     assert.equal(await registry.ensure("operational_files"), true);
-    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 11);
-    assert.ok(scriptSrcs.some(src => src.includes("door_cutting_order_operational_files_ux.js?v=11")));
+    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 12);
+    assert.ok(scriptSrcs.some(src => src.includes("door_cutting_order_operational_files_ux.js?v=12")));
 }
 
 async function main() {

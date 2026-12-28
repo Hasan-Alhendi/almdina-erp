@@ -125,6 +125,7 @@ function createHarness({
             matchAll: async () => [],
         },
         location: { origin: "http://localhost:8001" },
+        navigator: { onLine: online },
     };
     const context = {
         self,
@@ -658,6 +659,53 @@ async function main() {
     assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=1"), true);
     assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=2"), true);
     assert.equal(await mixedAsset.store.get("http://localhost:8001/assets/app.js?v=3").text(), DESK_HTML);
+
+    const offlineDynamicAsset = createHarness({ online: false });
+    offlineDynamicAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=1798372455511",
+        new Response("cached-document-context", { status: 200 }),
+    );
+    const offlineDynamicHit = await getAsset(
+        offlineDynamicAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=1798372999999",
+    );
+    assert.equal(offlineDynamicHit.status, 200);
+    assert.equal(await offlineDynamicHit.text(), "cached-document-context");
+    assert.equal(offlineDynamicAsset.fetchCalls.length, 0, "offline Desk cache-busters must reuse the compatible cached asset");
+
+    const offlineCanonicalAsset = createHarness({ online: false });
+    offlineCanonicalAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
+        new Response("cached-bootstrap", { status: 200 }),
+    );
+    const offlineCanonicalHit = await getAsset(
+        offlineCanonicalAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js?v=1798372455616",
+    );
+    assert.equal(await offlineCanonicalHit.text(), "cached-bootstrap");
+
+    const offlineRevisionMiss = createHarness({ online: false });
+    offlineRevisionMiss.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
+        new Response("old-operational-files", { status: 200 }),
+    );
+    const offlineRevisionResponse = await getAsset(
+        offlineRevisionMiss,
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
+    );
+    assert.equal(offlineRevisionResponse.status, 503, "an incompatible explicit asset revision must not be reused");
+
+    const onlineRawAsset = createHarness({ online: true });
+    onlineRawAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11",
+        new Response("stale-raw-asset", { status: 200 }),
+    );
+    const onlineRawResponse = await getAsset(
+        onlineRawAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11",
+    );
+    assert.equal(await onlineRawResponse.text(), DESK_HTML);
+    assert.equal(onlineRawAsset.fetchCalls.length, 1, "online raw assets must revalidate instead of serving a stale cache-first copy");
 
     const uncachedAsset = createHarness({ online: true });
     const liveAsset = await getAsset(uncachedAsset, "/assets/frappe/dist/js/desk.bundle.JPKD4WHS.js");

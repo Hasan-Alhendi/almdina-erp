@@ -150,7 +150,7 @@ function loadRuntime({ direction = "ltr", reloadRendererAfterPresentation = fals
     return windowObject;
 }
 
-function fiveBoardPlan() {
+function boardPlan(sheetNos) {
     return {
         usable_board_width_cm: 122,
         usable_board_length_cm: 244,
@@ -158,7 +158,7 @@ function fiveBoardPlan() {
         full_board_length_cm: 244,
         kerf_cm: 0.3,
         trim_cm: 0.5,
-        sheets: [5, 4, 3, 2, 1].map((sheetNo, index) => ({
+        sheets: sheetNos.map((sheetNo, index) => ({
             sheet_no: sheetNo,
             full_board_no: index + 1,
             resource_kind: "FULL_BOARD",
@@ -179,38 +179,60 @@ function fiveBoardPlan() {
     };
 }
 
+function fiveBoardPlan() {
+    return boardPlan([5, 4, 3, 2, 1]);
+}
+
 function cardTitle(card) {
     const title = card && card.querySelector(".dco-sheet-title > div");
     return title ? title.textContent : "";
 }
 
-function assertFiveBoardBinding(windowObject, expectedTitles) {
+function expectedTitle(direction, sheetNo) {
+    return direction === "rtl" ? `لوح ${sheetNo}` : `Board ${sheetNo}`;
+}
+
+function assertBoardBinding(windowObject, layout, direction) {
     const ux = windowObject.AlmdinaOperationalFilesUX;
     assert.equal(typeof ux.boardsBySheet, "function");
-    const layout = fiveBoardPlan();
     const cards = ux.boardsBySheet({ doc: { name: "ORD-5" } }, layout);
-    assert.equal(cards.size, 5);
-    layout.sheets.forEach((sheet, index) => {
+    assert.equal(cards.size, layout.sheets.length);
+    layout.sheets.forEach((sheet) => {
         const card = cards.get(Number(sheet.sheet_no));
         assert.ok(card, `missing card for sheet_no ${sheet.sheet_no}`);
         assert.equal(card.dataset.sheetNo, String(sheet.sheet_no));
         assert.equal(card.dataset.fullBoardNo, String(sheet.full_board_no));
-        assert.equal(cardTitle(card), expectedTitles[index]);
+        assert.equal(cardTitle(card), expectedTitle(direction, sheet.sheet_no));
         assert.equal(
             ux.sheetCardActions(sheet).includes(`data-sheet-no="${sheet.sheet_no}"`),
             true,
             "open control must keep the physical sheet_no",
         );
+        assert.equal(
+            cardTitle(card).includes(String(sheet.sheet_no)),
+            true,
+            "card title must use the same sheet_no as the settings page",
+        );
     });
-    assert.equal(cards.get(2) && cardTitle(cards.get(2)), expectedTitles[3]);
-    assert.equal(cards.get(5) && cardTitle(cards.get(5)), expectedTitles[0]);
+}
+
+function assertFiveBoardBinding(windowObject, direction) {
+    const layout = fiveBoardPlan();
+    assertBoardBinding(windowObject, layout, direction);
+    const cards = windowObject.AlmdinaOperationalFilesUX.boardsBySheet({ doc: { name: "ORD-5" } }, layout);
+    assert.equal(cardTitle(cards.get(5)), expectedTitle(direction, 5));
+    assert.equal(cardTitle(cards.get(1)), expectedTitle(direction, 1));
+    assert.notEqual(cardTitle(cards.get(5)), expectedTitle(direction, 1));
 }
 
 const ltrOnline = loadRuntime({ direction: "ltr", reloadRendererAfterPresentation: false });
-assertFiveBoardBinding(ltrOnline, ["Board 1", "Board 2", "Board 3", "Board 4", "Board 5"]);
+assertFiveBoardBinding(ltrOnline, "ltr");
+assertBoardBinding(ltrOnline, boardPlan([1]), "ltr");
+assertBoardBinding(ltrOnline, boardPlan([2, 1]), "ltr");
+assertBoardBinding(ltrOnline, boardPlan([7, 2, 9]), "ltr");
 
 const rtlOnline = loadRuntime({ direction: "rtl", reloadRendererAfterPresentation: false });
-assertFiveBoardBinding(rtlOnline, ["لوح 1", "لوح 2", "لوح 3", "لوح 4", "لوح 5"]);
+assertFiveBoardBinding(rtlOnline, "rtl");
 
 const ltrOfflineReload = loadRuntime({ direction: "ltr", reloadRendererAfterPresentation: true });
 assert.equal(
@@ -218,14 +240,15 @@ assert.equal(
     false,
     "reloading the raw renderer must drop the presentation wrap before boardsBySheet runs",
 );
-assertFiveBoardBinding(ltrOfflineReload, ["Board 1", "Board 2", "Board 3", "Board 4", "Board 5"]);
+assertFiveBoardBinding(ltrOfflineReload, "ltr");
 
 const rtlOfflineReload = loadRuntime({ direction: "rtl", reloadRendererAfterPresentation: true });
-assertFiveBoardBinding(rtlOfflineReload, ["لوح 1", "لوح 2", "لوح 3", "لوح 4", "لوح 5"]);
+assertFiveBoardBinding(rtlOfflineReload, "rtl");
 
 const uxSource = read("public/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js");
-assert.match(uxSource, /presentedBoardSources/);
-assert.match(uxSource, /presentation\.project\(layout\)/);
+assert.match(uxSource, /applyIdentityBoardTitles/);
+assert.match(uxSource, /identityBoardLabel/);
+assert.doesNotMatch(uxSource, /presentedBoardSources/);
 assert.doesNotMatch(uxSource, /sheets\.reverse\(/);
 assert.match(uxSource, /data-sheet-no="\$\{sheetNo\}"/);
 

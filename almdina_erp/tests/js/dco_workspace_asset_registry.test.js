@@ -214,7 +214,7 @@ class CustomEvent {
     ]);
     assert.equal(versionedLoads[0].url.includes("artcam_machining_ux.js?v=4"), true);
     assert.equal(versionedLoads[1].url.includes("cnc_local_engine.js?v=cnc-local-1"), true);
-    assert.equal(versionedLoads[2].url.includes("door_cutting_order_operational_files_ux.js?v=11"), true);
+    assert.equal(versionedLoads[2].url.includes("door_cutting_order_operational_files_ux.js?v=12"), true);
     assert.equal(calls.slice(4).some(entry => String(entry[0]).includes("?")), false,
         "versioned operational scripts must not be passed to frappe.require");
     assert.equal(registry.isLoaded("operational_files"), false);

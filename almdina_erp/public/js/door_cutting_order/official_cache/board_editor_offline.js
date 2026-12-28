@@ -537,8 +537,13 @@
             const cache = await caches.open(cacheName);
             const assets = token.split("|").filter(Boolean);
             const matches = await Promise.all(assets.map(async (asset) => {
-                if (await cache.match(asset, { ignoreSearch: false })) return true;
-                return Boolean(await cache.match(asset, { ignoreSearch: true }));
+                if (await cache.match(asset)) return true;
+                const routeApi = window.AlmdinaDcoOfflineRoute;
+                if (!routeApi || typeof routeApi.selectCompatibleCachedAssetUrl !== "function") return false;
+                const keys = await cache.keys();
+                const cachedUrls = keys.map((entry) => (entry && entry.url) || String(entry || ""));
+                const selected = routeApi.selectCompatibleCachedAssetUrl(asset, cachedUrls, window.location.origin);
+                return Boolean(selected && await cache.match(selected));
             }));
             assetsReady = matches.length > 0 && matches.every(Boolean);
             assetsReason = assetsReady ? null : "board_editor_assets_not_cached";

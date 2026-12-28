@@ -699,6 +699,9 @@ test("local open does not render before the form bundle is ready", async () => {
     assert.equal(harness.state.rendered.at(-1), "DCO-1");
     const diagnostics = await harness.api.diagnostics();
     assert.equal(diagnostics.open.form_bundle_ready, true);
+    assert.equal(diagnostics.open.form_ready, true);
+    assert.equal(diagnostics.open.displayed_name, "DCO-1");
+    assert.equal(diagnostics.open.requested_name, "DCO-1");
     assert.equal(diagnostics.open.last_completed_stage, "server_validation_started");
     assert.equal(diagnostics.last_source, "local_snapshot");
     assert.equal(harness.state.refreshCount, 1);

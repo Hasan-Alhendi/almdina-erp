@@ -8,7 +8,7 @@ const source = fs.readFileSync(
     "utf8",
 );
 const self = {};
-vm.runInNewContext(source, { self, window: self });
+vm.runInNewContext(source, { self, window: self, URL });
 const route = self.AlmdinaDcoOfflineRoute;
 
 assert.equal(route.isDcoPath("/desk/almdina-erp/door-cutting-order"), true);
@@ -68,5 +68,53 @@ assert.notEqual(
     route.doctypeMetaKey("site1.local", "accountant@gmail.com", "Door Cutting Order"),
     route.doctypeMetaKey("site1.local", "accountant@gmail.com", "List View Settings"),
 );
+
+const origin = "http://localhost:8001";
+assert.equal(
+    route.assetsAreCompatible(
+        `${origin}/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=1798372455511`,
+        `${origin}/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js`,
+        origin,
+    ),
+    true,
+);
+assert.equal(
+    route.assetsAreCompatible(
+        `${origin}/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js?v=1798372455587`,
+        `${origin}/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js?v=1735300000.123`,
+        origin,
+    ),
+    true,
+);
+assert.equal(
+    route.assetsAreCompatible(
+        `${origin}/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12`,
+        `${origin}/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11`,
+        origin,
+    ),
+    false,
+);
+assert.equal(
+    route.assetsAreCompatible(
+        `${origin}/api/method/frappe.desk.form.load.getdoctype?doctype=Door%20Cutting%20Order`,
+        `${origin}/api/method/frappe.desk.form.load.getdoctype?doctype=Customer`,
+        origin,
+    ),
+    false,
+);
+assert.equal(
+    route.selectCompatibleCachedAssetUrl(
+        `${origin}/assets/app.js?v=1798372455511`,
+        [
+            `${origin}/assets/app.js?v=1798372000000`,
+            `${origin}/assets/app.js`,
+        ],
+        origin,
+    ),
+    `${origin}/assets/app.js`,
+);
+assert.equal(route.isContentHashedAssetPath("/assets/almdina_erp/dist/js/door_cutting_order_form.bundle.MJJKXEDY.js"), true);
+assert.equal(route.isDynamicAssetParam("v", "12"), false);
+assert.equal(route.isDynamicAssetParam("v", "1798372455511"), true);
 
 console.log("DCO offline route behavior passed");

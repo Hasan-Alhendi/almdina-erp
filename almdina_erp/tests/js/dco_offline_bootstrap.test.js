@@ -158,6 +158,7 @@ function createHarness({
                 async match(key) { return cacheStore.get(String(key)) || null; },
                 async put(key, value) { cacheStore.set(String(key), value); },
                 async delete(key) { return cacheStore.delete(String(key)); },
+                async keys() { return [...cacheStore.keys()].map((url) => ({ url: String(url) })); },
             };
         },
         async match(key) { return cacheStore.get(String(key)) || null; },

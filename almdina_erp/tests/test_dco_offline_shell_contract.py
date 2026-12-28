@@ -8,7 +8,9 @@ def test_dco_offline_worker_serves_original_desk_document():
     worker = (ROOT / "www" / "dco-service-worker.js").read_text(encoding="utf-8")
     assert "DCO_NAVIGATION" in worker
     assert "dco_offline_route.js" in worker
-    assert "dco_offline_route.js?v=8" in worker
+    assert "dco_offline_route.js?v=9" in worker
+    assert "selectCompatibleCachedAssetUrl" in worker
+    assert "canonicalAssetUrl" in worker
     assert "boardEditorDeskPath" in worker
     assert "board-editor" in worker
     assert "cnc-sheet-settings" in worker

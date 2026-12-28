@@ -112,7 +112,7 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
         "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
@@ -127,7 +127,7 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
     ]);
 
     function translate(message) {
@@ -198,11 +198,16 @@
 
     async function cacheHasAsset(cache, asset) {
         if (await cache.match(asset)) return true;
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!routeApi || typeof routeApi.selectCompatibleCachedAssetUrl !== "function") return false;
         try {
-            const url = new URL(asset, window.location.origin);
-            if (url.search) return false;
-        } catch (_) { /* fall through to a path-only lookup for unversioned assets */ }
-        return Boolean(await cache.match(asset, { ignoreSearch: true }));
+            const keys = await cache.keys();
+            const cachedUrls = keys.map((entry) => (entry && entry.url) || String(entry || ""));
+            const selected = routeApi.selectCompatibleCachedAssetUrl(asset, cachedUrls, window.location.origin);
+            return Boolean(selected && await cache.match(selected));
+        } catch (_) {
+            return false;
+        }
     }
 
     async function assetsPresent(cache, assets) {

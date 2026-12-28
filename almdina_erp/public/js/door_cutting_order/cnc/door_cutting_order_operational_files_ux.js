@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 11;
+    const ASSET_REVISION = 12;
     const SERVER_FALLBACK_MS = 8000;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
@@ -1755,35 +1755,30 @@
         return board;
     }
 
-    function presentedBoardSources(layout) {
-        const presentation = window.AlmdinaPlanSourcePresentation;
-        if (!presentation || typeof presentation.project !== "function") return new Map();
-        const bySheetNo = new Map();
-        presentation.project(layout).forEach((row) => {
-            if (!row || row.sheet_no == null || row.sheet_no === "") return;
-            bySheetNo.set(Number(row.sheet_no), row);
-        });
-        return bySheetNo;
+    function identityBoardLabel(sheet) {
+        const resource = String((sheet && sheet.resource_kind) || "").toUpperCase();
+        if (resource === "OFFCUT") return translate("Offcut");
+        return translate("Board {0}", [sheet && sheet.sheet_no]);
     }
 
-    function applyPresentedBoardTitles(holder, layout) {
-        if (!holder || typeof holder.querySelectorAll !== "function") return;
-        const sources = presentedBoardSources(layout);
-        if (!sources.size) return;
+    function applyIdentityBoardTitles(holder, layout) {
+        if (!holder || typeof holder.querySelector !== "function") return;
         const sheets = Array.isArray(layout && layout.sheets) ? layout.sheets : [];
         sheets.forEach((sheet) => {
             const sheetNo = Number(sheet && sheet.sheet_no);
-            const source = Number.isFinite(sheetNo) ? sources.get(sheetNo) : null;
             const card = Number.isFinite(sheetNo)
                 ? holder.querySelector(`.dco-sheet-card[data-sheet-no="${sheetNo}"]`)
                 : null;
-            if (!card || !source) return;
+            if (!card) return;
             const title = card.querySelector(".dco-sheet-title > div");
-            if (title) title.textContent = source.primary_label;
+            if (title) title.textContent = identityBoardLabel(sheet);
             if (card.dataset) {
                 card.dataset.sheetNo = String(sheetNo);
-                if (source.full_board_no != null) card.dataset.fullBoardNo = String(source.full_board_no);
-                else delete card.dataset.fullBoardNo;
+                if (sheet && sheet.full_board_no != null && sheet.full_board_no !== "") {
+                    card.dataset.fullBoardNo = String(sheet.full_board_no);
+                } else {
+                    delete card.dataset.fullBoardNo;
+                }
             }
         });
     }
@@ -1800,20 +1795,12 @@
         try {
             const current = window.AlmdinaCuttingPlanRender || render;
             html = current.build(frm, layout) || "";
-            if (
-                presentation
-                && typeof presentation.decorateHtml === "function"
-                && current
-                && !current.__almadina179SourcePresentation
-            ) {
-                html = presentation.decorateHtml(html, layout);
-            }
         } catch (error) {
             return boards;
         }
         const holder = document.createElement("div");
         holder.innerHTML = html;
-        applyPresentedBoardTitles(holder, layout);
+        applyIdentityBoardTitles(holder, layout);
         const cards = holder.querySelectorAll(".dco-sheet-card");
         (layout.sheets || []).forEach((sheet, index) => {
             const sheetNo = Number(sheet && sheet.sheet_no);

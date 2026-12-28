@@ -83,12 +83,12 @@ async function mainTest() {
     ]);
     assert.equal(new URL(requests[1].url).searchParams.get("v"), "4");
     assert.equal(new URL(requests[2].url).searchParams.get("v"), "cnc-local-1");
-    assert.equal(new URL(requests[3].url).searchParams.get("v"), "11");
+    assert.equal(new URL(requests[3].url).searchParams.get("v"), "12");
     assert.equal(context.frappe.assets.extn("/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4"), "v=4");
     assert.notEqual(context.AlmdinaArtcamMachining, staleArtcam);
     assert.notEqual(context.AlmdinaOperationalFilesUX, stalePanel);
     assert.equal(context.AlmdinaArtcamMachining.assetRevision, 4);
-    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 11);
+    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 12);
     const sheet = { sheet_no: 1, machining: { profiles: [], associations: [] } };
     const workspace = { can_prepare: false, cnc_machines: [] };
     const editor = context.AlmdinaArtcamMachining.markup(workspace, sheet, {});

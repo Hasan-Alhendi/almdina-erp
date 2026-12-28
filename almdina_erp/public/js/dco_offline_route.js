@@ -81,6 +81,86 @@
         return { cncOrder: true, orderName };
     };
 
+    const parseUrl = (value, base) => {
+        try {
+            return new URL(String(value || ""), base || "http://localhost");
+        } catch (_) {
+            return null;
+        }
+    };
+
+    const isDynamicAssetParam = (name, value) => {
+        const key = String(name || "");
+        const token = String(value || "");
+        if (key === "_") return true;
+        // Frappe AssetManager appends Date.now() in developer mode and
+        // assets.json mtime / build_version in production. Those tokens are
+        // cache busters, not content revisions.
+        if ((key === "v" || key === "ver") && /^\d{10,}(\.\d+)?$/.test(token)) return true;
+        return false;
+    };
+
+    const isContentHashedAssetPath = (pathname) => {
+        const path = String(pathname || "");
+        return /\.bundle\.[A-Za-z0-9_-]+\.(js|css)$/i.test(path)
+            || /\/dist\/[^/]+\.[A-Za-z0-9]{8,}\.(js|css)$/i.test(path);
+    };
+
+    const assetIdentitySignature = (value, base) => {
+        const url = parseUrl(value, base);
+        if (!url || !url.pathname.startsWith("/assets/")) return "";
+        const kept = [];
+        url.searchParams.forEach((paramValue, name) => {
+            if (!isDynamicAssetParam(name, paramValue)) kept.push([name, paramValue]);
+        });
+        kept.sort((left, right) => left[0].localeCompare(right[0]) || left[1].localeCompare(right[1]));
+        if (!kept.length) return url.pathname;
+        return `${url.pathname}?${kept.map(([name, paramValue]) => `${name}=${paramValue}`).join("&")}`;
+    };
+
+    const canonicalAssetUrl = (value, base) => {
+        const signature = assetIdentitySignature(value, base);
+        if (!signature) return "";
+        const url = parseUrl(value, base);
+        if (!url) return "";
+        return `${url.origin}${signature}`;
+    };
+
+    const assetsAreCompatible = (requestUrl, cachedUrl, base) => {
+        const request = parseUrl(requestUrl, base);
+        const cached = parseUrl(cachedUrl, base);
+        if (!request || !cached) return false;
+        if (!request.pathname.startsWith("/assets/") || request.pathname !== cached.pathname) return false;
+        const requestIdentity = assetIdentitySignature(request.href, base);
+        const cachedIdentity = assetIdentitySignature(cached.href, base);
+        return Boolean(requestIdentity) && requestIdentity === cachedIdentity;
+    };
+
+    const selectCompatibleCachedAssetUrl = (requestUrl, cachedUrls, base) => {
+        const request = parseUrl(requestUrl, base);
+        if (!request || !request.pathname.startsWith("/assets/")) return "";
+        const candidates = Array.isArray(cachedUrls) ? cachedUrls : [];
+        const requestHref = request.href;
+        for (const candidate of candidates) {
+            const cached = parseUrl(candidate, base);
+            if (cached && cached.href === requestHref) return cached.href;
+        }
+        const canonical = canonicalAssetUrl(requestHref, base);
+        if (canonical) {
+            for (const candidate of candidates) {
+                const cached = parseUrl(candidate, base);
+                if (cached && cached.href === canonical) return cached.href;
+            }
+        }
+        for (const candidate of candidates) {
+            if (assetsAreCompatible(requestHref, candidate, base)) {
+                const cached = parseUrl(candidate, base);
+                return cached ? cached.href : String(candidate || "");
+            }
+        }
+        return "";
+    };
+
     const operationalDeskPath = (pathname) => {
         const sheet = cncSheetRoute(pathname);
         if (sheet) {
@@ -123,6 +203,12 @@
         doctypeMetaKey: (site, user, doctype) => scopedCacheKey("doctype_meta", site, user, doctype),
         listSettingsKey: (site, user) => scopedCacheKey("list_settings", site, user),
         pageDocKey: (site, user, pageName) => scopedCacheKey("page_doc", site, user, pageName),
+        isDynamicAssetParam,
+        isContentHashedAssetPath,
+        assetIdentitySignature,
+        canonicalAssetUrl,
+        assetsAreCompatible,
+        selectCompatibleCachedAssetUrl,
     });
     const global = typeof self !== "undefined" ? self : window;
     global.AlmdinaDcoOfflineRoute = api;
