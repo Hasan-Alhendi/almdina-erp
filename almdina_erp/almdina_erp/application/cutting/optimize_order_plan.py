@@ -679,6 +679,12 @@ def _snapshot_outcome(command, engine, plan, expanded, applied_trim, trim_decisi
         snapshot["final_sheet_positioning"] = positioning
         snapshot.update(command.optimizer.edge_protection.field_values())
 
+    if not validation_errors and plan_settings.optimization_mode == "smart":
+        snapshot["remnant_minimum"] = [
+            command.optimizer.min_remnant_width_cm, command.optimizer.min_remnant_length_cm,
+            command.optimizer.min_remnant_area_m2,
+        ]
+
     return OptimizationOutcome(
         snapshot=snapshot,
         packing_score=_packing_score_for_snapshot(snapshot),

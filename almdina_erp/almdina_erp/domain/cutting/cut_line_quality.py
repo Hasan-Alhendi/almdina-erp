@@ -143,27 +143,36 @@ def final_cut_quality_key(profile: tuple[float, int, float]) -> tuple[float, flo
 def final_system_sort_keys(plans: list[Mapping[str, Any]]) -> list[tuple]:
     """One final comparator for generation and cached preview continuation.
 
-    All plans must have comparable, proven cutter geometry. Legacy/incomplete
-    metadata, other machines or unsupported contours keep legacy order for the
-    entire collection; an estimate is never mixed with a measured network.
+    Apply one geometry policy to the whole gallery. Older or unsupported
+    layouts keep the existing rectangular ranking contract.
     """
     legacy = [(tuple(plan.get("industrial_rank") or ()),) for plan in plans]
+    if not plans or any(len(plan.get("industrial_rank") or ()) != 8 for plan in plans):
+        return legacy
+    minimum = plans[0].get("remnant_minimum")
+    keys = legacy
+    if minimum and all(plan.get("remnant_minimum") == minimum for plan in plans):
+        from .industrial_remnants import remnant_value
+        values = [remnant_value(plan, minimum) for plan in plans]
+        if all(value is not None for value in values):
+            keys = [(tuple(p["industrial_rank"][:3]), value, tuple(p["industrial_rank"][4:]))
+                    for p, value in zip(plans, values)]
     profiles = []
     for plan in plans:
         if (plan.get("machine_type") not in {"Auto", "CNC Router"}
-                or len(plan.get("industrial_rank") or ()) != 8
                 or plan.get("kerf_cm") is None):
-            return legacy
+            return keys
         try:
             kerf = float(plan["kerf_cm"])
         except (TypeError, ValueError, OverflowError):
-            return legacy
+            return keys
         if not math.isfinite(kerf) or kerf < 0:
-            return legacy
+            return keys
         profile = plan_cut_line_quality(plan, kerf)
         if profile is None:
-            return legacy
+            return keys
         profiles.append(profile)
-    return [(tuple(plan["industrial_rank"][:4]), final_cut_quality_key(profile),
-             tuple(plan["industrial_rank"][4:]))
-            for plan, profile in zip(plans, profiles)]
+    if keys is legacy:
+        keys = [(key[0][:4], key[0][4:]) for key in legacy]
+    return [(*key[:-1], final_cut_quality_key(profile), key[-1])
+            for key, profile in zip(keys, profiles)]

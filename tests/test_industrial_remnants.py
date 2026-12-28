@@ -84,3 +84,27 @@ def test_minimum_and_rotation_of_remnant_footprint():
 def test_unknown_contour_rejected():
     with pytest.raises(ValueError, match="geometry"):
         measure(dict(piece(0, 0, 40, 40), piece_type="Special"))
+
+
+def test_system_ranking_prefers_connected_usable_area_to_rectangle_proxy():
+    from almdina_erp.almdina_erp.domain.cutting.cut_line_quality import final_system_sort_keys
+
+    def candidate(parts, proxy):
+        return dict(sheets=[dict(w=100, h=100, pieces=parts)], kerf_cm=0,
+                    machine_type="CNC Router", remnant_minimum=[20, 30, .06],
+                    industrial_rank=[0, 1, 0, -proxy, 0, 0, 0, 0],
+                    validation={"is_valid": True})
+
+    l_shape = candidate([piece(0, 0, 60, 60)], .4)
+    rectangle = candidate([piece(0, 0, 45, 100)], .55)
+    keys = final_system_sort_keys([l_shape, rectangle])
+    assert keys[0] < keys[1]
+    assert l_shape["industrial_rank"][3] == -.4
+    two_boards = dict(l_shape, industrial_rank=[0, 2, 0, -.4, 0, 0, 0, 0],
+                      sheets=l_shape["sheets"] * 2)
+    first, second = final_system_sort_keys([rectangle, two_boards])
+    assert first < second
+    legacy = dict(l_shape)
+    del legacy["remnant_minimum"]
+    first, second = final_system_sort_keys([legacy, rectangle])
+    assert second < first
