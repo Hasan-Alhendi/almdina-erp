@@ -43,20 +43,24 @@ def nesting_coverage(plan: dict[str, Any]) -> frozenset[str]:
     return frozenset(coverage)
 
 
-def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5, *, key=None) -> list[dict[str, Any]]:
+def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5, *, nominate=None) -> list[dict[str, Any]]:
     """Industrial winner first; preserve useful coverage on the same board count.
 
     A lower-ranked alternative can trade off offcut/complexity explicitly in the
     gallery, but can never replace the winner or reserve an extra-board slot.
     """
-    if key is None:
-        def key(plan):
-            return tuple(plan["industrial_rank"])
+    def key(plan):
+        return tuple(plan["industrial_rank"])
     ranked = sorted(candidates,key=key)
     if len(ranked)<=limit:
         return ranked
     selected=[ranked[0]]
     boards=len(ranked[0].get('sheets') or [])
+    if nominate is not None and limit > 1:
+        cohort = [p for p in ranked if len(p.get("sheets") or []) == boards]
+        nominee = min(cohort, key=nominate)
+        if nominee is not ranked[0]:
+            selected.append(nominee)
     for kind in ('Joint','L-Shaped Corner','Clipped Corner','Glass'):
         if any(kind in nesting_coverage(p) for p in selected):
             continue

@@ -314,20 +314,21 @@ class CandidateStore:
         candidate = Candidate(self._serial, copy, operator, parents)
         pool = [item for item in self._items if item is not duplicate] + [candidate]
         plans = [item.plan for item in pool]
-        key = None
+        nominate = None
         if self._rank_material:
             from .industrial_remnants import remnant_value
             minimum = c["remnant"]
             copy["machine_type"] = c["machine_type"]
             copy["connected_remnant_key"] = remnant_value(copy, minimum)
             if all(p.get("connected_remnant_key") is not None for p in plans):
-                def key(plan):
+                def nominate(plan):
                     rank = tuple(plan["industrial_rank"])
                     return (rank[:3], plan["connected_remnant_key"], rank[4:])
                 if trace_enabled():
-                    trace_event("comparison", name="candidate_store_industrial", keys=[key(p) for p in plans])
+                    trace_event("comparison", name="candidate_store_industrial",
+                                keys=[nominate(p) for p in plans])
         ranked = [next(item for item in pool if item.plan is plan)
-                  for plan in retain_diverse_finals(plans, self.max_candidates, key=key)]
+                  for plan in retain_diverse_finals(plans, self.max_candidates, nominate=nominate)]
         retained = []
         size = 0
         candidate_size = len(json.dumps(candidate.plan, allow_nan=False).encode())

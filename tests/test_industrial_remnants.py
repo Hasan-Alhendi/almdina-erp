@@ -108,3 +108,17 @@ def test_system_ranking_prefers_connected_usable_area_to_rectangle_proxy():
     del legacy["remnant_minimum"]
     first, second = final_system_sort_keys([legacy, rectangle])
     assert second < first
+
+
+def test_search_portfolio_keeps_geometric_nominee_and_exploration_incumbent():
+    from almdina_erp.almdina_erp.domain.cutting.plan_portfolio import retain_diverse_finals
+
+    def plan(boards, rectangle, connected):
+        return dict(sheets=[{"pieces": []}] * boards, industrial_rank=(0, boards, 0, -rectangle),
+                    recoverable=connected)
+
+    incumbent = plan(1, .6, .6)
+    nominee = plan(1, .4, .8)
+    selected = retain_diverse_finals([incumbent, plan(1, .55, .55), nominee, plan(2, 1, 1)],
+                                    2, nominate=lambda p: -p["recoverable"])
+    assert selected == [incumbent, nominee]
