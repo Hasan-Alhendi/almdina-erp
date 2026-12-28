@@ -86,7 +86,11 @@ def test_geometry_checkpoint_can_offer_valid_stage_proposals(monkeypatch, purpos
         {"stage": "bad_identity", "plan": invalid},
         {"stage": "alternate", "plan": stage},
     ]
-    monkeypatch.setattr(cp, "_invoke", lambda *args, **kwargs: result)
+    def invoke(case, *args, **kwargs):
+        assert case["board"]["stock_quantity"] == 2
+        assert kwargs["target_boards"] == 1
+        return result
+    monkeypatch.setattr(cp, "_invoke", invoke)
     limits = Constraints(50, 60, .3, "Auto", True)
     sizes = ((10, 20, False),) * 2
     options = dict(exact_piece_limit=5, purpose=purpose)
@@ -106,6 +110,16 @@ def test_actual_checkpoint_portfolio(machine):
     assert p is not None and p['smart_candidates']
     assert all(CandidateStore(ctx).offer(q,'checkpoint122',(),Deadline(2)) for q in p['smart_candidates'])
     assert CandidateStore(ctx).offer(p,'checkpoint122',(),Deadline(2))
+
+
+def test_worker_timeout_keeps_last_complete_incumbent_frame():
+    import json
+
+    complete = json.dumps({"stage": "guarded115", "incumbent": raw()})
+    result = cp._last_complete_incumbent(complete + '\n{"stage":"partial"')
+    assert result["sheets"] == raw()["sheets"]
+    assert result["settings_trace"]["worker_stop"] == "timeout_incumbent"
+    assert cp._last_complete_incumbent('{"stage":"partial"') is None
 
 
 def test_qa_activation_is_explicit_and_site_bound(monkeypatch):

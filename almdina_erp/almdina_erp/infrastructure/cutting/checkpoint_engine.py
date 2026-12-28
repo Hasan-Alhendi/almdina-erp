@@ -102,8 +102,22 @@ def worker_available():
     )
 
 
+def _last_complete_incumbent(output):
+    """A killed worker can leave one truncated trailing frame."""
+    for line in reversed(output.splitlines()):
+        try:
+            frame = json.loads(line)
+            plan = frame["incumbent"]
+            if not isinstance(plan, dict):
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        return dict(plan, settings_trace={"worker_stop": "timeout_incumbent", "stage": frame.get("stage")})
+    return None
+
+
 @traced("_invoke")
-def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=False):
+def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=False, target_boards=None):
     if not worker_available():
         trace_event("eligibility", status="INELIGIBLE", reason="helpers_missing")
         raise RuntimeError("checkpoint122 helpers not installed")
@@ -125,7 +139,8 @@ def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=
         try:
             out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75),
                                                   "machine_type": machine_type, "exact_piece_limit": exact_piece_limit,
-                                                  "capture_portfolio": capture_portfolio}),
+                                                  "capture_portfolio": capture_portfolio,
+                                                  "target_boards": target_boards}),
                                       timeout=budget)
         except BaseException as error:
             trace_event("worker_error", error=type(error).__name__,
@@ -134,12 +149,18 @@ def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            proc.communicate()
+            partial, _ = proc.communicate()
+            if isinstance(error, subprocess.TimeoutExpired):
+                incumbent = _last_complete_incumbent(partial)
+                if incumbent is not None:
+                    trace_event("worker_end", name="checkpoint122", status="TIMEOUT_INCUMBENT",
+                                settings=incumbent["settings_trace"], boards=incumbent["boards"])
+                    return incumbent
             raise
         if proc.returncode:
             trace_event("worker_error", exit_code=proc.returncode, status="FAILED")
             raise RuntimeError("checkpoint122 worker failed")
-    result = json.loads(out)
+    result = json.loads(out.splitlines()[-1])
     trace_event("worker_end", name="checkpoint122", settings=result.get("settings_trace"),
                 boards=result.get("boards"), status="COMPLETED")
     return result

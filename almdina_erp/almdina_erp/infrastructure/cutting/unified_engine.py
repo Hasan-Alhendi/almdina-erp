@@ -107,7 +107,8 @@ def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_li
             attempt['status']='deadline'
             return
         result=checkpoint_engine._invoke(case,remaining,limits.machine,exact_piece_limit,
-                                         capture_portfolio=include_stage_candidates or observe is not None)
+                                         capture_portfolio=include_stage_candidates or observe is not None,
+                                         target_boards=board_limit)
         attempt['settings'] = result.get('settings_trace', {})
         attempt['returned_boards'] = result['boards']
         layout, attempt['status'] = _checkpoint_layout(result, sizes, case, board_limit)
