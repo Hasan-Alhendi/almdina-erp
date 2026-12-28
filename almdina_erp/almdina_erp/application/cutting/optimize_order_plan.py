@@ -456,7 +456,9 @@ def _refine_pattern_gallery(command,engine,expanded,seeds,incumbent,applied_trim
                 min_remnant_length_cm=command.optimizer.min_remnant_length_cm,
                 min_remnant_area_m2=command.optimizer.min_remnant_area_m2),
             solver=getattr(engine,'solve_pattern_master',None),formation_seeds=formation_seeds,
-            row_solver=getattr(engine,'solve_shelf_master',None))
+            row_solver=getattr(engine,'solve_shelf_master',None),
+            **({"rectangle_packer": engine.pack_envelopes}
+               if corner_only and hasattr(engine, "pack_envelopes") else {}))
     except Exception as error:
         return [],dict(stop='refinement_error',error_type=type(error).__name__,budget_sec=seconds,
             elapsed_sec=round(time.monotonic()-started,3),additional_to_completed_alns=True)

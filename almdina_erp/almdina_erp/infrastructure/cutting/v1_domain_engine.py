@@ -8,9 +8,12 @@ from .domain_engine import DomainCuttingEngineAdapter
 from ...domain.cutting.catalog import require_engine_mode
 from ...domain.cutting.v1_foundation import ProblemContext
 from ...domain.cutting.v1_search import search
+from .unified_engine import pack_envelopes
 
 
 class V1DomainCuttingEngineAdapter(DomainCuttingEngineAdapter):
+    pack_envelopes = staticmethod(pack_envelopes)
+
     def optimize(self, pieces, board_width_cm, board_length_cm, kerf_cm, *,
                  selected_mode, machine_type, time_limit_sec, exact_piece_limit,
                  min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2,

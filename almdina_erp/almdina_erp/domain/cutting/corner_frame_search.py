@@ -272,9 +272,82 @@ def local_guest_exchanges(plan,sources,width,height,kerf,*,deadline,machine_type
                         yield trial
 
 
+def paired_shelf_frames(template, sources, width, height, kerf, *, deadline,
+                        mirroring_allowed, rectangle_packer):
+    """Pack rigid corner pairs, then reserve a dense row and a compatible grid."""
+    from collections import Counter
+    from .unified_geometry import Constraints, make_part
+    from .unified_groups import pair_partitions
+    from .unified_nesting import _pack_groups
+    from .pattern_layout_search import source_families
+    from .shelf_layout_pricing import row_patterns
+    from .same_count_layout_search import _cache, _repair
+    from .strategies.maxrects import place_piece_maxrects
+    from .system_layout_refinement import _place_family_grid
+
+    corners = [p for p in sources if p["piece_type"] in shape._CORNER_TYPES]
+    if len(template["sheets"]) < 3 or not corners or any(p["piece_type"] != "L-Shaped Corner" for p in corners):
+        return
+    limits = Constraints(width, height, kerf, mirror=mirroring_allowed)
+    parts = [make_part(p, limits) for p in corners]
+    regular = [p for p in sources if p["piece_type"] == "Regular"]
+    families, _ = source_families(regular)
+    partitions = pair_partitions(parts, limits, min(deadline, time.monotonic()+.6), Counter())
+    groups = next(partitions, None)
+    if not groups or time.monotonic() >= deadline:
+        return
+    sheets = next(_pack_groups(groups, limits, 1, deadline, rectangle_packer), None)
+    if not sheets:
+        return
+    frame = deepcopy(template)
+    for sheet in frame["sheets"]:
+        sheet["pieces"] = []
+        _cache(sheet, kerf)
+    board = frame["sheets"][0]
+    board["pieces"] = sheets[0]["pieces"]
+    _cache(board, kerf)
+    slot = max(board["free_rects"], key=lambda r: r["w"]*r["h"], default=None)
+    if not slot:
+        return
+    rows = row_patterns(families, slot["w"], slot["h"], kerf, False, deadline)
+    rows = [r for r in rows if len(r["members"]) >= 2 and r["used_width"] >= slot["w"]*.95]
+    rows.sort(key=lambda r: r["quality"])
+    for row in rows[:6]:
+        if time.monotonic() >= deadline:
+            return
+        base = deepcopy(frame)
+        x = slot["x"]
+        for group, orientation, qty in row["members"]:
+            for piece in families[group][:qty]:
+                place_piece_maxrects(base["sheets"][0], piece, dict(x=x, y=slot["y"], **orientation), kerf)
+                x += orientation["w"] + kerf
+        fixed = {p["id"] for p in base["sheets"][0]["pieces"]}
+        by_width = defaultdict(list)
+        for p in regular:
+            if p["id"] not in fixed and p["length_cm"] > p["width_cm"] + kerf:
+                by_width[p["width_cm"]].append(p)
+        for items in sorted(by_width.values(), key=lambda group: -sum(p["area_m2"] for p in group)):
+            grids, _ = source_families(items)
+            for family in grids:
+                if time.monotonic() >= deadline:
+                    return
+                if len(family) < 2:
+                    continue
+                trial = deepcopy(base)
+                grid = _place_family_grid(dict(sheets=[trial["sheets"][1]]), family,
+                                          width, height, kerf, deadline, occupied_first=True,
+                                          prefer_rotated=False)
+                if not grid:
+                    continue
+                pending = {p["id"] for p in items} - grid[0]
+                if _repair(trial, sources, pending, (1,), kerf, "length_desc", "best_short_side",
+                           deadline, allow_empty=True):
+                    yield trial
+
+
 def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                          machine_type,mirroring_allowed,metric_kwargs,solver=None,
-                         formation_seeds=(),row_solver=None):
+                         formation_seeds=(),row_solver=None,rectangle_packer=None):
     """Complete fresh coupled frames without consuming previous-stage time."""
     from .pattern_layout_search import _supported,PatternPool,source_families
     from .same_count_layout_search import _valid,material_signature,improve_fixed_board_layout,FixedBoardSearchPolicy
@@ -312,6 +385,22 @@ def refine_corner_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
             trace['improvements']+=1
             a,b=quality(best),quality(checked)
             if b<a:best=checked
+    if rectangle_packer is not None and len(incumbent["sheets"]) >= 3:
+        pair_end = started + (deadline-started)*.36
+        for frame in paired_shelf_frames(
+                incumbent, sources, width, height, kerf, deadline=pair_end,
+                mirroring_allowed=mirroring_allowed, rectangle_packer=rectangle_packer):
+            if time.monotonic() >= pair_end:
+                break
+            owner = len(frame["sheets"])-1
+            trial, stage = price_shelf_layout(
+                frame, incumbent, sources, width, height, kerf, deadline=min(pair_end,time.monotonic()+.9),
+                solver=row_solver, min_remnant_m2=incumbent["industrial_metrics"]["largest_reusable_free_area_m2"],
+                favor_sparse_owner=True, movable_boards=range(2,owner+1), owner_board=owner)
+            trace["row_pricing"].append(dict(stage, strategy="paired_shelf"))
+            offer(trial)
+            if len(best["sheets"]) < len(incumbent["sheets"]):
+                return [deepcopy(incumbent), best], dict(trace, stop="reduced")
     local_end=started+(deadline-started)*.20
     for trial in local_guest_exchanges(best,sources,width,height,kerf,deadline=local_end,
             machine_type=machine_type,metric_kwargs=metric_kwargs):
