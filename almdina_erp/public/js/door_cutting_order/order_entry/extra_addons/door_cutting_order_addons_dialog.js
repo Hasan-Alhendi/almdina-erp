@@ -288,6 +288,39 @@
         return items.filter(item => item[1] !== "" && item[1] != null);
     }
 
+    function headerMetaHtml(session) {
+        return metaItems(session.frm, session.row).map(([name, value]) => (
+            `<span class="dco-addons-meta-item"><span class="dco-addons-meta-label">${esc(name)}</span><span class="dco-addons-meta-value">${esc(value)}</span></span>`
+        )).join("");
+    }
+
+    function mountHeaderMeta(dialog, session) {
+        const wrapper = dialog && dialog.$wrapper;
+        if (!wrapper || typeof wrapper.find !== "function") return;
+        const found = wrapper.find(".modal-header");
+        const header = found && typeof found.get === "function" ? found.get(0) : null;
+        if (!header || typeof document === "undefined" || typeof document.createElement !== "function") return;
+        if (header.classList && typeof header.classList.add === "function") {
+            header.classList.add("dco-addons-header");
+        }
+        const previous = header.querySelector && header.querySelector(".dco-addons-header-meta");
+        if (previous && typeof previous.remove === "function") previous.remove();
+        const wrap = document.createElement("div");
+        wrap.className = "dco-addons-header-meta";
+        wrap.innerHTML = headerMetaHtml(session);
+        const titleSection = header.querySelector && header.querySelector(".title-section");
+        const title = header.querySelector && header.querySelector(".modal-title");
+        if (titleSection && typeof titleSection.insertAdjacentElement === "function") {
+            titleSection.insertAdjacentElement("afterend", wrap);
+            return;
+        }
+        if (title && typeof title.insertAdjacentElement === "function") {
+            title.insertAdjacentElement("afterend", wrap);
+            return;
+        }
+        if (typeof header.appendChild === "function") header.appendChild(wrap);
+    }
+
     function previewMarkup(session) {
         const editor = editorApi();
         if (!editor || typeof editor.previewSvg !== "function" || !session.piece) return "";
@@ -330,9 +363,9 @@
     function settingsMarkup(session, editable) {
         const fieldname = session.activeField;
         const enabled = isEnabled(session, fieldname);
-        const toggle = `<button type="button" class="dco-addons-enable ${enabled ? "is-on" : ""}" data-addon-enable="1" aria-pressed="${enabled ? "true" : "false"}" ${editable ? "" : "disabled"}>
-            <span class="dco-addons-enable-mark" aria-hidden="true"></span>
-            <span>${esc(translate("Add-on enabled"))}</span>
+        const toggle = `<button type="button" class="dco-addons-enable ${enabled ? "is-on" : ""}" data-addon-enable="1" role="switch" aria-checked="${enabled ? "true" : "false"}" ${editable ? "" : "disabled"}>
+            <span class="dco-addons-enable-track" aria-hidden="true"><span class="dco-addons-enable-thumb"></span></span>
+            <span class="dco-addons-enable-label">${esc(translate("Enable add-on"))}</span>
         </button>`;
         if (session.presenceOnly) {
             const body = `${toggle}
@@ -385,12 +418,8 @@
                 : "";
             return `<button type="button" class="dco-addons-tab ${selected ? "is-selected" : ""} ${enabled ? "is-enabled" : ""}" role="tab" data-addon-tab="${esc(item.fieldname)}" aria-selected="${selected ? "true" : "false"}">${esc(translate(item.button))}${dot}</button>`;
         }).join("");
-        const meta = metaItems(session.frm, session.row).map(([name, value]) => (
-            `<span class="dco-addons-meta-item"><span class="dco-addons-meta-label">${esc(name)}</span><span class="dco-addons-meta-value">${esc(value)}</span></span>`
-        )).join(`<span class="dco-addons-meta-sep" aria-hidden="true"></span>`);
         const removeName = translate((fieldByName(session.activeField) || {}).button || "");
         return `<div class="dco-addons-shell almdina-ui" data-addons-dialog>
-            <div class="dco-addons-meta">${meta}</div>
             <div class="dco-addons-tabs" role="tablist">${tabs}</div>
             <div class="dco-addons-error" data-addons-error hidden></div>
             <div class="dco-addons-body">
@@ -445,10 +474,15 @@
         if (lengthInput) lengthInput.value = format(draft.lengthCm);
     }
 
+    function isSilentSideIssue(issue) {
+        return Boolean(issue && (issue.code === "choose_side" || issue.code === "missing_draft"));
+    }
+
     function showIssue(root, session, issue) {
         const banner = root && root.querySelector("[data-addons-error]");
         const help = root && root.querySelector("[data-liner-help]");
         const here = Boolean(issue && issue.fieldname === session.activeField);
+        const silentSide = isSilentSideIssue(issue);
         ["offset", "width", "start", "length"].forEach((field) => {
             (root ? root.querySelectorAll(`[data-liner-${field}]`) : []).forEach((input) => {
                 input.removeAttribute("aria-invalid");
@@ -481,10 +515,10 @@
                 if (wrap) wrap.classList.add("is-error");
             });
         }
-        if (help) help.textContent = here ? issue.message : "";
-        if (help) help.classList.toggle("is-error", here);
+        if (help) help.textContent = here && issue && !silentSide ? issue.message : "";
+        if (help) help.classList.toggle("is-error", Boolean(here && issue && !silentSide));
         if (!banner) return;
-        if (!issue) {
+        if (!issue || silentSide) {
             banner.hidden = true;
             banner.textContent = "";
             return;
@@ -521,7 +555,7 @@
         const enabled = isEnabled(session, session.activeField);
         if (button) {
             button.classList.toggle("is-on", enabled);
-            button.setAttribute("aria-pressed", enabled ? "true" : "false");
+            button.setAttribute("aria-checked", enabled ? "true" : "false");
             button.disabled = !editable;
         }
         const hint = root.querySelector("[data-addons-hint]");
@@ -534,8 +568,8 @@
             return;
         }
         if (!enabled && draft && !draft.side) {
-            hint.hidden = false;
-            hint.textContent = translate("Choose a reference side to include this add-on.");
+            hint.hidden = true;
+            hint.textContent = "";
             return;
         }
         if (session.activeField === "extra_double" && enabled && !(session.doubleSides || []).length) {
@@ -892,6 +926,7 @@
         dialog.$wrapper.addClass("dco-addons-modal");
         dialog.show();
         dialog.$wrapper.find(".modal-footer").attr("hidden", "hidden");
+        mountHeaderMeta(dialog, session);
         const field = dialog.get_field("addons_editor");
         field.$wrapper.html(shellHtml(session, editable));
         const root = field.$wrapper.find("[data-addons-dialog]").get(0);
@@ -1052,6 +1087,11 @@
             const changedField = ["offset", "width", "start", "length"].find(field => (
                 target && target.matches && target.matches(`[data-liner-${field}]`)
             )) || "";
+            if (changedField === "width" && target) {
+                root.querySelectorAll("[data-liner-width]").forEach((input) => {
+                    if (input !== target) input.value = target.value;
+                });
+            }
             const item = target && target.closest && target.closest("[data-liner-item]");
             const itemId = item ? item.getAttribute("data-liner-item") : "";
             const draft = captureActive(session, root, changedField, itemId);
@@ -1114,6 +1154,7 @@
         createSession,
         settingsMarkup,
         shellHtml,
+        headerMetaHtml,
         collectValues,
         selectTab,
         setEnabled,

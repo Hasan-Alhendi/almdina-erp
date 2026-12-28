@@ -165,3 +165,6 @@ def test_piece_geometry_loads_before_renderer_in_both_lazy_paths() -> None:
         assert geometry_asset in text
         assert renderer_asset in text
         assert text.index(geometry_asset) < text.index(renderer_asset)
+        if path == BOOTSTRAP:
+            assert "door_cutting_order_cutting_plan_print_options.js" in text
+            assert text.index("door_cutting_order_cutting_plan_print_options.js") < text.index(renderer_asset)

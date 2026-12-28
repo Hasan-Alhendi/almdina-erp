@@ -72,7 +72,8 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "door_cutting_order_plan_display.bundle.js" in bootstrap
     assert "door_cutting_order_cost_display.bundle.js" in bootstrap
     assert "board_editor/controller.js?v=64" in bootstrap
-    assert "board_editor.css?v=59" in bootstrap
+    assert "board_editor.css?v=61" in bootstrap
+    assert "door_cutting_order_plan_piece_coloring.js?v=2" in bootstrap
     assert "persistBoardEditorPage" in bootstrap
     assert "persistOperationalFilesPages" in bootstrap
     assert "operational_files_offline.js" in bootstrap

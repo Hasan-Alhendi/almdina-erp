@@ -202,6 +202,42 @@
         refreshBoardDimensionValidation(frm);
     }
 
+    function boardDimensionDisplayKey(frm) {
+        return String(frm && frm.doc && frm.doc.name || "");
+    }
+
+    function boardDimensionDisplayState(frm) {
+        const docKey = boardDimensionDisplayKey(frm);
+        if (!frm._almdinaBoardDimensionDisplay || frm._almdinaBoardDimensionDisplay.docKey !== docKey) {
+            frm._almdinaBoardDimensionDisplay = {
+                docKey,
+                revealLength: false,
+                revealWidth: false,
+            };
+        }
+        return frm._almdinaBoardDimensionDisplay;
+    }
+
+    function isNewOrderForm(frm) {
+        return Boolean(frm && typeof frm.is_new === "function" && frm.is_new());
+    }
+
+    function boardFieldIsInvalid(frm, fieldname) {
+        return positiveNumber(liveFieldValue(frm, fieldname)) === null;
+    }
+
+    function shouldShowBoardFieldError(frm, fieldname, options = {}) {
+        if (!boardFieldIsInvalid(frm, fieldname)) return false;
+        if (options.force === true) return true;
+        // Saved orders keep the previous immediate display. New orders wait
+        // until the matching door measurement is entered or Save is attempted.
+        if (!isNewOrderForm(frm)) return true;
+        const state = boardDimensionDisplayState(frm);
+        if (fieldname === "board_length_cm") return state.revealLength === true;
+        if (fieldname === "board_width_cm") return state.revealWidth === true;
+        return false;
+    }
+
     function liveFieldValue(frm, fieldname) {
         const field = frm && frm.fields_dict && frm.fields_dict[fieldname];
         const input = field && field.$input;
@@ -256,24 +292,49 @@
         }
     }
 
-    function refreshBoardDimensionValidation(frm) {
+    function refreshBoardDimensionValidation(frm, options = {}) {
         const dimensions = boardDimensions(frm);
         setBoardFieldError(
             frm,
             "board_length_cm",
-            positiveNumber(liveFieldValue(frm, "board_length_cm")) === null
+            shouldShowBoardFieldError(frm, "board_length_cm", options)
                 ? boardError("board_length_cm")
                 : "",
         );
         setBoardFieldError(
             frm,
             "board_width_cm",
-            positiveNumber(liveFieldValue(frm, "board_width_cm")) === null
+            shouldShowBoardFieldError(frm, "board_width_cm", options)
                 ? boardError("board_width_cm")
                 : "",
         );
         frm._almdinaBoardDimensions = dimensions;
         return dimensions;
+    }
+
+    function revealBoardDimensionField(frm, fieldname) {
+        if (!frm || !["board_length_cm", "board_width_cm"].includes(fieldname)) {
+            return refreshBoardDimensionValidation(frm);
+        }
+        const state = boardDimensionDisplayState(frm);
+        if (fieldname === "board_length_cm") state.revealLength = true;
+        if (fieldname === "board_width_cm") state.revealWidth = true;
+        return refreshBoardDimensionValidation(frm);
+    }
+
+    function notePieceMeasurementEntry(frm, pieceFieldname) {
+        if (pieceFieldname === "width_cm") return revealBoardDimensionField(frm, "board_width_cm");
+        if (pieceFieldname === "length_cm") return revealBoardDimensionField(frm, "board_length_cm");
+        return boardDimensions(frm);
+    }
+
+    function revealBoardDimensionsForSave(frm) {
+        if (frm) {
+            const state = boardDimensionDisplayState(frm);
+            state.revealLength = true;
+            state.revealWidth = true;
+        }
+        return refreshBoardDimensionValidation(frm, { force: true });
     }
 
     function bindBoardDimensionInputs(frm) {
@@ -340,6 +401,8 @@
         refreshBoardDimensionValidation,
         notifyBoardRequired,
         positiveNumber,
+        notePieceMeasurementEntry,
+        revealBoardDimensionsForSave,
     });
 
     window.AlmdinaOrderEdgeOptions = Object.freeze({

@@ -5,8 +5,8 @@
     // (in-app preview, not the print stylesheet). Presentation only.
 
     const BOARD_STROKE = "#111111";
-    const BOARD_FILL = "#ffffff";
-    const HATCH = "rgba(71,85,105,.18)";
+    const BOARD_FILL = "#F3EDE0";
+    const HATCH = "rgba(122,96,58,.14)";
     // Light hex is the fallback. Dark overrides live in
     // door_cutting_order_operational_files.css as --dco-door-fill-*.
     const RECT_FILL = "var(--dco-door-fill-regular, #e4f5ff)";
@@ -45,16 +45,17 @@
         const shaped = Boolean(options && options.shaped);
         const exactSpecial = Boolean(options && options.exactSpecial);
         const kind = String(role || "regular");
+        const measured = options && options.measureFill;
         if (kind === "special" && exactSpecial) {
-            return { fill: EXACT_SPECIAL_FILL, stroke: SPECIAL_STROKE, strokeWidth: 2 };
+            return { fill: measured || EXACT_SPECIAL_FILL, stroke: SPECIAL_STROKE, strokeWidth: 1 };
         }
         if (kind === "special" && !shaped) {
-            return { fill: "url(#abe-special-fill)", stroke: SPECIAL_STROKE, strokeWidth: 2 };
+            return { fill: measured || "url(#abe-special-fill)", stroke: SPECIAL_STROKE, strokeWidth: 1 };
         }
         if (shaped || kind === "l_shaped" || kind === "clipped_corner") {
-            return { fill: SHAPED_FILL, stroke: SHAPED_STROKE, strokeWidth: 2 };
+            return { fill: measured || SHAPED_FILL, stroke: SHAPED_STROKE, strokeWidth: 1 };
         }
-        return { fill: RECT_FILL, stroke: BOARD_STROKE, strokeWidth: 1 };
+        return { fill: measured || RECT_FILL, stroke: BOARD_STROKE, strokeWidth: 1 };
     }
 
     function overlayPaint(kind) {

@@ -76,6 +76,7 @@ const french = {
     "Order measurement table": "Tableau des mesures",
     "Quotation details": "Details du devis",
     "Final invoice total": "Total final",
+    "Order price total": "Total commande",
     "Offcut price": "Prix des chutes",
     "Offcut price ($)": "Prix des chutes ($)",
     "MDF boards — {0}": "Panneaux MDF — {0}",
@@ -270,7 +271,7 @@ assert.equal(presenter.render(frm), true);
 assert.match(htmlStore.value, /dir="rtl"/);
 assert.match(htmlStore.value, /Tableau des mesures/);
 assert.match(htmlStore.value, /Details du devis/);
-assert.match(htmlStore.value, /Total final/);
+assert.match(htmlStore.value, /Total commande/);
 assert.match(htmlStore.value, /Prix des chutes/);
 assert.match(htmlStore.value, /لوح الزبون الخام/);
 assert.match(htmlStore.value, /لون القشاط الخام/);

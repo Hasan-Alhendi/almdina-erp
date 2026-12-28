@@ -128,6 +128,8 @@ async function registryLoadsOperationalDependencies() {
     assert.equal(registry.isLoaded("operational_files"), true);
     assert.equal(typeof context.AlmdinaCuttingPlanPieceGeometry, "object");
     assert.equal(typeof context.AlmdinaEdgeDisplay, "object");
+    assert.equal(typeof context.AlmdinaPlanPieceColoring, "object");
+    assert.equal(typeof context.AlmdinaCuttingPlanPrintOptions, "object");
     assert.equal(typeof context.AlmdinaCuttingPlanRender, "object");
     assert.equal(typeof context.AlmdinaPlanSourcePresentation, "object");
     assert.equal(typeof context.AlmdinaOperationalFilesUX, "object");
@@ -139,15 +141,17 @@ async function registryLoadsOperationalDependencies() {
     assert.deepEqual(Array.from(loaded, url => path.basename(url.pathname)), [
         "door_cutting_order_piece_geometry.js",
         "door_cutting_order_edge_display.js",
+        "door_cutting_order_plan_piece_coloring.js",
+        "door_cutting_order_cutting_plan_print_options.js",
         "door_cutting_order_cutting_plan_renderer.js",
         "door_cutting_order_plan_source_presentation.js",
         "artcam_machining_ux.js",
         "cnc_local_engine.js",
         "door_cutting_order_operational_files_ux.js",
     ]);
-    assert.equal(loaded[4].searchParams.get("v"), "4");
-    assert.equal(loaded[5].searchParams.get("v"), "cnc-local-1");
-    assert.equal(loaded[6].searchParams.get("v"), "13");
+    assert.equal(loaded[6].searchParams.get("v"), "4");
+    assert.equal(loaded[7].searchParams.get("v"), "cnc-local-1");
+    assert.equal(loaded[8].searchParams.get("v"), "13");
     loaded.forEach(url => {
         assert.equal(context.frappe.assets.extn(url.pathname), "js");
     });

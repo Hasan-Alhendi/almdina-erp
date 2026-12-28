@@ -39,10 +39,10 @@ app_include_css_sources = [
     # inherit page direction so the checkbox stays at the logical start, and
     # isolate only ID text as LTR.
     "/assets/almdina_erp/css/door_cutting_order_list_rtl_subject.css?v=2",
-    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=e7d1caa06943",
+    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=43e51d8109b0",
     "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
-    "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
-    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
+    "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=4",
+    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=31",
     "/assets/almdina_erp/css/notes.css?v=1",
     "/assets/almdina_erp/css/notes_interactions.css?v=1",
 ]

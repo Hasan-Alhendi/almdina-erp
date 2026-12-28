@@ -373,7 +373,7 @@
 			return "";
 		}
 		if (renderer && renderer.build) {
-			return renderer.build(frm, plan);
+			return renderer.build(frm, plan, { pieceColoring: true });
 		}
 		return `<div style="padding:12px;color:#666;">${frappe.utils.escape_html(translate("Could not display the plan."))}</div>`;
 	}

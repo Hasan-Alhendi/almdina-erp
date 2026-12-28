@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const root = path.resolve(__dirname, "../..");
 const planDir = "public/js/door_cutting_order/cutting_plan";
 const files = [
+    "door_cutting_order_cutting_plan_print_options.js",
     "door_cutting_order_cutting_plan_renderer.js",
     "door_cutting_order_drawing_approval_ux.js",
     "door_cutting_order_drawing_plan_ux.js",

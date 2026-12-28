@@ -668,17 +668,17 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
     pointer-events: none;
 }
 .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill {
-    fill: #ffffff;
+    fill: #F3EDE0;
 }
 [data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__board-fill {
-    fill: var(--alm-nav-dock, #1c1c1c);
+    fill: #3F362C;
 }
 [data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line {
-    stroke: color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 32%, transparent);
+    stroke: rgba(214, 190, 150, 0.16);
 }
 .dco-cnc-sheet-page .dco-cnc-cut-preview__grid-line {
     fill: none;
-    stroke: rgba(71, 85, 105, 0.18);
+    stroke: rgba(122, 96, 58, 0.14);
     vector-effect: none;
 }
 .dco-cnc-sheet-page .dco-cnc-cut-preview__stage,
@@ -710,11 +710,19 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
     vector-effect: non-scaling-stroke;
 }
 .dco-cnc-sheet-page .dco-cnc-cut-preview__piece {
-    fill: none;
     stroke: var(--alm-border, #d0d5dd);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
     pointer-events: none;
+}
+.dco-cnc-sheet-page .dco-cnc-cut-preview__piece:not([data-measure-key]) {
+    fill: none;
+}
+.dco-cnc-sheet-page .dco-cnc-cut-preview__piece[data-measure-key] {
+    stroke: #111111;
+}
+[data-theme="dark"] .dco-cnc-sheet-page .dco-cnc-cut-preview__piece[data-measure-key] {
+    fill: var(--dco-piece-measure-fill-dark);
 }
 /* Dark door-leaf fills shared by the cutting plan, the operational sheet
    preview, and the board editor. Light mode keeps the fallback hex in the
@@ -751,25 +759,65 @@ html[dir="rtl"] .dco-operational-sheet-dialog .dco-operational-sheet__preview {
         fill: #111;
     }
 }
-/* Gallery boards are the cutting-plan sheet markup, whose light fill and
-   hatch are inline. The plan dark rules are scoped to the plan field, so
-   this tab repeats those exact declarations. Light mode and the CNC page stay
-   on their own rules. Print restores the light board. */
+/* Gallery boards reuse cutting-plan markup. Phase 1 board colors and measured
+   fills are scoped here because plan styles stay on the plan field. Print
+   restores the uncolored light board. */
+.dco-operational-files .dco-sheet-board,
+.dco-operational-sheet__preview .dco-sheet-board {
+    background: #F3EDE0 !important;
+    background-color: #F3EDE0 !important;
+}
+.dco-operational-files .dco-board-waste-hatch,
+.dco-operational-sheet__preview .dco-board-waste-hatch {
+    background-image: repeating-linear-gradient(45deg, rgba(122, 96, 58, .14) 0 1px, transparent 1px 8px) !important;
+}
+.dco-operational-files .dco-shaped-piece-outline path,
+.dco-operational-sheet__preview .dco-shaped-piece-outline path {
+    stroke-width: 1 !important;
+    vector-effect: non-scaling-stroke;
+}
+.dco-operational-files .dco-special-raw-piece:not(.dco-vector-piece),
+.dco-operational-sheet__preview .dco-special-raw-piece:not(.dco-vector-piece) {
+    border-width: 1px !important;
+    box-shadow: none !important;
+}
 [data-theme="dark"] .dco-operational-files .dco-sheet-board,
 [data-theme="dark"] .dco-operational-sheet__preview .dco-sheet-board {
-    background-color: var(--alm-nav-dock, #1c1c1c) !important;
+    background: #3F362C !important;
+    background-color: #3F362C !important;
     border-color: var(--alm-list-header-ink, #e5e5e5) !important;
 }
 [data-theme="dark"] .dco-operational-files .dco-board-waste-hatch,
 [data-theme="dark"] .dco-operational-sheet__preview .dco-board-waste-hatch {
-    background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--alm-list-header-ink, #e5e5e5) 28%, transparent) 0 1px, transparent 1px 8px) !important;
+    background-image: repeating-linear-gradient(45deg, rgba(214, 190, 150, .16) 0 1px, transparent 1px 8px) !important;
+}
+[data-theme="dark"] .dco-operational-files .dco-piece--measured,
+[data-theme="dark"] .dco-operational-sheet__preview .dco-piece--measured {
+    color: var(--alm-list-header-ink, #e5e5e5) !important;
+}
+[data-theme="dark"] .dco-operational-files .dco-piece--measured:not(.dco-vector-piece),
+[data-theme="dark"] .dco-operational-sheet__preview .dco-piece--measured:not(.dco-vector-piece) {
+    background: var(--dco-piece-measure-fill-dark) !important;
+}
+[data-theme="dark"] .dco-operational-files .dco-piece--measured .dco-shaped-piece-outline path,
+[data-theme="dark"] .dco-operational-sheet__preview .dco-piece--measured .dco-shaped-piece-outline path {
+    fill: var(--dco-piece-measure-fill-dark) !important;
+}
+[data-theme="dark"] .dco-operational-files .dco-piece--measured :is(.dco-piece-label, .dco-piece-size, .dco-piece-number),
+[data-theme="dark"] .dco-operational-sheet__preview .dco-piece--measured :is(.dco-piece-label, .dco-piece-size, .dco-piece-number) {
+    color: var(--alm-list-header-ink, #e5e5e5) !important;
 }
 @media print {
+    .dco-operational-files .dco-sheet-board,
+    .dco-operational-sheet__preview .dco-sheet-board,
     [data-theme="dark"] .dco-operational-files .dco-sheet-board,
     [data-theme="dark"] .dco-operational-sheet__preview .dco-sheet-board {
+        background: #fff !important;
         background-color: #fff !important;
         border-color: #111 !important;
     }
+    .dco-operational-files .dco-board-waste-hatch,
+    .dco-operational-sheet__preview .dco-board-waste-hatch,
     [data-theme="dark"] .dco-operational-files .dco-board-waste-hatch,
     [data-theme="dark"] .dco-operational-sheet__preview .dco-board-waste-hatch {
         background-image: repeating-linear-gradient(45deg, rgba(71, 85, 105, .18) 0 1px, transparent 1px 8px) !important;

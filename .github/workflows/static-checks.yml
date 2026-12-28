@@ -401,6 +401,9 @@ jobs:
           node almdina_erp/tests/js/financial_documents.test.js
           node almdina_erp/tests/js/cutting_plan_piece_geometry.test.js
           node almdina_erp/tests/js/cutting_plan_renderer.test.js
+          node almdina_erp/tests/js/cutting_plan_piece_coloring.test.js
+          node almdina_erp/tests/js/cutting_plan_piece_coloring_phase2.test.js
+          node almdina_erp/tests/js/cutting_plan_print_coloring.test.js
           node almdina_erp/tests/js/cutting_plan_break_only_edge.test.js
           node almdina_erp/tests/js/cutting_plan_rotated_corner_edges.test.js
           node almdina_erp/tests/js/dxf_physical_edge_rotation.test.js
@@ -417,6 +420,7 @@ jobs:
           node almdina_erp/tests/js/mobile_piece_cards.test.js
           node almdina_erp/tests/js/mobile_smart_piece_table.test.js
           node almdina_erp/tests/js/mobile_smart_piece_edit.test.js
+          node almdina_erp/tests/js/board_dimension_validation_timing.test.js
           node almdina_erp/tests/js/order_list_cards.test.js
           node almdina_erp/tests/js/shop_floor_quick_actions.test.js
           node almdina_erp/tests/js/shop_floor_worker_display.test.js

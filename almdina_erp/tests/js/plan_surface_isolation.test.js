@@ -111,6 +111,8 @@ function buildHarness({
                     fakeWindow.AlmdinaCuttingPlanPieceGeometry = {};
                 } else if (asset.endsWith("door_cutting_order_edge_display.js")) {
                     fakeWindow.AlmdinaEdgeDisplay = {};
+                } else if (asset.endsWith("door_cutting_order_cutting_plan_print_options.js")) {
+                    fakeWindow.AlmdinaCuttingPlanPrintOptions = { choose() { return Promise.resolve(null); } };
                 } else if (asset.endsWith("door_cutting_order_cutting_plan_renderer.js")) {
                     fakeWindow.AlmdinaCuttingPlanRender = {};
                 } else if (asset.endsWith("door_cutting_order_plan_ux.js")) {
@@ -210,6 +212,7 @@ function buildHarness({
         [
             "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
             "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
+            "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js",
             "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
             "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_ux.js",
             "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_controls_ux.js",

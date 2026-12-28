@@ -6,6 +6,8 @@
 import "./door_cutting_order/cutting_plan/door_cutting_order_plan_preview_session.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_edge_display.js";
+import "./door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js";
+import "./door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js";
 import "./door_cutting_order/cutting_plan/secure_dxf_upload.js";

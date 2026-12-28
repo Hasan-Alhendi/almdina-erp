@@ -213,6 +213,7 @@ Width (MM),العرض (مم)
 Thickness (MM),السماكة (مم)
 Material,المادة
 Color,اللون
+Colored print,طباعة ملونة
 Source,المصدر
 Source Order,الطلب الذي نتجت عنه
 Source Cutting Plan,خطة القص التي نتجت عنها
@@ -674,6 +675,7 @@ Updated data for {0} door pieces,تم تعديل بيانات {0} درف
 L-Shaped Corner,زاوية على شكل L
 Order calculation results were updated,تم تحديث نتائج حساب الطلب
 Order cost results were updated,تم تحديث نتائج تكلفة الطلب
+Order cost inputs were updated,تم تعديل مدخلات تكلفة الطلب
 Total door area,إجمالي مساحة الدرف
 Total edge meters,إجمالي أمتار القشاط
 Required boards,عدد الألواح المطلوبة
@@ -832,6 +834,7 @@ Documented,موثقة
 Not Required,غير مطلوب
 Estimated Special Unit Price USD,السعر التقديري للدرفة الخاصة
 Approved Special Unit Price USD,السعر المعتمد للدرفة الخاصة
+Clipped Corner Edge Banding Price USD,سعر قشاط الزاوية المقصوصة
 Final Special Unit Price USD,السعر النهائي للدرفة الخاصة
 Special Shape Price Status,حالة سعر الدرفة الخاصة
 Not Applicable,لا ينطبق
@@ -1247,6 +1250,7 @@ Type,النوع
 Custom edge banding,القشاط المخصص
 Door piece add-ons,إضافات الدرفة
 Add-on enabled,مفعّلة
+Enable add-on,تفعيل الإضافة
 Piece preview,معاينة الدرفة
 Apply,تطبيق
 Saving,جارٍ الحفظ
@@ -1937,6 +1941,9 @@ Margin left,يسار
 Margin top,أعلى
 Margin bottom,أسفل
 Print,طباعة
+Print without coloring,طباعة بدون تلوين
+Show door colors from the original measurements.,إظهار ألوان الدرف حسب القياسات الأصلية.
+Keep the previous cutting-plan print design.,الإبقاء على تصميم طباعة خطة القص السابق.
 Order measurement table,جدول قياسات الطلب
 Special door pricing,تسعير الدرفات الخاصة
 Clipped-corner and L-shaped edge pricing,تسعير قشاط درف الزاوية المقصوصة وزاوية L
@@ -3036,6 +3043,17 @@ Add a distinct machining reference that establishes the door orientation then re
 "The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.",تعذر تأكيد حفظ خطة القص. تحقق من الخطة المحفوظة ثم أنشئ معاينة جديدة.
 The plan was verified on the server after its save response was lost.,تم التحقق من حفظ الخطة على الخادم بعد فقدان رد الحفظ.
 Price approval status,حالة السعر
+Order price total,إجمالي سعر الطلب
+Current total before pricing is complete,الإجمالي الحالي قبل استكمال التسعير
+All prices are complete,تم استكمال جميع الأسعار
+Complete the following door prices before approving the price.,يجب استكمال أسعار الدرف التالية قبل اعتماد السعر.
+Special or corner prices are still pending: {0}.,ما زالت أسعار الدرف الخاصة أو الزوايا غير مكتملة: {0}.
+The order document state does not allow final-price approval.,حالة مستند الطلب لا تسمح باعتماد السعر النهائي.
+The selected cutting plan belongs to another order.,خطة القص المحددة تتبع طلبًا آخر.
+Board rate,سعر اللوح
+Cutting fee per board,أجور القص / لوح
+Final price total,إجمالي السعر النهائي
+{0} must be finite.,يجب أن تكون قيمة «{0}» محدودة.
 All price statuses,كل حالات السعر
 Current price approval,اعتماد السعر الحالي
 Door Cutting Price Approval,اعتماد سعر القص

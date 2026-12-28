@@ -145,13 +145,15 @@ async function pageBootstrapLoadsVersionedScripts() {
     const loaded = scriptSrcs.map((src) => new URL(src, "http://almdina.local:8000"));
     assert.deepEqual(loaded.map((url) => path.basename(url.pathname)), [
         "almdina_ui.js",
+        "door_cutting_order_plan_piece_coloring.js",
         "artcam_machining_ux.js",
         "cnc_local_engine.js",
         "door_cutting_order_operational_files_ux.js",
     ]);
-    assert.equal(loaded[1].searchParams.get("v"), "4");
-    assert.equal(loaded[2].searchParams.get("v"), "cnc-local-1");
-    assert.equal(loaded[3].searchParams.get("v"), "13");
+    assert.equal(loaded[1].searchParams.get("v"), "2");
+    assert.equal(loaded[2].searchParams.get("v"), "4");
+    assert.equal(loaded[3].searchParams.get("v"), "cnc-local-1");
+    assert.equal(loaded[4].searchParams.get("v"), "13");
     loaded.forEach((url) => {
         assert.equal(context.frappe.assets.extn(url.pathname), "js");
     });

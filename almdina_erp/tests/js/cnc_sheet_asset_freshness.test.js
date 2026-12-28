@@ -75,15 +75,17 @@ async function mainTest() {
     context.frappe.pages["cnc-sheet-settings"].on_page_load(wrapper);
     await wrapper.__almdinaCncSheetBoot;
     const loaded = requests.map(row => path.basename(row.path));
-    assert.deepEqual(loaded.slice(0, 4), [
+    assert.deepEqual(loaded.slice(0, 5), [
         "almdina_ui.js",
+        "door_cutting_order_plan_piece_coloring.js",
         "artcam_machining_ux.js",
         "cnc_local_engine.js",
         "door_cutting_order_operational_files_ux.js",
     ]);
-    assert.equal(new URL(requests[1].url).searchParams.get("v"), "4");
-    assert.equal(new URL(requests[2].url).searchParams.get("v"), "cnc-local-1");
-    assert.equal(new URL(requests[3].url).searchParams.get("v"), "13");
+    assert.equal(new URL(requests[1].url).searchParams.get("v"), "2");
+    assert.equal(new URL(requests[2].url).searchParams.get("v"), "4");
+    assert.equal(new URL(requests[3].url).searchParams.get("v"), "cnc-local-1");
+    assert.equal(new URL(requests[4].url).searchParams.get("v"), "13");
     assert.equal(context.frappe.assets.extn("/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4"), "v=4");
     assert.notEqual(context.AlmdinaArtcamMachining, staleArtcam);
     assert.notEqual(context.AlmdinaOperationalFilesUX, stalePanel);
