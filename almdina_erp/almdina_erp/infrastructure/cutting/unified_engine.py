@@ -54,12 +54,43 @@ def pack_envelopes(sizes, limits, board_limit, deadline):
         yield coordinates
 
 
-def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_limit,observe=None,purpose='envelopes'):
+def _checkpoint_layout(result, sizes, case, board_limit):
+    if result['boards'] > board_limit:
+        return None, "board_limit"
+    if result['unplaced'] or result['requested'] != len(sizes):
+        return None, "incomplete"
+    boards, used = [], set()
+    for sheet in result['sheets']:
+        layout = []
+        for row in sheet:
+            index = int(row['id'].split(':')[0])
+            if index in used or not 0 <= index < len(sizes):
+                return None, "invalid_identity"
+            used.add(index)
+            expected = case['pieces'][index]
+            x,y,w,h = map(float,(row['y'],row['x'],row['h'],row['w']))
+            if not all(map(math.isfinite,(x,y,w,h))):
+                return None, "nonfinite_placement"
+            original = (expected['width_cm'],expected['length_cm'])
+            turned = abs(w-original[0]) > 1e-7 or abs(h-original[1]) > 1e-7
+            correct = original[::-1] if turned and expected['allow_rotation'] else original
+            if abs(w-correct[0]) > 1e-7 or abs(h-correct[1]) > 1e-7:
+                return None, "invalid_orientation"
+            layout.append((index,x,y,turned))
+        boards.append(layout)
+    if len(used) != len(sizes) or len(boards) != result['boards'] or not all(boards):
+        return None, "invalid_result"
+    return boards, "complete"
+
+
+def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_limit,observe=None,purpose='envelopes',include_stage_candidates=False):
     """Run the established compiled/column/cover/priced/repair portfolio in its worker."""
     started=time.monotonic()
     remaining=deadline-started
     if os.name!='posix' or remaining<1.05:
-        trace_event("eligibility", name="checkpoint_portfolio", status="INELIGIBLE", remaining_sec=remaining)
+        trace_event("eligibility", name="checkpoint_portfolio", status="INELIGIBLE",
+                    reason="platform" if os.name != "posix" else "slice_too_short",
+                    purpose=purpose, rectangles=len(sizes), board_limit=board_limit, remaining_sec=remaining)
         return
     attempt=dict(purpose=purpose, rectangles=len(sizes), board_limit=board_limit,
                  budget_sec=round(remaining, 4), status='invalid_result')
@@ -76,36 +107,32 @@ def pack_checkpoint_portfolio(sizes,limits,board_limit,deadline,*,exact_piece_li
             attempt['status']='deadline'
             return
         result=checkpoint_engine._invoke(case,remaining,limits.machine,exact_piece_limit,
-                                         capture_portfolio=observe is not None)
+                                         capture_portfolio=include_stage_candidates or observe is not None)
         attempt['settings'] = result.get('settings_trace', {})
         attempt['returned_boards'] = result['boards']
-        if result['unplaced'] or result['requested']!=len(sizes) or result['boards']>board_limit:
-            attempt['status'] = 'board_limit' if result['boards']>board_limit else 'incomplete'
+        layout, attempt['status'] = _checkpoint_layout(result, sizes, case, board_limit)
+        if layout is not None:
+            yield layout
+        if not include_stage_candidates:
             return
-        boards=[]
-        used=set()
-        for sheet in result['sheets']:
-            layout=[]
-            for row in sheet:
-                index=int(row['id'].split(':')[0])
-                if index in used or not 0<=index<len(sizes):
-                    return
-                used.add(index)
-                expected=case['pieces'][index]
-                x,y,w,h=map(float,(row['y'],row['x'],row['h'],row['w']))
-                if not all(map(math.isfinite,(x,y,w,h))):
-                    return
-                original=(expected['width_cm'],expected['length_cm'])
-                turned=abs(w-original[0])>1e-7 or abs(h-original[1])>1e-7
-                correct=original[::-1] if turned and expected['allow_rotation'] else original
-                if abs(w-correct[0])>1e-7 or abs(h-correct[1])>1e-7:
-                    return
-                layout.append((index,x,y,turned))
-            boards.append(layout)
-        if len(used)!=len(sizes) or len(boards)!=result['boards'] or not all(boards):
-            return
-        attempt['status']='complete'
-        yield boards
+
+        seen = [] if layout is None else [layout]
+        stages = attempt['stage_offers'] = []
+        for entry in result.get("portfolio_candidates", ())[:8]:
+            if time.monotonic() >= deadline:
+                attempt['stage_stop'] = 'deadline'
+                break
+            stage = str(entry.get("stage", "unknown"))
+            try:
+                layout, status = _checkpoint_layout(entry["plan"], sizes, case, board_limit)
+            except (ValueError, KeyError, TypeError, ArithmeticError):
+                layout, status = None, "invalid_result"
+            if layout is not None and layout in seen:
+                layout, status = None, "duplicate"
+            stages.append(dict(stage=stage, status=status))
+            if layout is not None:
+                seen.append(layout)
+                yield layout
     except (OSError,ValueError,ArithmeticError,LookupError,TypeError,RuntimeError,subprocess.SubprocessError) as error:
         attempt['status']=type(error).__name__
         return

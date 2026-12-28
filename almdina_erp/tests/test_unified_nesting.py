@@ -198,6 +198,43 @@ def test_rectangle_residual_passes_only_loose_parts_and_remaining_stock():
     assert _certify(_sheets(boards,limits),pieces,limits,Counter())
 
 
+def test_geometry_checkpoint_worker_preserves_group_and_fixed_tail():
+    from functools import partial
+    from almdina_erp.tests.joint_nesting_cases import glass, regular
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import make_part
+    from almdina_erp.almdina_erp.domain.cutting.unified_groups import cavity_partition
+    from almdina_erp.almdina_erp.domain.cutting.unified_material_packing import FreeBoard, RectangleResidual
+    from almdina_erp.almdina_erp.domain.cutting.unified_nesting import _certify, _pack_groups, _sheets
+    from almdina_erp.almdina_erp.infrastructure.cutting.checkpoint_engine import worker_available
+    from almdina_erp.almdina_erp.infrastructure.cutting.unified_engine import pack_checkpoint_portfolio
+
+    if not worker_available():
+        pytest.skip("requires actual Checkpoint122 worker")
+    rows = [glass(40, 40, margin=20), regular(15, 15, 2)]
+    pieces = expand_piece_groups([dict(row, piece_instance_id=f"group:{i}") for i, row in enumerate(rows)])
+    limits = Constraints(42, 42, .3, "CNC Router", True)
+    parts = [make_part(piece, limits) for piece in pieces]
+    groups = cavity_partition(parts, limits, time.monotonic()+1, order_by=lambda p: -p.material_area)
+    assert len(groups) == 1
+    reports = []
+    worker = partial(pack_checkpoint_portfolio, exact_piece_limit=5, observe=reports.append,
+                     include_stage_candidates=True)
+    layout = list(_pack_groups(groups, limits, 1, time.monotonic()+4, worker))[0]
+    assert _certify(layout, pieces, limits, Counter())
+    hosted = [p for p in layout[0]["pieces"] if p.get("glass_host_piece_id")]
+    assert len(hosted) == 2
+
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import Placement
+    fixed = FreeBoard.empty(limits).with_piece(Placement(parts[0].variants[0], 0, 0), limits.kerf)
+    residual = RectangleResidual((fixed,), tuple(parts[1:]))
+    tail_worker = partial(worker, purpose="residual")
+    layouts = list(residual.pack(limits, 2, time.monotonic()+4, tail_worker))
+    assert layouts and layouts[0][0] is fixed
+    assert _certify(_sheets(layouts[0], limits), pieces, limits, Counter())
+    assert [(r["purpose"], r["rectangles"], r["status"]) for r in reports] == [
+        ("envelopes", 1, "complete"), ("residual", 2, "complete")]
+
+
 def test_rebuild_uses_existing_glass_void_before_rectangular_tail():
     from almdina_erp.almdina_erp.domain.cutting.unified_geometry import Placement, make_part
     from almdina_erp.almdina_erp.domain.cutting.unified_material_packing import FreeBoard

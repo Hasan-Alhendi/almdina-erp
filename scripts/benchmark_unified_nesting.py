@@ -60,7 +60,7 @@ def material_metrics(plan, placed):
     return round(area, 6), round(area / usable, 6) if usable else None
 
 
-def verify_gallery_dxf(gallery, rows):
+def verify_gallery_dxf(gallery, rows, *, preserve_identity=False, edge_profiles=None):
     from almdina_erp.tests.test_smart_cutting_manufacturing import import_saved_plan
     from almdina_erp.tests.test_cutting_industrial_gaps import export_real_js
 
@@ -70,7 +70,8 @@ def verify_gallery_dxf(gallery, rows):
             snapshot = json.loads(json.dumps(candidate))
             signature = geometry_signature(snapshot)
             try:
-                imported = import_saved_plan(snapshot, rows, export_real_js(snapshot, Path(directory)))
+                imported = import_saved_plan(snapshot, rows, export_real_js(snapshot, Path(directory)),
+                                             preserve_identity=preserve_identity, edge_profiles=edge_profiles)
                 actual = Counter(p['piece_instance_id'] for s in imported['sheets'] for p in s['pieces'])
                 expected = Counter(p['piece_instance_id'] for s in snapshot['sheets'] for p in s['pieces'])
                 if actual != expected:

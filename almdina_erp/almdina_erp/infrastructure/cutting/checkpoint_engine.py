@@ -38,23 +38,41 @@ def enabled():
 
 def eligible(pieces, machine_type, selected_mode, budget, mirroring_allowed,
              seed_plans, search_round, research_abc):
-    return (
-        os.name == "posix" and machine_type in {"Auto", "CNC Router", "Panel Saw"}
-        and selected_mode == "Smart Search" and math.isfinite(budget) and budget >= 3
-        and not mirroring_allowed and not seed_plans and not search_round
-        and research_abc is None and bool(pieces)
-        and all(
-            supports_envelope(p, machine_type)
-            and p.get("resource_kind", "FULL_BOARD") == "FULL_BOARD"
-            # Regular is the canonical geometry discriminator. Native rows
-            # retain corner defaults (and stale dimensions after type changes).
-            # Those values do not define a contour for a Regular piece.
-            and not p.get("extra_double")
-            and (machine_type != "Panel Saw" or (not p.get("liner_specs_json")
-                 and not any(p.get(a.enabled_field) for a in MACHINING_ADDONS)))
-            for p in pieces
-        )
-    )
+    if os.name != "posix":
+        reason = "platform"
+    elif machine_type not in {"Auto", "CNC Router", "Panel Saw"}:
+        reason = "machine"
+    elif selected_mode != "Smart Search":
+        reason = "mode"
+    elif not math.isfinite(budget) or budget < 3:
+        reason = "budget"
+    elif mirroring_allowed:
+        reason = "standalone_mirroring"
+    elif seed_plans or search_round:
+        reason = "continuation"
+    elif research_abc is not None:
+        reason = "research_policy"
+    elif not pieces:
+        reason = "empty_order"
+    else:
+        for piece in pieces:
+            if not supports_envelope(piece, machine_type):
+                reason = "unsupported_envelope"
+            elif piece.get("resource_kind", "FULL_BOARD") != "FULL_BOARD":
+                reason = "stock_resource"
+            elif piece.get("extra_double"):
+                reason = "double_piece"
+            elif machine_type == "Panel Saw" and (piece.get("liner_specs_json")
+                    or any(piece.get(addon.enabled_field) for addon in MACHINING_ADDONS)):
+                reason = "panel_saw_addon"
+            else:
+                continue
+            trace_event("eligibility", name="checkpoint122", status="INELIGIBLE",
+                        reason=reason, piece_instance_id=piece.get("piece_instance_id"))
+            return False
+        return True
+    trace_event("eligibility", name="checkpoint122", status="INELIGIBLE", reason=reason)
+    return False
 
 
 def _precise(value, digits):
@@ -94,7 +112,9 @@ def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=
         env[key] = "1"
     # Keep the whole descendant process group within the timeout; the worker's
     # internal solver deadlines alone are not a wall-clock guarantee.
-    trace_event("worker_start", name="checkpoint122", budget_sec=budget, machine=machine_type, exact_limit=exact_piece_limit)
+    trace_event("worker_start", name="checkpoint122", budget_sec=budget, machine=machine_type,
+                exact_limit=exact_piece_limit, board=case.get("board"), part_count=len(case.get("pieces", ())),
+                capture_portfolio=capture_portfolio)
     with subprocess.Popen(
         [os.environ.get("MASAR_NESTING_PYTHON") or sys.executable, "-I", "-c",
          "import sys,runpy; sys.path.insert(0,sys.argv[1]); runpy.run_path(sys.argv[1]+'/worker.py',run_name='__main__')",

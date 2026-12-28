@@ -44,8 +44,9 @@ def rows_with_identity(rows):
     return [dict(piece_type="Regular", allow_rotation=0) | row for row in rows]
 
 
-def import_saved_plan(plan, rows, path):
-    order_rows = [SimpleNamespace(**dict(row, name=f"row-{i}", piece_instance_id=f"smart:{i}",
+def import_saved_plan(plan, rows, path, *, preserve_identity=False, edge_profiles=None):
+    order_rows = [SimpleNamespace(**dict(row, name=f"row-{i}", piece_instance_id=(
+        row["piece_instance_id"] if preserve_identity else f"smart:{i}"),
         cut_width_cm=row.get("cut_width_cm",row["width_cm"]),
         cut_length_cm=row.get("cut_length_cm",row["length_cm"]))) for i,row in enumerate(rows,1)]
     order = SimpleNamespace(name="SMART-ROUNDTRIP", pieces=order_rows, allow_piece_mirroring=bool(plan.get("allow_piece_mirroring")),
@@ -54,7 +55,13 @@ def import_saved_plan(plan, rows, path):
         full_board_length_mm=plan["full_board_length_cm"]*10)
     settings = PlanSettings("smart", plan["machine_type"], .4, plan["kerf_cm"]*10, plan["trim_cm"]*10)
     with patch.object(legacy.frappe, "get_site_path", return_value=str(path)):
-        return strict.parse_production_dxf("/private/files/smart.dxf", order, settings=settings)
+        if edge_profiles is None:
+            return strict.parse_production_dxf("/private/files/smart.dxf", order, settings=settings)
+        from almdina_erp.almdina_erp.services import piece_cut_dimension_service
+        with patch.object(piece_cut_dimension_service, "_default_profile_loader",
+                          side_effect=lambda names: {name: edge_profiles[name] for name in names
+                                                     if name in edge_profiles}):
+            return strict.parse_production_dxf("/private/files/smart.dxf", order, settings=settings)
 
 
 @pytest.mark.parametrize("trim_mm", [0, .1, 1, 2, 3])

@@ -47,12 +47,15 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
     regular=all(p['piece_type']=='Regular' for p in pieces)
     def checkpoint(ctx,b,inputs):
         allocation=details.get('checkpoint_allocation',b.remaining())
-        if not checkpoint_engine.eligible(pieces,c['machine_type'],mode,allocation,c['mirroring_allowed'],supplied_seeds,round_no,c.get('research_abc')):
+        # This producer serializes rotations only. Offer its unmirrored subset
+        # while the original order permission still governs Geometry and admission.
+        if not checkpoint_engine.eligible(pieces,c['machine_type'],mode,allocation,False,supplied_seeds,round_no,c.get('research_abc')):
             trace_event("eligibility", operator="checkpoint122", status="INELIGIBLE",
                         reason="checkpoint_eligible_false", allocation_sec=allocation)
             details['checkpoint_status']='ineligible'; return
         details['checkpoint_status']='started'
-        trace_event("eligibility", operator="checkpoint122", status="COMPLETED", allocation_sec=allocation)
+        trace_event("eligibility", operator="checkpoint122", status="COMPLETED", allocation_sec=allocation,
+                    order_mirroring_allowed=c["mirroring_allowed"], worker_mirroring=False)
         p=checkpoint_engine.try_optimize(pieces,c['width'],c['height'],c['kerf'],allocation,c['remnant'],c['machine_type'],c.get('exact_piece_limit',5),True)
         details['checkpoint_status']='completed' if p else 'no_candidate'
         if p:
@@ -122,7 +125,19 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
                     research_store.offer(candidate,'native_research',(),b)
                 details['native_research_candidates'] = [item.plan for item in research_store.snapshot()]
     def geometry(ctx,b,inputs,emit):
-        plans,details['geometry']=geometry_search(pieces,limits,b.end,seeds=tuple(p.plan for p in inputs),rectangle_packer=ports.pack_envelopes,portfolio_packer=partial(ports.pack_checkpoint_portfolio,exact_piece_limit=c.get('exact_piece_limit',5),observe=details.setdefault('worker',[]).append) if checkpoint_engine.worker_available() else None,final_candidate_callback=emit)
+        portfolio_packer = None
+        if checkpoint_engine.worker_available():
+            portfolio_packer = partial(
+                ports.pack_checkpoint_portfolio, exact_piece_limit=c.get('exact_piece_limit', 5),
+                include_stage_candidates=True, observe=details.setdefault('worker', []).append,
+            )
+        else:
+            trace_event("eligibility", name="checkpoint_portfolio", status="INELIGIBLE",
+                        reason="helpers_missing")
+        plans, details['geometry'] = geometry_search(
+            pieces, limits, b.end, seeds=tuple(p.plan for p in inputs),
+            rectangle_packer=ports.pack_envelopes, portfolio_packer=portfolio_packer, final_candidate_callback=emit,
+        )
         # The existing search does not expose per-output causal lineage.
         # Seeds may influence search, but do not claim a specific parent.
         for plan in plans:

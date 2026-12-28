@@ -70,6 +70,36 @@ def evidence_problem(path):
     return command, pieces, replay_hash == manifest["input_hash"]
 
 
+def rows_for_evidence_dxf(pieces):
+    groups = {}
+    for piece in pieces:
+        base_id, separator, copy = piece["piece_instance_id"].rpartition(":")
+        if not separator or copy != str(piece["copy_no"]):
+            raise ValueError("unrecognized expanded identity")
+        group = groups.setdefault(piece["source_piece_no"], dict(piece, piece_instance_id=base_id, qty=0))
+        if group["piece_instance_id"] != base_id or piece["copy_no"] != group["qty"] + 1:
+            raise ValueError("inconsistent evidence source group")
+        group["qty"] += 1
+    rows = [groups[number] for number in sorted(groups)]
+    profiles = {}
+    for row in rows:
+        for axis, sides in (("width", ("top", "bottom")), ("long", ("left", "right"))):
+            for side in sides:
+                field = f"edge_{axis}_{side}"
+                if not row.get(field):
+                    continue
+                override = field + "_type_override"
+                name = row.get(override) or row.get(f"edge_{axis}_type") or row.get("edge_type")
+                thickness = row.get(f"edge_{axis}_thickness_mm")
+                if not name or thickness is None:
+                    raise ValueError("unrecorded edge profile")
+                profile = dict(name=name, thickness_mm=thickness, disabled=0)
+                if profiles.setdefault(name, profile) != profile:
+                    raise ValueError("inconsistent recorded edge profile")
+                row[override] = name
+    return rows, profiles
+
+
 def measure(name, mode, budget, directory, repeat, evidence_path=None):
     engine = V1DomainCuttingEngineAdapter()
     hash_matches = None
@@ -126,10 +156,18 @@ def measure(name, mode, budget, directory, repeat, evidence_path=None):
         if actual != expected or not plan["validation"]["is_valid"]:
             raise ValueError("invalid gallery")
     approval_blocks = sum(bool(collect_system_plan_special_outline_issues(p)) for p in gallery)
-    if evidence_path and gallery and approval_blocks != len(gallery):
+    has_raw_stock = evidence_path and any(p["piece_type"] == "Special"
+                                          and not p.get("special_shape_geometry_json")
+                                          for p in pieces)
+    if has_raw_stock and gallery and approval_blocks != len(gallery):
         raise ValueError("expected that the undrawn Special blocks approval")
-    dxf = [] if evidence_path else verify_gallery_dxf(gallery, rows)
-    if not all(item["passed"] for item in dxf):
+    if evidence_path:
+        rows, profiles = rows_for_evidence_dxf(pieces) if not has_raw_stock else ([], {})
+        dxf = [] if has_raw_stock else verify_gallery_dxf(
+            gallery, rows, preserve_identity=True, edge_profiles=profiles)
+    else:
+        dxf = verify_gallery_dxf(gallery, rows)
+    if not evidence_path and not all(item["passed"] for item in dxf):
         raise ValueError(dxf)
     result = dict(case=name, mode=mode, repeat=repeat, budget_sec=command.optimizer.time_limit_sec, pieces=sum(expected.values()),
                   runtime=platform.python_version(), engine=ENGINE_VERSION,
@@ -139,8 +177,14 @@ def measure(name, mode, budget, directory, repeat, evidence_path=None):
                   peak_kib=peak, child_peak_kib=children.ru_maxrss,
                   boards=outcome.required_boards if outcome else None,
                   geometry=geometry_signature(outcome.snapshot) if outcome else None,
-                  gallery=len(gallery), dxf_verified=len(dxf), approval_blocks=approval_blocks,
+                  gallery=len(gallery), dxf_verified=sum(item["passed"] for item in dxf),
+                  dxf_failures=[item["reason"] for item in dxf if not item["passed"]],
+                  approval_blocks=approval_blocks,
                   original_input_hash_matches=hash_matches)
+    if outcome is not None:
+        result["industrial_metrics"] = outcome.snapshot["industrial_metrics"]
+        result["industrial_rank"] = outcome.snapshot["industrial_rank"]
+        result["mirroring_allowed"] = command.allow_piece_mirroring
     if report is not None:
         for frame in report["geometry"]["frames"]:
             replay(report["geometry"], frame)
@@ -168,7 +212,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     cases = (*FIXTURES, "recorded-evidence")
     parser.add_argument("--case", choices=cases, nargs="+")
-    parser.add_argument("--evidence", type=Path, help="Local Inspector evidence ZIP for an undrawn Special case.")
+    parser.add_argument("--evidence", type=Path, help="Local Inspector evidence ZIP for an archived order.")
     parser.add_argument("--mode", choices=("off", "summary", "full"), nargs="+", default=("off", "full"))
     parser.add_argument("--budget", type=float)
     parser.add_argument("--repeat", type=int, default=1)

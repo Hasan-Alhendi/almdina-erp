@@ -1,5 +1,6 @@
 """Checkpoint portfolio admission, default compatibility and actual worker replay."""
 from copy import deepcopy
+import os
 import pytest
 from almdina_erp.almdina_erp.domain.cutting import v1_search as searcher
 from almdina_erp.almdina_erp.domain.cutting.v1_foundation import CandidateStore, Deadline, ProblemContext
@@ -44,6 +45,57 @@ def test_v1_offers_checkpoint_alternatives_individually(monkeypatch):
     out,trace,_=searcher.search(ctx,5,isolated=False)
     assert next(t for t in trace if t['operator']=='checkpoint122')['accepted']==2
     assert len(out)>=2
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Checkpoint is Linux-only")
+def test_v1_offers_unmirrored_checkpoint_subset_without_disabling_order_mirroring(monkeypatch):
+    context, pieces, settings = case()
+    settings.update(mirroring_allowed=True)
+    context = ProblemContext.capture(pieces, settings)
+    legacy_eligible = cp.eligible(pieces, "CNC Router", "Smart Search", 5, True, (), 0, None)
+    assert not legacy_eligible
+    calls = []
+    native = []
+    monkeypatch.setattr(cp, "_invoke", lambda *args, **kwargs: calls.append(args[0]) or raw())
+    monkeypatch.setattr(searcher, "optimize_plan", lambda *args, **kwargs: native.append(kwargs))
+    monkeypatch.setattr(searcher, "improve_fixed_board_layout", lambda *args, **kwargs: ([], {}))
+    monkeypatch.setattr(searcher, "refine_system_layout", lambda *args, **kwargs: ([], {}))
+    monkeypatch.setattr(searcher, "refine_pattern_layout", lambda *args, **kwargs: ([], {}))
+    finals, trace, _ = searcher.search(context, 5, isolated=False)
+    assert len(calls) == 1
+    assert next(t for t in trace if t["operator"] == "checkpoint122")["accepted"] == 1
+    assert finals[0].operator == "checkpoint122"
+    assert not any(row.get("mirrored") for sheet in finals[0].plan["sheets"] for row in sheet["pieces"])
+    assert native[0]["mirroring_allowed"] is True
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Checkpoint is Linux-only")
+@pytest.mark.parametrize("purpose", ["envelopes", "residual"])
+def test_geometry_checkpoint_can_offer_valid_stage_proposals(monkeypatch, purpose):
+    from time import monotonic
+    from almdina_erp.almdina_erp.domain.cutting.unified_geometry import Constraints
+    from almdina_erp.almdina_erp.infrastructure.cutting.unified_engine import pack_checkpoint_portfolio
+
+    result = raw()
+    stage = deepcopy(result)
+    stage["sheets"][0][1].update(x=0, y=10.3)
+    invalid = deepcopy(result)
+    invalid["sheets"][0][1]["id"] = invalid["sheets"][0][0]["id"]
+    result["portfolio_candidates"] = [
+        {"stage": "duplicate", "plan": deepcopy(raw())},
+        {"stage": "bad_identity", "plan": invalid},
+        {"stage": "alternate", "plan": stage},
+    ]
+    monkeypatch.setattr(cp, "_invoke", lambda *args, **kwargs: result)
+    limits = Constraints(50, 60, .3, "Auto", True)
+    sizes = ((10, 20, False),) * 2
+    options = dict(exact_piece_limit=5, purpose=purpose)
+    legacy = list(pack_checkpoint_portfolio(sizes, limits, 1, monotonic()+4, **options))
+    offers = list(pack_checkpoint_portfolio(
+        sizes, limits, 1, monotonic()+4, include_stage_candidates=True, **options))
+    assert len(legacy) == 1
+    assert len(offers) == 2 and offers[0] == legacy[0]
+    assert offers[1][0][1] == (1, 10.3, 0., False)
 
 
 @pytest.mark.skipif(not cp.worker_available(),reason='original C++ helpers unavailable')
