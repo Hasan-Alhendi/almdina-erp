@@ -74,6 +74,28 @@ def test_zero_kerf_native_touching_repair_fails_closed_with_original_spacing():
     assert not validate_plan(candidates[0], sources, 10, 10, kerf_cm=0)
 
 
+def test_transfer_can_release_a_group_without_erasing_the_donor():
+    _, sources, plan = fixture("frontier")
+    original = deepcopy(plan)
+    candidates, trace = run(plan, sources, "transfer")
+    assert trace["operators"]["transfer"]["improvements"] > 0
+    assert any(e["removed"] == [1] and e["receiver"] == 1 and not e["rejection"]
+               for e in trace["events"])
+    assert len(candidates[-1]["sheets"]) == 2
+    assert len(candidates[-1]["sheets"][0]["pieces"]) == 1
+    assert not validate_plan(candidates[-1], sources, 10, 10, kerf_cm=.5)
+    assert not placement_permission_errors(candidates[-1], sources, mirroring_allowed=False)
+    assert plan == original
+
+
+def test_transfer_rejects_an_empty_donor_and_respects_locked_rotation():
+    _, sources, plan = fixture("grid")
+    candidates, trace = run(plan, sources, "transfer")
+    assert all(len(p["sheets"]) == 2 and all(s["pieces"] for s in p["sheets"]) for p in candidates)
+    assert all(not piece["rotated"] for p in candidates for s in p["sheets"] for piece in s["pieces"])
+    assert trace["attempts"] <= 32
+
+
 def test_grid_joins_real_cut_network_and_preserves_the_protected_rectangle():
     _, sources, plan = fixture("grid")
     region = search.largest_remnant_region(plan, machine_type="CNC Router", metric_kwargs=METRICS)

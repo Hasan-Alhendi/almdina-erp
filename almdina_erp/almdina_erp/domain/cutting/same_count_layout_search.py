@@ -24,7 +24,7 @@ from .regular_templates import _unprotected_regular, grid_specs
 from .strategies.maxrects import find_best_position_maxrects, place_piece_maxrects
 
 OPERATORS = ("exchange", "frontier", "grid", "relocate", "repack")
-MIXED_LAYOUT_OPERATORS = ("owner_repack", "global_refill", "concentrate", *OPERATORS)
+MIXED_LAYOUT_OPERATORS = ("owner_repack", "global_refill", "concentrate", "transfer", *OPERATORS)
 
 
 @dataclass(frozen=True)
@@ -363,6 +363,35 @@ def _relocate(plan, sources, kerf, region, policy, deadline):
                 yield trial if complete else None, dict(removed=pair, ordering=ordering, heuristic=heuristic)
 
 
+def _transfer(plan, sources, kerf, region, policy, deadline):
+    """Try shrinking a family on one board without rebuilding the other boards."""
+    sheets = plan["sheets"]
+    movable = {p["id"] for p in sources}
+    donors = list(range(len(sheets)))
+    if region is not None:
+        donors.remove(region.sheet_index)
+        donors.insert(0, region.sheet_index)
+    for donor in donors:
+        sheet = sheets[donor]
+        families = {}
+        for piece in sheet["pieces"]:
+            if piece["id"] in movable:
+                family = tuple(sorted((piece["w"], piece["h"])))
+                families.setdefault(family, []).append(piece["id"])
+        receivers = tuple(i for i in range(len(sheets)) if i != donor)
+        for family in families.values():
+            limit = min(len(family), len(sheet["pieces"])-1, policy.max_removed)
+            for count in range(limit, 0, -1):
+                removed = set(family[:count])
+                for receiver in receivers:
+                    if time.monotonic() >= deadline:
+                        return
+                    trial = _remove(plan, removed, kerf)
+                    complete = _repair(trial, sources, removed, (receiver,), kerf, "family", "best_area", deadline)
+                    event = dict(donor=donor, receiver=receiver, removed=sorted(removed))
+                    yield trial if complete else None, event
+
+
 def _concentrate(plan, sources, kerf, region, policy, deadline):
     """Reinsert a real two-board pool into the donor first, around pinned shapes.
 
@@ -530,7 +559,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
     weights = {op: 1. for op in policy.operators}
     scores, uses = Counter(), Counter()
     generators = dict(owner_repack=_owner_repack, global_refill=_global_refill, concentrate=_concentrate, exchange=_exchange, frontier=_frontier,
-                      grid=_grid, relocate=_relocate, repack=_repack)
+                      grid=_grid, relocate=_relocate, repack=_repack, transfer=_transfer)
 
     def streams():
         region = largest_remnant_region(best, machine_type=machine_type, metric_kwargs=metrics)
