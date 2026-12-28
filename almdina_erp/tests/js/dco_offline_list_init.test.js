@@ -129,9 +129,34 @@ async function main() {
     const hangingRefresh = createHangingServerRefresh({ onLine: true });
     const refreshStarted = Date.now();
     await hangingRefresh.listview.refresh();
-    assert.ok(Date.now() - refreshStarted < 2500, "hung server list must fall back to authorized local rows within the short budget");
+    assert.ok(Date.now() - refreshStarted < 400, "online hung server list must paint authorized local rows without waiting for a network budget");
     assert.equal(hangingRefresh.listview.data[0].name, "DCO-0007");
     assert.equal(hangingRefresh.listview._dcoOfflineMode, true);
+    assert.equal(listSource.includes("LIST_SERVER_BUDGET_MS"), false);
+    assert.equal(listSource.includes("navigator.onLine === false"), false);
+
+    const delayedServer = createDelayedServerRefresh();
+    const delayedStarted = Date.now();
+    const delayedRefresh = delayedServer.listview.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.ok(Date.now() - delayedStarted < 200, "local rows must appear while the official list request is still in flight");
+    assert.equal(delayedServer.listview.data[0].name, "DCO-0007");
+    assert.equal(delayedServer.listview._dcoOfflineMode, true);
+    await delayedRefresh;
+    await new Promise((resolve) => setTimeout(resolve, 280));
+    assert.equal(delayedServer.listview.data[0].name, "SERVER-1");
+    assert.equal(delayedServer.listview._dcoOfflineMode, false);
+
+    const serverFirst = createServerFirstRefresh();
+    await serverFirst.listview.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(serverFirst.listview.data[0].name, "SERVER-1");
+    assert.equal(serverFirst.listview._dcoOfflineMode, false);
+
+    const failedServer = createHangingServerRefresh({ onLine: true, fail: true });
+    await failedServer.listview.refresh();
+    assert.equal(failedServer.listview.data[0].name, "DCO-0007");
+    assert.equal(failedServer.listview._dcoOfflineMode, true);
 
     const deniedRefresh = createHangingServerRefresh({ onLine: true, deny: true });
     await assert.rejects(() => deniedRefresh.listview.refresh(), (error) => error.status === 403);
@@ -280,11 +305,12 @@ function createHangingFilterCall() {
     return { listview };
 }
 
-function createHangingServerRefresh({ onLine = true, deny = false } = {}) {
+function createHangingServerRefresh({ onLine = true, deny = false, fail = false } = {}) {
     class ListView {
         refresh() {
             if (deny) return Promise.reject({ status: 403, statusText: "Forbidden" });
             this.refresh_id = (this.refresh_id || 0) + 1;
+            if (fail) return Promise.reject(new Error("server list unavailable"));
             return new Promise(() => {});
         }
     }
@@ -314,6 +340,109 @@ function createHangingServerRefresh({ onLine = true, deny = false } = {}) {
     listview.before_render = () => {};
     listview.render = () => { listview.rendered = true; };
     listview.after_render = () => { listview.afterRendered = true; };
+    listview.freeze = () => {};
+    listview.page = { wrapper: null, fields_dict: {} };
+    window.cur_list = listview;
+    return { listview };
+}
+
+function createDelayedServerRefresh() {
+    class ListView {
+        refresh() {
+            this.refresh_id = (this.refresh_id || 0) + 1;
+            return new Promise((resolve) => {
+                setTimeout(() => {
+                    this.data = [{ name: "SERVER-1", customer: "سيرفر" }];
+                    resolve("server");
+                }, 250);
+            });
+        }
+    }
+    const frappe = {
+        listview_settings: {},
+        views: { ListView },
+        call() {
+            return Promise.resolve({ message: {} });
+        },
+    };
+    const window = createCacheWindow();
+    vm.runInNewContext(listSource, {
+        window,
+        document: { createElement() { return { className: "", textContent: "" }; } },
+        navigator: { onLine: true },
+        frappe,
+        setTimeout,
+        clearTimeout,
+        console,
+    }, { filename: "door_cutting_order_list.js" });
+    const listview = new ListView();
+    listview.doctype = "Door Cutting Order";
+    listview.page_length = 20;
+    listview.start = 0;
+    listview.data = [];
+    listview.$result = null;
+    listview.before_render = () => {};
+    listview.render = () => { listview.rendered = true; };
+    listview.after_render = () => {};
+    listview.freeze = () => {};
+    listview.page = { wrapper: null, fields_dict: {} };
+    window.cur_list = listview;
+    return { listview };
+}
+
+function createServerFirstRefresh() {
+    class ListView {
+        refresh() {
+            this.refresh_id = (this.refresh_id || 0) + 1;
+            this.data = [{ name: "SERVER-1", customer: "سيرفر" }];
+            return Promise.resolve("server");
+        }
+    }
+    const frappe = {
+        listview_settings: {},
+        views: { ListView },
+        call() {
+            return Promise.resolve({ message: {} });
+        },
+    };
+    const window = {
+        setTimeout,
+        clearTimeout,
+        almdina: {
+            dcoCache: {
+                async status() { return { enabled: true }; },
+                async list() {
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                    return [{ name: "DCO-0007", payload_present: true, permission_invalidated: false }];
+                },
+                async readOfficial() {
+                    return {
+                        payload: {
+                            document: { customer: "أحمد", status: "Draft", modified: "2026-02-01" },
+                        },
+                    };
+                },
+            },
+        },
+    };
+    vm.runInNewContext(listSource, {
+        window,
+        document: { createElement() { return { className: "", textContent: "" }; } },
+        navigator: { onLine: true },
+        frappe,
+        setTimeout,
+        clearTimeout,
+        console,
+    }, { filename: "door_cutting_order_list.js" });
+    const listview = new ListView();
+    listview.doctype = "Door Cutting Order";
+    listview.page_length = 20;
+    listview.start = 0;
+    listview.data = [];
+    listview.$result = null;
+    listview.before_render = () => {};
+    listview.render = () => { listview.rendered = true; };
+    listview.after_render = () => {};
     listview.freeze = () => {};
     listview.page = { wrapper: null, fields_dict: {} };
     window.cur_list = listview;

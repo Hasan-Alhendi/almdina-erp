@@ -37,6 +37,9 @@ assert.match(controllerSource, /sessionIsDirty\(\)/);
 assert.match(controllerSource, /permission_denied/);
 assert.doesNotMatch(bootstrapSource, /frappe\.call/);
 assert.match(bootstrapSource, /persistBoardEditorPage/);
+assert.match(bootstrapSource, /pageNameFromBody/);
+assert.match(bootstrapSource, /init && init\.body/);
+assert.match(bootstrapSource, /input\.clone\(\)\.text\(\)/);
 
 const moduleMatches = [...pageSource.matchAll(/\$\{ASSET_ROOT\}\/([^`]+)`/g)].map((match) => match[1]);
 moduleMatches.forEach((asset) => {

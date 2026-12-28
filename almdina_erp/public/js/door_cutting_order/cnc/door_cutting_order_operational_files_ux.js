@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const ASSET_REVISION = 12;
+    const ASSET_REVISION = 13;
     const SERVER_FALLBACK_MS = 8000;
     if (window.AlmdinaOperationalFilesUX?.assetRevision === ASSET_REVISION) return;
 
@@ -2182,8 +2182,6 @@
         return `<div class="dco-operational-sheet__export" data-cnc-export-bar>
             <div class="dco-operational-sheet__export-actions almdina-ui">
                 <button type="button" class="btn btn-default btn-sm" data-restore-order-settings${canPrepare ? "" : " disabled"} title="${escapeHtml(restoreLabel)}">${orderMoveIcon("refresh-cw")} ${escapeHtml(restoreLabel)}</button>
-                <button type="button" class="btn btn-default btn-sm" data-cnc-preview-nc${control.disabled ? " disabled" : ""} title="${escapeHtml(translate("Preview NC program"))}">${escapeHtml(translate("Preview NC program"))}</button>
-                <button type="button" class="btn btn-default btn-sm" data-cnc-generate-dxf${control.disabled ? " disabled" : ""} title="${escapeHtml(translate("Download operational DXF"))}">${escapeHtml(translate("Download operational DXF"))}</button>
                 <button type="button" class="btn btn-default btn-sm" data-cnc-generate-nc data-cnc-page-action="generate"${control.disabled ? " disabled" : ""} title="${escapeHtml(downloadTitle)}">${escapeHtml(downloadLabel)}</button>
                 <button type="button" class="btn alm-btn-primary btn-sm" data-cnc-save-sheet${canPrepare ? "" : " disabled"}>${escapeHtml(translate("Save sheet settings"))}</button>
             </div>
@@ -3392,12 +3390,6 @@
             sheet: live.sheet || sheet,
             workspace: live.workspace || workspace,
         });
-        bindLocalFileActions(dialog, dialog.$wrapper[0], {
-            frm: live.frm,
-            state: live.state || state,
-            sheet: live.sheet || sheet,
-            workspace: live.workspace || workspace,
-        });
     }
 
     function refreshDialog(frm, dialog, workspace, sheet, state) {
@@ -3464,12 +3456,6 @@
             canGenerateNc,
             args: sheetGenerateArgs(ui.frm, workspace, sheet, state),
             sheetNo: sheet.sheet_no,
-            frm: ui.frm,
-            state,
-            sheet,
-            workspace,
-        });
-        bindLocalFileActions(ui, ui.root, {
             frm: ui.frm,
             state,
             sheet,
@@ -6248,81 +6234,6 @@
                 },
             });
         };
-    }
-
-    function downloadGeneratedFile(filename, contentB64, mime) {
-        const name = String(filename || "").trim();
-        const encoded = String(contentB64 || "").trim();
-        if (!name || !encoded || !document.body) return false;
-        const blob = new Blob([decodeBase64Bytes(encoded)], { type: mime || "application/octet-stream" });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = name;
-        document.body.appendChild(anchor);
-        anchor.click();
-        setTimeout(() => {
-            if (anchor.parentNode) anchor.parentNode.removeChild(anchor);
-            URL.revokeObjectURL(url);
-        }, 500);
-        return true;
-    }
-
-    function bindLocalFileActions(dialog, root, context) {
-        if (!root || !context) return;
-        const preview = root.querySelector("[data-cnc-preview-nc]");
-        const dxf = root.querySelector("[data-cnc-generate-dxf]");
-        const runSheetFile = (action) => ensureLocalEngine().then((engine) => engine.run(
-            action,
-            (context.frm && context.frm.doc && context.frm.doc.name) || (context.workspace && context.workspace.order_name),
-            context.sheet && context.sheet.sheet_no,
-            localSheetExtras(context.frm, context.workspace, context.sheet, context.state)
-        ));
-        if (preview) {
-            preview.onclick = () => {
-                if (programIsStale(context.frm, context.workspace, context.sheet, context.state) && context.state.program) {
-                    frappe.msgprint(translate("The calculated toolpaths are out of date. Calculate again before downloading the file."));
-                    return;
-                }
-                const show = (payload) => {
-                    const text = (payload && (payload.text || "")) || "";
-                    if (!text) {
-                        frappe.msgprint(translate("The NC file could not be prepared."));
-                        return;
-                    }
-                    frappe.msgprint({
-                        title: translate("Preview NC program"),
-                        message: `<pre class="dco-cnc-nc-preview" dir="ltr">${escapeHtml(text)}</pre>`,
-                    });
-                };
-                if (shouldUseLocalEngine() || (localEngine() && typeof localEngine().run === "function" && offlineApi() && offlineApi().networkUnavailable && offlineApi().networkUnavailable())) {
-                    runSheetFile("nc").then(show).catch((error) => {
-                        frappe.msgprint((error && error.almdina_local_message) || translate("The NC file could not be prepared."));
-                    });
-                    return;
-                }
-                frappe.call({
-                    method: `${METHOD}.generate_cnc_sheet_nc`,
-                    args: sheetGenerateArgs(context.frm, context.workspace, context.sheet, context.state),
-                    callback(response) { show((response && response.message) || {}); },
-                });
-            };
-        }
-        if (dxf) {
-            dxf.onclick = () => {
-                if (programIsStale(context.frm, context.workspace, context.sheet, context.state) && context.state.program) {
-                    frappe.msgprint(translate("The calculated toolpaths are out of date. Calculate again before downloading the file."));
-                    return;
-                }
-                runSheetFile("dxf").then((payload) => {
-                    if (!downloadGeneratedFile(payload.filename, payload.content_b64, "application/dxf")) {
-                        frappe.msgprint(translate("The operational DXF could not be prepared."));
-                    }
-                }).catch((error) => {
-                    frappe.msgprint((error && error.almdina_local_message) || translate("The operational DXF could not be prepared."));
-                });
-            };
-        }
     }
 
     window.AlmdinaOperationalFilesUX = Object.freeze({

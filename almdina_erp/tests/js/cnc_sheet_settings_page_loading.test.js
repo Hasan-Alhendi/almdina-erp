@@ -139,7 +139,7 @@ async function pageBootstrapLoadsVersionedScripts() {
     assert.equal(logs.length, 0, logs.map(row => row[1] && row[1].message).join("; "));
     assert.equal(typeof context.AlmdinaOperationalFilesUX.mountSheetSettingsPage, "function");
     assert.equal(context.AlmdinaArtcamMachining.assetRevision, 4);
-    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 12);
+    assert.equal(context.AlmdinaOperationalFilesUX.assetRevision, 13);
     assert.equal(context.AlmdinaCncLocalEngine.ENGINE_VERSION, "cnc-local-1");
 
     const loaded = scriptSrcs.map((src) => new URL(src, "http://almdina.local:8000"));
@@ -151,7 +151,7 @@ async function pageBootstrapLoadsVersionedScripts() {
     ]);
     assert.equal(loaded[1].searchParams.get("v"), "4");
     assert.equal(loaded[2].searchParams.get("v"), "cnc-local-1");
-    assert.equal(loaded[3].searchParams.get("v"), "12");
+    assert.equal(loaded[3].searchParams.get("v"), "13");
     loaded.forEach((url) => {
         assert.equal(context.frappe.assets.extn(url.pathname), "js");
     });

@@ -88,7 +88,7 @@
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_source_presentation.js`,
                 "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
                 "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
-                `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js?v=12`,
+                `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js?v=13`,
             ]),
             readyGlobals: Object.freeze([
                 "AlmdinaCuttingPlanPieceGeometry",

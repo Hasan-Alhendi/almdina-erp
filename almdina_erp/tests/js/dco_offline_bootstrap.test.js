@@ -171,6 +171,7 @@ function createHarness({
         console,
         URL,
         URLSearchParams,
+        Request,
         Response,
         Headers,
         MessageChannel: class {
@@ -183,7 +184,11 @@ function createHarness({
         fetch: async (input, init) => {
             const url = typeof input === "string" ? input : input && input.url;
             const headers = new Headers((init && init.headers) || (input && input.headers) || {});
-            fetchCalls.push({ url, method: String((init && init.method) || "GET").toUpperCase(), headers });
+            fetchCalls.push({
+                url,
+                method: String((init && init.method) || (input && input.method) || "GET").toUpperCase(),
+                headers,
+            });
             if (headers.get("X-Almdina-Dco-Session-Restore") === "1") {
                 if (restoreDelayMs) await new Promise((resolve) => setTimeout(resolve, restoreDelayMs));
                 const html = restoreHtml == null
@@ -459,4 +464,103 @@ test("offline cached getpage reaches the Service Worker without waiting for CSRF
     assert.equal(xhr.sent, true);
     assert.equal(harness.sentRequests.length, 1);
     assert.equal(harness.window.frappe.csrf_token, "");
+});
+
+test("offline fetch getpage with the page name only in the body reaches the Service Worker", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/almdina-erp/board-editor/26-00373/CP-2026-00747",
+        restoreStatus: 503,
+    });
+    const posted = await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "name=board-editor",
+    });
+    assert.equal(posted.status, 503);
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 1);
+    assert.equal(pageCalls[0].headers.get("X-Frappe-CSRF-Token"), null);
+    assert.equal(harness.window.frappe.csrf_token, "");
+});
+
+test("offline fetch getpage with the page name in the query string reaches the Service Worker", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/almdina-erp/board-editor/26-00373/CP-2026-00747",
+        restoreStatus: 503,
+    });
+    await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage?name=board-editor", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "name=board-editor",
+    });
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 1);
+    assert.equal(pageCalls[0].headers.get("X-Frappe-CSRF-Token"), null);
+});
+
+test("offline fetch getpage accepts URLSearchParams and a cloned Request body", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+    });
+    await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        body: new URLSearchParams({ name: "cnc-order-settings" }),
+    });
+    const request = new Request("http://127.0.0.1:8001/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "name=cnc-sheet-settings",
+    });
+    await harness.window.fetch(request);
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 2);
+    assert.equal(await request.text(), "name=cnc-sheet-settings");
+});
+
+test("offline getpage does not bypass CSRF for unsupported pages or other writes", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+    });
+    await assert.rejects(
+        () => harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+            method: "POST",
+            body: "name=Workspaces",
+        }),
+        (error) => error && error.message === "Failed to fetch",
+    );
+    await assert.rejects(
+        () => harness.window.fetch("/api/method/frappe.client.save", {
+            method: "POST",
+            body: "doc=1",
+        }),
+        (error) => error && error.message === "Failed to fetch",
+    );
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.send("name=Workspaces");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(xhr.sent, undefined);
+    assert.equal(harness.fetchCalls.some((call) => String(call.url).includes("getpage") && call.method === "POST"), false);
+    assert.equal(harness.sentRequests.length, 0);
+});
+
+test("offline XHR getpage with a query-string name still reaches the Service Worker", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage?name=board-editor");
+    xhr.send("");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(xhr.sent, true);
 });

@@ -43,6 +43,7 @@ def test_dco_offline_worker_serves_original_desk_document():
     assert "readOfflineIdentity" in worker
     assert "X-Almdina-Dco-Session-Restore" in worker
     assert "isSessionRestoreRequest" in worker
+    assert "Offline session restore unavailable" in worker
 
 
 def test_offline_shell_display_files_are_removed():
@@ -131,13 +132,16 @@ def test_native_dco_list_is_the_only_listview_offline_fallback():
     assert "frappe.desk.listview.get_list_settings" in list_view
     assert 'doctype !== "List Filter"' in list_view
     assert "waitForOfficialCache" in list_view
-    assert "LIST_SERVER_BUDGET_MS" in list_view
+    assert "LIST_SERVER_BUDGET_MS" not in list_view
     assert "LIST_FILTER_BUDGET_MS" in list_view
     assert "LIST_SETTINGS_BUDGET_MS" in list_view
     assert "rejectLocalListAfterDenial" in list_view
-    assert "navigator.onLine === false" in list_view
+    assert "showLocal().catch(() => {});" in list_view
+    assert "navigator.onLine === false" not in list_view
     assert "no_change" in list_view
     assert "_dcoServerRefreshGeneration" in list_view
+    assert "_dcoServerPaintToken" in list_view
+    assert "_dcoListDeniedGeneration" in list_view
     translations = (ROOT / "translations" / "ar.csv").read_text(encoding="utf-8")
     assert "Local copy — {0} cached orders; this is not the server total." in list_view
     assert "نسخة محلية — {0} طلبات مخزّنة؛ هذا ليس إجمالي السيرفر." in translations

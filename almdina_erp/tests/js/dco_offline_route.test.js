@@ -88,8 +88,8 @@ assert.equal(
 );
 assert.equal(
     route.assetsAreCompatible(
+        `${origin}/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13`,
         `${origin}/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12`,
-        `${origin}/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11`,
         origin,
     ),
     false,

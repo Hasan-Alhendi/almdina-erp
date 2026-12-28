@@ -241,17 +241,20 @@ async function getMeta(harness, doctype, { onlineReferrer = "/desk/almdina-erp/d
     return pending;
 }
 
-async function getPage(harness) {
+async function getPage(harness, { method = "GET", url = "http://localhost:8001/api/method/frappe.desk.desk_page.getpage?name=board-editor", body = "" } = {}) {
     let pending;
     const waits = [];
+    const request = {
+        method,
+        mode: "cors",
+        url,
+        referrer: "http://localhost:8001/app/board-editor/26-00269/CP-2026-00485",
+        headers: { get() { return null; } },
+        clone() { return this; },
+        async text() { return body; },
+    };
     await harness.handlers.fetch({
-        request: {
-            method: "GET",
-            mode: "cors",
-            url: "http://localhost:8001/api/method/frappe.desk.desk_page.getpage?name=board-editor",
-            referrer: "http://localhost:8001/app/board-editor/26-00269/CP-2026-00485",
-            clone() { return this; },
-        },
+        request,
         respondWith(value) { pending = value; },
         waitUntil(value) { waits.push(value); },
     });
@@ -360,6 +363,47 @@ async function main() {
     const pageMissing = createHarness({ online: false });
     const missingPage = await getPage(pageMissing);
     assert.equal(missingPage.status, 503);
+
+    const pagePostBody = createHarness({ online: false });
+    pagePostBody.store.set(PAGE_KEY, new Response(JSON.stringify({ message: { name: "board-editor", script: "cached-page-body" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    const cachedPostPage = await getPage(pagePostBody, {
+        method: "POST",
+        url: "http://localhost:8001/api/method/frappe.desk.desk_page.getpage",
+        body: "name=board-editor",
+    });
+    assert.equal(cachedPostPage.status, 200);
+    assert.match(await cachedPostPage.text(), /cached-page-body/);
+
+    const otherUserPage = createHarness({ online: false });
+    otherUserPage.store.set(
+        "/__almdina_dco_page_doc__/site1.local/Administrator/board-editor",
+        new Response(JSON.stringify({ message: { name: "board-editor", script: "other-user-page" } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const leakedPage = await getPage(otherUserPage);
+    assert.equal(leakedPage.status, 503);
+    assert.doesNotMatch(await leakedPage.text(), /other-user-page/);
+
+    const restoreOffline = createHarness({ online: false });
+    let restoreOfflinePending;
+    await restoreOffline.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "cors",
+            url: "http://localhost:8001/desk/almdina-erp/door-cutting-order/view/list",
+            referrer: "http://localhost:8001/desk/almdina-erp/door-cutting-order/view/list",
+            headers: { get(name) { return String(name).toLowerCase() === "x-almdina-dco-session-restore" ? "1" : null; } },
+        },
+        respondWith(value) { restoreOfflinePending = value; },
+        waitUntil() {},
+    });
+    const restoreOfflineResponse = await restoreOfflinePending;
+    assert.equal(restoreOfflineResponse.status, 503);
 
     const deniedContext = createHarness({ online: false, contextValid: false });
     deniedContext.store.set(DESK_KEY, new Response(cachedHtml, {
@@ -686,12 +730,12 @@ async function main() {
 
     const offlineRevisionMiss = createHarness({ online: false });
     offlineRevisionMiss.store.set(
-        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=11",
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
         new Response("old-operational-files", { status: 200 }),
     );
     const offlineRevisionResponse = await getAsset(
         offlineRevisionMiss,
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
     );
     assert.equal(offlineRevisionResponse.status, 503, "an incompatible explicit asset revision must not be reused");
 

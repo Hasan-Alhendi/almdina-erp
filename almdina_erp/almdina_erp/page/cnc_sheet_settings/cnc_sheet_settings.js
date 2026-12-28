@@ -7,7 +7,7 @@
         "/assets/almdina_erp/js/almdina_ui.js",
         "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
         "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
     ]);
 
     function translate(message, replacements) {
@@ -84,7 +84,7 @@
         const engine = window.AlmdinaCncLocalEngine;
         return Boolean(
             artcam && artcam.assetRevision === 4
-            && ux && ux.assetRevision === 12
+            && ux && ux.assetRevision === 13
             && engine && engine.ENGINE_VERSION === "cnc-local-1"
         );
     }

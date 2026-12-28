@@ -112,7 +112,7 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
         "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
@@ -127,7 +127,7 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
-        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
     ]);
 
     function translate(message) {
@@ -523,23 +523,56 @@
         return headers.get(SESSION_RESTORE_HEADER) === "1";
     }
 
+    function pageNameFromBody(body) {
+        if (body == null) return "";
+        try {
+            if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
+                return String(body.get("name") || "").trim();
+            }
+        } catch (_) { /* fall through to string parsing */ }
+        if (typeof body !== "string") return "";
+        try { return String(new URLSearchParams(body).get("name") || "").trim(); }
+        catch (_) { return ""; }
+    }
+
+    function offlineGetpageName(urlLike, body) {
+        let pageName = "";
+        try {
+            const parsed = urlLike instanceof URL
+                ? urlLike
+                : new URL(String(urlLike || ""), window.location.origin);
+            pageName = String(parsed.searchParams.get("name") || "").trim();
+        } catch (_) { /* body parsing below may still identify the page */ }
+        if (!pageName) pageName = pageNameFromBody(body);
+        return pageName;
+    }
+
+    function isAllowedOfflineGetpage(method, urlLike, body) {
+        if (String(method || "GET").toUpperCase() !== "POST") return false;
+        if (typeof navigator === "undefined" || navigator.onLine !== false) return false;
+        const url = urlLike instanceof URL ? urlLike : requestUrl(urlLike);
+        if (!url || url.origin !== window.location.origin || url.pathname !== "/api/method/frappe.desk.desk_page.getpage") {
+            return false;
+        }
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const pageName = offlineGetpageName(url, body);
+        return Boolean(pageName && routeApi && routeApi.isOfflinePageName?.(pageName));
+    }
+
     async function hasOfflineGetpageCopy(input, init, body = null) {
         const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
-        if (method !== "POST" || typeof navigator === "undefined" || navigator.onLine !== false) return false;
-        const url = requestUrl(input);
-        if (!url || url.origin !== window.location.origin || url.pathname !== "/api/method/frappe.desk.desk_page.getpage") return false;
-        const routeApi = window.AlmdinaDcoOfflineRoute;
-        if (!routeApi) return false;
-        let pageName = String(url.searchParams.get("name") || "").trim();
-        if (!pageName && body != null) {
-            try { pageName = String(new URLSearchParams(String(body)).get("name") || "").trim(); }
-            catch (_) { pageName = ""; }
+        const explicitBody = body != null ? body : (init && init.body);
+        if (isAllowedOfflineGetpage(method, input, explicitBody)) return true;
+        if (explicitBody != null || method !== "POST") return false;
+        if (!input || typeof input.clone !== "function" || typeof input.text !== "function") return false;
+        // Request bodies can be read only once. Clone so the Service Worker
+        // still receives the original getpage payload.
+        try {
+            const clonedBody = await input.clone().text();
+            return isAllowedOfflineGetpage(method, input, clonedBody);
+        } catch (_) {
+            return false;
         }
-        if (!pageName || !routeApi.isOfflinePageName?.(pageName)) return false;
-        // The Service Worker is the authority for the scoped cache lookup and
-        // will return a prepared page or a fail-closed 503. The gate must not
-        // require a CSRF token before that read-only lookup can run.
-        return true;
     }
 
     function csrfHeaderName(name) {
@@ -627,23 +660,8 @@
                 try {
                     sameOrigin = new URL(xhr.__almdinaDcoUrl, window.location.origin).origin === window.location.origin;
                 } catch (_) { sameOrigin = true; }
-                const offlineGetpageRequest = (() => {
-                    if (csrfReady() || window.navigator?.onLine !== false) return false;
-                    let pagePath = "";
-                    let pageName = "";
-                    try {
-                        const parsed = new URL(xhr.__almdinaDcoUrl, window.location.origin);
-                        pagePath = parsed.pathname;
-                        pageName = String(parsed.searchParams.get("name") || "").trim();
-                    } catch (_) { /* body parsing below may still identify the page */ }
-                    if (!pageName) {
-                        try { pageName = String(new URLSearchParams(String(body || "")).get("name") || "").trim(); }
-                        catch (_) { pageName = ""; }
-                    }
-                    return String(method || "").toUpperCase() === "POST"
-                        && pagePath === "/api/method/frappe.desk.desk_page.getpage"
-                        && ["board-editor", "cnc-sheet-settings", "cnc-order-settings"].includes(pageName);
-                })();
+                const offlineGetpageRequest = !csrfReady()
+                    && isAllowedOfflineGetpage(method, xhr.__almdinaDcoUrl, body);
                 if (offlineGetpageRequest) {
                     originalSend.call(xhr, body);
                     return undefined;

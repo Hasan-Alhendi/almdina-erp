@@ -717,7 +717,11 @@ self.addEventListener("fetch", (event) => {
     }
 
     if (isSessionRestoreRequest(request)) {
-        event.respondWith(fetch(request, { cache: "no-store", credentials: "include" }));
+        event.respondWith(
+            fetch(request, { cache: "no-store", credentials: "include" }).catch(() => (
+                new Response("", { status: 503, statusText: "Offline session restore unavailable" })
+            )),
+        );
         return;
     }
 
