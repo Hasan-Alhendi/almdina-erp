@@ -95,7 +95,8 @@ class Candidate:
 
 class CandidateStore:
     """Mandatory existing validators plus narrow source-bound geometry admission."""
-    def __init__(self, context: ProblemContext, validate=None, *, max_candidates=5, max_bytes=16_000_000):
+    def __init__(self, context: ProblemContext, validate=None, *, max_candidates=5,
+                 max_bytes=16_000_000, rank_material=False):
         if max_candidates < 1 or max_bytes < 1:
             raise ValueError('invalid store limits')
         self.context = context
@@ -112,6 +113,7 @@ class CandidateStore:
         self._retained_sizes = {}
         self.max_candidates = max_candidates
         self.max_bytes = max_bytes
+        self._rank_material = rank_material
 
     @property
     def lineage(self):
@@ -311,7 +313,21 @@ class CandidateStore:
         self._serial += 1
         candidate = Candidate(self._serial, copy, operator, parents)
         pool = [item for item in self._items if item is not duplicate] + [candidate]
-        ranked = [next(item for item in pool if item.plan is plan) for plan in retain_diverse_finals([item.plan for item in pool], self.max_candidates)]
+        plans = [item.plan for item in pool]
+        key = None
+        if self._rank_material:
+            from .industrial_remnants import remnant_value
+            minimum = c["remnant"]
+            copy["machine_type"] = c["machine_type"]
+            copy["connected_remnant_key"] = remnant_value(copy, minimum)
+            if all(p.get("connected_remnant_key") is not None for p in plans):
+                def key(plan):
+                    rank = tuple(plan["industrial_rank"])
+                    return (rank[:3], plan["connected_remnant_key"], rank[4:])
+                if trace_enabled():
+                    trace_event("comparison", name="candidate_store_industrial", keys=[key(p) for p in plans])
+        ranked = [next(item for item in pool if item.plan is plan)
+                  for plan in retain_diverse_finals(plans, self.max_candidates, key=key)]
         retained = []
         size = 0
         candidate_size = len(json.dumps(candidate.plan, allow_nan=False).encode())

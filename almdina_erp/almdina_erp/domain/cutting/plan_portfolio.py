@@ -43,13 +43,16 @@ def nesting_coverage(plan: dict[str, Any]) -> frozenset[str]:
     return frozenset(coverage)
 
 
-def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5) -> list[dict[str, Any]]:
+def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5, *, key=None) -> list[dict[str, Any]]:
     """Industrial winner first; preserve useful coverage on the same board count.
 
     A lower-ranked alternative can trade off offcut/complexity explicitly in the
     gallery, but can never replace the winner or reserve an extra-board slot.
     """
-    ranked = sorted(candidates,key=lambda p:tuple(p['industrial_rank']))
+    if key is None:
+        def key(plan):
+            return tuple(plan["industrial_rank"])
+    ranked = sorted(candidates,key=key)
     if len(ranked)<=limit:
         return ranked
     selected=[ranked[0]]
@@ -65,7 +68,7 @@ def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5) -> l
             break
         if all(candidate is not p for p in selected):
             selected.append(candidate)
-    return sorted(selected[:limit],key=lambda p:tuple(p['industrial_rank']))
+    return sorted(selected[:limit],key=key)
 
 
 def _canonical(value: Any) -> Any:

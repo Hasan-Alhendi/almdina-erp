@@ -96,6 +96,52 @@ def test_transfer_rejects_an_empty_donor_and_respects_locked_rotation():
     assert trace["attempts"] <= 32
 
 
+def test_transfer_reuses_native_repair_to_open_space_on_receiver():
+    rows = [dict(width_cm=w, length_cm=h, qty=1, allow_rotation=False, piece_instance_id=f"group:{i}")
+            for i, (w,h) in enumerate(((5,3), (4,4), (2,10)), 1)]
+    sources = expand_piece_groups(rows)
+    placed = [make_placed_piece(p, x, 0, p["width_cm"], p["length_cm"], False)
+              for p, x in zip(sources, (0, 5.5, 4))]
+    plan = dict(sheets=[dict(w=10,h=10,pieces=placed[:2]),dict(w=10,h=10,pieces=placed[2:])])
+    proposals = search._transfer(plan, sources, .5, None,
+                                 search.FixedBoardSearchPolicy(), float("inf"))
+    repaired = next(candidate for candidate, event in proposals if candidate
+                    and event["removed"] == [1] and event.get("receiver_repacked"))
+    assert [p["id"] for p in repaired["sheets"][0]["pieces"]] == [2]
+    assert {p["id"] for p in repaired["sheets"][1]["pieces"]} == {1, 3}
+    assert not validate_plan(repaired, sources, 10, 10, kerf_cm=.5)
+
+
+def test_connected_remnant_improvement_can_overcome_the_rectangle_gate(monkeypatch):
+    _, sources, plan = fixture("frontier")
+    before = len(plan["sheets"][0]["pieces"])
+
+    def connected_value(candidate, minimum):
+        size = len(candidate["sheets"][0]["pieces"])
+        return (0., 0.) if size == before else (-1., -1.)
+
+    from almdina_erp.almdina_erp.domain.cutting import industrial_remnants
+    monkeypatch.setattr(industrial_remnants, "remnant_value", connected_value)
+    enrich = search.enrich_plan_metrics
+
+    def rectangle_regression(candidate, *args, **kwargs):
+        ranked = enrich(candidate, *args, **kwargs)
+        if len(candidate["sheets"][0]["pieces"]) != before:
+            rank = ranked["industrial_rank"]
+            ranked["industrial_rank"] = (*rank[:3], 0., *rank[4:])
+        return ranked
+
+    monkeypatch.setattr(search, "enrich_plan_metrics", rectangle_regression)
+    candidates, trace = search.improve_fixed_board_layout(
+        plan, sources, 10, 10, .5, deadline=float("inf"),
+        policy=search.FixedBoardSearchPolicy(operators=("transfer",), industrial_remnants=True),
+        metric_kwargs=METRICS,
+    )
+    assert trace["operators"]["transfer"]["improvements"]
+    assert candidates[-1] != plan
+    assert not validate_plan(candidates[-1], sources, 10, 10, kerf_cm=.5)
+
+
 def test_grid_joins_real_cut_network_and_preserves_the_protected_rectangle():
     _, sources, plan = fixture("grid")
     region = search.largest_remnant_region(plan, machine_type="CNC Router", metric_kwargs=METRICS)

@@ -2,6 +2,7 @@
 from .v1_foundation import CandidateStore, Deadline, run_operators, Produced
 from .unified_nesting import Constraints, search
 from .nesting_consolidation import consolidate_nested_boards
+from ..v1_ports import load_ports
 
 
 def search_geometry(context, seconds, *, cancelled=lambda: False):
@@ -11,7 +12,7 @@ def search_geometry(context, seconds, *, cancelled=lambda: False):
     store=CandidateStore(context)
     details={}
     def produce(ctx,b,inputs):
-        plans,details['geometry']=search(pieces,limits,b.end)
+        plans,details['geometry']=search(pieces,limits,b.end,rectangle_packer=load_ports().pack_envelopes)
         yield from plans
     def refine(ctx,b,inputs):
         if not inputs: return

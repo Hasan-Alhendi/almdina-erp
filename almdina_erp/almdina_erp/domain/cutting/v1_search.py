@@ -9,7 +9,7 @@ from .pattern_layout_search import refine_pattern_layout
 from .nesting_consolidation import consolidate_nested_boards
 from functools import partial
 from .unified_nesting import Constraints, eligible as geometry_eligible, search as geometry_search
-from .same_count_layout_search import FixedBoardSearchPolicy, improve_fixed_board_layout
+from .same_count_layout_search import OPERATORS, FixedBoardSearchPolicy, improve_fixed_board_layout
 from ..v1_ports import load_ports
 from .checkpoint_geometry import corner_errors, special_errors, glass_errors
 from .plan_portfolio import manufacturing_export_rejection
@@ -30,7 +30,8 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
                     budget_sec=seconds, seed_count=len(initial_plans)+len(c.get("seed_plans", ())))
     if isinstance(c.get("research_abc"), dict):
         c["research_abc"] = ABCSearchPolicy(**c["research_abc"])
-    store=CandidateStore(context)
+    regular=all(p['piece_type']=='Regular' for p in pieces)
+    store=CandidateStore(context, rank_material=not regular and c.get('mode') == SMART_SEARCH)
     details={}
     supplied_seeds = tuple(c.get('seed_plans', ()))
     for plan in (*initial_plans, *supplied_seeds):
@@ -44,7 +45,6 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
     limits=Constraints(c['width'],c['height'],c['kerf'],c['machine_type'],c['mirroring_allowed'],tuple(c['remnant']))
     mode=c.get('mode',AUTO_FAST); seeds=admitted_seeds; round_no=c.get('search_round',0)
     metrics=dict(zip(('min_remnant_width_cm','min_remnant_length_cm','min_remnant_area_m2'),c['remnant']))
-    regular=all(p['piece_type']=='Regular' for p in pieces)
     def checkpoint(ctx,b,inputs):
         allocation=details.get('checkpoint_allocation',b.remaining())
         # This producer serializes rotations only. Offer its unmirrored subset
@@ -146,10 +146,16 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
         if not inputs:
             trace_event("stop", reason="no_inputs")
             return
+        policy = FixedBoardSearchPolicy(
+            operators=OPERATORS if regular else ("transfer", "owner_repack", "concentrate", *OPERATORS),
+            pinned_shapes=not regular, allow_fewer_boards=True, industrial_remnants=not regular,
+        )
         for i,parent in enumerate(inputs):
             if b.stopped(): break
             end=min(b.end, __import__('time').monotonic()+b.remaining()/(len(inputs)-i))
-            plans,info=improve_fixed_board_layout(parent.plan,pieces,c['width'],c['height'],c['kerf'],deadline=end,policy=FixedBoardSearchPolicy(pinned_shapes=not regular,allow_fewer_boards=True),machine_type=c['machine_type'],metric_kwargs=metrics,cancelled=b.cancelled,mirroring_allowed=c['mirroring_allowed'])
+            plans,info=improve_fixed_board_layout(parent.plan,pieces,c['width'],c['height'],c['kerf'],
+                deadline=end,policy=policy,machine_type=c['machine_type'],metric_kwargs=metrics,
+                cancelled=b.cancelled,mirroring_allowed=c['mirroring_allowed'])
             details.setdefault('alns_parents',[]).append(dict(parent=parent.serial,trace=info))
             details['alns']=info
             yield from (Produced(p,(parent.serial,)) for p in plans)
