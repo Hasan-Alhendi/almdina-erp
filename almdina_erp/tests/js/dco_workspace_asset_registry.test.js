@@ -42,14 +42,6 @@ class CustomEvent {
             events.push(event);
             return true;
         },
-        AlmdinaFrontend: {
-            requireAssets(assets) {
-                const flight = deferred();
-                calls.push(Array.from(assets));
-                flights.push(flight);
-                return flight.promise;
-            },
-        },
         frappe: {
             require(asset) {
                 calls.push([String(asset)]);
@@ -59,8 +51,16 @@ class CustomEvent {
                 bundled_asset(value) { return value; },
                 _executed: [],
                 load_asset(path, url) {
-                    versionedLoads.push({ path: String(path), url: String(url) });
-                    if (String(path).endsWith("door_cutting_order_operational_files_ux.js")) {
+                    const name = String(path);
+                    if (name.includes("door_cutting_order_plan_display.bundle.js")
+                        || name.includes("door_cutting_order_cost_display.bundle.js")) {
+                        const flight = deferred();
+                        calls.push([name]);
+                        flights.push(flight);
+                        return flight.promise;
+                    }
+                    versionedLoads.push({ path: name, url: String(url) });
+                    if (name.endsWith("door_cutting_order_operational_files_ux.js")) {
                         return uxFlight.promise;
                     }
                     return Promise.resolve();
@@ -188,12 +188,11 @@ class CustomEvent {
     require("./offcut_plan_presentation.test.js");
 
     const operational = registry.ensureForTab("operational_files_tab");
-    for (let i = 0; i < 30 && versionedLoads.length < 3; i += 1) {
+    for (let i = 0; i < 40 && versionedLoads.length < 7; i += 1) {
         await Promise.resolve();
     }
-    const operationalClean = calls.slice(4).map(entry => String(entry[0]).split("/").pop());
     const operationalVersioned = versionedLoads.map(item => item.path.split("/").pop());
-    const operationalAssets = operationalClean.concat(operationalVersioned);
+    const operationalAssets = operationalVersioned;
     const edgeIndex = operationalAssets.indexOf("door_cutting_order_edge_display.js");
     const rendererIndex = operationalAssets.indexOf("door_cutting_order_cutting_plan_renderer.js");
     const presentationIndex = operationalAssets.indexOf("door_cutting_order_plan_source_presentation.js");
@@ -201,21 +200,19 @@ class CustomEvent {
         "Operational files must load edge display before the cutting-plan renderer");
     assert.ok(presentationIndex > rendererIndex,
         "Operational files must reinstall board labels after the raw renderer");
-    assert.deepEqual(operationalClean, [
+    assert.deepEqual(operationalVersioned, [
         "door_cutting_order_piece_geometry.js",
         "door_cutting_order_edge_display.js",
         "door_cutting_order_cutting_plan_renderer.js",
         "door_cutting_order_plan_source_presentation.js",
-    ]);
-    assert.deepEqual(operationalVersioned, [
         "artcam_machining_ux.js",
         "cnc_local_engine.js",
         "door_cutting_order_operational_files_ux.js",
     ]);
-    assert.equal(versionedLoads[0].url.includes("artcam_machining_ux.js?v=4"), true);
-    assert.equal(versionedLoads[1].url.includes("cnc_local_engine.js?v=cnc-local-1"), true);
-    assert.equal(versionedLoads[2].url.includes("door_cutting_order_operational_files_ux.js?v=13"), true);
-    assert.equal(calls.slice(4).some(entry => String(entry[0]).includes("?")), false,
+    assert.equal(versionedLoads[4].url.includes("artcam_machining_ux.js?v=4"), true);
+    assert.equal(versionedLoads[5].url.includes("cnc_local_engine.js?v=cnc-local-1"), true);
+    assert.equal(versionedLoads[6].url.includes("door_cutting_order_operational_files_ux.js?v=13"), true);
+    assert.equal(calls.some(entry => String(entry[0]).includes("?")), false,
         "versioned operational scripts must not be passed to frappe.require");
     assert.equal(registry.isLoaded("operational_files"), false);
     fakeWindow.AlmdinaCuttingPlanPieceGeometry = fakeWindow.AlmdinaCuttingPlanPieceGeometry || {};

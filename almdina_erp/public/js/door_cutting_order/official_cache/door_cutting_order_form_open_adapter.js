@@ -78,6 +78,8 @@
     let metadataReady = false;
     let renderGeneration = 0;
     let warmupFlight = null;
+    let formLoaderFlight = null;
+    let formResourcesFlight = null;
     let openSerial = 0;
     const openState = {
         requested_name: "",
@@ -971,34 +973,88 @@
             });
         });
     }
+    function loadFormAsset(asset) {
+        const current = window.frappe;
+        const path = String(asset || "").split("?")[0];
+        if (!path) return Promise.reject(new Error("Frappe asset loader is unavailable"));
+        // load_asset does not freeze Desk. frappe.require does, once per call,
+        // which blocked the locally painted order list while form files loaded.
+        if (current && current.assets && typeof current.assets.load_asset === "function") {
+            const url = new URL(path, window.location.origin);
+            const version = (current.boot && (current.boot.developer_mode || window.dev_server))
+                ? String(Date.now())
+                : String(window._version_number || "");
+            if (version && !url.searchParams.get("v") && !path.includes(".bundle.")) {
+                url.searchParams.set("v", version);
+            }
+            return current.assets.load_asset(path, url.toString());
+        }
+        if (current && typeof current.require === "function") return current.require(path);
+        return Promise.reject(new Error("Frappe asset loader is unavailable"));
+    }
     async function ensureFormLoader() {
         if (window.AlmdinaDocumentContext && window.AlmdinaDcoFormAssetBootstrap) {
             return window.AlmdinaDcoFormAssetBootstrap;
         }
-        const current = window.frappe;
-        if (!current || typeof current.require !== "function") return null;
-        for (const asset of FORM_PREREQUISITE_ASSETS) {
-            await current.require(asset);
+        if (formLoaderFlight) {
+            await formLoaderFlight;
+            return window.AlmdinaDcoFormAssetBootstrap || null;
         }
+        const current = window.frappe;
+        if (!current || (typeof current.require !== "function"
+            && !(current.assets && typeof current.assets.load_asset === "function"))) {
+            return null;
+        }
+        formLoaderFlight = (async () => {
+            for (const asset of FORM_PREREQUISITE_ASSETS) {
+                await loadFormAsset(asset);
+            }
+            return window.AlmdinaDcoFormAssetBootstrap || null;
+        })().catch((error) => {
+            formLoaderFlight = null;
+            throw error;
+        });
+        await formLoaderFlight;
         return window.AlmdinaDcoFormAssetBootstrap || null;
     }
+    function formResourcesReady() {
+        return Boolean(formBundleReady() && window.AlmdinaDcoFormAssetBootstrap);
+    }
     async function ensureFormResources() {
-        const started = clock();
-        await warmDoctypePromise();
-        metadataReady = true;
-        const bootstrap = await ensureFormLoader();
-        if (!bootstrap || typeof bootstrap.load !== "function") {
-            throw Object.assign(
-                new Error("Door Cutting Order form loader is not initialized"),
-                { code: "form_bundle" }
-            );
+        if (formResourcesReady()) return true;
+        if (!formResourcesFlight) {
+            formResourcesFlight = (async () => {
+                const started = clock();
+                await warmDoctypePromise();
+                metadataReady = true;
+                const bootstrap = await ensureFormLoader();
+                if (!bootstrap || typeof bootstrap.load !== "function") {
+                    throw Object.assign(
+                        new Error("Door Cutting Order form loader is not initialized"),
+                        { code: "form_bundle" }
+                    );
+                }
+                await bootstrap.load({ announce: false });
+                if (!formBundleReady()) {
+                    throw Object.assign(new Error("Door Cutting Order form bundle did not become ready"), { code: "form_bundle" });
+                }
+                openState.resource_prepare_ms += clock() - started;
+                return true;
+            })().catch((error) => {
+                formResourcesFlight = null;
+                formLoaderFlight = null;
+                throw error;
+            });
         }
-        await bootstrap.load({ announce: false });
-        if (!formBundleReady()) {
-            throw Object.assign(new Error("Door Cutting Order form bundle did not become ready"), { code: "form_bundle" });
+        try {
+            await formResourcesFlight;
+        } catch (error) {
+            formResourcesFlight = null;
+            throw error;
         }
-        openState.resource_prepare_ms += clock() - started;
-        return true;
+        if (formBundleReady()) return true;
+        formResourcesFlight = null;
+        return ensureFormResources();
     }
     function warmupResources() {
         if (warmupFlight) return warmupFlight;

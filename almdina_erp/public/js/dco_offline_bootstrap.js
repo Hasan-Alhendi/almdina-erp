@@ -1222,10 +1222,130 @@
         };
     }
 
+    let offlinePageFlight = null;
+    let offlinePageToken = 0;
+
+    function offlinePageNameFromLocation() {
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const pathname = window.location && window.location.pathname;
+        if (routeApi?.boardEditorFromPath?.(pathname)) return "board-editor";
+        if (routeApi?.cncSheetFromPath?.(pathname)) return "cnc-sheet-settings";
+        if (routeApi?.cncOrderFromPath?.(pathname)) return "cnc-order-settings";
+        try {
+            const route = window.frappe?.get_route?.() || [];
+            const name = String(route[0] || "").trim();
+            if (routeApi?.isOfflinePageName?.(name)) return name;
+        } catch (_) { /* the URL matcher already covered cold loads */ }
+        return "";
+    }
+
+    function offlinePageRouteKey(pageName) {
+        try {
+            return `${pageName}::${(window.frappe?.get_route?.() || []).join("/")}::${window.location.pathname}`;
+        } catch (_) {
+            return `${pageName}::${window.location.pathname}`;
+        }
+    }
+
+    function offlinePageRegistered(pageName) {
+        return Boolean(window.frappe?.pages && window.frappe.pages[pageName]);
+    }
+
+    function offlinePageDocReady(pageName) {
+        const page = window.locals && window.locals.Page && window.locals.Page[pageName];
+        return Boolean(page && page.script);
+    }
+
+    async function readCachedOfflinePageDoc(pageName) {
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!scope.site || !scope.user || scope.user === "Guest" || !routeApi?.pageDocKey) return null;
+        if (!routeApi.isOfflinePageName?.(pageName)) return null;
+        const cache = await caches.open(CACHE_NAME);
+        const response = await cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName));
+        if (!response) return null;
+        try { return await response.json(); }
+        catch (_) { return null; }
+    }
+
+    function cachedPayloadDocs(payload) {
+        if (payload && Array.isArray(payload.docs)) return payload.docs;
+        if (payload && payload.message && Array.isArray(payload.message.docs)) return payload.message.docs;
+        return null;
+    }
+
+    function syncCachedOfflinePageDoc(payload) {
+        const docs = cachedPayloadDocs(payload);
+        if (!docs || !window.frappe?.model || typeof window.frappe.model.sync !== "function") return false;
+        window.frappe.model.sync({ docs });
+        return true;
+    }
+
+    function offlinePageDoctypeReady() {
+        return Boolean(window.locals && window.locals.DocType && window.locals.DocType.Page);
+    }
+
+    async function hydrateOfflinePageDoctype() {
+        if (offlinePageDoctypeReady()) return true;
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!scope.site || !scope.user || scope.user === "Guest" || !routeApi?.doctypeMetaKey) return false;
+        const cache = await caches.open(CACHE_NAME);
+        const response = await cache.match(routeApi.doctypeMetaKey(scope.site, scope.user, "Page"));
+        if (!response) return offlinePageDoctypeReady();
+        let payload = null;
+        try { payload = await response.json(); }
+        catch (_) { return offlinePageDoctypeReady(); }
+        const docs = cachedPayloadDocs(payload);
+        if (!docs || !window.frappe?.model) return offlinePageDoctypeReady();
+        if (typeof window.frappe.model.sync === "function") window.frappe.model.sync({ docs });
+        const meta = docs[0];
+        if (meta && typeof window.frappe.model.init_doctype === "function") {
+            window.frappe.model.init_doctype(meta);
+        }
+        return offlinePageDoctypeReady();
+    }
+
+    async function completeOfflinePageOpen(reason) {
+        const pageName = offlinePageNameFromLocation();
+        if (!pageName || !window.frappe?.views?.pageview || typeof window.frappe.views.pageview.show !== "function") {
+            return false;
+        }
+        if (offlinePageRegistered(pageName)) return true;
+        const routeKey = offlinePageRouteKey(pageName);
+        if (offlinePageFlight && offlinePageFlight.routeKey === routeKey) return offlinePageFlight.promise;
+        const token = ++offlinePageToken;
+        const promise = (async () => {
+            // pageview.show waits on with_doctype("Page") then getpage. Hydrate
+            // both from the scoped cache so the native lifecycle can register
+            // the page without a prior online visit.
+            await hydrateOfflinePageDoctype();
+            if (token !== offlinePageToken) return false;
+            if (offlinePageRouteKey(offlinePageNameFromLocation()) !== routeKey) return false;
+            if (!offlinePageDocReady(pageName)) {
+                const payload = await readCachedOfflinePageDoc(pageName);
+                if (token !== offlinePageToken) return false;
+                if (offlinePageRouteKey(pageName) !== routeKey) return false;
+                if (payload) syncCachedOfflinePageDoc(payload);
+            }
+            if (token !== offlinePageToken) return false;
+            if (offlinePageRouteKey(offlinePageNameFromLocation()) !== routeKey) return false;
+            if (offlinePageRegistered(pageName)) return true;
+            // Native Frappe page lifecycle. Do not reconstruct the editor here.
+            window.frappe.views.pageview.show(pageName);
+            return offlinePageRegistered(pageName);
+        })().finally(() => {
+            if (offlinePageFlight && offlinePageFlight.token === token) offlinePageFlight = null;
+        });
+        offlinePageFlight = { token, routeKey, promise, reason };
+        return promise;
+    }
+
     function bindRoutePrepare() {
         if (routeBound) return;
         routeBound = true;
         const onRoute = () => {
+            if (offlinePageNameFromLocation()) completeOfflinePageOpen("route").catch(() => {});
             if (!currentPath()) return;
             if (lastResult?.ready) return;
             ensurePrepared("dco_route");
@@ -1244,6 +1364,7 @@
         if (deskStartBound) return;
         deskStartBound = true;
         bindRoutePrepare();
+        completeOfflinePageOpen("app_ready").catch(() => {});
         ensurePrepared("app_ready");
     }
 

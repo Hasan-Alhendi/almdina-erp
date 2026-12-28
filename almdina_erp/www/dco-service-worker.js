@@ -406,27 +406,55 @@ async function storeCurrentAsset(request, response) {
     }
 }
 
-async function cacheFirstAsset(request) {
-    const online = self.navigator ? self.navigator.onLine !== false : true;
-    const revalidateOnline = online && shouldRevalidateAssetOnline(request);
-    if (!revalidateOnline) {
-        const cached = await matchAssetEntry(request);
-        if (cached && cached.response) return cached.response;
+const assetRevalidateFlights = new Map();
+
+function assetRevalidateKey(request) {
+    try {
+        const canonical = typeof routeApi().canonicalAssetUrl === "function"
+            ? routeApi().canonicalAssetUrl(request.url, self.location.origin)
+            : "";
+        return canonical || request.url;
+    } catch (_) {
+        return request.url;
     }
-    if (online) {
-        try {
-            const response = await fetch(request);
-            try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep the live asset response */ }
+}
+
+function revalidateAssetInBackground(request, event) {
+    if (!shouldRevalidateAssetOnline(request)) return;
+    const key = assetRevalidateKey(request);
+    let flight = assetRevalidateFlights.get(key);
+    if (!flight) {
+        flight = fetch(request).then(async (response) => {
+            try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep serving the compatible cached revision */ }
             return response;
-        } catch (_) {
-            const fallback = await matchAssetEntry(request);
-            if (fallback && fallback.response) return fallback.response;
-            return offlineDenied("This asset is not prepared for offline use.");
-        }
+        }).catch(() => null).finally(() => {
+            if (assetRevalidateFlights.get(key) === flight) assetRevalidateFlights.delete(key);
+        });
+        assetRevalidateFlights.set(key, flight);
     }
-    const fallback = await matchAssetEntry(request);
-    if (fallback && fallback.response) return fallback.response;
-    return offlineDenied("This asset is not prepared for offline use.");
+    if (event && typeof event.waitUntil === "function") event.waitUntil(flight);
+}
+
+async function cacheFirstAsset(request, event) {
+    // Compatible prepared assets must paint immediately. A slow or stalled
+    // network must not delay Desk, the order list, or a locally stored order.
+    // Unhashed files still revalidate in the background so a published revision
+    // replaces the cached copy on the next load without mixing explicit ?v=
+    // identities. API requests never enter this path.
+    const cached = await matchAssetEntry(request);
+    if (cached && cached.response) {
+        revalidateAssetInBackground(request, event);
+        return cached.response;
+    }
+    try {
+        const response = await fetch(request);
+        try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep the live asset response */ }
+        return response;
+    } catch (_) {
+        const fallback = await matchAssetEntry(request);
+        if (fallback && fallback.response) return fallback.response;
+        return offlineDenied("This asset is not prepared for offline use.");
+    }
 }
 
 async function cacheDoctypeMeta(request, response) {
@@ -809,7 +837,7 @@ self.addEventListener("fetch", (event) => {
     }
 
     if (isAssetRequest(url)) {
-        event.respondWith(cacheFirstAsset(request));
+        event.respondWith(cacheFirstAsset(request, event));
         return;
     }
 

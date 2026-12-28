@@ -29,6 +29,9 @@ def test_dco_offline_worker_serves_original_desk_document():
     assert "indexedDB" in worker
     assert "cacheFirstAsset" in worker
     assert "storeCurrentAsset" in worker
+    assert "revalidateAssetInBackground" in worker
+    assert "assetRevalidateFlights" in worker
+    assert "navigator.onLine" not in worker.split("async function cacheFirstAsset", 1)[-1].split("async function cacheDoctypeMeta", 1)[0]
     assert "DESK_NETWORK_BUDGET_MS" in worker
     assert "bufferDeskResponse" in worker
     assert "response.arrayBuffer()" in worker
@@ -100,6 +103,15 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     assert "localStorage" not in bootstrap
     assert "indexedDB" not in bootstrap
     adapter = (ROOT / "public/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js").read_text(encoding="utf-8")
+    assert "formLoaderFlight" in adapter
+    assert "formResourcesFlight" in adapter
+    assert "loadFormAsset" in adapter
+    assert "load_asset" in adapter
+    bootstrap_js = (ROOT / "public/js/dco_offline_bootstrap.js").read_text(encoding="utf-8")
+    assert "completeOfflinePageOpen" in bootstrap_js
+    assert "readCachedOfflinePageDoc" in bootstrap_js
+    assert "hydrateOfflinePageDoctype" in bootstrap_js
+    assert "pageview.show" in bootstrap_js
     assert "localPresentationReady" in adapter
     assert "recoverLocalPresentation" in adapter
     assert "isolateDcoFormEvents" in adapter

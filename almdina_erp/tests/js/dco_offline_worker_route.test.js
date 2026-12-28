@@ -715,7 +715,11 @@ async function main() {
     );
     assert.equal(offlineDynamicHit.status, 200);
     assert.equal(await offlineDynamicHit.text(), "cached-document-context");
-    assert.equal(offlineDynamicAsset.fetchCalls.length, 0, "offline Desk cache-busters must reuse the compatible cached asset");
+    await Promise.resolve();
+    assert.ok(
+        offlineDynamicAsset.fetchCalls.length <= 1,
+        "offline Desk cache-busters must reuse the compatible cached asset even if a background revalidate is attempted",
+    );
 
     const offlineCanonicalAsset = createHarness({ online: false });
     offlineCanonicalAsset.store.set(
@@ -739,17 +743,24 @@ async function main() {
     );
     assert.equal(offlineRevisionResponse.status, 503, "an incompatible explicit asset revision must not be reused");
 
-    const onlineRawAsset = createHarness({ online: true });
+    const onlineRawAsset = createHarness({ online: true, networkDelayMs: 250 });
     onlineRawAsset.store.set(
         "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11",
         new Response("stale-raw-asset", { status: 200 }),
     );
+    const onlineRawStarted = Date.now();
     const onlineRawResponse = await getAsset(
         onlineRawAsset,
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11",
     );
-    assert.equal(await onlineRawResponse.text(), DESK_HTML);
-    assert.equal(onlineRawAsset.fetchCalls.length, 1, "online raw assets must revalidate instead of serving a stale cache-first copy");
+    assert.equal(await onlineRawResponse.text(), "stale-raw-asset");
+    assert.ok(Date.now() - onlineRawStarted < 150, "a compatible cached raw asset must not wait for a slow network revalidation");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(onlineRawAsset.fetchCalls.length, 1, "online raw assets must revalidate in the background after the cached copy is served");
+    assert.equal(
+        await onlineRawAsset.store.get("http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11").text(),
+        DESK_HTML,
+    );
 
     const uncachedAsset = createHarness({ online: true });
     const liveAsset = await getAsset(uncachedAsset, "/assets/frappe/dist/js/desk.bundle.JPKD4WHS.js");

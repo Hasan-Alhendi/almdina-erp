@@ -31,8 +31,12 @@ class FrontendAssetLoadingContractTest(unittest.TestCase):
                 }:
                     # Clean path to Frappe's extension detector, versioned URL to loader.
                     self.assertIn("const path = splitAt === -1 ? raw : raw.slice(0, splitAt)", source)
-                    self.assertIn("if (splitAt === -1) return frappe.require(path)", source)
-                    self.assertIn("frappe.assets.load_asset(path, url)", source)
+                    if entry == registry:
+                        self.assertIn("frappe.assets.load_asset", source)
+                        self.assertIn("window.frappe.require(path)", source)
+                    else:
+                        self.assertIn("if (splitAt === -1) return frappe.require(path)", source)
+                        self.assertIn("frappe.assets.load_asset(path, url)", source)
                     self.assertNotIn("frappe.require(raw)", source)
                     continue
                 self.assertFalse(

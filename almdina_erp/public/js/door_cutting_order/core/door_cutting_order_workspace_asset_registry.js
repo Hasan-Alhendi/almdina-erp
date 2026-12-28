@@ -166,6 +166,12 @@
         return states.get(featureName);
     }
 
+    function assetVersion() {
+        const boot = window.frappe && window.frappe.boot;
+        if (boot && (boot.developer_mode || window.dev_server)) return String(Date.now());
+        return String(window._version_number || "");
+    }
+
     function requireAsset(asset) {
         const raw = String(asset || "");
         const splitAt = raw.indexOf("?");
@@ -174,12 +180,24 @@
         // extension. `artcam_machining_ux.js?v=4` becomes handler key "v=4",
         // so frappe.require throws TypeError: handler is not a function.
         // Keep the cache token on the request URL and pass a clean path.
-        if (splitAt === -1) return frappe.require(path);
-        if (!window.frappe || !frappe.assets || typeof frappe.assets.load_asset !== "function") {
-            return Promise.reject(new Error("Frappe asset loader is unavailable"));
+        // load_asset executes without freezing Desk, so list warmup cannot
+        // cover locally painted orders with the global loading overlay.
+        if (window.frappe && window.frappe.assets && typeof window.frappe.assets.load_asset === "function") {
+            const bundled = typeof window.frappe.assets.bundled_asset === "function"
+                ? window.frappe.assets.bundled_asset(path)
+                : path;
+            const href = splitAt === -1 ? bundled : raw;
+            const url = new URL(href, window.location.origin);
+            if (splitAt === -1 && !String(bundled).includes(".bundle.") && !url.searchParams.get("v")) {
+                const version = assetVersion();
+                if (version) url.searchParams.set("v", version);
+            }
+            return window.frappe.assets.load_asset(splitAt === -1 ? bundled : path, url.toString());
         }
-        const url = new URL(raw, window.location.origin).toString();
-        return frappe.assets.load_asset(path, url);
+        if (splitAt === -1 && window.frappe && typeof window.frappe.require === "function") {
+            return window.frappe.require(path);
+        }
+        return Promise.reject(new Error("Frappe asset loader is unavailable"));
     }
 
     function loadVersionedGroup(assets) {
@@ -193,14 +211,10 @@
     }
 
     function loader() {
-        const frontend = window.AlmdinaFrontend;
-        const batch = (frontend && typeof frontend.requireAssets === "function")
-            ? (assets => frontend.requireAssets(assets))
-            : (window.frappe && typeof window.frappe.require === "function")
-                ? (assets => Promise.resolve(window.frappe.require(assets)))
-                : null;
-        if (!batch && !(window.frappe && window.frappe.assets
-            && typeof window.frappe.assets.load_asset === "function")) {
+        if (!(window.frappe && (
+            (window.frappe.assets && typeof window.frappe.assets.load_asset === "function")
+            || typeof window.frappe.require === "function"
+        ))) {
             return null;
         }
         return assets => {
@@ -208,10 +222,7 @@
             if (list.some(item => String(item || "").includes("?"))) {
                 return loadVersionedGroup(list);
             }
-            if (!batch) {
-                return Promise.reject(new Error("DCO workspace asset loader is unavailable"));
-            }
-            return batch(assets);
+            return Promise.all(list.map(item => requireAsset(item))).then(() => list);
         };
     }
 

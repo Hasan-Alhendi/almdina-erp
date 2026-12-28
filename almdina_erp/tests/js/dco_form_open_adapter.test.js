@@ -683,6 +683,7 @@ test("local open does not render before the form bundle is ready", async () => {
     const harness = boot();
     await harness.api.configure({ enabled: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
+    delete harness.window.AlmdinaDcoFormBundle;
     let releaseBundle;
     harness.window.AlmdinaDcoFormAssetBootstrap = {
         load() {
@@ -792,6 +793,46 @@ test("display preparation loads the form bundle before the first order and fails
     assert.equal(prepared.open.render_state, "form_resources_ready");
     assert.equal(requested.some((features) => features.includes("operational_files")), false);
     assert.deepEqual(ready.state.required, [
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
+    ]);
+});
+
+test("concurrent form resource preparation shares one asset flight", async () => {
+    let release;
+    const blocked = new Promise((resolve) => { release = resolve; });
+    let harness;
+    harness = boot({
+        async onRequire() {
+            await blocked;
+        },
+        bootstrap: {
+            load() {
+                harness.window.AlmdinaDcoFormBundle = { ready: true };
+                return Promise.resolve(true);
+            },
+        },
+        registry: {
+            displayFeatures: () => ["plan", "cost"],
+            isLoaded: () => true,
+            prepare(options) {
+                return Promise.resolve({
+                    results: options.features.map((feature) => ({ feature, ok: true })),
+                });
+            },
+            diagnostics: () => ({}),
+        },
+    });
+    const first = harness.api.prepareResources();
+    const second = harness.api.prepareResources();
+    for (let i = 0; i < 20 && harness.state.required.length === 0; i += 1) {
+        await Promise.resolve();
+    }
+    assert.equal(harness.state.required.length, 1, "overlapping warmups must not start a second prerequisite load");
+    release();
+    await Promise.all([first, second]);
+    assert.deepEqual(harness.state.required, [
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",

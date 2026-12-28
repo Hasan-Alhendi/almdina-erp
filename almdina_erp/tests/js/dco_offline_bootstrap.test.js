@@ -564,3 +564,61 @@ test("offline XHR getpage with a query-string name still reaches the Service Wor
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(xhr.sent, true);
 });
+
+test("first offline board-editor open hydrates the cached page and uses native pageview.show", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/board-editor/26-00379/CP-2026-00769",
+        restoreStatus: 503,
+    });
+    const showCalls = [];
+    harness.window.locals = { DocType: {}, Page: {} };
+    harness.window.frappe.pages = {};
+    harness.window.frappe.get_route = () => ["board-editor", "26-00379", "CP-2026-00769"];
+    harness.window.frappe.model = {
+        sync(payload) {
+            (payload.docs || []).forEach((doc) => {
+                if (doc.doctype === "DocType" || doc.name === "Page" && doc.fields) {
+                    harness.window.locals.DocType.Page = doc;
+                }
+                if (doc.doctype === "Page" || doc.page_name || doc.script) {
+                    harness.window.locals.Page[doc.name] = doc;
+                }
+            });
+        },
+        init_doctype(meta) {
+            harness.window.locals.DocType[meta.name] = meta;
+        },
+    };
+    harness.window.frappe.views = {
+        pageview: {
+            show(name) {
+                showCalls.push(name);
+                if (harness.window.locals.DocType.Page && harness.window.locals.Page[name]?.script) {
+                    harness.window.frappe.pages[name] = { name };
+                }
+            },
+        },
+    };
+    harness.cacheStore.set(
+        "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/Page",
+        new Response(JSON.stringify({ docs: [{ name: "Page", doctype: "DocType", fields: [] }] }), { status: 200 }),
+    );
+    harness.cacheStore.set(
+        "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor",
+        new Response(JSON.stringify({
+            docs: [{ name: "board-editor", doctype: "Page", script: "frappe.pages['board-editor'] = {};" }],
+        }), { status: 200 }),
+    );
+    harness.window.localStorage.setItem("_page:board-editor", "must-not-be-required");
+    harness.triggerAppReady();
+    for (let i = 0; i < 20 && !harness.window.frappe.pages["board-editor"]; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    assert.equal(Boolean(harness.window.frappe.pages["board-editor"]), true);
+    assert.deepEqual(showCalls, ["board-editor"]);
+    harness.triggerRoute();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(showCalls, ["board-editor"], "a registered editor must not be shown again");
+});
