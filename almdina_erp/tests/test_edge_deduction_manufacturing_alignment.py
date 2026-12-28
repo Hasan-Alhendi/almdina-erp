@@ -123,6 +123,55 @@ def test_four_sided_policy_sizes_are_the_real_thicknesses():
     assert _calculated(row, deduct=True, thickness_mm=2) == (59.6, 39.6)
 
 
+@pytest.mark.parametrize("deduct, expected", [(True, (10.2, 9.9)), (False, (10, 10))])
+def test_system_l_notch_uses_inner_and_notch_side_profiles(monkeypatch, deduct, expected):
+    from almdina_erp.almdina_erp.infrastructure.frappe.orders.edge_profile_repository import (
+        EdgeProfile, FrappeEdgeProfileRepository,
+    )
+    profiles = {name: EdgeProfile(name, mm, 1) for name, mm in (
+        ("PVC", 1), ("INNER", 2), ("THICK", 3))}
+    monkeypatch.setattr(FrappeEdgeProfileRepository, "profiles", lambda self: profiles)
+    row = _piece(piece_type="L-Shaped Corner", clipped_corner_position="Bottom Right",
+                 clipped_corner_width_cm=10, clipped_corner_length_cm=10,
+                 edge_long_right=0, edge_width_bottom_type_override="THICK",
+                 edge_break=1, edge_type="INNER")
+    order, plan = _order(row), _plan(deduct)
+    original = workspace._piece_rows(order, plan)
+    projected = workspace._system_piece_rows(order, plan)
+    assert (projected[0]["clipped_corner_width_cm"], projected[0]["clipped_corner_length_cm"]) == expected
+    assert (projected[0]["width_cm"], projected[0]["length_cm"]) == (
+        (59.9, 39.6) if deduct else (60, 40))
+    assert workspace._piece_rows(order, plan) == original
+    assert (row.clipped_corner_width_cm, row.clipped_corner_length_cm) == (10, 10)
+
+
+def test_system_l_cut_roundtrips_with_finished_order_dimensions(monkeypatch, tmp_path):
+    from almdina_erp.almdina_erp.infrastructure.frappe.orders.edge_profile_repository import (
+        EdgeProfile, FrappeEdgeProfileRepository,
+    )
+    from almdina_erp.tests.test_smart_cutting_manufacturing import export_real_js, import_saved_plan
+
+    profile = EdgeProfile("PVC", 1, 0)
+    monkeypatch.setattr(FrappeEdgeProfileRepository, "profiles", lambda self: {"PVC": profile})
+    row = _piece(piece_type="L-Shaped Corner", clipped_corner_position="Bottom Right",
+                 clipped_corner_width_cm=10, clipped_corner_length_cm=10,
+                 edge_long_right=0, edge_width_top=0, edge_width_bottom=0,
+                 edge_break=1, cut_width_cm=59.9, cut_length_cm=40)
+    order = _order(row)
+    projected = workspace._system_piece_rows(order, _plan(True))
+    result = workspace.optimize_order_plan(workspace.OptimizeOrderPlanCommand(
+        engine_version="l-notch-regression", input_fingerprint="l-notch-regression",
+        board=workspace.BoardGeometry(122, 244, 0, .5),
+        optimizer=workspace.OptimizerOptions("smart", "CNC Router", 2, 5, 30, 30, .09),
+        piece_rows=projected,
+    ), engine=workspace.domain_cutting_engine)
+    snapshot = json.loads(json.dumps(result.snapshot))
+    imported = import_saved_plan(snapshot, [vars(row)], export_real_js(snapshot, tmp_path),
+                                 preserve_identity=True,
+                                 edge_profiles={"PVC": dict(name="PVC", thickness_mm=1, disabled=0)})
+    assert imported["sheets"][0]["pieces"][0]["piece_instance_id"] == "piece-1:1"
+
+
 def test_disabled_deduction_uses_one_cut_size_for_optimizer_and_validation(policy_calculator):
     piece = _piece()
     order = _order(piece)

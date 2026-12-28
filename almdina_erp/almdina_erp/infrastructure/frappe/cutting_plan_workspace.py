@@ -33,6 +33,7 @@ from almdina_erp.almdina_erp.domain.cutting.physical_execution_contract import (
 )
 from almdina_erp.almdina_erp.domain.cutting.piece_cut_dimensions import (
     coerce_deduct_edge_thickness,
+    l_shaped_raw_cut,
     persisted_cut_matches_policy,
 )
 from almdina_erp.almdina_erp.domain.cutting.plan_settings import (
@@ -192,6 +193,41 @@ def _piece_rows(order: Any, plan: Any | None = None) -> tuple[dict[str, Any], ..
             data = _policy_cut_row(order, row, data, deduct=deduct)
         rows.append(data)
     return tuple(rows)
+
+
+def _system_piece_rows(order: Any, plan: Any) -> tuple[dict[str, Any], ...]:
+    """Project finished L distances into the same cut frame as the outer sizes."""
+    rows = _piece_rows(order, plan)
+    if not coerce_deduct_edge_thickness(_plan_attr(plan, "deduct_edge_thickness", None)):
+        return rows
+    from almdina_erp.almdina_erp.infrastructure.frappe.orders.edge_profile_repository import (
+        FrappeEdgeProfileRepository,
+    )
+
+    profiles = FrappeEdgeProfileRepository(order)
+    for index, (source, row) in enumerate(zip(order.pieces or [], rows, strict=True), 1):
+        if row["piece_type"] != "L-Shaped Corner" or not (row["edge_break"] or _edge_selected(source)):
+            continue
+        sides = profiles.effective_profiles(source, index)
+        inner = None
+        if row["edge_break"]:
+            name = str(row["edge_type"] or order.default_edge_type or "").strip()
+            inner = profiles.profiles().get(name)
+        raw = l_shaped_raw_cut(
+            finished_width_cm=row["final_width_cm"], finished_length_cm=row["final_length_cm"],
+            notch_width_cm=row["clipped_corner_width_cm"], notch_length_cm=row["clipped_corner_length_cm"],
+            position=row["clipped_corner_position"],
+            side_thickness_mm={side: profile.thickness_mm for side, profile in sides.items() if profile},
+            edge_break=bool(row["edge_break"]), edge_break_thickness_mm=inner.thickness_mm if inner else None,
+        )
+        if not raw.proven:
+            frappe.throw(
+                _("Row {0}: The L corner cut requires a verified edge thickness.").format(index),
+                frappe.ValidationError,
+            )
+        row["clipped_corner_width_cm"] = float(raw.raw_notch_width_cm)
+        row["clipped_corner_length_cm"] = float(raw.raw_notch_length_cm)
+    return rows
 
 
 def _manufacturing_requirements(order: Any, plan: Any | None = None) -> dict[str, Any]:
@@ -682,8 +718,9 @@ def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=
 
     diameters = diameters_for_record(plan)
     _reject_addon_spans(order, plan)
+    system_rows = _system_piece_rows(order, plan)
     early_findings = []
-    for index, row in enumerate(_piece_rows(order, plan), start=1):
+    for index, row in enumerate(system_rows, start=1):
         piece = dict(row)
         piece.setdefault("source_piece_no", piece.get("source_piece_no") or index)
         early_findings.extend(assess_piece_addons(piece, diameters))
@@ -726,7 +763,7 @@ def calculate_system_plan(order: Any, plan: Any, *, seed_plans=(), search_round=
             ),
             piece_rows=tuple(
                 {**row, "deduct_edge_thickness": plan_settings.deduct_edge_thickness}
-                for row in _piece_rows(order, plan)
+                for row in system_rows
             ),
             allow_piece_mirroring=piece_mirroring_allowed(
                 getattr(order, "allow_piece_mirroring", None)
