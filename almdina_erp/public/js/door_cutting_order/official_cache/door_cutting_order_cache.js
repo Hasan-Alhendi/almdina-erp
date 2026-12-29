@@ -17,13 +17,14 @@
         retryMaxMs: 5 * 60 * 1000,
     });
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 6;
+    const DB_VERSION = 7;
     const STORE = "official_orders";
     const META_STORE = "official_order_metadata";
     const PAYLOAD_STORE = "official_order_payloads";
     const INVALIDATION_STORE = "official_order_invalidations";
     const FILE_STORE = "official_dxf_files";
     const BOARD_EDITOR_STORE = "official_board_editor_projections";
+    const CNC_OPERATIONAL_STORE = "official_cnc_operational_projections";
     const SCOPE_TOMBSTONE_NAME = "__scope__";
     const OFFLINE_CONTEXT_NAME = "__offline_access_context__";
     const OFFLINE_ACTIVE_CONTEXT_NAME = "__offline_active_context__";
@@ -63,6 +64,7 @@
     const metrics = { http_requests: 0, fetched_orders: 0, stored_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, storage_rejections: {}, retries: 0, fetched_bytes: 0 };
     let formOpenAdapter = null;
     let boardEditorAdapter = null;
+    let operationalFilesAdapter = null;
     const tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const leaseKey = () => `almdina:dco-cache-leader:${scopeKey()}`;
     const leaseMs = 15000;
@@ -213,6 +215,11 @@
                     : db.createObjectStore(BOARD_EDITOR_STORE, { keyPath: "cache_key" });
                 if (!editor.indexNames.contains("scope_key")) editor.createIndex("scope_key", "scope_key");
                 if (!editor.indexNames.contains("order_name")) editor.createIndex("order_name", "order_name");
+                const operational = db.objectStoreNames.contains(CNC_OPERATIONAL_STORE)
+                    ? tx.objectStore(CNC_OPERATIONAL_STORE)
+                    : db.createObjectStore(CNC_OPERATIONAL_STORE, { keyPath: "cache_key" });
+                if (!operational.indexNames.contains("scope_key")) operational.createIndex("scope_key", "scope_key");
+                if (!operational.indexNames.contains("order_name")) operational.createIndex("order_name", "order_name");
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -474,14 +481,14 @@
                 pending.set(normalized, { generation: nextGeneration, reason });
                 if (!value) {
                     if (inflight.has(normalized)) stores[META_STORE].put({ cache_key: key, scope_key: context.scopeKey, site: context.site, user: context.user, doctype: DOCTYPE, name: normalized, schema_version: 2, payload_present: false, pending_refresh: true, freshness_state: "stale", invalidation_generation: nextGeneration });
-                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, kind: "refresh", reason, created_at: new Date().toISOString() });
                     return;
                 }
                 value.pending_refresh = true;
                 value.freshness_state = "stale";
                 value.invalidation_generation = nextGeneration;
                 stores[META_STORE].put(value);
-                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, kind: "refresh", reason, created_at: new Date().toISOString() });
             });
         } catch (_) { /* pending state remains in coordinator memory and retries */ }
         scheduleRealtime();
@@ -493,6 +500,7 @@
         pending.delete(normalized);
         await forgetOfficialDxf(normalized, context).catch(() => {});
         notifyBoardEditorForget(normalized);
+        notifyOperationalFilesForget(normalized);
         const key = `${context.scopeKey}::${encodeURIComponent(normalized)}`;
         try {
             await transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", (stores) => {
@@ -511,7 +519,7 @@
                     tombstones.set(normalized, nextGeneration);
                     stores[META_STORE].delete(key);
                     stores[PAYLOAD_STORE].delete(key);
-                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, created_at: new Date().toISOString() });
+                    stores[INVALIDATION_STORE].put({ cache_key: key, scope_key: context.scopeKey, name: normalized, generation: nextGeneration, kind: "tombstone", reason: "unavailable", created_at: new Date().toISOString() });
                 });
             });
         } catch (error) {
@@ -523,6 +531,7 @@
         if (!contextValid(context)) return false;
         await forgetOfficialDxf("", context).catch(() => {});
         notifyBoardEditorForget("");
+        notifyOperationalFilesForget("");
         const key = context.scopeKey;
         const scopeKeyValue = `${key}::${SCOPE_TOMBSTONE_NAME}`;
         return transaction([META_STORE, PAYLOAD_STORE, INVALIDATION_STORE], "readwrite", async (stores) => {
@@ -749,10 +758,16 @@
             total -= Number(row.payload_size_bytes || 0);
         }
         if (!remove.length) return;
+        const removedNames = [];
         await transaction([META_STORE, PAYLOAD_STORE], "readwrite", (stores) => {
             if (!contextValid(context)) return;
             remove.forEach((key) => { stores[META_STORE].delete(key); stores[PAYLOAD_STORE].delete(key); });
         });
+        remove.forEach((key) => {
+            const row = rows.find((item) => item && item.cache_key === key);
+            if (row && row.name) removedNames.push(row.name);
+        });
+        removedNames.forEach((name) => notifyOperationalFilesForget(name));
     }
     async function commitSnapshot(payload, extras = {}) {
         const name = String(payload && payload.name || "").trim();
@@ -831,6 +846,35 @@
     }
     function notifyBoardEditorResume() {
         const runtime = boardEditorRuntime();
+        if (runtime && typeof runtime.resume === "function") runtime.resume();
+    }
+    function operationalFilesRuntime() {
+        return window.AlmdinaCncOperationalOffline || operationalFilesAdapter || null;
+    }
+    function notifyOperationalFilesPrepare(name) {
+        const runtime = operationalFilesRuntime();
+        if (runtime && typeof runtime.queueOrder === "function") {
+            Promise.resolve(runtime.queueOrder(name)).catch(() => {});
+        }
+    }
+    function notifyOperationalFilesPrepareAll() {
+        const runtime = operationalFilesRuntime();
+        if (runtime && typeof runtime.queueStoredOrders === "function") {
+            Promise.resolve(runtime.queueStoredOrders()).catch(() => {});
+        }
+    }
+    function notifyOperationalFilesForget(name) {
+        const runtime = operationalFilesRuntime();
+        if (runtime && typeof runtime.forgetOrder === "function") {
+            Promise.resolve(runtime.forgetOrder(name)).catch(() => {});
+        }
+    }
+    function notifyOperationalFilesPause() {
+        const runtime = operationalFilesRuntime();
+        if (runtime && typeof runtime.pause === "function") runtime.pause();
+    }
+    function notifyOperationalFilesResume() {
+        const runtime = operationalFilesRuntime();
         if (runtime && typeof runtime.resume === "function") runtime.resume();
     }
     const STORED_DXF_SURFACES = Object.freeze([
@@ -998,6 +1042,7 @@
                 if (currentGeneration === processedGeneration) pending.delete(name);
                 queueStoredDxf(name, true);
                 notifyBoardEditorPrepare(name);
+                notifyOperationalFilesPrepare(name);
             });
             if (!unresolvedNames.length && (storedNames.size || (response && response.unavailable && response.unavailable.length))) {
                 retryCount = 0; nextRetryAt = null; lastErrorCode = null;
@@ -1162,6 +1207,7 @@
             });
         } catch (_) { /* file collection must not interrupt order prefetch */ }
         notifyBoardEditorPrepareAll();
+        notifyOperationalFilesPrepareAll();
     }
     function schedule() {
         if (periodicTimer || !enabled || paused || document.hidden) return;
@@ -1196,8 +1242,8 @@
     function installListeners() {
         if (listenersInstalled) return;
         listenersInstalled = true;
-        const onOnline = () => { online = true; nextRetryAt = null; checkVersions().then(prefetch).catch(() => {}).finally(() => schedule()); notifyBoardEditorResume(); };
-        const onOffline = () => { online = false; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; notifyBoardEditorPause(); };
+        const onOnline = () => { online = true; nextRetryAt = null; checkVersions().then(prefetch).catch(() => {}).finally(() => schedule()); notifyBoardEditorResume(); notifyOperationalFilesResume(); };
+        const onOffline = () => { online = false; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; notifyBoardEditorPause(); notifyOperationalFilesPause(); };
         const onVisibility = () => { if (document.hidden) { if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; } else { checkVersions().catch(() => {}).finally(() => schedule()); } };
         window.addEventListener("online", onOnline); listenerCleanup.push(() => window.removeEventListener("online", onOnline));
         window.addEventListener("offline", onOffline); listenerCleanup.push(() => window.removeEventListener("offline", onOffline));
@@ -1399,6 +1445,13 @@
             return boardEditorAdapter;
         },
         get boardEditor() { return boardEditorAdapter; },
+        registerOperationalFiles(adapter) {
+            if (!operationalFilesAdapter && adapter && typeof adapter.diagnostics === "function") {
+                operationalFilesAdapter = Object.freeze(adapter);
+            }
+            return operationalFilesAdapter;
+        },
+        get operationalFiles() { return operationalFilesAdapter; },
         async list() { return records(); },
         async persistOfflineContext(extras = {}) { return persistOfflineContext(contextSnapshot(false), extras); },
         async offlineContextStatus() { return offlineContextStatus(contextSnapshot(false)); },
@@ -1413,8 +1466,8 @@
         async syncNow() { await checkVersions(); return status(); },
         async prefetchNow() { await prefetch(); return status(); },
         async refreshOrder(name) { await markPending(name, "manual"); await saveBatch([String(name || "").trim()]); return status(); },
-        pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; notifyBoardEditorPause(); return status(); },
-        resume() { paused = false; schedule(); notifyBoardEditorResume(); return status(); },
+        pause() { paused = true; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; if (realtimeTimer) clearTimeout(realtimeTimer); realtimeTimer = null; notifyBoardEditorPause(); notifyOperationalFilesPause(); return status(); },
+        resume() { paused = false; schedule(); notifyBoardEditorResume(); notifyOperationalFilesResume(); return status(); },
         async clearOfficialCache() { runtimeEpoch += 1; await removeAllOfficial(contextSnapshot(false)); return status(); },
         configure(options = {}) {
             if (options.enabled === true) {

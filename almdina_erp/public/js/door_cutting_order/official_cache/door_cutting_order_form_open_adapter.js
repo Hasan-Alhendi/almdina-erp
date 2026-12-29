@@ -78,6 +78,8 @@
     let metadataReady = false;
     let renderGeneration = 0;
     let warmupFlight = null;
+    let formLoaderFlight = null;
+    let formResourcesFlight = null;
     let openSerial = 0;
     const openState = {
         requested_name: "",
@@ -315,10 +317,23 @@
         return /PermissionError|AuthenticationError|SessionExpired|Session Stopped|Not permitted/i.test(text);
     }
     function usableSnapshot(local) {
-        if (!local || local.tombstone || !local.metadata || !local.payload) return null;
+        if (!local || !local.metadata || !local.payload) return null;
         const metadata = local.metadata;
         const projectionVersion = Number(namespace.dcoCache?.config?.projectionVersion || 0);
-        if (!metadata.payload_present || metadata.permission_invalidated) return null;
+        // Refresh markers share the invalidation store with hard tombstones so
+        // generation fencing can reject late responses. They must not hide a
+        // complete last-known payload while an ordinary refresh is pending.
+        const hardTombstone = Boolean(
+            local.tombstone
+            && (
+                local.tombstone.kind === "tombstone"
+                || local.tombstone.reason === "unavailable"
+                || local.tombstone.reason === "permission_changed"
+                || local.tombstone.reason === "scope_denied"
+                || !metadata.pending_refresh
+            )
+        );
+        if (hardTombstone || !metadata.payload_present || metadata.permission_invalidated) return null;
         if (Number(metadata.projection_version) !== projectionVersion) return null;
         const payload = local.payload;
         if (Number(payload.snapshot_schema_version) !== SNAPSHOT_SCHEMA || !payload.document) return null;
@@ -521,7 +536,9 @@
         const owner = window.AlmdinaDcoFormPresentationOwner;
         recoverLocalPresentation(frm);
         if (owner && typeof owner.recover === "function" && typeof owner.isReady === "function") {
-            if (owner.isReady(frm) !== true) return false;
+            // Header/sidebar/tab adapters may settle after the document is
+            // visible. They must not keep the whole form hidden offline.
+            try { owner.isReady(frm); } catch (_) { /* best effort */ }
         }
         return localOrderLayoutReady(frm);
     }
@@ -766,10 +783,7 @@
                 }
                 if (formPainted(name, generation)) {
                     const frm = displayedForm();
-                    if (!localPresentationReady(frm)) {
-                        later(tick, 16);
-                        return;
-                    }
+                    localPresentationReady(frm);
                     setPreparing(frm, false);
                     resolve(true);
                     return;
@@ -959,34 +973,88 @@
             });
         });
     }
+    function loadFormAsset(asset) {
+        const current = window.frappe;
+        const path = String(asset || "").split("?")[0];
+        if (!path) return Promise.reject(new Error("Frappe asset loader is unavailable"));
+        // load_asset does not freeze Desk. frappe.require does, once per call,
+        // which blocked the locally painted order list while form files loaded.
+        if (current && current.assets && typeof current.assets.load_asset === "function") {
+            const url = new URL(path, window.location.origin);
+            const version = (current.boot && (current.boot.developer_mode || window.dev_server))
+                ? String(Date.now())
+                : String(window._version_number || "");
+            if (version && !url.searchParams.get("v") && !path.includes(".bundle.")) {
+                url.searchParams.set("v", version);
+            }
+            return current.assets.load_asset(path, url.toString());
+        }
+        if (current && typeof current.require === "function") return current.require(path);
+        return Promise.reject(new Error("Frappe asset loader is unavailable"));
+    }
     async function ensureFormLoader() {
         if (window.AlmdinaDocumentContext && window.AlmdinaDcoFormAssetBootstrap) {
             return window.AlmdinaDcoFormAssetBootstrap;
         }
-        const current = window.frappe;
-        if (!current || typeof current.require !== "function") return null;
-        for (const asset of FORM_PREREQUISITE_ASSETS) {
-            await current.require(asset);
+        if (formLoaderFlight) {
+            await formLoaderFlight;
+            return window.AlmdinaDcoFormAssetBootstrap || null;
         }
+        const current = window.frappe;
+        if (!current || (typeof current.require !== "function"
+            && !(current.assets && typeof current.assets.load_asset === "function"))) {
+            return null;
+        }
+        formLoaderFlight = (async () => {
+            for (const asset of FORM_PREREQUISITE_ASSETS) {
+                await loadFormAsset(asset);
+            }
+            return window.AlmdinaDcoFormAssetBootstrap || null;
+        })().catch((error) => {
+            formLoaderFlight = null;
+            throw error;
+        });
+        await formLoaderFlight;
         return window.AlmdinaDcoFormAssetBootstrap || null;
     }
+    function formResourcesReady() {
+        return Boolean(formBundleReady() && window.AlmdinaDcoFormAssetBootstrap);
+    }
     async function ensureFormResources() {
-        const started = clock();
-        await warmDoctypePromise();
-        metadataReady = true;
-        const bootstrap = await ensureFormLoader();
-        if (!bootstrap || typeof bootstrap.load !== "function") {
-            throw Object.assign(
-                new Error("Door Cutting Order form loader is not initialized"),
-                { code: "form_bundle" }
-            );
+        if (formResourcesReady()) return true;
+        if (!formResourcesFlight) {
+            formResourcesFlight = (async () => {
+                const started = clock();
+                await warmDoctypePromise();
+                metadataReady = true;
+                const bootstrap = await ensureFormLoader();
+                if (!bootstrap || typeof bootstrap.load !== "function") {
+                    throw Object.assign(
+                        new Error("Door Cutting Order form loader is not initialized"),
+                        { code: "form_bundle" }
+                    );
+                }
+                await bootstrap.load({ announce: false });
+                if (!formBundleReady()) {
+                    throw Object.assign(new Error("Door Cutting Order form bundle did not become ready"), { code: "form_bundle" });
+                }
+                openState.resource_prepare_ms += clock() - started;
+                return true;
+            })().catch((error) => {
+                formResourcesFlight = null;
+                formLoaderFlight = null;
+                throw error;
+            });
         }
-        await bootstrap.load({ announce: false });
-        if (!formBundleReady()) {
-            throw Object.assign(new Error("Door Cutting Order form bundle did not become ready"), { code: "form_bundle" });
+        try {
+            await formResourcesFlight;
+        } catch (error) {
+            formResourcesFlight = null;
+            throw error;
         }
-        openState.resource_prepare_ms += clock() - started;
-        return true;
+        if (formBundleReady()) return true;
+        formResourcesFlight = null;
+        return ensureFormResources();
     }
     function warmupResources() {
         if (warmupFlight) return warmupFlight;
@@ -1128,6 +1196,7 @@
             revisitSavedOrder(activeRoute) {
                 const name = (activeRoute || []).slice(2).join("/");
                 if ((activeRoute || [])[1] !== DOCTYPE || !canLocalOpen(name) || dirtyDocument(name)) return;
+                if (openState.requested_name === name && openState.stage === "open_requested") return;
                 viewedName = name;
                 const token = beginToken(name);
                 revalidateOpenPage(name, token);
@@ -1155,7 +1224,7 @@
                     return super.show_doc(activeRoute);
                 }
                 viewedName = name;
-                const token = beginToken(name);
+                let token = beginToken(name);
                 metrics.open_attempts += 1;
                 openSerial += 1;
                 const serial = openSerial;
@@ -1175,7 +1244,21 @@
                 setStage("open_requested");
                 setPreparing(displayedForm(), true);
                 return openFromLocal(name, token).then(async (outcome) => {
-                    if (outcome === "stale" || !currentAttempt(name, token) || serial !== openSerial) return null;
+                    if (serial !== openSerial || orderName() !== name) return null;
+                    if (outcome === "stale" || !currentAttempt(name, token)) {
+                        token = beginToken(name);
+                        outcome = await openFromLocal(name, token);
+                        if (serial !== openSerial || orderName() !== name) return null;
+                        if (outcome === "stale" || !currentAttempt(name, token)) {
+                            setPreparing(displayedForm(), false);
+                            lastSource = "network";
+                            openState.blocking_network = true;
+                            return Promise.resolve(super.show_doc(activeRoute)).catch(() => {
+                                presentFailure(name, "no_local_snapshot");
+                                return null;
+                            });
+                        }
+                    }
                     if (outcome === "resources") {
                         presentFailure(name, "form_resources_unavailable");
                         return null;
@@ -1230,6 +1313,10 @@
                         if (openState.stage === "server_validation_started") setStage("server_validation_completed");
                     });
                     return true;
+                }).catch(() => {
+                    if (serial !== openSerial || orderName() !== name) return null;
+                    presentFailure(name, "form_render_failed");
+                    return null;
                 });
             }
         }
@@ -1516,6 +1603,17 @@
         const displayed = frm ? String(frm.docname || frm.doc?.name || "") : "";
         const metadataPresent = metadataReady || Boolean(documentLocals()?.DocType?.[DOCTYPE]);
         const bundleReady = formBundleReady();
+        const formVisible = Boolean(
+            displayed
+            && openState.requested_name
+            && displayed === openState.requested_name
+            && (
+                openState.stage === "local_form_visible"
+                || openState.stage === "form_render_completed"
+                || openState.stage === "server_validation_started"
+                || openState.stage === "server_validation_completed"
+            )
+        );
         const registry = window.AlmdinaDcoWorkspaceAssetRegistry;
         return Promise.resolve({
             enabled,
@@ -1536,7 +1634,7 @@
                 snapshot_schema_compatible: openState.schema_compatible,
                 form_metadata_ready: metadataPresent,
                 form_bundle_ready: bundleReady,
-                form_ready: bundleReady && metadataPresent && openState.stage !== "form_resources_failed",
+                form_ready: Boolean(bundleReady && metadataPresent && formVisible),
                 render_state: openState.stage,
                 last_completed_stage: openState.stage,
                 failure_reason: openState.failure_reason || null,
@@ -1560,8 +1658,9 @@
         installHooks();
         if (options.enabled === true) {
             if (options.fromCache && explicitlyDisabled()) return status();
+            const alreadyEnabled = enabled;
             enabled = true;
-            epoch += 1;
+            if (!alreadyEnabled) epoch += 1;
             if (lastReason === "disabled") lastReason = null;
             try {
                 window.localStorage?.removeItem(`${DISABLED_FLAG}:${scope().scopeKey}`);

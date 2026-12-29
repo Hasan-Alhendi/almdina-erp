@@ -422,6 +422,22 @@ test("a cached order renders before validation and does not call with_doc", asyn
     assert.equal(JSON.stringify(after).includes("Local Customer"), false);
 });
 
+test("an ordinary pending refresh keeps the last local snapshot open", async () => {
+    const harness = boot({
+        local: (name) => ({
+            ...localSnapshot(name),
+            metadata: { ...localSnapshot(name).metadata, pending_refresh: true },
+            tombstone: { generation: 1, kind: "refresh", reason: "version_check" },
+        }),
+    });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    await harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
+    assert.equal(harness.state.networkGets.length, 0);
+    assert.equal((await harness.api.diagnostics()).last_source, "local_snapshot");
+});
+
 test("FormFactory still forces a server getdoc when the error callback is present", async () => {
     const harness = boot();
     await harness.api.configure({ enabled: true });
@@ -667,6 +683,7 @@ test("local open does not render before the form bundle is ready", async () => {
     const harness = boot();
     await harness.api.configure({ enabled: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
+    delete harness.window.AlmdinaDcoFormBundle;
     let releaseBundle;
     harness.window.AlmdinaDcoFormAssetBootstrap = {
         load() {
@@ -683,6 +700,9 @@ test("local open does not render before the form bundle is ready", async () => {
     assert.equal(harness.state.rendered.at(-1), "DCO-1");
     const diagnostics = await harness.api.diagnostics();
     assert.equal(diagnostics.open.form_bundle_ready, true);
+    assert.equal(diagnostics.open.form_ready, true);
+    assert.equal(diagnostics.open.displayed_name, "DCO-1");
+    assert.equal(diagnostics.open.requested_name, "DCO-1");
     assert.equal(diagnostics.open.last_completed_stage, "server_validation_started");
     assert.equal(diagnostics.last_source, "local_snapshot");
     assert.equal(harness.state.refreshCount, 1);
@@ -773,6 +793,46 @@ test("display preparation loads the form bundle before the first order and fails
     assert.equal(prepared.open.render_state, "form_resources_ready");
     assert.equal(requested.some((features) => features.includes("operational_files")), false);
     assert.deepEqual(ready.state.required, [
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
+    ]);
+});
+
+test("concurrent form resource preparation shares one asset flight", async () => {
+    let release;
+    const blocked = new Promise((resolve) => { release = resolve; });
+    let harness;
+    harness = boot({
+        async onRequire() {
+            await blocked;
+        },
+        bootstrap: {
+            load() {
+                harness.window.AlmdinaDcoFormBundle = { ready: true };
+                return Promise.resolve(true);
+            },
+        },
+        registry: {
+            displayFeatures: () => ["plan", "cost"],
+            isLoaded: () => true,
+            prepare(options) {
+                return Promise.resolve({
+                    results: options.features.map((feature) => ({ feature, ok: true })),
+                });
+            },
+            diagnostics: () => ({}),
+        },
+    });
+    const first = harness.api.prepareResources();
+    const second = harness.api.prepareResources();
+    for (let i = 0; i < 20 && harness.state.required.length === 0; i += 1) {
+        await Promise.resolve();
+    }
+    assert.equal(harness.state.required.length, 1, "overlapping warmups must not start a second prerequisite load");
+    release();
+    await Promise.all([first, second]);
+    assert.deepEqual(harness.state.required, [
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js",
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js",
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
@@ -939,4 +999,20 @@ test("preparing state stays on the form host and never hides the desk body", () 
     assert.equal(source.includes("body.classList.toggle(\"almdina-dco-open-preparing\""), false);
     assert.equal(source.includes("body.classList.remove(\"almdina-dco-open-preparing\")"), true);
     assert.equal(source.includes("deferUntilLocalFormVisible"), true);
+});
+
+test("re-enabling local-first during an in-flight open still paints the same order", async () => {
+    const harness = boot({ deferRead: true });
+    await harness.api.configure({ enabled: true });
+    harness.frappe.get_route = () => ["Form", "Door Cutting Order", "DCO-1"];
+    const opened = harness.factory().show_doc(["Form", "Door Cutting Order", "DCO-1"]);
+    await Promise.resolve();
+    await harness.api.configure({ enabled: true, fromCache: true, syncCache: false });
+    harness.state.releaseRead();
+    await opened;
+    assert.equal(harness.state.rendered.at(-1), "DCO-1");
+    assert.equal(harness.locals["Door Cutting Order"]["DCO-1"].customer, "Local Customer");
+    const status = await harness.api.diagnostics();
+    assert.equal(status.open.displayed_name, "DCO-1");
+    assert.notEqual(status.open.render_state, "open_requested");
 });

@@ -51,6 +51,17 @@
         });
     }
 
+    function loadBundle(current) {
+        const path = resolvedAssetPath();
+        // load_asset executes the hashed bundle without freezing Desk. Warmup on
+        // the order list must not raise the global loading overlay.
+        if (current.assets && typeof current.assets.load_asset === "function") {
+            const url = new URL(path, window.location && window.location.origin || undefined).toString();
+            return current.assets.load_asset(path, url);
+        }
+        return current.require(BUNDLE);
+    }
+
     function notifyFailure() {
         const current = runtime();
         if (!current || typeof current.msgprint !== "function") return;
@@ -76,12 +87,13 @@
         if (window.performance?.mark) window.performance.mark("dco-form-bundle-load-start");
 
         const current = runtime();
-        if (!current || typeof current.require !== "function") {
+        if (!current || (typeof current.require !== "function"
+            && !(current.assets && typeof current.assets.load_asset === "function"))) {
             return Promise.reject(new Error("Frappe asset loader is unavailable"));
         }
 
         pendingAnnounce = announce;
-        pending = Promise.resolve(current.require(BUNDLE))
+        pending = Promise.resolve(loadBundle(current))
             .then(() => {
                 if (isReady()) return true;
                 // Frappe resolves script.onerror, then marks the URL executed.

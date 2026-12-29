@@ -1,4 +1,4 @@
-importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=7");
+importScripts("/assets/almdina_erp/js/dco_offline_route.js?v=9");
 
 const CACHE_VERSION = "v4";
 const RUNTIME_CACHE = `almdina-dco-runtime-${CACHE_VERSION}`;
@@ -15,7 +15,7 @@ const META_DOCTYPES = Object.freeze([
     "List View Settings",
     "Page",
 ]);
-const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=7"];
+const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=9"];
 const GETPAGE_PATH = "/api/method/frappe.desk.desk_page.getpage";
 
 let runtimeScope = null;
@@ -117,6 +117,13 @@ function parseBoot(html) {
     return null;
 }
 
+function deskBundleSignature(html) {
+    const source = String(html || "");
+    const form = source.match(/door_cutting_order_form\.bundle\.[A-Z0-9]+\.js/);
+    const globalBundle = source.match(/almdina_global\.bundle\.[A-Z0-9]+\.js/);
+    return `${form ? form[0] : ""}|${globalBundle ? globalBundle[0] : ""}`;
+}
+
 function deskIdentity(html) {
     const boot = parseBoot(html);
     const site = String(boot?.sitename || boot?.site || boot?.site_name || "").trim();
@@ -144,6 +151,15 @@ function offlineDenied(message) {
     return new Response(message, {
         status: 503,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+}
+
+function offlineDeskUnavailable(message) {
+    const text = String(message || "Desk document is not prepared for offline use.");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Desk unavailable</title></head><body style="font-family:sans-serif;padding:24px;"><p>${text}</p><p><button type="button" onclick="location.reload()">Retry</button></p></body></html>`;
+    return new Response(html, {
+        status: 503,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
     });
 }
 
@@ -271,6 +287,7 @@ function rememberScope(data) {
 
 async function cacheSanitizedDesk(response, expected) {
     const html = await response.clone().text();
+    cacheSanitizedDesk.shellChanged = false;
     if (!html.includes("frappe.boot")) return false;
     const identity = deskIdentity(html);
     if (!identity) return false;
@@ -289,7 +306,13 @@ async function cacheSanitizedDesk(response, expected) {
         },
     });
     const cache = await caches.open(RUNTIME_CACHE);
-    await cache.put(routeApi().deskDocumentKey(identity.site, identity.user), sanitized);
+    const key = routeApi().deskDocumentKey(identity.site, identity.user);
+    const previous = await cache.match(key);
+    const previousHtml = previous ? await previous.clone().text() : "";
+    await cache.put(key, sanitized);
+    cacheSanitizedDesk.shellChanged = Boolean(
+        previousHtml && deskBundleSignature(previousHtml) !== deskBundleSignature(html),
+    );
     return true;
 }
 
@@ -310,6 +333,7 @@ async function matchScopedDesk(context) {
     const cached = await cache.match(routeApi().deskDocumentKey(context.site, context.user));
     if (!cached) return null;
     const html = await cached.clone().text();
+    if (!html.includes("frappe.boot") || !html.includes("/assets/")) return null;
     const identity = deskIdentity(html);
     if (!identitiesMatch(identity, context)) return null;
     return cached;
@@ -328,46 +352,109 @@ async function bufferDeskResponse(response) {
 }
 
 async function matchAsset(request) {
+    const entry = await matchAssetEntry(request);
+    return entry ? entry.response : null;
+}
+
+async function matchAssetEntry(request) {
     const cache = await caches.open(RUNTIME_CACHE);
     const exact = await cache.match(request);
-    if (exact) return exact;
+    if (exact) return { response: exact, url: request.url };
     const url = new URL(request.url);
-    const matches = [];
+    if (!url.pathname.startsWith("/assets/")) return null;
+    const cachedUrls = [];
+    const cachedByHref = new Map();
     for (const cachedRequest of await cache.keys()) {
-        let cachedUrl;
-        try { cachedUrl = new URL(cachedRequest.url); }
-        catch (_) { continue; }
-        if (cachedUrl.pathname === url.pathname) matches.push(cachedRequest);
+        const href = cachedRequest && cachedRequest.url ? cachedRequest.url : String(cachedRequest || "");
+        cachedUrls.push(href);
+        cachedByHref.set(href, cachedRequest);
     }
-    // One cached copy per pathname keeps the current runtime build from mixing
-    // two JavaScript/CSS versions. Ambiguous leftovers fall through to network.
-    if (matches.length === 1) return cache.match(matches[0]);
-    return null;
+    const selected = typeof routeApi().selectCompatibleCachedAssetUrl === "function"
+        ? routeApi().selectCompatibleCachedAssetUrl(request.url, cachedUrls, self.location.origin)
+        : "";
+    if (!selected) return null;
+    const matchedRequest = cachedByHref.get(selected) || selected;
+    const response = await cache.match(matchedRequest);
+    return response ? { response, url: selected } : null;
+}
+
+function shouldRevalidateAssetOnline(request) {
+    try {
+        const url = new URL(request.url);
+        if (typeof routeApi().isContentHashedAssetPath === "function") {
+            return !routeApi().isContentHashedAssetPath(url.pathname);
+        }
+        return !/\.bundle\.[A-Za-z0-9_-]+\.(js|css)$/i.test(url.pathname);
+    } catch (_) {
+        return true;
+    }
 }
 
 async function storeCurrentAsset(request, response) {
     if (!response || !response.ok) return;
     const cache = await caches.open(RUNTIME_CACHE);
-    const url = new URL(request.url);
-    const stale = [];
-    for (const cachedRequest of await cache.keys()) {
-        let cachedUrl;
-        try { cachedUrl = new URL(cachedRequest.url); }
-        catch (_) { continue; }
-        if (cachedUrl.pathname === url.pathname && cachedRequest.url !== request.url) {
-            stale.push(cachedRequest);
-        }
-    }
-    await Promise.all(stale.map((cachedRequest) => cache.delete(cachedRequest)));
+    // Keep the requested URL for the current tab, and also store the canonical
+    // identity URL so a later Desk load with a new Date.now()/build token can
+    // reuse the same content revision. Do not delete another explicit ?v=
+    // revision: an already controlled tab may still be executing that file.
     await cache.put(request, response.clone());
+    const canonical = typeof routeApi().canonicalAssetUrl === "function"
+        ? routeApi().canonicalAssetUrl(request.url, self.location.origin)
+        : "";
+    if (canonical && canonical !== request.url) {
+        try { await cache.put(canonical, response.clone()); } catch (_) { /* the requested URL remains usable */ }
+    }
 }
 
-async function cacheFirstAsset(request) {
-    const cached = await matchAsset(request);
-    if (cached) return cached;
-    const response = await fetch(request);
-    try { await storeCurrentAsset(request, response); } catch (_) { /* keep the live asset response */ }
-    return response;
+const assetRevalidateFlights = new Map();
+
+function assetRevalidateKey(request) {
+    try {
+        const canonical = typeof routeApi().canonicalAssetUrl === "function"
+            ? routeApi().canonicalAssetUrl(request.url, self.location.origin)
+            : "";
+        return canonical || request.url;
+    } catch (_) {
+        return request.url;
+    }
+}
+
+function revalidateAssetInBackground(request, event) {
+    if (!shouldRevalidateAssetOnline(request)) return;
+    const key = assetRevalidateKey(request);
+    let flight = assetRevalidateFlights.get(key);
+    if (!flight) {
+        flight = fetch(request).then(async (response) => {
+            try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep serving the compatible cached revision */ }
+            return response;
+        }).catch(() => null).finally(() => {
+            if (assetRevalidateFlights.get(key) === flight) assetRevalidateFlights.delete(key);
+        });
+        assetRevalidateFlights.set(key, flight);
+    }
+    if (event && typeof event.waitUntil === "function") event.waitUntil(flight);
+}
+
+async function cacheFirstAsset(request, event) {
+    // Compatible prepared assets must paint immediately. A slow or stalled
+    // network must not delay Desk, the order list, or a locally stored order.
+    // Unhashed files still revalidate in the background so a published revision
+    // replaces the cached copy on the next load without mixing explicit ?v=
+    // identities. API requests never enter this path.
+    const cached = await matchAssetEntry(request);
+    if (cached && cached.response) {
+        revalidateAssetInBackground(request, event);
+        return cached.response;
+    }
+    try {
+        const response = await fetch(request);
+        try { await storeCurrentAsset(request, response.clone()); } catch (_) { /* keep the live asset response */ }
+        return response;
+    } catch (_) {
+        const fallback = await matchAssetEntry(request);
+        if (fallback && fallback.response) return fallback.response;
+        return offlineDenied("This asset is not prepared for offline use.");
+    }
 }
 
 async function cacheDoctypeMeta(request, response) {
@@ -562,12 +649,18 @@ async function getpageName(request) {
     try {
         return String(new URLSearchParams(body).get("name") || "").trim();
     } catch (_) {
-        return /(?:^|&)name=board-editor(?:&|$)/.test(body) ? "board-editor" : "";
+        const match = /(?:^|&)name=([^&]+)/.exec(body);
+        return match ? decodeURIComponent(match[1]) : "";
     }
 }
 
+function isOfflinePageName(pageName) {
+    if (routeApi().isOfflinePageName) return routeApi().isOfflinePageName(pageName);
+    return pageName === "board-editor" || pageName === "cnc-sheet-settings" || pageName === "cnc-order-settings";
+}
+
 async function cacheGetpage(response, pageName) {
-    if (!response || !response.ok || pageName !== "board-editor") return;
+    if (!response || !response.ok || !isOfflinePageName(pageName)) return;
     const cache = await caches.open(RUNTIME_CACHE);
     const scope = await currentScope();
     if (!scope || !routeApi().pageDocKey) return;
@@ -576,13 +669,13 @@ async function cacheGetpage(response, pageName) {
 
 async function cachedGetpage(pageName) {
     const context = await readOfflineIdentity({ requireReady: false });
-    if (!context || pageName !== "board-editor" || !routeApi().pageDocKey) return null;
+    if (!context || !isOfflinePageName(pageName) || !routeApi().pageDocKey) return null;
     return caches.match(routeApi().pageDocKey(context.site, context.user, pageName));
 }
 
 async function handleGetpage(request, event) {
     const pageName = await getpageName(request);
-    if (pageName !== "board-editor") return fetch(request.clone());
+    if (!isOfflinePageName(pageName)) return fetch(request.clone());
     const cached = await cachedGetpage(pageName);
     const live = (async () => {
         const method = String(request.method || "GET").toUpperCase();
@@ -620,7 +713,7 @@ async function handleGetpage(request, event) {
     try {
         return await live;
     } catch (_) {
-        return offlineDenied("Board editor page document is not prepared for offline use.");
+        return offlineDenied("Desk page document is not prepared for offline use.");
     }
 }
 
@@ -652,7 +745,11 @@ self.addEventListener("fetch", (event) => {
     }
 
     if (isSessionRestoreRequest(request)) {
-        event.respondWith(fetch(request, { cache: "no-store", credentials: "include" }));
+        event.respondWith(
+            fetch(request, { cache: "no-store", credentials: "include" }).catch(() => (
+                new Response("", { status: 503, statusText: "Offline session restore unavailable" })
+            )),
+        );
         return;
     }
 
@@ -670,29 +767,58 @@ self.addEventListener("fetch", (event) => {
                     return Response.redirect(`${url.origin}${deskPath}${url.search}`, 302);
                 }
             }
-            const networkResult = fetch(request).then(async (response) => {
+            if (
+                (url.pathname.startsWith("/app/cnc-sheet-settings/")
+                    || url.pathname.startsWith("/app/cnc-order-settings/"))
+                && routeApi().operationalDeskPath
+            ) {
+                const deskPath = routeApi().operationalDeskPath(url.pathname);
+                if (deskPath) {
+                    return Response.redirect(`${url.origin}${deskPath}${url.search}`, 302);
+                }
+            }
+            // Fetch the document URL, not the navigate Request. Re-fetching the
+            // navigate request can re-enter this handler and rewrite the cached
+            // shell with the same stale HTML, which keeps old hashed bundles alive.
+            const networkResult = fetch(request.url, { credentials: "include", cache: "no-store" }).then(async (response) => {
                 if (response.status === 401 || response.status === 403) {
                     return { kind: "denied", response };
                 }
                 const buffered = await bufferDeskResponse(response);
+                let shellChanged = false;
                 if (isCacheableDeskResponse(buffered)) {
-                    event.waitUntil(cacheSanitizedDesk(buffered.clone()).catch(() => {}));
+                    try {
+                        await cacheSanitizedDesk(buffered.clone());
+                        shellChanged = cacheSanitizedDesk.shellChanged === true;
+                    } catch (_) { /* keep the live Desk response even if cache write fails */ }
                 }
-                return { kind: "network", response: buffered };
+                return { kind: "network", response: buffered, shellChanged };
             }).catch((error) => ({ kind: "error", error }));
 
             const context = await readOfflineIdentity({ requireReady: false });
             const cached = context ? await matchScopedDesk(context) : null;
             if (cached) {
                 event.waitUntil(networkResult.then(async (settled) => {
-                    if (settled.kind !== "denied") return;
-                    const windows = await self.clients.matchAll({ type: "window" });
-                    windows.forEach((client) => {
-                        client.postMessage({
-                            type: "DCO_DESK_ACCESS_DENIED",
-                            status: settled.response.status,
+                    if (settled.kind === "denied") {
+                        try {
+                            const cache = await caches.open(RUNTIME_CACHE);
+                            await cache.delete(routeApi().deskDocumentKey(context.site, context.user));
+                        } catch (_) { /* denial still fails closed on the next navigation */ }
+                        const windows = await self.clients.matchAll({ type: "window" });
+                        windows.forEach((client) => {
+                            client.postMessage({
+                                type: "DCO_DESK_ACCESS_DENIED",
+                                status: settled.response.status,
+                            });
                         });
-                    });
+                        return;
+                    }
+                    if (settled.kind === "network" && settled.shellChanged) {
+                        const windows = await self.clients.matchAll({ type: "window" });
+                        windows.forEach((client) => {
+                            client.postMessage({ type: "DCO_DESK_SHELL_UPDATED" });
+                        });
+                    }
                 }).catch(() => {}));
                 return cached;
             }
@@ -705,13 +831,13 @@ self.addEventListener("fetch", (event) => {
             if (winner.kind === "denied" || winner.kind === "network") return winner.response;
             const settled = winner.kind === "timeout" ? await networkResult : winner;
             if (settled.kind === "denied" || settled.kind === "network") return settled.response;
-                return offlineDenied("Desk document is not prepared for offline use.");
+            return offlineDeskUnavailable("Desk document is not prepared for offline use.");
         })());
         return;
     }
 
     if (isAssetRequest(url)) {
-        event.respondWith(cacheFirstAsset(request));
+        event.respondWith(cacheFirstAsset(request, event));
         return;
     }
 

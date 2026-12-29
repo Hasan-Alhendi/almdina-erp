@@ -151,11 +151,14 @@ function createHarness({
             },
         },
     };
+    window.navigator = navigator;
     const caches = {
         async open() {
             return {
                 async match(key) { return cacheStore.get(String(key)) || null; },
                 async put(key, value) { cacheStore.set(String(key), value); },
+                async delete(key) { return cacheStore.delete(String(key)); },
+                async keys() { return [...cacheStore.keys()].map((url) => ({ url: String(url) })); },
             };
         },
         async match(key) { return cacheStore.get(String(key)) || null; },
@@ -168,6 +171,7 @@ function createHarness({
         console,
         URL,
         URLSearchParams,
+        Request,
         Response,
         Headers,
         MessageChannel: class {
@@ -180,7 +184,11 @@ function createHarness({
         fetch: async (input, init) => {
             const url = typeof input === "string" ? input : input && input.url;
             const headers = new Headers((init && init.headers) || (input && input.headers) || {});
-            fetchCalls.push({ url, method: String((init && init.method) || "GET").toUpperCase(), headers });
+            fetchCalls.push({
+                url,
+                method: String((init && init.method) || (input && input.method) || "GET").toUpperCase(),
+                headers,
+            });
             if (headers.get("X-Almdina-Dco-Session-Restore") === "1") {
                 if (restoreDelayMs) await new Promise((resolve) => setTimeout(resolve, restoreDelayMs));
                 const html = restoreHtml == null
@@ -382,4 +390,235 @@ test("failed CSRF restore settles unsafe XHR without sending it", async () => {
     read.open("GET", "/api/method/frappe.desk.listview.get_list_settings?doctype=Door%20Cutting%20Order");
     read.send();
     assert.equal(read.sent, true, "GET list settings must bypass the CSRF write gate");
+
+    const pageRead = new harness.FakeXMLHttpRequest();
+    pageRead.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    pageRead.send("name=cnc-sheet-settings");
+    assert.equal(pageRead.sent, undefined, "POST getpage must not be sent without a CSRF token");
+    assert.equal(harness.sentRequests.some((request) => String(request.url).includes("frappe.client.save")), false);
+    assert.equal(harness.sentRequests.some((request) => String(request.url).includes("getpage")), false);
+});
+
+test("POST getpage waits for CSRF restore and sends the live token once", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        restoreDelayMs: 30,
+        pathname: "/desk",
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.setRequestHeader("X-Frappe-CSRF-Token", "stale-token");
+    xhr.send("name=Workspaces");
+    assert.equal(harness.sentRequests.length, 0);
+    await harness.window.AlmdinaDcoOffline.ensureSessionReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(harness.sentRequests.length, 1);
+    assert.equal(xhr.headers["x-frappe-csrf-token"], "live-token");
+    assert.equal(String(xhr.headers["x-frappe-csrf-token"]).includes(","), false);
+
+    const posted = await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        headers: { "X-Frappe-CSRF-Token": "" },
+        body: "name=cnc-sheet-settings",
+    });
+    assert.equal(posted.status, 503);
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 1);
+    assert.equal(pageCalls[0].headers.get("X-Frappe-CSRF-Token"), "live-token");
+});
+
+test("POST getpage with a live CSRF token is sent once without duplicating the header", async () => {
+    const harness = createHarness({
+        csrfToken: "token",
+        pathname: "/desk/almdina-erp/door-cutting-order/view/list",
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.setRequestHeader("X-Frappe-CSRF-Token", "token");
+    xhr.send("name=cnc-order-settings");
+    assert.equal(xhr.sent, true);
+    assert.equal(xhr.headers["x-frappe-csrf-token"], "token");
+    assert.equal(String(xhr.headers["x-frappe-csrf-token"]).includes(","), false);
+});
+
+test("offline cached getpage reaches the Service Worker without waiting for CSRF", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/cnc-sheet-settings/DCO-1/5",
+        restoreStatus: 503,
+    });
+    harness.cacheStore.set(
+        "/__almdina_dco_page_doc__/site1.local/accountant%40example.com/cnc-sheet-settings",
+        new Response(JSON.stringify({ message: { name: "cnc-sheet-settings" } }), { status: 200 }),
+    );
+    harness.window.caches = {
+        async open() {
+            return { match: async (key) => harness.cacheStore.get(String(key)) || null };
+        },
+    };
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.send("name=cnc-sheet-settings");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(xhr.sent, true);
+    assert.equal(harness.sentRequests.length, 1);
+    assert.equal(harness.window.frappe.csrf_token, "");
+});
+
+test("offline fetch getpage with the page name only in the body reaches the Service Worker", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/almdina-erp/board-editor/26-00373/CP-2026-00747",
+        restoreStatus: 503,
+    });
+    const posted = await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "name=board-editor",
+    });
+    assert.equal(posted.status, 503);
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 1);
+    assert.equal(pageCalls[0].headers.get("X-Frappe-CSRF-Token"), null);
+    assert.equal(harness.window.frappe.csrf_token, "");
+});
+
+test("offline fetch getpage with the page name in the query string reaches the Service Worker", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/almdina-erp/board-editor/26-00373/CP-2026-00747",
+        restoreStatus: 503,
+    });
+    await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage?name=board-editor", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "name=board-editor",
+    });
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 1);
+    assert.equal(pageCalls[0].headers.get("X-Frappe-CSRF-Token"), null);
+});
+
+test("offline fetch getpage accepts URLSearchParams and a cloned Request body", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+    });
+    await harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        body: new URLSearchParams({ name: "cnc-order-settings" }),
+    });
+    const request = new Request("http://127.0.0.1:8001/api/method/frappe.desk.desk_page.getpage", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "name=cnc-sheet-settings",
+    });
+    await harness.window.fetch(request);
+    const pageCalls = harness.fetchCalls.filter((call) => String(call.url).includes("getpage") && call.method === "POST");
+    assert.equal(pageCalls.length, 2);
+    assert.equal(await request.text(), "name=cnc-sheet-settings");
+});
+
+test("offline getpage does not bypass CSRF for unsupported pages or other writes", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+    });
+    await assert.rejects(
+        () => harness.window.fetch("/api/method/frappe.desk.desk_page.getpage", {
+            method: "POST",
+            body: "name=Workspaces",
+        }),
+        (error) => error && error.message === "Failed to fetch",
+    );
+    await assert.rejects(
+        () => harness.window.fetch("/api/method/frappe.client.save", {
+            method: "POST",
+            body: "doc=1",
+        }),
+        (error) => error && error.message === "Failed to fetch",
+    );
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage");
+    xhr.send("name=Workspaces");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(xhr.sent, undefined);
+    assert.equal(harness.fetchCalls.some((call) => String(call.url).includes("getpage") && call.method === "POST"), false);
+    assert.equal(harness.sentRequests.length, 0);
+});
+
+test("offline XHR getpage with a query-string name still reaches the Service Worker", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        restoreStatus: 503,
+    });
+    const xhr = new harness.FakeXMLHttpRequest();
+    xhr.open("POST", "/api/method/frappe.desk.desk_page.getpage?name=board-editor");
+    xhr.send("");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(xhr.sent, true);
+});
+
+test("first offline board-editor open hydrates the cached page and uses native pageview.show", async () => {
+    const harness = createHarness({
+        csrfToken: "",
+        online: false,
+        pathname: "/desk/board-editor/26-00379/CP-2026-00769",
+        restoreStatus: 503,
+    });
+    const showCalls = [];
+    harness.window.locals = { DocType: {}, Page: {} };
+    harness.window.frappe.pages = {};
+    harness.window.frappe.get_route = () => ["board-editor", "26-00379", "CP-2026-00769"];
+    harness.window.frappe.model = {
+        sync(payload) {
+            (payload.docs || []).forEach((doc) => {
+                if (doc.doctype === "DocType" || doc.name === "Page" && doc.fields) {
+                    harness.window.locals.DocType.Page = doc;
+                }
+                if (doc.doctype === "Page" || doc.page_name || doc.script) {
+                    harness.window.locals.Page[doc.name] = doc;
+                }
+            });
+        },
+        init_doctype(meta) {
+            harness.window.locals.DocType[meta.name] = meta;
+        },
+    };
+    harness.window.frappe.views = {
+        pageview: {
+            show(name) {
+                showCalls.push(name);
+                if (harness.window.locals.DocType.Page && harness.window.locals.Page[name]?.script) {
+                    harness.window.frappe.pages[name] = { name };
+                }
+            },
+        },
+    };
+    harness.cacheStore.set(
+        "/__almdina_dco_doctype_meta__/site1.local/accountant%40gmail.com/Page",
+        new Response(JSON.stringify({ docs: [{ name: "Page", doctype: "DocType", fields: [] }] }), { status: 200 }),
+    );
+    harness.cacheStore.set(
+        "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor",
+        new Response(JSON.stringify({
+            docs: [{ name: "board-editor", doctype: "Page", script: "frappe.pages['board-editor'] = {};" }],
+        }), { status: 200 }),
+    );
+    harness.window.localStorage.setItem("_page:board-editor", "must-not-be-required");
+    harness.triggerAppReady();
+    for (let i = 0; i < 20 && !harness.window.frappe.pages["board-editor"]; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    assert.equal(Boolean(harness.window.frappe.pages["board-editor"]), true);
+    assert.deepEqual(showCalls, ["board-editor"]);
+    harness.triggerRoute();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(showCalls, ["board-editor"], "a registered editor must not be shown again");
 });

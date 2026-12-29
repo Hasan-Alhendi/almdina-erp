@@ -24,11 +24,19 @@ class FrontendAssetLoadingContractTest(unittest.TestCase):
         for entry in (*PAGE_ROOT.rglob("*.js"), registry):
             with self.subTest(entry=str(entry.relative_to(ROOT))):
                 source = entry.read_text(encoding="utf-8")
-                if entry == PAGE_ROOT / "board_editor" / "board_editor.js":
+                if entry in {
+                    PAGE_ROOT / "board_editor" / "board_editor.js",
+                    PAGE_ROOT / "cnc_sheet_settings" / "cnc_sheet_settings.js",
+                    registry,
+                }:
                     # Clean path to Frappe's extension detector, versioned URL to loader.
                     self.assertIn("const path = splitAt === -1 ? raw : raw.slice(0, splitAt)", source)
-                    self.assertIn("if (splitAt === -1) return frappe.require(path)", source)
-                    self.assertIn("frappe.assets.load_asset(path, url)", source)
+                    if entry == registry:
+                        self.assertIn("frappe.assets.load_asset", source)
+                        self.assertIn("window.frappe.require(path)", source)
+                    else:
+                        self.assertIn("if (splitAt === -1) return frappe.require(path)", source)
+                        self.assertIn("frappe.assets.load_asset(path, url)", source)
                     self.assertNotIn("frappe.require(raw)", source)
                     continue
                 self.assertFalse(

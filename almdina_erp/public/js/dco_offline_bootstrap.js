@@ -86,6 +86,54 @@
         "/assets/frappe/icons/timeless/icons.svg",
         "/assets/frappe/icons/espresso/icons.svg",
     ]);
+    const OPERATIONAL_FILES_PAGES = Object.freeze([
+        "cnc-sheet-settings",
+        "cnc-order-settings",
+    ]);
+    const OPERATIONAL_FILES_ASSETS = Object.freeze([
+        "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=31",
+        "/assets/almdina_erp/css/cnc_order_settings.css?v=1",
+        "/assets/almdina_erp/js/almdina_ui.js",
+        "/assets/almdina_erp/js/almdina_locale.js",
+        "/assets/almdina_erp/js/cnc/cnc_field_labels.js",
+        "/assets/almdina_erp/js/cnc/cnc_tool_picker.js",
+        "/assets/almdina_erp/js/cnc/cnc_profile_tool_binding.js",
+        "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
+        "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
+        "/assets/almdina_erp/js/cnc/cnc_local_engine_worker.js",
+        "/assets/almdina_erp/cnc_engine/manifest.json",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.js",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.mjs",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.js",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.wasm",
+        "/assets/almdina_erp/cnc_engine/pyodide/python_stdlib.zip",
+        "/assets/almdina_erp/cnc_engine/pyodide/pyodide-lock.json",
+        "/assets/almdina_erp/js/cnc/order_operational_settings_ux.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js?v=2",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
+        "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Medium.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-SemiBold.woff2",
+        "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Bold.woff2",
+    ]);
+    const OPERATIONAL_FILES_DISPLAY_ASSETS = Object.freeze([
+        "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=31",
+        "/assets/almdina_erp/js/almdina_ui.js",
+        "/assets/almdina_erp/js/almdina_locale.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_edge_display.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js?v=2",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_renderer.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
+    ]);
 
     function translate(message) {
         if (window.AlmdinaLocale?.translate) return window.AlmdinaLocale.translate(message);
@@ -123,7 +171,7 @@
     }
 
     function collectRuntimeAssets() {
-        const urls = new Set([...RAW_ASSETS, ...BOARD_EDITOR_ASSETS]);
+        const urls = new Set([...RAW_ASSETS, ...BOARD_EDITOR_ASSETS, ...OPERATIONAL_FILES_ASSETS]);
         LOGICAL_BUNDLES.forEach((name) => {
             const resolved = resolvedBundle(name);
             if (resolved) urls.add(resolved);
@@ -153,14 +201,105 @@
         return Boolean(await cache.match(key));
     }
 
-    async function waitForAssets(cache, assets) {
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-            const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
+    async function cacheHasAsset(cache, asset) {
+        if (await cache.match(asset)) return true;
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!routeApi || typeof routeApi.selectCompatibleCachedAssetUrl !== "function") return false;
+        try {
+            const keys = await cache.keys();
+            const cachedUrls = keys.map((entry) => (entry && entry.url) || String(entry || ""));
+            const selected = routeApi.selectCompatibleCachedAssetUrl(asset, cachedUrls, window.location.origin);
+            return Boolean(selected && await cache.match(selected));
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function assetsPresent(cache, assets) {
+        const cached = await Promise.all(assets.map((asset) => cacheHasAsset(cache, asset)));
+        return { cached, complete: cached.length > 0 && cached.every(Boolean) };
+    }
+
+    async function waitForAssets(cache, assets, attempts = 40) {
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+            const cached = await Promise.all(assets.map((asset) => cacheHasAsset(cache, asset)));
             if (cached.every(Boolean)) return { cached, complete: true };
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const cached = await Promise.all(assets.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)));
+        const cached = await Promise.all(assets.map((asset) => cacheHasAsset(cache, asset)));
         return { cached, complete: cached.every(Boolean) };
+    }
+
+    async function sha256Hex(buffer) {
+        if (!window.crypto || !window.crypto.subtle) return "";
+        const digest = await window.crypto.subtle.digest("SHA-256", buffer);
+        return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function verifyEngineFile(cache, url, expectedSha) {
+        const cached = await cache.match(url);
+        if (cached) {
+            if (!expectedSha) return true;
+            const hash = await sha256Hex(await cached.clone().arrayBuffer());
+            if (hash && hash === expectedSha) return true;
+            await cache.delete(url);
+        }
+        try {
+            const response = await fetch(url, { credentials: "same-origin" });
+            if (!response || !response.ok) return false;
+            const buffer = await response.clone().arrayBuffer();
+            if (expectedSha) {
+                const hash = await sha256Hex(buffer);
+                if (hash && hash !== expectedSha) return false;
+            }
+            await cache.put(url, response.clone());
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function verifyEngineManifest(cache) {
+        try {
+            const manifestUrl = "/assets/almdina_erp/cnc_engine/manifest.json";
+            let manifestResponse = await cache.match(manifestUrl);
+            if (!manifestResponse) {
+                manifestResponse = await fetch(manifestUrl, { credentials: "same-origin" });
+                if (manifestResponse && manifestResponse.ok) await cache.put(manifestUrl, manifestResponse.clone());
+            }
+            if (!manifestResponse || !manifestResponse.ok) {
+                window.__almdinaCncEngineStorageReady = false;
+                return { complete: false, reason: "engine_manifest_missing", missing: [manifestUrl] };
+            }
+            const manifest = await manifestResponse.clone().json();
+            if (String(manifest.engine_version || "") !== "cnc-local-1") {
+                window.__almdinaCncEngineStorageReady = false;
+                return { complete: false, reason: "engine_version_mismatch", missing: [] };
+            }
+            const missing = [];
+            for (const file of manifest.files || []) {
+                if (!file || !file.path) continue;
+                const url = `/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${file.path}`;
+                const ok = await verifyEngineFile(cache, url, String(file.sha256 || ""));
+                if (!ok) missing.push(url);
+            }
+            const complete = missing.length === 0;
+            window.__almdinaCncEngineStorageReady = complete;
+            return { complete, reason: complete ? null : "engine_files_incomplete", missing, engine_version: manifest.engine_version };
+        } catch (_) {
+            window.__almdinaCncEngineStorageReady = false;
+            return { complete: false, reason: "engine_manifest_unreadable", missing: [] };
+        }
+    }
+
+    async function cacheMissingAssets(cache, assets) {
+        for (const asset of assets) {
+            if (await cacheHasAsset(cache, asset)) continue;
+            try {
+                const response = await fetch(asset, { credentials: "same-origin" });
+                if (response && response.ok) await cache.put(asset, response.clone());
+            } catch (_) { /* a later prepare retries the missing asset */ }
+        }
     }
 
     function postWorkerMessage(worker, message) {
@@ -389,6 +528,58 @@
         return headers.get(SESSION_RESTORE_HEADER) === "1";
     }
 
+    function pageNameFromBody(body) {
+        if (body == null) return "";
+        try {
+            if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
+                return String(body.get("name") || "").trim();
+            }
+        } catch (_) { /* fall through to string parsing */ }
+        if (typeof body !== "string") return "";
+        try { return String(new URLSearchParams(body).get("name") || "").trim(); }
+        catch (_) { return ""; }
+    }
+
+    function offlineGetpageName(urlLike, body) {
+        let pageName = "";
+        try {
+            const parsed = urlLike instanceof URL
+                ? urlLike
+                : new URL(String(urlLike || ""), window.location.origin);
+            pageName = String(parsed.searchParams.get("name") || "").trim();
+        } catch (_) { /* body parsing below may still identify the page */ }
+        if (!pageName) pageName = pageNameFromBody(body);
+        return pageName;
+    }
+
+    function isAllowedOfflineGetpage(method, urlLike, body) {
+        if (String(method || "GET").toUpperCase() !== "POST") return false;
+        if (typeof navigator === "undefined" || navigator.onLine !== false) return false;
+        const url = urlLike instanceof URL ? urlLike : requestUrl(urlLike);
+        if (!url || url.origin !== window.location.origin || url.pathname !== "/api/method/frappe.desk.desk_page.getpage") {
+            return false;
+        }
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const pageName = offlineGetpageName(url, body);
+        return Boolean(pageName && routeApi && routeApi.isOfflinePageName?.(pageName));
+    }
+
+    async function hasOfflineGetpageCopy(input, init, body = null) {
+        const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
+        const explicitBody = body != null ? body : (init && init.body);
+        if (isAllowedOfflineGetpage(method, input, explicitBody)) return true;
+        if (explicitBody != null || method !== "POST") return false;
+        if (!input || typeof input.clone !== "function" || typeof input.text !== "function") return false;
+        // Request bodies can be read only once. Clone so the Service Worker
+        // still receives the original getpage payload.
+        try {
+            const clonedBody = await input.clone().text();
+            return isAllowedOfflineGetpage(method, input, clonedBody);
+        } catch (_) {
+            return false;
+        }
+    }
+
     function csrfHeaderName(name) {
         return String(name || "").toLowerCase() === "x-frappe-csrf-token";
     }
@@ -432,6 +623,11 @@
                     && url.origin === window.location.origin
                     && !isSessionRestoreFetch(input, init)
                 ) {
+                    // A cached page definition is a read-only offline path.
+                    // Let the request reach the Service Worker cache even when
+                    // the Desk document has no CSRF token. Online requests and
+                    // cache misses still go through the normal CSRF gate.
+                    if (await hasOfflineGetpageCopy(input, init)) return nativeFetch(input, init);
                     if (!csrfReady()) {
                         await ensureSessionReady();
                         await sessionReady;
@@ -469,8 +665,20 @@
                 try {
                     sameOrigin = new URL(xhr.__almdinaDcoUrl, window.location.origin).origin === window.location.origin;
                 } catch (_) { sameOrigin = true; }
+                const offlineGetpageRequest = !csrfReady()
+                    && isAllowedOfflineGetpage(method, xhr.__almdinaDcoUrl, body);
+                if (offlineGetpageRequest) {
+                    originalSend.call(xhr, body);
+                    return undefined;
+                }
                 const finishSend = () => {
                     if (isUnsafeMethod(method) && sameOrigin) {
+                        sendWithCsrf();
+                        return;
+                    }
+                    originalSend.call(xhr, body);
+                };
+                const sendWithCsrf = () => {
                         if (!csrfReady()) {
                             settleFailedXhr(xhr);
                             return;
@@ -479,7 +687,6 @@
                             originalSetHeader.call(xhr, "X-Frappe-CSRF-Token", csrfTokenValue());
                             xhr.__almdinaDcoCsrfApplied = true;
                         }
-                    }
                     originalSend.call(xhr, body);
                 };
                 if (!isUnsafeMethod(method) || !sameOrigin || csrfReady()) {
@@ -510,6 +717,52 @@
         return `${window.location.origin}/desk/almdina-erp/door-cutting-order/view/list`;
     }
 
+    function deskBundleSignature(html) {
+        const source = String(html || "");
+        const form = source.match(/door_cutting_order_form\.bundle\.[A-Z0-9]+\.js/);
+        const globalBundle = source.match(/almdina_global\.bundle\.[A-Z0-9]+\.js/);
+        return `${form ? form[0] : ""}|${globalBundle ? globalBundle[0] : ""}`;
+    }
+
+    function runningDeskBundleSignature() {
+        const scripts = Array.from(document.scripts || []).map((node) => String(node.src || ""));
+        const form = scripts.find((src) => src.includes("door_cutting_order_form.bundle."));
+        const globalBundle = scripts.find((src) => src.includes("almdina_global.bundle."));
+        const formName = form && (form.match(/door_cutting_order_form\.bundle\.[A-Z0-9]+\.js/) || [])[0];
+        const globalName = globalBundle && (globalBundle.match(/almdina_global\.bundle\.[A-Z0-9]+\.js/) || [])[0];
+        return `${formName || ""}|${globalName || ""}`;
+    }
+
+    async function refreshOnlineDeskShell() {
+        const scope = currentScope();
+        if (!scope.site || !scope.user || scope.user === "Guest") return { reload: false };
+        try {
+            const registration = await navigator.serviceWorker.getRegistration("/");
+            if (registration) await registration.update().catch(() => {});
+        } catch (_) { /* keep the current worker if the update check fails */ }
+        const stored = await persistDeskDocument(scope).catch(() => false);
+        if (!stored) return { reload: false };
+        const cache = await caches.open(CACHE_NAME);
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const cached = routeApi?.deskDocumentKey
+            ? await cache.match(routeApi.deskDocumentKey(scope.site, scope.user))
+            : null;
+        if (!cached) return { reload: false };
+        const next = deskBundleSignature(await cached.text());
+        const current = runningDeskBundleSignature();
+        if (!next || next === "|" || !current || current === "|" || next === current) {
+            return { reload: false };
+        }
+        const flag = `almdina-dco-shell-reload:${next}`;
+        try {
+            if (window.sessionStorage.getItem(flag) === "1") return { reload: false };
+            window.sessionStorage.setItem(flag, "1");
+        } catch (_) {
+            return { reload: false };
+        }
+        return { reload: true };
+    }
+
     async function persistDeskDocument(scope) {
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const response = await fetch(deskDocumentUrl(), { credentials: "same-origin", cache: "no-store" });
@@ -533,24 +786,36 @@
         return Boolean(await cache.match(window.AlmdinaDcoOfflineRoute.deskDocumentKey(scope.site, scope.user)));
     }
 
-    async function persistBoardEditorPage(scope) {
+    async function persistDeskPage(scope, pageName) {
         if (!scope.site || !scope.user || scope.user === "Guest") return false;
         const routeApi = window.AlmdinaDcoOfflineRoute;
-        if (!routeApi?.pageDocKey || !csrfReady()) return false;
-        const body = new URLSearchParams({ name: "board-editor" });
-        const response = await fetch("/api/method/frappe.desk.desk_page.getpage", {
-            method: "POST",
-            credentials: "same-origin",
-            cache: "no-store",
-            headers: {
-                Accept: "application/json",
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "X-Frappe-CSRF-Token": csrfTokenValue(),
+        if (!routeApi?.pageDocKey) return false;
+        // Page definition is a read. GET does not carry a CSRF token, so the
+        // first sync can store cnc-sheet-settings and cnc-order-settings before
+        // any of those pages is opened. Write requests stay on the CSRF gate.
+        const response = await fetch(
+            `/api/method/frappe.desk.desk_page.getpage?name=${encodeURIComponent(pageName)}`,
+            {
+                method: "GET",
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: { Accept: "application/json" },
             },
-            body: body.toString(),
-        });
+        );
         if (!response || !response.ok) return false;
-        return persistJson(routeApi.pageDocKey(scope.site, scope.user, "board-editor"), response);
+        return persistJson(routeApi.pageDocKey(scope.site, scope.user, pageName), response);
+    }
+
+    async function persistBoardEditorPage(scope) {
+        return persistDeskPage(scope, "board-editor");
+    }
+
+    async function persistOperationalFilesPages(scope) {
+        const results = [];
+        for (const pageName of OPERATIONAL_FILES_PAGES) {
+            results.push(await persistDeskPage(scope, pageName).catch(() => false));
+        }
+        return results.every(Boolean);
     }
 
     async function persistJson(key, response) {
@@ -611,6 +876,7 @@
                 if (route[0] === "List" && route[1] === "Door Cutting Order") return true;
                 if (route[0] === "Form" && route[1] === "Door Cutting Order") return true;
                 if (route[0] === "board-editor") return true;
+                if (route[0] === "cnc-sheet-settings" || route[0] === "cnc-order-settings") return true;
             } catch (_) { /* fall through to the URL matcher */ }
         }
         return Boolean(window.AlmdinaDcoOfflineRoute?.isOfflineDeskPath(window.location.pathname));
@@ -628,6 +894,8 @@
         if (result.metadata_cached === false) reasons.push("doctype_metadata_not_cached");
         if (result.list_settings_cached === false) reasons.push("list_settings_not_cached");
         if (result.assets_cached === false) reasons.push("runtime_assets_not_cached");
+        if (result.operational_files_pages_cached === false) reasons.push("operational_files_pages_not_cached");
+        if (result.operational_files_assets_cached === false) reasons.push("operational_files_assets_not_cached");
         if (result.context_valid === false) reasons.push(result.context_reason || "offline_context_invalid");
         if (!result.ready && !reasons.length) reasons.push("prepare_incomplete");
         return [...new Set(reasons)];
@@ -659,7 +927,7 @@
             "/assets/almdina_erp/js/dco_offline_route.js",
         ];
         const assetsCached = required.length
-            ? (await Promise.all(required.map((asset) => cache.match(asset, { ignoreSearch: true }).then(Boolean)))).every(Boolean)
+            ? (await Promise.all(required.map((asset) => cacheHasAsset(cache, asset)))).every(Boolean)
             : false;
         const deskCached = Boolean(await cache.match(routeApi.deskDocumentKey(scope.site, scope.user)));
         const metadataCached = (
@@ -669,6 +937,16 @@
         const registration = await navigator.serviceWorker.getRegistration("/");
         const activated = Boolean(registration?.active && registration.active.state === "activated");
         const controlled = Boolean(navigator.serviceWorker.controller);
+        const operationalPagesCached = Boolean(routeApi.pageDocKey) && (
+            await Promise.all(OPERATIONAL_FILES_PAGES.map((pageName) => (
+                cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName))
+            )))
+        ).every(Boolean);
+        const operationalAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
+        const engineStorage = window.__almdinaCncEngineStorageReady === true
+            ? { complete: true }
+            : await verifyEngineManifest(cache);
+        const operationalFilesReady = operationalPagesCached && operationalAssetState.complete && engineStorage.complete;
         const ready = Boolean(
             cacheState.enabled
             && cacheState.context?.valid
@@ -688,12 +966,15 @@
             metadata_cached: metadataCached,
             list_settings_cached: listSettingsCached,
             assets_cached: assetsCached,
+            operational_files_pages_cached: operationalPagesCached,
+            operational_files_assets_cached: operationalAssetState.complete,
+            operational_files_ready: operationalFilesReady,
             context_valid: cacheState.context?.valid === true,
             context_reason: cacheState.context?.reason || (cacheState.enabled ? null : "official_cache_disabled"),
             ready,
             durable: true,
         };
-        return { ready, reasons: failureReasons(result), result };
+        return { ready, reasons: failureReasons(result), result, operationalFilesReady };
     }
 
     async function runPrepare() {
@@ -723,6 +1004,17 @@
             const worker = await waitForActiveWorker(registration);
             const scope = currentScope();
             const assets = collectRuntimeAssets();
+            try {
+                const manifestResponse = await fetch("/assets/almdina_erp/cnc_engine/manifest.json", { credentials: "same-origin" });
+                if (manifestResponse && manifestResponse.ok) {
+                    const manifest = await manifestResponse.json();
+                    (manifest.files || []).forEach((file) => {
+                        if (file && file.path) {
+                            assets.push(`/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${file.path}`);
+                        }
+                    });
+                }
+            } catch (_) { /* engine files stay listed when the manifest is already cached */ }
             if (worker) worker.postMessage({ type: "DCO_PRECACHE", assets, site: scope.site, user: scope.user });
             const online = navigator.onLine !== false;
             let deskStored = false;
@@ -774,6 +1066,24 @@
                 boardEditorPageCached = Boolean(await cache.match(routeApi.pageDocKey(scope.site, scope.user, "board-editor")));
             }
             const boardEditorAssetState = await waitForAssets(cache, BOARD_EDITOR_ASSETS);
+            let operationalFilesPagesCached = false;
+            if (online) {
+                operationalFilesPagesCached = await persistOperationalFilesPages(scope).catch(() => false);
+            } else if (routeApi?.pageDocKey) {
+                operationalFilesPagesCached = (
+                    await Promise.all(OPERATIONAL_FILES_PAGES.map((pageName) => (
+                        cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName))
+                    )))
+                ).every(Boolean);
+            }
+            let operationalFilesAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
+            const engineStorage = await verifyEngineManifest(cache);
+            if ((!operationalFilesAssetState.complete || !engineStorage.complete) && online) {
+                cacheMissingAssets(cache, assets.filter((asset) => (
+                    OPERATIONAL_FILES_ASSETS.includes(asset)
+                    || String(asset).includes("/cnc_engine/")
+                ))).then(() => verifyEngineManifest(cache)).catch(() => {});
+            }
             const cacheReady = assetState.complete && deskCached && metadataCached && listSettingsCached;
             const controlled = Boolean(navigator.serviceWorker.controller);
             const activated = Boolean(registration.active && registration.active.state === "activated");
@@ -798,6 +1108,16 @@
                 assets_cached: assetState.complete,
                 board_editor_assets_cached: boardEditorAssetState.complete,
                 board_editor_page_cached: boardEditorPageCached,
+                operational_files_assets_cached: operationalFilesAssetState.complete,
+                operational_files_pages_cached: operationalFilesPagesCached,
+                operational_files_ready: Boolean(
+                    operationalFilesPagesCached
+                    && operationalFilesAssetState.complete
+                    && engineStorage.complete
+                ),
+                engine_storage_ready: engineStorage.complete,
+                engine_storage_reason: engineStorage.reason,
+                engine_missing_files: engineStorage.missing || [],
                 context_valid: context.valid,
                 context_reason: context.reason || null,
                 ready,
@@ -846,13 +1166,21 @@
             autoAttempts = 0;
             clearRetry();
             lastResult = durable.result;
-            lastReasons = [];
+            lastReasons = durable.operationalFilesReady ? [] : ["operational_files_not_ready"];
             if (window.almdina?.dcoCache?.persistOfflineContext) {
                 await window.almdina.dcoCache.persistOfflineContext({
                     service_worker_ready: true,
                     assets_ready: true,
                 });
             }
+            if (navigator.onLine !== false) {
+                const refreshed = await refreshOnlineDeskShell().catch(() => ({ reload: false }));
+                if (refreshed && refreshed.reload) {
+                    window.location.reload();
+                    return durable.result;
+                }
+            }
+            if (!durable.operationalFilesReady) prepareOperationalFilesInBackground();
             return durable.result;
         }
         autoAttempts += 1;
@@ -861,10 +1189,20 @@
         if (result?.ready) {
             autoAttempts = 0;
             clearRetry();
+            if (!result.operational_files_ready) prepareOperationalFilesInBackground();
             return result;
         }
         scheduleRetry(trigger);
         return { ...result, reasons: lastReasons, attempts: autoAttempts, trigger };
+    }
+
+    function prepareOperationalFilesInBackground() {
+        if (prepareInFlight) return;
+        prepare().then((result) => {
+            if (!result?.operational_files_ready) scheduleRetry("operational_files");
+        }).catch(() => {
+            scheduleRetry("operational_files");
+        });
     }
 
     function diagnostics() {
@@ -876,6 +1214,11 @@
             last_reasons: lastReasons.slice(),
             last_result: lastResult,
             board_editor_assets: BOARD_EDITOR_ASSETS.slice(),
+            operational_files_assets: OPERATIONAL_FILES_ASSETS.slice(),
+            operational_files_pages: OPERATIONAL_FILES_PAGES.slice(),
+            operational_files_ready: Boolean(lastResult?.operational_files_ready),
+            engine_storage_ready: Boolean(lastResult?.engine_storage_ready || window.__almdinaCncEngineStorageReady),
+            engine_missing_files: (lastResult && lastResult.engine_missing_files) || [],
             online: navigator.onLine !== false,
             desk_session_ready: deskSessionReady(),
             on_dco_surface: currentPath(),
@@ -884,10 +1227,130 @@
         };
     }
 
+    let offlinePageFlight = null;
+    let offlinePageToken = 0;
+
+    function offlinePageNameFromLocation() {
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        const pathname = window.location && window.location.pathname;
+        if (routeApi?.boardEditorFromPath?.(pathname)) return "board-editor";
+        if (routeApi?.cncSheetFromPath?.(pathname)) return "cnc-sheet-settings";
+        if (routeApi?.cncOrderFromPath?.(pathname)) return "cnc-order-settings";
+        try {
+            const route = window.frappe?.get_route?.() || [];
+            const name = String(route[0] || "").trim();
+            if (routeApi?.isOfflinePageName?.(name)) return name;
+        } catch (_) { /* the URL matcher already covered cold loads */ }
+        return "";
+    }
+
+    function offlinePageRouteKey(pageName) {
+        try {
+            return `${pageName}::${(window.frappe?.get_route?.() || []).join("/")}::${window.location.pathname}`;
+        } catch (_) {
+            return `${pageName}::${window.location.pathname}`;
+        }
+    }
+
+    function offlinePageRegistered(pageName) {
+        return Boolean(window.frappe?.pages && window.frappe.pages[pageName]);
+    }
+
+    function offlinePageDocReady(pageName) {
+        const page = window.locals && window.locals.Page && window.locals.Page[pageName];
+        return Boolean(page && page.script);
+    }
+
+    async function readCachedOfflinePageDoc(pageName) {
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!scope.site || !scope.user || scope.user === "Guest" || !routeApi?.pageDocKey) return null;
+        if (!routeApi.isOfflinePageName?.(pageName)) return null;
+        const cache = await caches.open(CACHE_NAME);
+        const response = await cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName));
+        if (!response) return null;
+        try { return await response.json(); }
+        catch (_) { return null; }
+    }
+
+    function cachedPayloadDocs(payload) {
+        if (payload && Array.isArray(payload.docs)) return payload.docs;
+        if (payload && payload.message && Array.isArray(payload.message.docs)) return payload.message.docs;
+        return null;
+    }
+
+    function syncCachedOfflinePageDoc(payload) {
+        const docs = cachedPayloadDocs(payload);
+        if (!docs || !window.frappe?.model || typeof window.frappe.model.sync !== "function") return false;
+        window.frappe.model.sync({ docs });
+        return true;
+    }
+
+    function offlinePageDoctypeReady() {
+        return Boolean(window.locals && window.locals.DocType && window.locals.DocType.Page);
+    }
+
+    async function hydrateOfflinePageDoctype() {
+        if (offlinePageDoctypeReady()) return true;
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        if (!scope.site || !scope.user || scope.user === "Guest" || !routeApi?.doctypeMetaKey) return false;
+        const cache = await caches.open(CACHE_NAME);
+        const response = await cache.match(routeApi.doctypeMetaKey(scope.site, scope.user, "Page"));
+        if (!response) return offlinePageDoctypeReady();
+        let payload = null;
+        try { payload = await response.json(); }
+        catch (_) { return offlinePageDoctypeReady(); }
+        const docs = cachedPayloadDocs(payload);
+        if (!docs || !window.frappe?.model) return offlinePageDoctypeReady();
+        if (typeof window.frappe.model.sync === "function") window.frappe.model.sync({ docs });
+        const meta = docs[0];
+        if (meta && typeof window.frappe.model.init_doctype === "function") {
+            window.frappe.model.init_doctype(meta);
+        }
+        return offlinePageDoctypeReady();
+    }
+
+    async function completeOfflinePageOpen(reason) {
+        const pageName = offlinePageNameFromLocation();
+        if (!pageName || !window.frappe?.views?.pageview || typeof window.frappe.views.pageview.show !== "function") {
+            return false;
+        }
+        if (offlinePageRegistered(pageName)) return true;
+        const routeKey = offlinePageRouteKey(pageName);
+        if (offlinePageFlight && offlinePageFlight.routeKey === routeKey) return offlinePageFlight.promise;
+        const token = ++offlinePageToken;
+        const promise = (async () => {
+            // pageview.show waits on with_doctype("Page") then getpage. Hydrate
+            // both from the scoped cache so the native lifecycle can register
+            // the page without a prior online visit.
+            await hydrateOfflinePageDoctype();
+            if (token !== offlinePageToken) return false;
+            if (offlinePageRouteKey(offlinePageNameFromLocation()) !== routeKey) return false;
+            if (!offlinePageDocReady(pageName)) {
+                const payload = await readCachedOfflinePageDoc(pageName);
+                if (token !== offlinePageToken) return false;
+                if (offlinePageRouteKey(pageName) !== routeKey) return false;
+                if (payload) syncCachedOfflinePageDoc(payload);
+            }
+            if (token !== offlinePageToken) return false;
+            if (offlinePageRouteKey(offlinePageNameFromLocation()) !== routeKey) return false;
+            if (offlinePageRegistered(pageName)) return true;
+            // Native Frappe page lifecycle. Do not reconstruct the editor here.
+            window.frappe.views.pageview.show(pageName);
+            return offlinePageRegistered(pageName);
+        })().finally(() => {
+            if (offlinePageFlight && offlinePageFlight.token === token) offlinePageFlight = null;
+        });
+        offlinePageFlight = { token, routeKey, promise, reason };
+        return promise;
+    }
+
     function bindRoutePrepare() {
         if (routeBound) return;
         routeBound = true;
         const onRoute = () => {
+            if (offlinePageNameFromLocation()) completeOfflinePageOpen("route").catch(() => {});
             if (!currentPath()) return;
             if (lastResult?.ready) return;
             ensurePrepared("dco_route");
@@ -906,6 +1369,7 @@
         if (deskStartBound) return;
         deskStartBound = true;
         bindRoutePrepare();
+        completeOfflinePageOpen("app_ready").catch(() => {});
         ensurePrepared("app_ready");
     }
 
@@ -918,6 +1382,9 @@
         ensureSessionReady,
         sessionDiagnostics,
         boardEditorAssets: () => BOARD_EDITOR_ASSETS.slice(),
+        operationalFilesAssets: () => OPERATIONAL_FILES_ASSETS.slice(),
+        operationalFilesDisplayAssets: () => OPERATIONAL_FILES_DISPLAY_ASSETS.slice(),
+        operationalFilesPages: () => OPERATIONAL_FILES_PAGES.slice(),
     });
 
     installRequestGate();
@@ -927,6 +1394,14 @@
         window.__almdinaDcoDeskAccessDenied = true;
         navigator.serviceWorker.addEventListener("message", (event) => {
             if (event.data && event.data.type === "DCO_DESK_ACCESS_DENIED") {
+                if (window.__almdinaDcoDeskReloadIssued) return;
+                window.__almdinaDcoDeskReloadIssued = true;
+                window.location.reload();
+                return;
+            }
+            if (event.data && event.data.type === "DCO_DESK_SHELL_UPDATED") {
+                if (window.__almdinaDcoShellReloadIssued) return;
+                window.__almdinaDcoShellReloadIssued = true;
                 window.location.reload();
             }
         });

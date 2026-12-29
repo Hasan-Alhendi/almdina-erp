@@ -28,17 +28,21 @@ const fakeWindow = {
         assets: {
             bundled_asset(value) { return value; },
             _executed: [],
+            load_asset(path, url) {
+                requireCalls.push([String(path)]);
+                if (requireCalls.length === 3) installCostGlobals();
+                fakeWindow.frappe.assets._executed.push(String(path));
+                if (requireCalls.length === 1) {
+                    const target = { src: String(url || `https://site1.local${path}?v=offline`) };
+                    for (const handler of listeners.get("error") || []) handler({ target });
+                }
+                // Match Frappe v16: the Promise resolves even though a script may
+                // have failed; the feature registry must validate globals itself.
+                return Promise.resolve();
+            },
         },
         require(assets) {
             requireCalls.push(Array.from(assets));
-            if (requireCalls.length === 3) installCostGlobals();
-            assets.forEach(asset => fakeWindow.frappe.assets._executed.push(asset));
-            if (requireCalls.length === 1) {
-                const target = { src: `https://site1.local${assets[0]}?v=offline`, };
-                for (const handler of listeners.get("error") || []) handler({ target });
-            }
-            // Match Frappe v16: the Promise resolves even though a script may
-            // have failed; the feature registry must validate globals itself.
             return Promise.resolve();
         },
     },
@@ -90,10 +94,9 @@ vm.runInContext(registry, context, { filename: "door_cutting_order_workspace_ass
         "a resolved Frappe load without globals is a Registry failure"
     );
     assert.equal(requireCalls.length, 1);
+    assert.equal(requireCalls[0][0], "door_cutting_order_cost_display.bundle.js");
     assert.equal(fakeWindow.frappe.assets._executed.includes(requireCalls[0][0]), false,
-        "the failed absolute URL with a version query is removed from _executed");
-    assert.equal(fakeWindow.frappe.assets._executed.includes(requireCalls[0][1]), true,
-        "a successful sibling is retained and is not re-executed");
+        "the failed cost bundle is removed from _executed so a retry can load it again");
     assert.deepEqual(Array.from(assets.diagnostics().cost.missing_globals), [
         "AlmdinaOrderCostUX",
         "AlmdinaCompactPricingUX",
@@ -103,7 +106,7 @@ vm.runInContext(registry, context, { filename: "door_cutting_order_workspace_ass
         "AlmdinaFinalPriceApprovalUX",
     ]);
 
-    // The second attempt must reach frontend_foundation/frappe.require again;
+    // The second attempt must load the bundle again through load_asset;
     // the old resolved group is no longer a deduplication hit.
     await assert.rejects(assets.ensure("cost"), /did not initialize completely/);
     assert.equal(requireCalls.length, 2);

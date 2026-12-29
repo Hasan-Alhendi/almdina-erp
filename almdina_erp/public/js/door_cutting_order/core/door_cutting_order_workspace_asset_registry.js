@@ -90,8 +90,10 @@
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_piece_coloring.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_print_options.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_cutting_plan_renderer.js`,
-                "/assets/almdina_erp/js/cnc/artcam_machining_ux.js",
-                `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_source_presentation.js`,
+                "/assets/almdina_erp/js/cnc/artcam_machining_ux.js?v=4",
+                "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
+                `${ASSET_ROOT}/cnc/door_cutting_order_operational_files_ux.js?v=13`,
             ]),
             readyGlobals: Object.freeze([
                 "AlmdinaCuttingPlanPieceGeometry",
@@ -99,6 +101,7 @@
                 "AlmdinaPlanPieceColoring",
                 "AlmdinaCuttingPlanPrintOptions",
                 "AlmdinaCuttingPlanRender",
+                "AlmdinaPlanSourcePresentation",
                 "AlmdinaOperationalFilesUX",
             ]),
         }),
@@ -133,10 +136,11 @@
     }
 
     function finishPlanPresentation(name) {
-        if (name !== "plan") return;
+        if (name !== "plan" && name !== "operational_files") return;
         // The asset group can finish with SourcePresentation evaluated before
-        // the Renderer. Reinstall against the final Renderer once all assets
-        // have loaded, so the visible-plan print path has one fixed contract.
+        // the Renderer, and the operational-files group loads the raw renderer
+        // after the Plan bundle. Reinstall against the final Renderer so Plan
+        // titles keep full_board_no online and offline.
         window.AlmdinaPlanSourcePresentation?.install?.();
     }
 
@@ -169,15 +173,64 @@
         return states.get(featureName);
     }
 
+    function assetVersion() {
+        const boot = window.frappe && window.frappe.boot;
+        if (boot && (boot.developer_mode || window.dev_server)) return String(Date.now());
+        return String(window._version_number || "");
+    }
+
+    function requireAsset(asset) {
+        const raw = String(asset || "");
+        const splitAt = raw.indexOf("?");
+        const path = splitAt === -1 ? raw : raw.slice(0, splitAt);
+        // Frappe v16 AssetManager.extn() treats the query string as the file
+        // extension. `artcam_machining_ux.js?v=4` becomes handler key "v=4",
+        // so frappe.require throws TypeError: handler is not a function.
+        // Keep the cache token on the request URL and pass a clean path.
+        // load_asset executes without freezing Desk, so list warmup cannot
+        // cover locally painted orders with the global loading overlay.
+        if (window.frappe && window.frappe.assets && typeof window.frappe.assets.load_asset === "function") {
+            const bundled = typeof window.frappe.assets.bundled_asset === "function"
+                ? window.frappe.assets.bundled_asset(path)
+                : path;
+            const href = splitAt === -1 ? bundled : raw;
+            const url = new URL(href, window.location.origin);
+            if (splitAt === -1 && !String(bundled).includes(".bundle.") && !url.searchParams.get("v")) {
+                const version = assetVersion();
+                if (version) url.searchParams.set("v", version);
+            }
+            return window.frappe.assets.load_asset(splitAt === -1 ? bundled : path, url.toString());
+        }
+        if (splitAt === -1 && window.frappe && typeof window.frappe.require === "function") {
+            return window.frappe.require(path);
+        }
+        return Promise.reject(new Error("Frappe asset loader is unavailable"));
+    }
+
+    function loadVersionedGroup(assets) {
+        const list = Array.isArray(assets) ? assets.slice() : [assets];
+        // Sequential evaluation keeps renderer/presentation/UX dependencies in
+        // declaration order. Plan and Cost stay on the batched bundle path.
+        return list.reduce(
+            (chain, asset) => chain.then(() => requireAsset(asset)),
+            Promise.resolve()
+        ).then(() => list);
+    }
+
     function loader() {
-        const frontend = window.AlmdinaFrontend;
-        if (frontend && typeof frontend.requireAssets === "function") {
-            return assets => frontend.requireAssets(assets);
+        if (!(window.frappe && (
+            (window.frappe.assets && typeof window.frappe.assets.load_asset === "function")
+            || typeof window.frappe.require === "function"
+        ))) {
+            return null;
         }
-        if (window.frappe && typeof window.frappe.require === "function") {
-            return assets => Promise.resolve(window.frappe.require(assets));
-        }
-        return null;
+        return assets => {
+            const list = Array.isArray(assets) ? assets : [assets];
+            if (list.some(item => String(item || "").includes("?"))) {
+                return loadVersionedGroup(list);
+            }
+            return Promise.all(list.map(item => requireAsset(item))).then(() => list);
+        };
     }
 
     function invalidatePendingGroup(assets) {

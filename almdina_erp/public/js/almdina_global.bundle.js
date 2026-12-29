@@ -10,6 +10,7 @@ import "./frontend_foundation.js";
 import "./door_cutting_order/core/door_cutting_order_form_asset_preloader.js";
 import "./door_cutting_order/official_cache/door_cutting_order_cache.js";
 import "./door_cutting_order/official_cache/board_editor_offline.js";
+import "./door_cutting_order/official_cache/operational_files_offline.js";
 import "./door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js";
 import "./dco_offline_route.js";
 import "./dco_offline_bootstrap.js";

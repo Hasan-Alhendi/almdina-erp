@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const routeSource = fs.readFileSync(path.resolve(__dirname, "../../public/js/dco_offline_route.js"), "utf8");
 const workerSource = fs.readFileSync(path.resolve(__dirname, "../../www/dco-service-worker.js"), "utf8");
 
-const DESK_HTML = '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "secret-token";</html>';
+const DESK_HTML = '<html>frappe.boot = {"sitename":"site1.local","user":{"name":"accountant@gmail.com"}};\nfrappe.csrf_token = "secret-token";<script src="/assets/frappe/dist/js/desk.bundle.js"></script></html>';
 const DESK_KEY = "/__almdina_dco_desk_document__/site1.local/accountant%40gmail.com";
 const LIST_KEY = "/__almdina_dco_list_settings__/site1.local/accountant%40gmail.com";
 const PAGE_KEY = "/__almdina_dco_page_doc__/site1.local/accountant%40gmail.com/board-editor";
@@ -125,6 +125,7 @@ function createHarness({
             matchAll: async () => [],
         },
         location: { origin: "http://localhost:8001" },
+        navigator: { onLine: online },
     };
     const context = {
         self,
@@ -148,6 +149,9 @@ function createHarness({
         fetch: async (input) => {
             const url = typeof input === "string" ? input : input.url;
             fetchCalls.push(url);
+            if (input && typeof input === "object" && input.mode === "navigate") {
+                throw new Error("navigate Request must not be re-fetched");
+            }
             if (networkDelayMs) await new Promise((resolve) => setTimeout(resolve, networkDelayMs));
             if (!online) throw new Error("offline");
             if (String(url).includes("getdoctype")) {
@@ -237,17 +241,20 @@ async function getMeta(harness, doctype, { onlineReferrer = "/desk/almdina-erp/d
     return pending;
 }
 
-async function getPage(harness) {
+async function getPage(harness, { method = "GET", url = "http://localhost:8001/api/method/frappe.desk.desk_page.getpage?name=board-editor", body = "" } = {}) {
     let pending;
     const waits = [];
+    const request = {
+        method,
+        mode: "cors",
+        url,
+        referrer: "http://localhost:8001/app/board-editor/26-00269/CP-2026-00485",
+        headers: { get() { return null; } },
+        clone() { return this; },
+        async text() { return body; },
+    };
     await harness.handlers.fetch({
-        request: {
-            method: "GET",
-            mode: "cors",
-            url: "http://localhost:8001/api/method/frappe.desk.desk_page.getpage?name=board-editor",
-            referrer: "http://localhost:8001/app/board-editor/26-00269/CP-2026-00485",
-            clone() { return this; },
-        },
+        request,
         respondWith(value) { pending = value; },
         waitUntil(value) { waits.push(value); },
     });
@@ -275,6 +282,9 @@ async function main() {
     const cachedOnline = await navigate(online, "/desk/almdina-erp/door-cutting-order/view/list");
     assert.equal(cachedOnline.status, 200);
     assert.match(await cachedOnline.text(), /frappe.csrf_token = ""/);
+    const refreshedDesk = await online.store.get(DESK_KEY).clone().text();
+    assert.match(refreshedDesk, /frappe.boot/);
+    assert.doesNotMatch(refreshedDesk, /secret-token/);
     let restorePending;
     await online.handlers.fetch({
         request: {
@@ -290,6 +300,21 @@ async function main() {
     const restored = await restorePending;
     assert.equal(restored.status, 200);
     assert.match(await restored.text(), /secret-token/);
+    const staleShell = createHarness({
+        online: true,
+        html: `${DESK_HTML}<script src="/assets/almdina_erp/dist/js/door_cutting_order_form.bundle.NEWHASH2.js"></script>`,
+    });
+    staleShell.store.set(DESK_KEY, new Response(
+        `${cachedHtml}<!-- door_cutting_order_form.bundle.OLDHASH1.js -->`,
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+    ));
+    const staleNav = await navigate(staleShell, "/desk/almdina-erp/door-cutting-order/view/list");
+    assert.equal(staleNav.status, 200);
+    assert.match(await staleNav.text(), /OLDHASH1/);
+    const updatedShell = await staleShell.store.get(DESK_KEY).clone().text();
+    assert.match(updatedShell, /door_cutting_order_form\.bundle\.NEWHASH2\.js/);
+    assert.doesNotMatch(updatedShell, /OLDHASH1/);
+
     const cachedAfterRestore = await online.store.get(DESK_KEY).text();
     assert.match(cachedAfterRestore, /frappe.csrf_token = ""/);
     assert.doesNotMatch(cachedAfterRestore, /secret-token/);
@@ -338,6 +363,47 @@ async function main() {
     const pageMissing = createHarness({ online: false });
     const missingPage = await getPage(pageMissing);
     assert.equal(missingPage.status, 503);
+
+    const pagePostBody = createHarness({ online: false });
+    pagePostBody.store.set(PAGE_KEY, new Response(JSON.stringify({ message: { name: "board-editor", script: "cached-page-body" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+    }));
+    const cachedPostPage = await getPage(pagePostBody, {
+        method: "POST",
+        url: "http://localhost:8001/api/method/frappe.desk.desk_page.getpage",
+        body: "name=board-editor",
+    });
+    assert.equal(cachedPostPage.status, 200);
+    assert.match(await cachedPostPage.text(), /cached-page-body/);
+
+    const otherUserPage = createHarness({ online: false });
+    otherUserPage.store.set(
+        "/__almdina_dco_page_doc__/site1.local/Administrator/board-editor",
+        new Response(JSON.stringify({ message: { name: "board-editor", script: "other-user-page" } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const leakedPage = await getPage(otherUserPage);
+    assert.equal(leakedPage.status, 503);
+    assert.doesNotMatch(await leakedPage.text(), /other-user-page/);
+
+    const restoreOffline = createHarness({ online: false });
+    let restoreOfflinePending;
+    await restoreOffline.handlers.fetch({
+        request: {
+            method: "GET",
+            mode: "cors",
+            url: "http://localhost:8001/desk/almdina-erp/door-cutting-order/view/list",
+            referrer: "http://localhost:8001/desk/almdina-erp/door-cutting-order/view/list",
+            headers: { get(name) { return String(name).toLowerCase() === "x-almdina-dco-session-restore" ? "1" : null; } },
+        },
+        respondWith(value) { restoreOfflinePending = value; },
+        waitUntil() {},
+    });
+    const restoreOfflineResponse = await restoreOfflinePending;
+    assert.equal(restoreOfflineResponse.status, 503);
 
     const deniedContext = createHarness({ online: false, contextValid: false });
     deniedContext.store.set(DESK_KEY, new Response(cachedHtml, {
@@ -619,8 +685,8 @@ async function main() {
         versionedAsset,
         "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_presentation_owner.js?v=2",
     );
-    assert.equal(await versionedHit.text(), "owner-v1");
-    assert.equal(versionedAsset.fetchCalls.length, 0);
+    assert.equal(await versionedHit.text(), DESK_HTML);
+    assert.equal(versionedAsset.fetchCalls.length, 1, "a different asset revision must load the current network file");
 
     const mixedAsset = createHarness({ online: true });
     mixedAsset.store.set(
@@ -634,9 +700,67 @@ async function main() {
     const mixedResponse = await getAsset(mixedAsset, "/assets/app.js?v=3");
     assert.equal(await mixedResponse.text(), DESK_HTML);
     assert.equal(mixedAsset.fetchCalls.length, 1, "ambiguous cached versions must load the current network asset");
-    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=1"), false);
-    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=2"), false);
+    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=1"), true);
+    assert.equal(mixedAsset.store.has("http://localhost:8001/assets/app.js?v=2"), true);
     assert.equal(await mixedAsset.store.get("http://localhost:8001/assets/app.js?v=3").text(), DESK_HTML);
+
+    const offlineDynamicAsset = createHarness({ online: false });
+    offlineDynamicAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=1798372455511",
+        new Response("cached-document-context", { status: 200 }),
+    );
+    const offlineDynamicHit = await getAsset(
+        offlineDynamicAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=1798372999999",
+    );
+    assert.equal(offlineDynamicHit.status, 200);
+    assert.equal(await offlineDynamicHit.text(), "cached-document-context");
+    await Promise.resolve();
+    assert.ok(
+        offlineDynamicAsset.fetchCalls.length <= 1,
+        "offline Desk cache-busters must reuse the compatible cached asset even if a background revalidate is attempted",
+    );
+
+    const offlineCanonicalAsset = createHarness({ online: false });
+    offlineCanonicalAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js",
+        new Response("cached-bootstrap", { status: 200 }),
+    );
+    const offlineCanonicalHit = await getAsset(
+        offlineCanonicalAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_bootstrap.js?v=1798372455616",
+    );
+    assert.equal(await offlineCanonicalHit.text(), "cached-bootstrap");
+
+    const offlineRevisionMiss = createHarness({ online: false });
+    offlineRevisionMiss.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=12",
+        new Response("old-operational-files", { status: 200 }),
+    );
+    const offlineRevisionResponse = await getAsset(
+        offlineRevisionMiss,
+        "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
+    );
+    assert.equal(offlineRevisionResponse.status, 503, "an incompatible explicit asset revision must not be reused");
+
+    const onlineRawAsset = createHarness({ online: true, networkDelayMs: 250 });
+    onlineRawAsset.store.set(
+        "http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11",
+        new Response("stale-raw-asset", { status: 200 }),
+    );
+    const onlineRawStarted = Date.now();
+    const onlineRawResponse = await getAsset(
+        onlineRawAsset,
+        "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11",
+    );
+    assert.equal(await onlineRawResponse.text(), "stale-raw-asset");
+    assert.ok(Date.now() - onlineRawStarted < 150, "a compatible cached raw asset must not wait for a slow network revalidation");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(onlineRawAsset.fetchCalls.length, 1, "online raw assets must revalidate in the background after the cached copy is served");
+    assert.equal(
+        await onlineRawAsset.store.get("http://localhost:8001/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_document_context.js?v=11").text(),
+        DESK_HTML,
+    );
 
     const uncachedAsset = createHarness({ online: true });
     const liveAsset = await getAsset(uncachedAsset, "/assets/frappe/dist/js/desk.bundle.JPKD4WHS.js");

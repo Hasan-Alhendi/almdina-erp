@@ -28,7 +28,7 @@ const controllerSource = fs.readFileSync(
 );
 
 assert.match(cacheSource, /official_board_editor_projections/);
-assert.match(cacheSource, /DB_VERSION = 6/);
+assert.match(cacheSource, /DB_VERSION = 7/);
 assert.match(cacheSource, /registerBoardEditor/);
 assert.match(pageSource, /api\.js\?v=24/);
 assert.match(pageSource, /controller\.js\?v=64/);
@@ -37,6 +37,14 @@ assert.match(controllerSource, /sessionIsDirty\(\)/);
 assert.match(controllerSource, /permission_denied/);
 assert.doesNotMatch(bootstrapSource, /frappe\.call/);
 assert.match(bootstrapSource, /persistBoardEditorPage/);
+assert.match(bootstrapSource, /pageNameFromBody/);
+assert.match(bootstrapSource, /init && init\.body/);
+assert.match(bootstrapSource, /input\.clone\(\)\.text\(\)/);
+assert.match(bootstrapSource, /completeOfflinePageOpen/);
+assert.match(bootstrapSource, /readCachedOfflinePageDoc/);
+assert.match(bootstrapSource, /hydrateOfflinePageDoctype/);
+assert.match(bootstrapSource, /pageview\.show/);
+assert.doesNotMatch(bootstrapSource, /_page:board-editor/);
 
 const moduleMatches = [...pageSource.matchAll(/\$\{ASSET_ROOT\}\/([^`]+)`/g)].map((match) => match[1]);
 moduleMatches.forEach((asset) => {

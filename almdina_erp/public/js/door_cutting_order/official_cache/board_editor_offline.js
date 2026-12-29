@@ -3,7 +3,7 @@
 
     const namespace = window.almdina = window.almdina || {};
     const DB_NAME = "almdina_erp_dco_order_cache";
-    const DB_VERSION = 6;
+    const DB_VERSION = 7;
     const STORE = "official_board_editor_projections";
     const METHOD =
         "almdina_erp.almdina_erp.services.board_editor_query_service.get_board_editor_projection";
@@ -75,10 +75,21 @@
                 try { request.transaction.abort(); } catch (_) { /* official cache owns schema upgrades */ }
                 reject(new Error("Board editor cache schema is not ready"));
             };
-            request.onsuccess = () => resolve(request.result);
+            request.onsuccess = () => {
+                const db = request.result;
+                db.onversionchange = () => {
+                    try { db.close(); } catch (_) { /* already closed */ }
+                    dbPromise = null;
+                };
+                resolve(db);
+            };
             request.onerror = () => {
                 dbPromise = null;
                 reject(request.error || new Error("IndexedDB open failed"));
+            };
+            request.onblocked = () => {
+                dbPromise = null;
+                reject(Object.assign(new Error("IndexedDB upgrade blocked"), { code: "open_blocked" }));
             };
         });
         return dbPromise;
@@ -526,8 +537,13 @@
             const cache = await caches.open(cacheName);
             const assets = token.split("|").filter(Boolean);
             const matches = await Promise.all(assets.map(async (asset) => {
-                if (await cache.match(asset, { ignoreSearch: false })) return true;
-                return Boolean(await cache.match(asset, { ignoreSearch: true }));
+                if (await cache.match(asset)) return true;
+                const routeApi = window.AlmdinaDcoOfflineRoute;
+                if (!routeApi || typeof routeApi.selectCompatibleCachedAssetUrl !== "function") return false;
+                const keys = await cache.keys();
+                const cachedUrls = keys.map((entry) => (entry && entry.url) || String(entry || ""));
+                const selected = routeApi.selectCompatibleCachedAssetUrl(asset, cachedUrls, window.location.origin);
+                return Boolean(selected && await cache.match(selected));
             }));
             assetsReady = matches.length > 0 && matches.every(Boolean);
             assetsReason = assetsReady ? null : "board_editor_assets_not_cached";

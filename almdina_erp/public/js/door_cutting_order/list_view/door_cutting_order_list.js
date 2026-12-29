@@ -1964,7 +1964,6 @@
 
     const LIST_SETTINGS_BUDGET_MS = 800;
     const LIST_FILTER_BUDGET_MS = 800;
-    const LIST_SERVER_BUDGET_MS = 1500;
 
     function isAccessDeniedError(error) {
         const status = Number(error && (error.status || error.statusCode || (error.xhr && error.xhr.status)));
@@ -2122,6 +2121,12 @@
             && listview._dcoServerRefreshGeneration === listview._dcoListRefreshGeneration) {
             return false;
         }
+        if ((listview._dcoServerPaintToken || 0) !== (listview._dcoLocalPaintToken || 0)) {
+            return false;
+        }
+        if (listview._dcoListDeniedGeneration === listview._dcoListRefreshGeneration) {
+            return false;
+        }
         listview._dcoOfflineMode = true;
         listview._dcoOfflineRows = rows;
         listview.data = loaded;
@@ -2151,16 +2156,6 @@
         return true;
     }
 
-    function listHasLocalRows(listview) {
-        return Boolean(
-            listview
-            && (
-                listview._dcoOfflineMode
-                || (Array.isArray(listview._dcoOfflineRows) && listview._dcoOfflineRows.length)
-            )
-        );
-    }
-
     function clearLocalListIndicator(listview) {
         rootNode(listview)?.querySelector(".dco-local-list-indicator")?.remove();
     }
@@ -2179,7 +2174,9 @@
     async function paintLocalListIfCurrent(listview, generation) {
         if (!isCurrentListRefresh(listview, generation)) return false;
         if (listview._dcoServerRefreshGeneration === generation) return false;
+        if (listview._dcoListDeniedGeneration === generation) return false;
         listview._dcoLocalPaintGeneration = generation;
+        listview._dcoLocalPaintToken = listview._dcoServerPaintToken || 0;
         const usedLocal = await loadLocalList(listview);
         if (!isCurrentListRefresh(listview, generation)) return false;
         if (listview._dcoServerRefreshGeneration === generation) return false;
@@ -2193,12 +2190,22 @@
         const generation = (listview._dcoListRefreshGeneration || 0) + 1;
         listview._dcoListRefreshGeneration = generation;
         const refreshIdBefore = listview.refresh_id || 0;
-        const keepLocalVisible = listHasLocalRows(listview);
         const previousFinish = listview._dcoRefreshFinish;
         if (typeof previousFinish === "function") previousFinish(true);
 
-        const serverRefresh = Promise.resolve(originalRefresh.apply(listview, args));
-        const clearlyOffline = navigator.onLine === false;
+        const serverRefresh = Promise.resolve(originalRefresh.apply(listview, args)).then((result) => {
+            if (
+                isCurrentListRefresh(listview, generation)
+                && (listview.refresh_id || 0) !== refreshIdBefore
+            ) {
+                listview._dcoServerPaintToken = (listview._dcoServerPaintToken || 0) + 1;
+                listview._dcoServerRefreshGeneration = generation;
+                listview._dcoOfflineMode = false;
+                listview._dcoOfflineRows = [];
+                clearLocalListIndicator(listview);
+            }
+            return result;
+        });
 
         return new Promise((resolve, reject) => {
             let settled = false;
@@ -2221,17 +2228,12 @@
                 return usedLocal;
             });
 
-            if (clearlyOffline || keepLocalVisible) {
-                showLocal().catch(() => {});
-            }
-
-            const budgetTimer = setTimeout(() => {
-                if (settled) return;
-                showLocal().catch(() => {});
-            }, clearlyOffline || keepLocalVisible ? 0 : LIST_SERVER_BUDGET_MS);
+            // Local IndexedDB rows paint as soon as the list UI is ready.
+            // Official server refresh continues in parallel and replaces them
+            // only after a real new reportview result for this generation.
+            showLocal().catch(() => {});
 
             serverRefresh.then((result) => {
-                clearTimeout(budgetTimer);
                 if (!isCurrentListRefresh(listview, generation)) {
                     finish(result);
                     return;
@@ -2246,15 +2248,11 @@
                     });
                     return;
                 }
-                listview._dcoServerRefreshGeneration = generation;
-                listview._dcoOfflineMode = false;
-                listview._dcoOfflineRows = [];
-                clearLocalListIndicator(listview);
                 finish(result);
             }).catch((error) => {
-                clearTimeout(budgetTimer);
                 if (isAccessDeniedError(error)) {
                     if (isCurrentListRefresh(listview, generation)) {
+                        listview._dcoListDeniedGeneration = generation;
                         rejectLocalListAfterDenial(listview);
                     }
                     fail(error);
@@ -2305,7 +2303,7 @@
         const current = window.cur_list;
         if (current && current.doctype === METHODS.doctype) {
             bindOfflineListRefresh(current);
-            if (navigator.onLine === false && current.$result && !(current.data && current.data.length)) {
+            if (current.$result && !(current.data && current.data.length)) {
                 Promise.resolve(
                     typeof current.refresh_now === "function" ? current.refresh_now() : current.refresh()
                 ).catch(() => {});
@@ -2368,9 +2366,6 @@
             bindOfflineListRefresh(listview);
             installListRuntime(listview);
             schedulePresentation(listview);
-            if (navigator.onLine === false) {
-                Promise.resolve(loadLocalList(listview)).catch(() => {});
-            }
         },
         refresh(listview) {
             if (typeof originalRefresh === "function") originalRefresh(listview);
