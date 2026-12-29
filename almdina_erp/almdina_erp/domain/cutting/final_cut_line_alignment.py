@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
 
+from .search_trace import traced, trace_event
 from .cut_line_quality import sheet_cut_line_quality, final_cut_quality_key
 from .evaluation import placement_permission_errors, validate_plan
 from .optimizer import _largest_reusable_free_area, enrich_plan_metrics
@@ -450,6 +451,7 @@ def _translation_validation_scope(candidate, baseline, sources, sheet_index):
             [p for p in sources if int(p["id"]) in ids], True)
 
 
+@traced("align_regular_cut_lines")
 def align_regular_cut_lines(
     plan: dict[str, Any],
     sources: list[dict[str, Any]],
@@ -563,6 +565,7 @@ def align_regular_cut_lines(
         check_cancelled()
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             diag["reason"] = "deadline"
+            trace_event("state", reason=diag["reason"], sheets=best["sheets"])
             return best
         winner = None
         choices = []
@@ -660,6 +663,7 @@ def align_regular_cut_lines(
         if winner is None and choices:
             winner = checked_winner(choices)
         if winner is None:
+            trace_event("state", reason=diag["reason"], sheets=best["sheets"])
             return best
         best, best_profile, best_axis = winner["candidate"], winner["profile"], winner["alignment"]
         best_inboard = winner["inboard"]
@@ -668,4 +672,5 @@ def align_regular_cut_lines(
         sheet_remnants[winner["sheet_index"]] = winner["sheet_remnant"]
         diag["accepted"] += 1
         diag["reason"] = "improved"
+    trace_event("state", reason=diag["reason"], sheets=best["sheets"])
     return best

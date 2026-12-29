@@ -9,6 +9,7 @@ from .calculation_control import check_cancelled
 from collections import Counter, defaultdict, deque
 from copy import deepcopy
 from dataclasses import dataclass
+from itertools import combinations
 import json
 import math
 import time
@@ -354,6 +355,10 @@ def _beam_repair(skeleton,remaining,pool,deadline,*,order,urgent=()):
     return states[0][1],[],probes
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
+@traced("refine_pattern_layout")
 def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                           machine_type,mirroring_allowed,metric_kwargs,solver=None,formation_seeds=(),row_solver=None):
     started=time.monotonic()
@@ -376,7 +381,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     candidates=[deepcopy(incumbent)]
     offered={material_signature(incumbent)}
 
-    def offer(trial,*,validated=False):
+    def offer(trial,*,validated=False,use_material=False):
         nonlocal best
         if (trial is None or len(trial.get('sheets') or [])>len(best['sheets'])
                 or any(len(s['pieces'])>64 for s in trial['sheets'])):
@@ -388,12 +393,20 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         signature=material_signature(checked)
         if signature in offered:
             return
-        before,after=final_system_sort_keys([best,checked])
+        if use_material:
+            minimum = [metric_kwargs[key] for key in
+                       ("min_remnant_width_cm", "min_remnant_length_cm", "min_remnant_area_m2")]
+            comparison = [dict(p, remnant_minimum=minimum) for p in (best, checked)]
+        else:
+            comparison = [best, checked]
+        before,after=final_system_sort_keys(comparison)
+        record_candidate(checked, "improved" if after<before else "no_final_improvement", keys=[before,after])
         if after<before:
             offered.add(signature)
             best=checked
             candidates.append(checked)
             trace['improvements']+=1
+            return checked
 
     parents=[]
     parent_signatures=set()
@@ -440,8 +453,9 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                 unique_frames[key]=(len({i for i,_ in fixed}),parent)
         frames=[p for _,p in sorted(unique_frames.values(),key=lambda v:v[0])[:2]]
         regular_only=all(p['piece_type']=='Regular' for p in sources)
-        row_end=started+(deadline-started)*(.45 if regular_only else .67)
+        row_end=started+(deadline-started)*(.45 if regular_only else .47)
         jobs=[(frame,transpose) for transpose in (False,True) for frame in frames]
+        priced=[]
         for index,(frame,transpose) in enumerate(jobs):
             check_cancelled()
             if time.monotonic()>=row_end:
@@ -456,9 +470,40 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                 if trial is not None:
                     for sheet in trial['sheets']:
                         pool.add(sheet,'global_rows')
-                    offer(trial)
+                    checked = offer(trial)
+                    if not regular_only and checked is not None:
+                        priced.append(checked)
             except Exception as error:
                 trace['row_pricing'].append(dict(status='solver_error:'+type(error).__name__))
+        if not regular_only:
+            sparse_end=started+(deadline-started)*.74
+            by_geometry = {material_signature(frame): frame for frame in [best,*reversed(priced),*parents[:2]]}
+            for frame in list(by_geometry.values())[:3]:
+                region = largest_remnant_region(frame, machine_type=machine_type, metric_kwargs=metric_kwargs)
+                if region is None:
+                    continue
+                owner = region.sheet_index
+                regular_boards = [i for i, sheet in enumerate(frame["sheets"])
+                                  if i != owner and all(_unprotected_regular(p) for p in sheet["pieces"])]
+                pairs = list(combinations(regular_boards, 2))[:6]
+                for index, pair in enumerate(pairs):
+                    now = time.monotonic()
+                    if sparse_end-now < .12:
+                        break
+                    local = min(sparse_end, now + max(.4, (sparse_end-now)/(len(pairs)-index)))
+                    try:
+                        trial, info = price_shelf_layout(
+                            frame, best, sources, width, height, kerf, deadline=local, solver=row_solver,
+                            min_remnant_m2=region.area_m2, favor_sparse_owner=True,
+                            movable_boards=(*pair, owner), owner_board=owner,
+                        )
+                    except (ArithmeticError, KeyError, TypeError, ValueError, RuntimeError) as error:
+                        trial, info = None, {"status": "solver_error:"+type(error).__name__}
+                    trace["row_pricing"].append(dict(info, owner=owner, coupled_boards=pair))
+                    if trial is not None:
+                        offer(trial,use_material=True)
+                        if len(best["sheets"]) < len(frame["sheets"]):
+                            break
     initial_end=min(deadline,time.monotonic()+(deadline-started)*.15)
     owners=[]
     material=0.
@@ -602,4 +647,5 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     keys=final_system_sort_keys(candidates)
     ranked=[p for _,p in sorted(zip(keys,candidates),key=lambda item:item[0])]
     original=material_signature(incumbent)
+    trace_event("stop", reason=trace["stop"])
     return [deepcopy(incumbent),*[p for p in ranked if material_signature(p)!=original][:4]],trace

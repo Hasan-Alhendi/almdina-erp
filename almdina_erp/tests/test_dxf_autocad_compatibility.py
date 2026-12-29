@@ -160,7 +160,8 @@ def test_dxf_import_service_is_wired_for_round_trip():
 def test_secure_export_declares_exact_layer_table_count():
     src = _source(SECURE_DXF)
     assert "const DXF_LAYER_COUNT = 9" in src
-    assert 'pair(2, "LAYER") + pair(70, DXF_LAYER_COUNT + (textOutlineLayer ? 1 : 0))' in src
+    assert 'pair(2, "LAYER") + pair(70, DXF_LAYER_COUNT + (textOutlineLayer ? 1 : 0) + (hasRawStock ? 1 : 0))' in src
+    assert 'if (hasRawStock) dxf += layer(RAW_STOCK_LAYER, 30)' in src
 
 
 

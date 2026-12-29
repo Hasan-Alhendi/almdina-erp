@@ -86,6 +86,26 @@ def test_expired_stage_cannot_start_compound_work(monkeypatch):
     assert result == [plan]
 
 
+def test_regular_refinement_preserves_its_bounded_neighborhood_schedule(monkeypatch):
+    seen = []
+
+    def refine(plan, *args, policy, **kwargs):
+        seen.append(policy.operators)
+        return [plan], {"stop": "invalid_incumbent"}
+
+    monkeypatch.setattr(refinement, "improve_fixed_board_layout", refine)
+    _, mixed_sources, plan = spread_case()
+    options = dict(deadline=float("inf"), machine_type="CNC Router",
+                   mirroring_allowed=False, metric_kwargs=METRICS)
+    regular_sources = [dict(p, piece_type="Regular") for p in mixed_sources]
+    refinement.refine_system_layout(plan, regular_sources, 13, 13, .5, **options)
+    refinement.refine_system_layout(plan, mixed_sources, 13, 13, .5, **options)
+
+    assert "transfer" not in seen[0]
+    assert tuple(op for op in seen[1] if op != "transfer") == seen[0]
+    assert "transfer" in seen[1]
+
+
 def test_large_guest_preference_is_an_ordered_proposal_not_a_fake_piece():
     rows = [corner_rows()[0], dict(width_cm=7, length_cm=3, qty=1, allow_rotation=True, piece_type='Regular'),
             dict(width_cm=3, length_cm=3, qty=4, allow_rotation=True, piece_type='Regular')]

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .search_trace import span, trace_enabled
 from .evaluation import evaluate_plan
 from .kerf_layout import pack_with_stable_kerf
 from .primitives import normalize_mode, sort_pieces
@@ -234,6 +235,10 @@ def run_single_method(
 ) -> dict[str, Any]:
     capture = ({"discarded_direct_callback": discarded_direct_callback}
                if discarded_direct_callback is not None else {})
+    if trace_enabled():
+        with span("packing", method=method_key, pieces=len(pieces), kerf=kerf_cm):
+            return get_strategy(method_key).execute(
+                pieces, board_w_cm, board_h_cm, kerf_cm, **capture)
     return get_strategy(method_key).execute(
         pieces,
         board_w_cm,

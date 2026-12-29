@@ -3,6 +3,7 @@
 
     if (window.AlmdinaPlanWorkspaceAPI) return;
 
+    const INSPECTOR = "almdina_erp.almdina_erp.services.masar_inspector.";
     const READ_METHOD =
         "almdina_erp.almdina_erp.services.cutting_plan_workspace_query_service.get_plan_workspace_snapshot";
     const SAVE_SETTINGS_METHOD =
@@ -48,6 +49,22 @@
             silent: Boolean(options.silent),
         });
         return response && response.message !== undefined ? response.message : null;
+    }
+
+    async function downloadEvidence(args) {
+        const response = await fetch("/api/method/" + INSPECTOR + "download", {
+            method: "POST", headers: {"X-Frappe-CSRF-Token": frappe.csrf_token},
+            body: new URLSearchParams(args),
+        });
+        if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip")) {
+            frappe.msgprint(__("Evidence unavailable or expired"));
+            return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = "masar-" + args.run_id + ".zip";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }
 
     function load(orderName) {
@@ -226,6 +243,12 @@
     }
 
     window.AlmdinaPlanWorkspaceAPI = Object.freeze({
+        inspectionAvailable: order_name => call(INSPECTOR + "available", {order_name}, {silent: true}),
+        inspect: args => call(INSPECTOR + "run", args, {
+            freeze: true, freezeMessage: __("Inspecting the cutting engine"),
+        }),
+        inspectView: args => call(INSPECTOR + "view", args),
+        downloadEvidence,
         READ_METHOD,
         SAVE_SETTINGS_METHOD,
         RECALCULATE_METHOD,

@@ -11,6 +11,42 @@ from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import materia
 from almdina_erp.almdina_erp.domain.cutting.evaluation import placement_permission_errors
 
 
+def test_shelf_concentration_pricing_prefers_less_material_on_owner():
+    from almdina_erp.almdina_erp.domain.cutting.pattern_master import ShelfColumn
+    from almdina_erp.almdina_erp.infrastructure.cutting.pattern_solver import solve_shelf_master
+
+    choices = (ShelfColumn((1,), 2), ShelfColumn((2,), 2))
+    result = solve_shelf_master((choices, choices), (3,), (2, 2), (0, 1),
+                                (False, False), 1, 2, deadline=time.monotonic()+2,
+                                owner_material=(1,))
+    assert result.allocations == ((0, 1), (1, 0))
+
+
+def test_paired_frame_keeps_corner_bodies_and_dense_rows_within_the_board():
+    from almdina_erp.almdina_erp.domain.cutting.corner_frame_search import paired_shelf_frames
+    from almdina_erp.almdina_erp.domain.cutting.evaluation import validate_plan
+    from almdina_erp.almdina_erp.infrastructure.cutting.unified_engine import pack_envelopes
+
+    rows = [dict(width_cm=70, length_cm=45, qty=4, piece_type="L-Shaped Corner",
+                 clipped_corner_position="Bottom Right", clipped_corner_width_cm=42,
+                 clipped_corner_length_cm=26, allow_rotation=1, piece_instance_id="host")]
+    rows += [dict(width_cm=w, length_cm=h, qty=n, piece_type="Regular", allow_rotation=1,
+                  piece_instance_id=f"family:{i}") for i, (w,h,n) in enumerate(
+                      [(29,60,3), (29,55,2), (39,65,6), (39,53,1)])]
+    source = expand_piece_groups(rows)
+    template = dict(sheets=[dict(w=122,h=244,pieces=[],sheet_no=i+1) for i in range(4)], unplaced=[])
+    frames = list(paired_shelf_frames(template, source, 122, 244, .5, mirroring_allowed=True,
+                                      rectangle_packer=pack_envelopes, deadline=time.monotonic()+3))
+    assert frames
+    for frame in frames:
+        ids = [p["id"] for sheet in frame["sheets"] for p in sheet["pieces"]]
+        assert len(set(ids)) == len(ids)
+        assert set(range(1,5)) <= set(ids)
+        assert not validate_plan(frame, [p for p in source if p["id"] in ids], 122, 244, kerf_cm=.5)
+        assert not placement_permission_errors(frame, source, mirroring_allowed=True)
+    assert all(not sheet["pieces"] for sheet in template["sheets"])
+
+
 def source_rows(rotation=True):
     return [dict(width_cm=59.9,length_cm=70,piece_type='Clipped Corner',qty=2,
                  clipped_corner_position='Bottom Left',clipped_corner_width_cm=cut,

@@ -48,6 +48,10 @@ _PRESERVED_PLAN_KEYS = (
 )
 
 
+from .search_trace import traced, trace_event, trace_enabled, candidate as record_candidate
+
+
+@traced("improve_plan_search")
 def improve_plan_search(
     plan: dict[str, Any],
     pieces: list[dict[str, Any]],
@@ -148,6 +152,8 @@ def improve_plan_search(
             check_cancelled()
             if time.monotonic() >= deadline_monotonic:
                 break
+            trace_event("attempt", name="move_sheet", sheet_no=victim.get("sheet_no"),
+                        reverse_destinations=reverse_destinations)
             candidate = _move_sheet_onto_others(
                 best, victim, kerf_cm, deadline_monotonic=deadline_monotonic,
                 reverse_destinations=reverse_destinations,
@@ -233,6 +239,7 @@ def _regular_layout_quality(plan, kerf_cm):
     return aligned, max(1, adjacent), sum(len(boards)-1 for boards in sizes.values())
 
 
+@traced("improve_same_count_layout")
 def improve_same_count_layout(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
         machine_type, mirroring_allowed, metric_kwargs, deadline):
     """At most three dense regular-board pairs; no cancellation/shape policy change."""
@@ -287,6 +294,7 @@ def improve_same_count_layout(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
     return best
 
 
+@traced("improve_board_regrouping")
 def improve_board_regrouping(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
         machine_type, mirroring_allowed, metric_kwargs, deadline, candidate_callback=None):
     """Experimental final-tail regrouping of a validated incumbent.
@@ -654,7 +662,13 @@ def _spot_on_sheet(
                     continue
                 trial = dict(x=x, y=y, w=width, h=height, rotated=bool(orientation["rotated"]))
                 if all(rects_have_clearance(trial, other, gap, 1e-6) for other in occupied):
+                    trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                                x=x, y=y, rotated=orientation["rotated"], reason="selected",
+                                sheet_no=sheet.get("sheet_no"))
                     return trial
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            x=x, y=y, rotated=orientation["rotated"], reason="clearance",
+                            sheet_no=sheet.get("sheet_no"))
     return None
 
 
@@ -681,6 +695,7 @@ def _free_rectangles(sheet: dict[str, Any]) -> list[dict[str, float]]:
     return sorted(free, key=lambda rect: rect["w"] * rect["h"], reverse=True)
 
 
+@traced("_accept_candidate")
 def _accept_candidate(
     candidate: dict[str, Any],
     best: dict[str, Any],
@@ -699,8 +714,10 @@ def _accept_candidate(
     deadline: float | None = None,
 ) -> dict[str, Any] | None:
     if len(candidate.get("sheets") or []) > len(best.get("sheets") or []):
+        record_candidate(candidate, "board_count_regression")
         return None
     if candidate.get("unplaced"):
+        record_candidate(candidate, "incomplete")
         return None
     used_area = sum(num(p.get("area_m2")) for p in pieces)
     total_area = len(candidate.get("sheets") or [])*board_w_cm*board_h_cm/10000
@@ -733,10 +750,13 @@ def _accept_candidate(
     ):
         return None
     if permission_errors(enriched, pieces, mirroring_allowed=mirroring_allowed):
+        record_candidate(enriched, "permission_rejected")
         return None
+    record_candidate(enriched, "refinement_accepted", validation="passed")
     return enriched
 
 
+@traced("compact_regular_final")
 def compact_regular_final(plan, pieces, board_w_cm, board_h_cm, kerf_cm, *,
         machine_type, mirroring_allowed, metric_kwargs):
     """Close gaps in a small zero-remnant final, after native search has ended.

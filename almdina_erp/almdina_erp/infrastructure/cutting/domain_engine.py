@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
+import math
 import time
+from typing import Any
 
-from . import checkpoint_engine
+from . import checkpoint_engine, unified_engine
 from almdina_erp.almdina_erp.domain.cutting.abc_search import ABCSearchPolicy
 from almdina_erp.almdina_erp.domain.cutting.calculation_control import check_cancelled
 
@@ -13,6 +14,10 @@ from almdina_erp.almdina_erp.domain.cutting import (
     validate_plan,
 )
 from almdina_erp.almdina_erp.domain.cutting.catalog import require_engine_mode
+from almdina_erp.almdina_erp.domain.cutting.unified_nesting import Constraints, eligible as unified_eligible
+
+
+from ...domain.cutting.search_trace import trace_event, traced
 
 
 class DomainCuttingEngineAdapter:
@@ -21,6 +26,7 @@ class DomainCuttingEngineAdapter:
     def expand_pieces(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return expand_piece_groups(rows)
 
+    @traced("domain_engine")
     def optimize(
         self,
         pieces: list[dict[str, Any]],
@@ -55,25 +61,35 @@ class DomainCuttingEngineAdapter:
                 machine_type, exact_piece_limit,
             )
             if candidate is not None:
+                trace_event("selection", name="checkpoint122")
                 return candidate
             experimental_status = "fallback"
             time_limit_sec = max(0.0, time_limit_sec - (time.monotonic() - started))
-        plan = optimize_plan(
-            pieces,
-            board_width_cm,
-            board_length_cm,
-            kerf_cm,
-            selected_mode=selected_mode,
-            machine_type=machine_type,
-            time_limit_sec=time_limit_sec,
-            exact_piece_limit=exact_piece_limit,
-            min_remnant_width_cm=min_remnant_width_cm,
-            min_remnant_length_cm=min_remnant_length_cm,
-            min_remnant_area_m2=min_remnant_area_m2,
-            mirroring_allowed=mirroring_allowed,
-            seed_plans=seed_plans, search_round=search_round,
-            **({'research_abc': research_abc} if research_abc is not None else {}),
-        )
+
+        def run_native(budget):
+            return optimize_plan(
+                pieces, board_width_cm, board_length_cm, kerf_cm,
+                selected_mode=selected_mode, machine_type=machine_type, time_limit_sec=budget,
+                exact_piece_limit=exact_piece_limit, min_remnant_width_cm=min_remnant_width_cm,
+                min_remnant_length_cm=min_remnant_length_cm, min_remnant_area_m2=min_remnant_area_m2,
+                mirroring_allowed=mirroring_allowed, seed_plans=seed_plans, search_round=search_round,
+                **({'research_abc': research_abc} if research_abc is not None else {}),
+            )
+
+        if (unified_engine.enabled() and selected_mode == 'Smart Search' and math.isfinite(time_limit_sec)
+                and time_limit_sec >= 1 and not seed_plans and not search_round and research_abc is None):
+            limits = Constraints(
+                board_width_cm, board_length_cm, kerf_cm, machine_type, mirroring_allowed,
+                (min_remnant_width_cm, min_remnant_length_cm, min_remnant_area_m2),
+            )
+            if unified_eligible(pieces, limits):
+                trace_event("selection", name="unified")
+                plan = unified_engine.optimize(pieces, limits, time_limit_sec, run_native,
+                                               exact_piece_limit=exact_piece_limit)
+                plan['kerf_cm'] = limits.kerf
+                return plan
+        trace_event("selection", name="native", checkpoint_status=experimental_status)
+        plan = run_native(time_limit_sec)
         if experimental_enabled and selected_mode == "Smart Search":
             plan["smart_search"] = dict(plan.get("smart_search") or {})
             plan["smart_search"]["experiment_engine_status"] = experimental_status

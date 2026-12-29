@@ -11,6 +11,9 @@ from .primitives import num, present_shop_floor_packing
 VALIDATION_DEADLINE_EXCEEDED = "__validation_deadline_exceeded__"
 
 
+from .search_trace import trace_event, trace_enabled, position
+
+
 def _placement_outline_bounds(
     placed: dict[str, Any],
 ) -> tuple[float, float, float, float] | None:
@@ -212,6 +215,7 @@ def placement_permission_errors(
                     allow_rotation=source.get("allow_rotation"),
                 )
             except PlacementOrientationError as exc:
+                position(placed, placed.get("x"), placed.get("y"), exc.code, sheet_no=sheet.get("sheet_no"))
                 errors.append(
                     f"Piece {placed.get('label')} orientation is not allowed ({exc.code})."
                 )
@@ -226,6 +230,8 @@ def evaluate_plan(
     method_label: str,
     method_key: str,
     complexity: int = 1,
+    *,
+    present_rectangular_packing: bool = True,
 ) -> dict[str, Any]:
     used_area = sum(num(piece.get("area_m2")) for piece in pieces)
     total_board_area = len(plan["sheets"]) * (board_w_cm * board_h_cm / 10000)
@@ -236,7 +242,8 @@ def evaluate_plan(
         + waste_area * 1000
         + complexity
     )
-    present_shop_floor_packing(plan, board_h_cm=board_h_cm)
+    if present_rectangular_packing:
+        present_shop_floor_packing(plan, board_h_cm=board_h_cm)
     return {
         "method_key": method_key,
         "method_label": method_label,
@@ -296,6 +303,8 @@ def validate_plan(
                 or x + w > board_w_cm + tolerance
                 or y + h > board_h_cm + tolerance
             ):
+                position(placed, x, y, "outside_board", sheet_no=sheet.get("sheet_no"),
+                         w=w, h=h, board_width=board_w_cm, board_height=board_h_cm)
                 errors.append(
                     f"Piece {placed.get('label')} exceeds usable board bounds "
                     f"on sheet {sheet.get('sheet_no')}."
@@ -380,6 +389,11 @@ def validate_plan(
                 )
                 if fault is None:
                     continue
+                if trace_enabled():
+                    trace_event("validation", reason=fault, sheet_no=sheet.get("sheet_no"),
+                                piece_instance_id=first.get("piece_instance_id"),
+                                blocker=second.get("piece_instance_id"), kerf=required_kerf_cm,
+                                x=first.get("x"), y=first.get("y"), hosted=hosted)
                 if fault == "overlap":
                     errors.append(
                         f"Pieces {first.get('label')} and {second.get('label')} overlap "
@@ -400,6 +414,8 @@ def validate_plan(
     for piece_id, piece in expected.items():
         count = seen.get(piece_id, 0)
         if count != 1:
+            trace_event("validation", reason="identity_count", count=count,
+                        piece_instance_id=piece.get("piece_instance_id"))
             errors.append(
                 f"Piece {piece.get('label')} appears {count} times; expected exactly once."
             )

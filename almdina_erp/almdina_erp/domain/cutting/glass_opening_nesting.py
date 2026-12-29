@@ -18,6 +18,7 @@ further piece, and no host chain may go deeper than that.
 
 from __future__ import annotations
 
+import math
 from .calculation_control import check_cancelled
 import json
 import time
@@ -31,6 +32,17 @@ from .dxf_topology import (
     containing_hole,
     material_footprints_overlap,
     polygon_strictly_contains_polygon,
+)
+from .finished_outline import (
+    _as_placed_source,
+    _part_geometry,
+    _rectangle_outline,
+    finished_part_geometry_cm,
+    geometry_reserves_blank,
+    material_outline_cm,
+    occupancy_outline_cm,
+    opening_board_rect,
+    _hole_polygon,
 )
 from .glass_opening_dxf import GlassOpeningError, placed_glass_hole_mm
 from .primitives import (
@@ -49,6 +61,9 @@ _PANEL_SAW_ID = next(
 )
 _GEOMETRY_TOLERANCE_CM = 1e-7
 _REPACK_METHOD = "MaxRects Best Short Side"
+
+
+from .search_trace import trace_event, traced
 
 
 def nesting_time_budget_sec(time_limit_sec: float) -> float:
@@ -565,6 +580,7 @@ def _select_guests(
     return [assignment["guest"] for assignment in assignments]
 
 
+@traced("_place_guests")
 def _place_guests(
     plan: dict[str, Any],
     guests: list[dict[str, Any]],
@@ -603,6 +619,9 @@ def _place_guests(
         )
         placed[GLASS_HOST_PIECE_ID] = opening["host_id"]
         sheet.setdefault("pieces", []).append(placed)
+        trace_event("nesting", reason="guest_placed", group=opening["host_id"],
+                    piece_instance_id=placed.get("piece_instance_id"), sheet_no=sheet.get("sheet_no"),
+                    x=placed["x"], y=placed["y"])
     plan["unplaced"] = []
     return plan
 
@@ -869,17 +888,28 @@ def layout_pair_fault(
     return None
 
 
-from .finished_outline import (
-    _as_placed_source,
-    _part_geometry,
-    _rectangle_outline,
-    finished_part_geometry_cm,
-    geometry_reserves_blank,
-    material_outline_cm,
-    occupancy_outline_cm,
-    opening_board_rect,
-    _hole_polygon,
-)
+def is_undrawn_special(piece: Mapping[str, Any]) -> bool:
+    """Only absence of a drawing permits the CNC-raw planning contract."""
+    raw = piece.get("special_shape_geometry_json")
+    return piece.get("piece_type") == "Special" and (
+        raw is None or isinstance(raw, str) and not raw.strip()
+    )
+
+
+def raw_special_reservation_cm(piece: Mapping[str, Any]) -> tuple[tuple[float, float], ...] | None:
+    """Posed stock envelope for a canonical undrawn Special. No cut outline."""
+    if not is_undrawn_special(piece) or any(piece.get(key) for key in (
+        "placement_outline_cm", "geometry", "blank_reservation_cm", "glass_host_piece_id",
+        "glass_hole_local_mm",
+    )):
+        return None
+    if not all(type(piece.get(key)) in (int, float) and math.isfinite(piece[key])
+               for key in ("x", "y", "w", "h")):
+        return None
+    return _rectangle_outline(piece)
+
+
+
 
 def _publish_nested_opening(
     guest: Mapping[str, Any],

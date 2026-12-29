@@ -63,6 +63,14 @@ def load_repository_module():
 
 
 class TestEdgeProfileTranslationSafety(unittest.TestCase):
+    def test_explicit_l_notch_profile_is_loaded_even_without_an_outer_band(self) -> None:
+        module = load_repository_module()
+        row = SimpleNamespace(piece_type="L-Shaped Corner", edge_break=1, edge_type="INNER")
+        repository = module.FrappeEdgeProfileRepository(
+            SimpleNamespace(default_edge_type="OUTER", pieces=[row])
+        )
+        self.assertEqual(repository._required_names(), {"OUTER", "INNER"})
+
     def test_translation_helper_is_never_shadowed_by_local_assignments(self) -> None:
         tree = ast.parse(REPOSITORY_PATH.read_text(encoding="utf-8"))
         local_underscore_assignments = [

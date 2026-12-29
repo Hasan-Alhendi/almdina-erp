@@ -203,6 +203,10 @@ class FrappeEdgeProfileRepository:
                 edge_type = self.effective_type(row, side, index)
                 if edge_type:
                     names.add(edge_type)
+            if getattr(row, "piece_type", None) == "L-Shaped Corner" and cint(getattr(row, "edge_break", 0)):
+                notch_type = str(getattr(row, "edge_type", None) or "").strip()
+                if notch_type:
+                    names.add(notch_type)
         return names
 
 

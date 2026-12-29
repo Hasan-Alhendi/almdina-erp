@@ -172,12 +172,15 @@ def row_patterns(families,width,height,kerf,transpose,deadline,limit=512):
 
 
 def price_shelf_layout(frame,template,sources,width,height,kerf,*,deadline,solver,
-                       min_remnant_m2,transpose=False,column_order='source',cut_work=False):
+                       min_remnant_m2,transpose=False,column_order='source',cut_work=False,
+                       favor_sparse_owner=False, movable_boards=None, owner_board=None):
     trace=dict(status='not_run',rows=0,slots=0,transpose=transpose,target_remnant_m2=min_remnant_m2)
     check_cancelled()
     if solver is None or time.monotonic()>=deadline:
         return None,trace
     movable={p['id'] for p in _movable_sources(frame,sources,kerf)}
+    if movable_boards is not None:
+        movable.intersection_update(p["id"] for i in movable_boards for p in frame["sheets"][i]["pieces"])
     sheets=deepcopy(frame['sheets'])
     for sheet in sheets:
         sheet['pieces']=[p for p in sheet['pieces'] if p['id'] not in movable]
@@ -195,6 +198,11 @@ def price_shelf_layout(frame,template,sources,width,height,kerf,*,deadline,solve
     blank=[i for i,s in enumerate(sheets) if not s['pieces']]
     owner=max(range(len(slots)),key=lambda i: (slots[i]['board'] in blank,
         slots[i]['board'],slots[i]['w']*slots[i]['h']))
+    if owner_board is not None:
+        choices = [i for i, slot in enumerate(slots) if slot["board"] == owner_board]
+        if not choices:
+            return None, dict(trace, status="no_owner_slot")
+        owner = max(choices, key=lambda i: slots[i]["w"]*slots[i]["h"])
     owner_w=slots[owner]['h'] if transpose else slots[owner]['w']
     owner_h=slots[owner]['w'] if transpose else slots[owner]['h']
     owner_limit=owner_h+kerf-min_remnant_m2*10000/owner_w
@@ -218,10 +226,14 @@ def price_shelf_layout(frame,template,sources,width,height,kerf,*,deadline,solve
     if time.monotonic()>=deadline:
         trace['status']='deadline'
         return None,trace
+    objective = {"cut_work": True} if cut_work else {}
+    if favor_sparse_owner:
+        objective["owner_material"] = tuple(
+            max(1, round(family[0]["width_cm"]*family[0]["length_cm"]*100)) for family in families)
     answer=solver(columns,tuple(map(len,families)),tuple(capacities),
         tuple(s['board'] for s in slots),tuple(bool(s['pieces']) for s in sheets),
         owner,math.floor(owner_limit*_UNIT+1e-5),deadline=deadline,
-        **({'cut_work':True} if cut_work else {}))
+        **objective)
     trace['status']=getattr(answer,'status','invalid_selection')
     if (not isinstance(answer,ShelfSelection) or len(answer.allocations)!=len(slots)
             or any(len(values)!=len(choices) or any(type(v) is not int or not 0<=v<=256 for v in values)

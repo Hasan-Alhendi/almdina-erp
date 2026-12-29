@@ -41,6 +41,10 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ("approve_order_final_price", "cancel_order_final_price_approval"),
     ),
     ("almdina_erp.almdina_erp.services.cost_service", C, ("refresh_order_costs",)),
+    ("almdina_erp.almdina_erp.services.door_cutting_order_cache_service", C, (
+        "check_order_cache_versions", "get_order_cache_batch", "get_order_cache_candidates",
+        "validate_order_cache_open",
+    )),
     ("almdina_erp.almdina_erp.services.cutting_plan_command_service", C, ("recalculate_order_plan",)),
     (
         "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service",
@@ -77,6 +81,9 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("almdina_erp.almdina_erp.services.export_validation_service", D, ("get_validated_dxf_plan",)),
     ("almdina_erp.almdina_erp.services.legacy_endpoint_service", D, ("finish_legacy_stage", "start_legacy_stage")),
     ("almdina_erp.almdina_erp.services.legacy_endpoint_service", F, ("cancel_legacy_replacement", "retired_product_endpoint")),
+    ("almdina_erp.almdina_erp.services.masar_inspector", C, (
+        "available", "compare_runs", "download", "import_result", "run", "view",
+    )),
     (
         "almdina_erp.almdina_erp.services.master_data_service",
         C,

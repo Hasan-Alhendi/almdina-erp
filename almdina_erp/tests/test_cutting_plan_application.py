@@ -564,6 +564,17 @@ class TestPlanReusePolicy(unittest.TestCase):
 
 
 class TestPlanMetadataRefresh(unittest.TestCase):
+    def test_metadata_refresh_preserves_the_manufactured_l_notch(self) -> None:
+        placed = dict(id=1, piece_type="L-Shaped Corner", clipped_corner_position="Bottom Right",
+                      clipped_corner_width_cm=48.1, clipped_corner_length_cm=39.1)
+        snapshot = dict(sheets=[dict(pieces=[placed])])
+        refreshed = refresh_plan_metadata(
+            snapshot,
+            expanded_pieces=[dict(placed, clipped_corner_width_cm=48, clipped_corner_length_cm=39, notes="new")],
+            input_fingerprint="input", metadata_fingerprint="metadata",
+        )
+        self.assertEqual(refreshed["sheets"][0]["pieces"][0], dict(placed, notes="new"))
+
     def test_refreshes_metadata_without_mutating_layout_or_source_snapshot(self) -> None:
         original = {
             "input_fingerprint": "old-input",

@@ -328,6 +328,10 @@ def _ranked(plans):
     return [p for _, p in sorted(zip(keys, plans), key=lambda item:item[0])]
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
+@traced("refine_system_layout")
 def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                          machine_type, mirroring_allowed, metric_kwargs, pattern_sink=None):
     """Preserve the original; explore compound moves before accepting by quality."""
@@ -342,7 +346,9 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                    for s in plan.get('sheets') or [] for p in s.get('pieces') or [])):
         trace['stop'] = 'unsupported_or_expired'
         return [deepcopy(plan)], trace
-    policy = FixedBoardSearchPolicy(operators=MIXED_LAYOUT_OPERATORS, max_attempts=160,
+    regular_only = all(p.get('piece_type') == 'Regular' for p in sources)
+    operators = tuple(op for op in MIXED_LAYOUT_OPERATORS if op != 'transfer' or not regular_only)
+    policy = FixedBoardSearchPolicy(operators=operators, max_attempts=160,
         pinned_shapes=True, allow_fewer_boards=True, max_removed=32)
     has_shapes = any(p.get('piece_type') in shape._CORNER_TYPES for p in sources)
     # First preserve the ordinary adaptive refinement opportunity. Compound
@@ -399,6 +405,7 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
         if checked is None or material_signature(checked) in seen:
             return
         before, after = final_system_sort_keys([best, checked])
+        record_candidate(checked, "improved" if after < before else "no_final_improvement", keys=[before,after])
         if after < before:
             seen.add(material_signature(checked))
             portfolio.append(checked)
@@ -482,4 +489,5 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
         if signature not in signatures:
             signatures.add(signature)
             unique.append(p)
+    trace_event("stop", reason=trace["stop"])
     return [deepcopy(plan), *unique[:4]], trace

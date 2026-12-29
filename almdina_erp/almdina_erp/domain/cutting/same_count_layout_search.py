@@ -25,7 +25,7 @@ from .regular_templates import _unprotected_regular, grid_specs
 from .strategies.maxrects import find_best_position_maxrects, place_piece_maxrects
 
 OPERATORS = ("exchange", "frontier", "grid", "relocate", "repack")
-MIXED_LAYOUT_OPERATORS = ("owner_repack", "global_refill", "concentrate", *OPERATORS)
+MIXED_LAYOUT_OPERATORS = ("owner_repack", "global_refill", "concentrate", "transfer", *OPERATORS)
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,7 @@ class FixedBoardSearchPolicy:
     refine_seconds: float = 0.0
     pinned_shapes: bool = False
     allow_fewer_boards: bool = False
+    industrial_remnants: bool = False
 
     def __post_init__(self):
         if not self.operators or len(set(self.operators)) != len(self.operators) or any(x not in MIXED_LAYOUT_OPERATORS for x in self.operators):
@@ -373,6 +374,46 @@ def _relocate(plan, sources, kerf, region, policy, deadline):
                 yield trial if complete else None, dict(removed=pair, ordering=ordering, heuristic=heuristic)
 
 
+def _transfer(plan, sources, kerf, region, policy, deadline):
+    """Try shrinking a family on one board without rebuilding the other boards."""
+    sheets = plan["sheets"]
+    movable = {p["id"] for p in sources}
+    donors = list(range(len(sheets)))
+    if region is not None:
+        donors.remove(region.sheet_index)
+        donors.insert(0, region.sheet_index)
+    for donor in donors:
+        sheet = sheets[donor]
+        families = {}
+        for piece in sheet["pieces"]:
+            if piece["id"] in movable:
+                family = tuple(sorted((piece["w"], piece["h"])))
+                families.setdefault(family, []).append(piece["id"])
+        receivers = tuple(i for i in range(len(sheets)) if i != donor)
+        for family in families.values():
+            limit = min(len(family), len(sheet["pieces"])-1, policy.max_removed)
+            for count in range(limit, 0, -1):
+                removed = set(family[:count])
+                for receiver in receivers:
+                    if time.monotonic() >= deadline:
+                        return
+                    trial = _remove(plan, removed, kerf)
+                    complete = _repair(trial, sources, removed, (receiver,), kerf, "family", "best_area", deadline)
+                    event = dict(donor=donor, receiver=receiver, removed=sorted(removed))
+                    yield trial if complete else None, event
+                    if complete or time.monotonic() >= deadline:
+                        continue
+                    resident = {p["id"] for p in sheets[receiver]["pieces"] if p["id"] in movable}
+                    pool = removed | resident
+                    if not resident or len(pool) > policy.max_removed:
+                        continue
+                    trial = _remove(plan, pool, kerf)
+                    complete = _repair(trial, sources, pool, (receiver,), kerf, "area_desc",
+                                       "best_short_side", deadline)
+                    yield trial if complete else None, dict(event, receiver_repacked=True,
+                                                            repositioned=sorted(resident))
+
+
 def _concentrate(plan, sources, kerf, region, policy, deadline):
     """Reinsert a real two-board pool into the donor first, around pinned shapes.
 
@@ -503,6 +544,10 @@ def _movable_sources(plan, sources, kerf):
     return [p for p in sources if p["id"] in eligible]
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
+@traced("improve_fixed_board_layout")
 def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
         policy=FixedBoardSearchPolicy(), machine_type="CNC Router", metric_kwargs=None,
         cancelled=lambda: False, mirroring_allowed=False):
@@ -527,6 +572,13 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
         trace["stop"] = "invalid_incumbent"
         return [deepcopy(plan)], trace
     count = len(best["sheets"])
+    minimum = [metrics[key] for key in ("min_remnant_width_cm", "min_remnant_length_cm", "min_remnant_area_m2")]
+    if policy.industrial_remnants:
+        from .industrial_remnants import remnant_value
+        best["remnant_minimum"] = minimum
+        best_value = remnant_value(best, minimum)
+    else:
+        best_value = None
     movable = _movable_sources(best, sources, kerf)
     moving_ids = {p["id"] for p in movable}
     pinned = {p["id"]: (s.get("sheet_no", i+1), deepcopy(p)) for i, s in enumerate(best["sheets"])
@@ -540,7 +592,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
     weights = {op: 1. for op in policy.operators}
     scores, uses = Counter(), Counter()
     generators = dict(owner_repack=_owner_repack, global_refill=_global_refill, concentrate=_concentrate, exchange=_exchange, frontier=_frontier,
-                      grid=_grid, relocate=_relocate, repack=_repack)
+                      grid=_grid, relocate=_relocate, repack=_repack, transfer=_transfer)
 
     def streams():
         region = largest_remnant_region(best, machine_type=machine_type, metric_kwargs=metrics)
@@ -586,11 +638,16 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
             stat["repaired"] += 1
             ranked = enrich_plan_metrics(candidate, str(best.get("method_key") or ""), machine_type, **metrics)
             ranked.update(kerf_cm=kerf, machine_type=machine_type)
-            if tuple(ranked["industrial_rank"][:4]) > tuple(best["industrial_rank"][:4]):
-                reason = "remnant_regression"
-            elif material_signature(ranked) in seen:
+            trial_value = None
+            if material_signature(ranked) in seen:
                 reason = "duplicate_geometry"
-            else:
+            elif best_value is not None:
+                ranked["remnant_minimum"] = minimum
+                trial_value = remnant_value(ranked, minimum)
+            comparable = trial_value is not None and best_value is not None
+            if reason is None and not comparable and tuple(ranked["industrial_rank"][:4]) > tuple(best["industrial_rank"][:4]):
+                reason = "remnant_regression"
+            if reason is None:
                 if policy.refine_seconds > 0:
                     from .final_cut_line_alignment import align_regular_cut_lines
                     ranked = _valid(ranked, sources, width, height, kerf, machine_type, metrics, deadline, mirroring_allowed)
@@ -603,12 +660,18 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                     stat["seconds"] += time.monotonic()-start
                     trace["events"].append(dict(operator=op, rejection="pre_refinement_validation", **event))
                     continue
+                if comparable and policy.refine_seconds > 0:
+                    trial_value = remnant_value(ranked, minimum)
+                    comparable = trial_value is not None
                 before, after = plan_cut_line_quality(best, kerf), plan_cut_line_quality(ranked, kerf)
-                equal_remnant = ranked["industrial_rank"][3] == best["industrial_rank"][3]
+                equal_remnant = (trial_value == best_value if comparable
+                                 else ranked["industrial_rank"][3] == best["industrial_rank"][3])
                 keys = final_system_sort_keys([best, ranked])
+                trace_event("comparison", name="final_system_sort_keys", keys=keys)
                 if keys[1] >= keys[0]:
                     reason = "no_final_improvement"
-                elif equal_remnant and (before is None or after is None or after[0] > before[0]+1e-5 or after[1] > before[1]):
+                elif (not comparable and len(ranked["sheets"]) == count and equal_remnant
+                      and (before is None or after is None or after[0] > before[0]+1e-5 or after[1] > before[1])):
                     reason = "organization_network_regression"
                 else:
                     checked = _valid(ranked, sources, width, height, kerf, machine_type, metrics, deadline, mirroring_allowed)
@@ -618,6 +681,8 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                         stat["valid"] += 1
                         seen.add(material_signature(checked))
                         best = checked
+                        if policy.industrial_remnants:
+                            best_value = remnant_value(checked, minimum)
                         count = len(best["sheets"])
                         portfolio.append(best)
                         keys = final_system_sort_keys(portfolio)
@@ -626,6 +691,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                         stat["improvements"] += 1
                         scores[op] += 5 if not equal_remnant else 2
                         pending = streams()
+        record_candidate(candidate, reason or "improved", operator=op, elapsed_ms=(time.monotonic()-start)*1000)
         if reason:
             stat["rejects"][reason] = stat["rejects"].get(reason, 0)+1
         stat["seconds"] += time.monotonic()-start
@@ -636,5 +702,6 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                     weights[operator] = max(.05, .8*weights[operator]+.2*scores[operator]/uses[operator])
             scores.clear()
             uses.clear()
+    trace_event("stop", reason=trace["stop"], attempts=trace["attempts"])
     trace["weights"] = weights
     return [deepcopy(plan), *[p for p in portfolio if material_signature(p) != material_signature(plan)][:4]], trace

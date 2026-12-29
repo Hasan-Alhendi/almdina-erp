@@ -4840,6 +4840,56 @@ Edit order operational settings,تعديل إعدادات تشغيل الطلب
 "Edit the order machine, perimeter mode, operation names, profiles, local machining values, and source order. Does not change factory defaults or sheets that were already prepared.",تعديل ماكينة الطلب وطريقة المحيط وأسماء العمليات والبروفايلات والقيم التشغيلية المحلية وترتيب المصادر. لا يغير إعدادات المعمل ولا الألواح التي تم تجهيزها.
 Set an OUT profile in the order operational settings before connecting the perimeter while a CUT operation exists.,حدد بروفايل OUT في إعدادات تشغيل الطلب قبل وصل المحيط عندما توجد عملية CUT.
 Issued via MASAR — developed by Horizon Tech,صادر عبر نظام مسار — من تطوير Horizon Tech
+Summary,الملخص
+Execution tree,شجرة التنفيذ
+Timeline,الخط الزمني
+Geometry replay,إعادة المشاهدة
+Candidates,المرشحون
+Decisions,القرارات
+Piece inspector,مفتش الدرف والألواح
+Nesting,التعشيق
+Performance,الأداء والتوقف
+Experiments,التجارب
+Coverage,التغطية
+Previous,السابق
+Next,التالي
+Play,تشغيل
+Operator,الخوارزمية
+Candidate,المرشح
+Group,المجموعة
+No records,لا توجد أحداث
+Inputs,المدخلات
+Published,المعرض النهائي
+Recorded events,الأحداث المسجلة
+Wall time,الزمن الكلي
+Search score,درجة البحث
+Industrial rank,الترتيب الصناعي
+Frame,الحالة
+Different inputs or settings,المدخلات أو الإعدادات مختلفة
+Invalid report,تقرير غير صالح
+Recorded geometry,الهندسة المسجلة
+Load summary,اختر ملف ملخص التشغيل
+No geometry,لا توجد هندسة مسجلة
+Download evidence,تنزيل الأدلة
+MASAR Inspector,مختبر MASAR
+Open frame,عرض الحالة
+Inspection mode,وضع التسجيل
+Full Debug,تتبع كامل
+Focused Debug,تتبع موجّه
+Piece instance ID,معرّف نسخة الدرفة
+Run inspection,تشغيل المختبر
+Enter a piece instance ID,أدخل معرّف نسخة الدرفة
+Inspecting the cutting engine,جارٍ فحص محرك القص
+Inspector unavailable,المختبر غير متاح
+Evidence unavailable or expired,الأدلة غير متاحة أو انتهت صلاحيتها
+Invalid inspection mode,وضع التسجيل غير صالح
+Another inspection is running,يوجد فحص آخر قيد التشغيل
+External result,نتيجة خارجية
+Externally reported,كما أبلغت الأداة الخارجية
+Invalid external benchmark result,نتيجة المقارنة الخارجية غير صالحة
+Reserved stock only,مساحة خام محجوزة دون محيط قص
+Undrawn Special stock requires a cut outline.,تحتاج الدرفة الخاصة الخام إلى محيط قص قبل التصنيع.
+Row {0}: The L corner cut requires a verified edge thickness.,السطر {0}: يتطلب قص زاوية L سماكة قشاط مؤكدة.
 The requested cache response is too large.,استجابة التخزين المؤقت المطلوبة كبيرة جداً.
 Local data — verifying,بيانات محلية — جارٍ التحقق
 You are viewing a local copy of this order. Checking for the latest version.,أنت تشاهد نسخة محلية من الطلب، جارٍ التحقق من أحدث نسخة.

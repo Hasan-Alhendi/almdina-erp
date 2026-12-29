@@ -1,0 +1,47 @@
+name: MASAR Inspector
+
+on:
+  push:
+    branches: [feature/masar-v1-deep-debug]
+  pull_request:
+    branches: [masar-v1-testing]
+
+permissions:
+  contents: read
+
+jobs:
+  inspector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install test and Checkpoint dependencies
+        run: |
+          worker=almdina_erp/almdina_erp/infrastructure/cutting/checkpoint122
+          python -m pip install '.[test]' -r "$worker/requirements.txt"
+          python "$worker/build_helpers.py"
+      - name: Test capture, manufacturing, permissions and exact save
+        run: |
+          python -m pytest -q \
+            tests/test_industrial_remnants.py \
+            almdina_erp/tests/test_masar_inspector.py \
+            almdina_erp/tests/test_v1*.py \
+            almdina_erp/tests/test_unified_nesting.py \
+            almdina_erp/tests/test_cutting_domain_architecture.py \
+            almdina_erp/tests/test_cutting_plan_architecture.py \
+            almdina_erp/tests/test_plan_preview_session_exact_commit.py
+          MASAR_NESTING_ENGINE=checkpoint122 python -m pytest -q \
+            almdina_erp/tests/test_checkpoint122_engine.py \
+            almdina_erp/tests/test_checkpoint122_acceptance.py
+          node almdina_erp/tests/js/secure_dxf_topology_export.test.js
+          node almdina_erp/tests/js/plan_preview_state_ownership.test.js
+          node almdina_erp/tests/js/plan_preview_locale.test.js

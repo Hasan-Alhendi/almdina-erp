@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..search_trace import trace_enabled, trace_event
 from ..primitives import (
     create_sheet,
     make_placed_piece,
@@ -100,6 +101,9 @@ def find_best_position_maxrects(
     best = None
     for free_index, free in enumerate(sheet["free_rects"]):
         for orientation in orientations_for(piece):
+            if trace_enabled():
+                evidence = dict(piece_instance_id=piece.get("piece_instance_id"), sheet_no=sheet["sheet_no"],
+                                x=free["x"], y=free["y"], rotated=orientation["rotated"])
             if orientation["w"] <= free["w"] and orientation["h"] <= free["h"]:
                 candidate = {
                     "x": free["x"],
@@ -108,15 +112,23 @@ def find_best_position_maxrects(
                     "h": orientation["h"],
                 }
                 if not _candidate_preserves_kerf(sheet, candidate, kerf_cm):
+                    if trace_enabled():
+                        trace_event("position", reason="kerf_clearance", kerf=kerf_cm, **evidence)
                     continue
                 score = maxrects_score(sheet, free, orientation, heuristic, kerf_cm)
-                if best is None or score < best["score"]:
+                better = best is None or score < best["score"]
+                if trace_enabled():
+                    trace_event("position", reason="better_score" if better else "rank_rejected",
+                                search_score=score, previous_score=best["score"] if best else None, **evidence)
+                if better:
                     best = {
                         **candidate,
                         "rotated": orientation["rotated"],
                         "free_index": free_index,
                         "score": score,
                     }
+            elif trace_enabled():
+                trace_event("position", reason="free_rectangle_too_small", **evidence)
     return best
 
 
@@ -126,6 +138,9 @@ def place_piece_maxrects(
     position: dict[str, Any],
     kerf_cm: float,
 ) -> None:
+    if trace_enabled():
+        trace_event("position", piece_instance_id=piece.get("piece_instance_id"), reason="placed",
+                    sheet_no=sheet["sheet_no"], x=position["x"], y=position["y"], rotated=position["rotated"])
     sheet["pieces"].append(
         make_placed_piece(
             piece,

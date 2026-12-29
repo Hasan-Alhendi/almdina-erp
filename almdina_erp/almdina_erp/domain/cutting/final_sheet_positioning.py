@@ -9,6 +9,7 @@ from copy import deepcopy
 import math
 from time import perf_counter
 
+from .search_trace import traced, trace_event, trace_enabled
 from .cut_line_quality import sheet_cut_line_quality
 from .evaluation import placement_permission_errors, validate_plan
 from .optimizer import _reusable_free_rectangles_for_sheet, enrich_plan_metrics
@@ -82,6 +83,7 @@ def _remnants_preserved(before, after, dx, dy, options):
     return True
 
 
+@traced("position_final_sheets")
 def position_final_sheets(plan, sources, width, height, kerf, *,
                           policy: EdgeProtectionPolicy, center_limit,
                           machine_type, mirroring_allowed, metric_options):
@@ -187,5 +189,6 @@ def position_final_sheets(plan, sources, width, height, kerf, *,
                       reason="POSITIONED" if abs(dx) + abs(dy) > _EPS else "UNCHANGED")
     if complete:
         result = enrich_plan_metrics(result, str(plan.get("method_key") or ""), **options)
+    trace_event("state", reason="final_position", sheets=result["sheets"])
     return result, dict(sheets=reports, sheets_processed=len(reports),
                        elapsed_sec=round(perf_counter() - started, 6))

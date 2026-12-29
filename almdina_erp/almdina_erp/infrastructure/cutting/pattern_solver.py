@@ -74,10 +74,14 @@ def solve_pattern_master(columns, demand, max_boards, *, deadline, hint=()):
         return PatternSelection(status='solver_error')
 
 
-def solve_shelf_master(columns,demand,capacities,slot_boards,mandatory,owner,owner_limit,*,deadline,cut_work=False):
+def solve_shelf_master(columns,demand,capacities,slot_boards,mandatory,owner,owner_limit,*,
+                       deadline,cut_work=False,owner_material=None):
     """Assign coherent rows globally; independent Domain validates the result."""
     if time.monotonic()>=deadline:
         return ShelfSelection(status='deadline')
+    if owner_material is not None and (len(owner_material) != len(demand) or
+            any(type(a) is not int or not 0 < a <= 10**10 for a in owner_material)):
+        return ShelfSelection(status='unsupported_model')
     if (not demand or len(demand)>64 or sum(demand)>256 or any(type(q) is not int or q<=0 for q in demand)
             or not 0<len(columns)<=32 or len(capacities)!=len(columns) or len(slot_boards)!=len(columns)
             or not 0<len(mandatory)<=32 or not 0<=owner<len(columns) or owner_limit<0
@@ -99,8 +103,8 @@ def solve_shelf_master(columns,demand,capacities,slot_boards,mandatory,owner,own
         effective=list(capacities)
         effective[owner]=min(effective[owner],owner_limit)
         for index,choices in enumerate(columns):
-            groups.setdefault(choices,[]).append(index)
-        grouped=list(groups.items())
+            groups.setdefault((choices, owner_material is not None and index == owner), []).append(index)
+        grouped=[(choices, slots) for (choices, _), slots in groups.items()]
         if sum(len(choices) for choices,_ in grouped)>2048:
             return ShelfSelection(status='distinct_row_limit')
         variables=[]
@@ -115,8 +119,16 @@ def solve_shelf_master(columns,demand,capacities,slot_boards,mandatory,owner,own
         heights=[sum(v*c.thickness for v,c in zip(values,choices)) for values,(choices,_) in zip(variables,grouped)]
         for used,(_,slots) in zip(heights,grouped):
             model.Add(used<=sum(effective[i] for i in slots))
-        model.Minimize(sum(v*c.work_units for values,(choices,_) in zip(variables,grouped)
-            for v,c in zip(values,choices)) if cut_work else sum(heights))
+        if owner_material is not None:
+            owner_group=next(i for i,(_,slots) in enumerate(grouped) if owner in slots)
+            choices,_=grouped[owner_group]
+            model.Minimize(sum(var * sum(count*area for count,area in zip(col.counts,owner_material))
+                               for var,col in zip(variables[owner_group],choices)))
+        elif cut_work:
+            model.Minimize(sum(v*c.work_units for values,(choices,_) in zip(variables,grouped)
+                               for v,c in zip(values,choices)))
+        else:
+            model.Minimize(sum(heights))
 
         def pack_rows(rows,slots,pack_deadline):
             """Exact bounded 1D repair; unequal capacities and owner stay real."""
