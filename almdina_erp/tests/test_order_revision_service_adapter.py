@@ -105,6 +105,7 @@ class RevisionHarness:
     def load(self):
         fake_frappe = types.ModuleType("frappe")
         fake_frappe.db = self.db
+        fake_frappe.clear_document_cache = lambda doctype, name: None
         fake_frappe.PermissionError = RuntimeError
         fake_frappe._ = lambda message: message
         fake_frappe.whitelist = lambda *args, **kwargs: (lambda fn: fn)
