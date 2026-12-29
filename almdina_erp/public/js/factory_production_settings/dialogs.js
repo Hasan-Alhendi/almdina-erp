@@ -104,6 +104,54 @@
             return entry ? entry.label : normalized;
         }
 
+        function illustrationHtml(colored) {
+            const api = window.AlmdinaCuttingPlanPrintOptions;
+            if (api && typeof api.illustrationHtml === "function") {
+                return api.illustrationHtml(colored);
+            }
+            const fills = colored ? ["#ACC9DE", "#E5B6A1", "#D7DDA6"] : ["#fff", "#fff", "#fff"];
+            return `<svg class="dco-print-mode-art" viewBox="0 0 52 40" aria-hidden="true" focusable="false">
+                <rect x="1" y="1" width="50" height="38" fill="#fff" stroke="#111"></rect>
+                <rect x="5" y="6" width="18" height="12" fill="${fills[0]}" stroke="#111"></rect>
+                <rect x="26" y="6" width="20" height="12" fill="${fills[1]}" stroke="#111"></rect>
+                <rect x="5" y="22" width="28" height="12" fill="${fills[2]}" stroke="#111"></rect>
+            </svg>`;
+        }
+
+        function printModeChoicesHtml(selected) {
+            const colored = selected === "colored";
+            return `<div class="aps-print-mode-choices" role="radiogroup" aria-label="${escapeHtml(t("Cutting plan print preference"))}">
+                <p class="aps-print-mode-help">${escapeHtml(t("This preference is applied automatically when any factory user prints a cutting plan."))}</p>
+                <button type="button" class="aps-print-mode-choice${colored ? " is-selected" : ""}" data-print-mode="colored" role="radio" aria-checked="${colored ? "true" : "false"}">
+                    ${illustrationHtml(true)}
+                    <span><strong>${escapeHtml(t("Colored print"))}</strong><small>${escapeHtml(t("Color similar door leaves that share the same measurements."))}</small></span>
+                </button>
+                <button type="button" class="aps-print-mode-choice${colored ? "" : " is-selected"}" data-print-mode="plain" role="radio" aria-checked="${colored ? "false" : "true"}">
+                    ${illustrationHtml(false)}
+                    <span><strong>${escapeHtml(t("Print without coloring"))}</strong><small>${escapeHtml(t("Keep the traditional cutting-plan print design."))}</small></span>
+                </button>
+            </div>`;
+        }
+
+        function bindPrintModeChoices(dialog) {
+            const field = dialog && dialog.fields_dict && dialog.fields_dict.print_mode_choices;
+            const wrapper = field && field.$wrapper && field.$wrapper.get ? field.$wrapper.get(0) : null;
+            if (!wrapper) return;
+            wrapper.querySelectorAll("[data-print-mode]").forEach((button) => {
+                button.addEventListener("click", () => {
+                    const mode = button.getAttribute("data-print-mode") === "colored" ? "colored" : "plain";
+                    if (typeof dialog.set_value === "function") {
+                        dialog.set_value("default_cutting_plan_print_mode", mode);
+                    }
+                    wrapper.querySelectorAll("[data-print-mode]").forEach((choice) => {
+                        const selected = choice.getAttribute("data-print-mode") === mode;
+                        choice.classList.toggle("is-selected", selected);
+                        choice.setAttribute("aria-checked", selected ? "true" : "false");
+                    });
+                });
+            });
+        }
+
         function sectionFields(section, current = {}) {
             const values = current.values || current;
             if (section === "cutting") {
@@ -157,6 +205,13 @@
                     { fieldname: "print_factory_address", fieldtype: "Small Text", label: t("Address"), default: values.print_factory_address, reqd: 1 },
                     { fieldname: "print_factory_contacts", fieldtype: "Small Text", label: t("Contact numbers"), description: t("One separate line for each number: landline / mobile / WhatsApp."), default: values.print_factory_contacts || "" },
                     { fieldname: "print_factory_terms_html", fieldtype: "Text Editor", label: t("Factory Print Terms and Instructions"), description: t("These instructions appear below the measurements table and the customer invoice when printed."), default: values.print_factory_terms_html || "" },
+                ];
+            }
+            if (section === "print_settings") {
+                const mode = values.default_cutting_plan_print_mode === "colored" ? "colored" : "plain";
+                return [
+                    { fieldname: "default_cutting_plan_print_mode", fieldtype: "Data", hidden: 1, default: mode },
+                    { fieldname: "print_mode_choices", fieldtype: "HTML", options: printModeChoicesHtml(mode) },
                 ];
             }
             if (section === "whatsapp_messages") {
@@ -230,6 +285,7 @@
             if (section === "costing") return t("Edit default cost");
             if (section === "extra_addons") return t("Edit door leaf add-on prices");
             if (section === "print_identity") return t("Edit print sheet identity");
+            if (section === "print_settings") return t("Edit print settings");
             if (section === "whatsapp_messages") return t("Edit WhatsApp messages");
             if (section === "backup_restore") return t("Backup & Restore settings");
             return t("Edit production controls");
@@ -275,6 +331,16 @@
                         payload.whatsapp_invoice_text
                     ),
                     whatsapp_stage_messages: stageMessages,
+                };
+            }
+            if (section === "print_settings") {
+                const mode = String(
+                    (dialog && typeof dialog.get_value === "function"
+                        ? dialog.get_value("default_cutting_plan_print_mode")
+                        : payload.default_cutting_plan_print_mode) || "plain"
+                ).trim();
+                return {
+                    default_cutting_plan_print_mode: mode === "colored" ? "colored" : "plain",
                 };
             }
             if (section !== "cutting") return payload;
@@ -372,6 +438,7 @@
                 }
             }
             if (config.section === "cutting") disableUnavailableAlgorithms(dialog, current);
+            if (config.section === "print_settings") bindPrintModeChoices(dialog);
             return dialog;
         }
 

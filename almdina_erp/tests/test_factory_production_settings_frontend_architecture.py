@@ -111,6 +111,7 @@ class FactoryProductionSettingsFrontendArchitectureTest(unittest.TestCase):
             'section("costing"',
             'section("production"',
             'section("print_identity"',
+            'section("print_settings"',
             'section("whatsapp_messages"',
         ):
             self.assertIn(marker, self.view_model)

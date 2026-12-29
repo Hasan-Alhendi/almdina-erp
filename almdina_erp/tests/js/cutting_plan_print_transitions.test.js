@@ -64,9 +64,11 @@ function harness({ sourceFirst = false, arabic = false } = {}) {
         }},
         AlmdinaFactoryPrintIdentity: {get() { return pendingIdentity || Promise.resolve({}); }},
         AlmdinaCuttingPlanPrintOptions: {
-            choose() {
-                if (typeof window.__printChoice === "function") return window.__printChoice();
-                return Promise.resolve({ pieceColoring: window.__printColored === true });
+            printOptionsFromHint(hint) {
+                const explicit = hint && (hint.printMode === "colored" || hint.printMode === "plain")
+                    ? hint.printMode
+                    : (window.__printColored === true ? "colored" : "plain");
+                return { pieceColoring: explicit === "colored", printMode: explicit };
             },
         },
         AlmdinaPlanPreviewSession: {displayedPreviewRow() { return window.previewRow || null; }},

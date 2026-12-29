@@ -22,8 +22,17 @@
         return foundation().rpc(method, args, options);
     }
 
+    function rememberPrintPreference(data) {
+        const values = (data && (data.values || data)) || {};
+        const api = window.AlmdinaCuttingPlanPrintOptions;
+        if (api && typeof api.remember === "function" && values.default_cutting_plan_print_mode) {
+            api.remember(values.default_cutting_plan_print_mode);
+        }
+        return data || {};
+    }
+
     function getSettings(options = {}) {
-        return request(METHODS.get, {}, options).then(data => data || {});
+        return request(METHODS.get, {}, options).then(rememberPrintPreference);
     }
 
     function updateSettings(values, options = {}) {
@@ -31,7 +40,7 @@
             METHODS.update,
             { values: JSON.stringify(values || {}) },
             options
-        ).then(data => data || {});
+        ).then(rememberPrintPreference);
     }
 
     function getAudit(options = {}) {

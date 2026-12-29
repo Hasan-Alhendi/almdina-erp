@@ -33,7 +33,9 @@ function elementFrom(html) {
 
 const prints = [];
 const fakeWindow = {
-    AlmdinaCuttingPlanPrintOptions: { choose: async () => ({ pieceColoring: false }) },
+    AlmdinaCuttingPlanPrintOptions: {
+        printOptionsFromHint() { return { pieceColoring: false, printMode: "plain" }; },
+    },
     AlmdinaOrderDocumentPrintTheme: {
         headerHtml() { return ""; },
         headerCss() { return ""; },

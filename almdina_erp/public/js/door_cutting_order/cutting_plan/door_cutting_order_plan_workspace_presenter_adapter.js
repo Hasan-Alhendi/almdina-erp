@@ -331,7 +331,7 @@
                 }
                 return renderPending(frm);
             },
-            printActivePlan(frm) {
+            printActivePlan(frm, options) {
                 if (!ready(frm)) {
                     ensureLoad(frm);
                     frappe.msgprint((window.AlmdinaLocale && AlmdinaLocale.translate)
@@ -340,7 +340,7 @@
                     return false;
                 }
                 project(frm);
-                return legacy.printActivePlan(frm);
+                return legacy.printActivePlan(frm, options);
             },
             afterRender(frm) {
                 if (canPresent(frm)) {

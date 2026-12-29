@@ -432,13 +432,13 @@
 		renderInboxPanel,
 		ensureStageType,
 		refreshPlanView,
-		printActivePlan(frm) {
+		printActivePlan(frm, options) {
 			if (window.AlmdinaPlanTabsUX && window.AlmdinaPlanTabsUX.printActivePlan) {
-				window.AlmdinaPlanTabsUX.printActivePlan(frm);
+				window.AlmdinaPlanTabsUX.printActivePlan(frm, options);
 				return;
 			}
 			if (window.AlmdinaCuttingPlanRender && window.AlmdinaCuttingPlanRender.print) {
-				window.AlmdinaCuttingPlanRender.print(frm);
+				window.AlmdinaCuttingPlanRender.print(frm, null, options || null);
 			}
 		},
 	};

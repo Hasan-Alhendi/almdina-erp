@@ -4943,3 +4943,15 @@ Official settings changed on the server. Your local draft was kept and was not s
 Default operations could not be prepared on this device.,تعذّر تجهيز العمليات الافتراضية على هذا الجهاز.
 Local edits could not be stored on this device.,تعذّر حفظ التعديلات المحلية على هذا الجهاز.
 A local draft exists for an older plan or sheet revision and was not applied.,توجد مسودة محلية لإصدار أقدم من الخطة أو اللوح ولم تُطبَّق.
+Print settings,إعدادات الطباعة
+Cutting plan print preference,تفضيل طباعة خطة القص
+This preference is applied automatically when any factory user prints a cutting plan.,يُطبّق هذا التفضيل تلقائياً عند طباعة خطط القص لجميع مستخدمي المعمل.
+Color similar door leaves that share the same measurements.,تلوين الدرفات المتشابهة في القياسات.
+Keep the traditional cutting-plan print design.,الحفاظ على تصميم الطباعة التقليدي.
+Edit print settings,تعديل إعدادات الطباعة
+Factory preference,تفضيل المعمل
+Print using the factory preference: colored print,الطباعة وفق تفضيل المعمل: طباعة ملونة
+Print using the factory preference: print without coloring,الطباعة وفق تفضيل المعمل: طباعة بدون تلوين
+Choose a different print mode for this print only,اختيار طريقة طباعة أخرى لهذه المرة فقط
+Cutting plan print preference must be colored or plain.,يجب أن يكون تفضيل طباعة خطة القص ملوناً أو بدون تلوين.
+You do not have permission to view the cutting plan print preference.,ليست لديك صلاحية عرض تفضيل طباعة خطة القص.

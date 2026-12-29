@@ -27,7 +27,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_recovery.css",
     "/assets/almdina_erp/css/door_cutting_order_dialog_cache.css",
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=16",
+    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=17",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=11",
     "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=8",

@@ -178,9 +178,10 @@ function geometry(label = "OWNED-CUT", extra = {}) {
     };
 }
 
-function printHarness({ colored = false, arabic = false, dark = false } = {}) {
+function printHarness({ colored = false, arabic = false, dark = false, preference = "plain" } = {}) {
     const { document, body } = createDom();
     if (dark) document.documentElement.setAttribute("data-theme", "dark");
+    const storage = new Map();
     const writes = [];
     const messages = [];
     const frm = {
@@ -210,6 +211,11 @@ function printHarness({ colored = false, arabic = false, dark = false } = {}) {
     const window = {
         cur_frm: frm,
         addEventListener() {},
+        localStorage: {
+            getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+            setItem(key, value) { storage.set(key, String(value)); },
+        },
+        location: { host: "site1.local" },
         AlmdinaOrderDocumentPrintTheme: {
             headerHtml(_identity, options) { return `<header>${options.reference || ""}</header>`; },
             headerCss() { return ""; },
@@ -277,60 +283,21 @@ function printHarness({ colored = false, arabic = false, dark = false } = {}) {
         vm.runInContext(fs.readFileSync(path.join(planDir, file), "utf8"), context, { filename: file });
     });
     window.__printColored = colored;
+    if (window.AlmdinaCuttingPlanPrintOptions && typeof window.AlmdinaCuttingPlanPrintOptions.remember === "function") {
+        window.AlmdinaCuttingPlanPrintOptions.remember(colored ? "colored" : preference);
+    }
     return {
         window, document, body, frm, state, writes, messages,
         permission(value) { allowed = value; },
         dialog() { return document.getElementById("dco-cutting-plan-print-options"); },
-        inputs() {
-            const found = [];
-            const visit = (node) => {
-                if (node && node.tagName === "INPUT") found.push(node);
-                (node.childNodes || []).forEach(visit);
-            };
-            visit(document.getElementById("dco-cutting-plan-print-options"));
-            return found;
-        },
-        titleText() {
-            const visit = (node) => {
-                if (node && node.id === "dco-print-options-title") return node.textContent;
-                for (const child of node.childNodes || []) {
-                    const found = visit(child);
-                    if (found) return found;
-                }
-                return "";
-            };
-            return visit(document.getElementById("dco-cutting-plan-print-options"));
-        },
-        async startPrint() { return window.AlmdinaCuttingPlanRender.print(frm); },
-        confirm() {
-            const dialog = document.getElementById("dco-cutting-plan-print-options");
-            dialog.querySelector(".dco-print-options-confirm").dispatch("click");
-        },
-        cancel() {
-            const dialog = document.getElementById("dco-cutting-plan-print-options");
-            dialog.querySelector(".dco-print-options-cancel").dispatch("click");
-        },
-        chooseColored() {
-            const inputs = this.inputs();
-            inputs.find((input) => input.value === "colored").checked = true;
-            inputs.find((input) => input.value === "plain").checked = false;
-            this.dialog().dispatch("change");
-        },
+        async startPrint(hint) { return window.AlmdinaCuttingPlanRender.print(frm, null, hint || null); },
     };
 }
 
-test("print options dialog appears and defaults to uncolored print", async () => {
+test("missing factory preference prints without coloring and without a dialog", async () => {
     const h = printHarness({ arabic: true });
-    const pending = h.startPrint();
-    await Promise.resolve();
-    const dialog = h.dialog();
-    assert.ok(dialog, "the print button must open the options dialog");
-    assert.equal(h.titleText(), "طباعة خطة القص");
-    assert.equal(h.inputs().find((input) => input.value === "plain").checked, true);
-    assert.equal(h.inputs().find((input) => input.value === "colored").checked, false);
-    assert.equal(h.writes.length, 0, "printing must wait for confirmation");
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(await h.startPrint(), true);
+    assert.equal(h.dialog(), null);
     const html = h.writes.at(-1);
     assert.match(html, /class="dco-print-uncolored"/);
     assert.doesNotMatch(html, /dco-piece--measured/);
@@ -340,11 +307,7 @@ test("print options dialog appears and defaults to uncolored print", async () =>
 
 test("colored print reuses shared measurement colors from the light preview", async () => {
     const h = printHarness();
-    const pending = h.startPrint();
-    await Promise.resolve();
-    h.chooseColored();
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(await h.startPrint({ printMode: "colored" }), true);
     const html = h.writes.at(-1);
     const preview = h.window.AlmdinaCuttingPlanRender.build(h.frm, JSON.parse(h.state.data.plans.system_draft.snapshot_json), { pieceColoring: true });
     const previewFill = preview.match(/data-measure-key="([^"]+)"[^>]*background:([^;"]+)/);
@@ -359,15 +322,12 @@ test("colored print reuses shared measurement colors from the light preview", as
     assert.doesNotMatch(html, /--dco-piece-measure-fill-dark:[^;"]*;[^"]*background:var\(--dco-piece-measure-fill-dark\)/);
 });
 
-test("cancel closes the dialog without opening a print document", async () => {
-    const h = printHarness();
-    const pending = h.startPrint();
-    await Promise.resolve();
-    assert.ok(h.dialog());
-    h.cancel();
-    assert.equal(await pending, false);
+test("factory colored preference prints in color without a dialog", async () => {
+    const h = printHarness({ preference: "colored" });
+    h.window.AlmdinaCuttingPlanPrintOptions.remember("colored");
+    assert.equal(await h.startPrint(), true);
     assert.equal(h.dialog(), null);
-    assert.equal(h.writes.length, 0);
+    assert.match(h.writes.at(-1), /class="dco-print-colored"/);
 });
 
 test("the same measurement keeps one color across boards and print pages", async () => {
@@ -390,11 +350,7 @@ test("the same measurement keeps one color across boards and print pages", async
         });
     }
     h.state.data.plans.system_draft.snapshot_json = JSON.stringify(plan);
-    const pending = h.startPrint();
-    await Promise.resolve();
-    h.chooseColored();
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(await h.startPrint({ printMode: "colored" }), true);
     const html = h.writes.at(-1);
     const keys = Array.from(html.matchAll(/data-measure-key="([^"]+)"/g)).map((match) => match[1]);
     const fills = Array.from(html.matchAll(/data-measure-key="([^"]+)"[^>]*background:([^;"]+)/g));
@@ -437,11 +393,7 @@ test("special, L, clipped and glass bodies keep holes and manufacturing marks", 
         }],
     };
     h.state.data.plans.system_draft.snapshot_json = JSON.stringify(plan);
-    const pending = h.startPrint();
-    await Promise.resolve();
-    h.chooseColored();
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(await h.startPrint({ printMode: "colored" }), true);
     const html = h.writes.at(-1);
     assert.match(html, /data-piece-type="Clipped Corner"/);
     assert.match(html, /data-piece-type="L-Shaped Corner"/);
@@ -454,11 +406,7 @@ test("special, L, clipped and glass bodies keep holes and manufacturing marks", 
 
 test("dark desk theme still prints light paper colors", async () => {
     const h = printHarness({ dark: true });
-    const pending = h.startPrint();
-    await Promise.resolve();
-    h.chooseColored();
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(await h.startPrint({ printMode: "colored" }), true);
     const html = h.writes.at(-1);
     assert.match(html, /background: #fff !important/);
     assert.doesNotMatch(html, /#3F362C/);
@@ -476,33 +424,41 @@ test("dark desk theme still prints light paper colors", async () => {
 
 test("consecutive prints do not leak the coloring choice", async () => {
     const h = printHarness();
-    let pending = h.startPrint();
-    await Promise.resolve();
-    h.chooseColored();
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(await h.startPrint({ printMode: "colored" }), true);
     assert.match(h.writes.at(-1), /class="dco-print-colored"/);
-    pending = h.startPrint();
-    await Promise.resolve();
-    assert.equal(h.inputs().find((input) => input.value === "plain").checked, true);
-    h.confirm();
-    assert.equal(await pending, true);
+    assert.equal(h.window.AlmdinaCuttingPlanPrintOptions.factoryPreference(), "plain");
+    assert.equal(await h.startPrint(), true);
     assert.match(h.writes.at(-1), /class="dco-print-uncolored"/);
     assert.doesNotMatch(h.writes.at(-1), /dco-piece--measured/);
 });
 
-test("print permission and source checks still run before and after the dialog", async () => {
+test("repeated print clicks do not open a second print document", async () => {
+    const h = printHarness();
+    let release;
+    h.window.AlmdinaFactoryPrintIdentity.get = () => new Promise((resolve) => { release = resolve; });
+    const first = h.startPrint();
+    await Promise.resolve();
+    const second = await h.startPrint();
+    assert.equal(second, false);
+    release({});
+    assert.equal(await first, true);
+    assert.equal(h.writes.filter((html) => html.includes("dco-sheet-card")).length, 1);
+});
+
+test("print permission and source checks still run before and after print preparation", async () => {
     const h = printHarness();
     h.permission(false);
     assert.equal(await h.startPrint(), false);
     assert.equal(h.dialog(), null);
     h.permission(true);
+    let release;
+    h.window.AlmdinaFactoryPrintIdentity.get = () => new Promise((resolve) => { release = resolve; });
     const pending = h.startPrint();
     await Promise.resolve();
     h.state.data.plans.system_draft = { ...h.state.data.plans.system_draft, revision: 9 };
-    h.confirm();
+    release({});
     assert.equal(await pending, false);
-    assert.equal(h.writes.length, 0);
+    assert.equal(h.writes.some((html) => html.includes("dco-sheet-card")), false);
 });
 
 test("preview, editor and operational files stay outside the print CSS scopes", () => {
