@@ -127,6 +127,7 @@ async function run() {
     // Recovery now requires the edge display module as a separate dependency.
     // This test owns preview state, so stub the already-loaded browser module.
     window.AlmdinaEdgeDisplay = {};
+    window.AlmdinaCuttingPlanPrintOptions = {};
     window.AlmdinaDoorCuttingPlanUX = { refresh() { actions.html('<div class="dco-plan-actions-shell"></div>'); } };
     window.AlmdinaPlanControlsUX = { apply() {} };
     const realContent = window.AlmdinaPlanContentUX;
