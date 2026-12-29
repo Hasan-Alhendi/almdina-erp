@@ -449,29 +449,11 @@
         if (host.nodeType) return host;
         return host[0] || null;
     }
-    function ensureStyle() {
-        const doc = window.document;
-        if (!doc || doc.getElementById("almdina-dco-local-indicator-style")) return;
-        const style = doc.createElement("style");
-        style.id = "almdina-dco-local-indicator-style";
-        style.textContent = [
-            ".almdina-dco-local-indicator{margin:8px 16px 0;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;background:var(--control-bg,#f4f5f6);color:var(--text-muted,#5b6270);}",
-            ".almdina-dco-local-indicator[data-state='offline']{background:var(--yellow-50,#fff7e6);color:var(--text-color,#1f2933);}",
-            ".almdina-dco-open-failed .layout-main,.almdina-dco-open-failed .form-layout,.almdina-dco-open-failed .form-dashboard,.almdina-dco-open-failed .form-footer{display:none !important;}",
-            ".almdina-dco-open-preparing .page-head,.almdina-dco-open-preparing .form-tabs-list,.almdina-dco-open-preparing .form-tabs,.almdina-dco-open-preparing .layout-main,.almdina-dco-open-preparing .form-layout{visibility:hidden !important;}",
-            ".almdina-dco-open-failure{margin:12px 16px;padding:12px 14px;border-radius:8px;background:var(--red-50,#fff1f0);color:var(--text-color,#1f2933);}",
-            ".almdina-dco-open-failure button{margin-top:8px;}",
-            "[data-theme='dark'] .almdina-dco-local-indicator{background:var(--control-bg,#1f242b);color:var(--text-muted,#c5cdd8);}",
-            "[data-theme='dark'] .almdina-dco-local-indicator[data-state='offline']{background:#3a3120;color:var(--text-color,#f3f4f6);}",
-        ].join("");
-        (doc.head || doc.documentElement).appendChild(style);
-    }
     function renderIndicator(frm, state) {
         indicatorState = state;
         if (!frm) frm = window.cur_frm;
         const host = hostNode(frm);
         if (!host || !window.document) return;
-        ensureStyle();
         let node = host.querySelector(":scope > .almdina-dco-local-indicator, .almdina-dco-local-indicator");
         if (!state) {
             if (indicatorNode) indicatorNode.remove();
@@ -711,7 +693,6 @@
         return hostNode(frm);
     }
     function setPreparing(frm, preparing) {
-        ensureStyle();
         const active = Boolean(preparing);
         const host = presentationHost(frm);
         if (host && host.classList) host.classList.toggle("almdina-dco-open-preparing", active);

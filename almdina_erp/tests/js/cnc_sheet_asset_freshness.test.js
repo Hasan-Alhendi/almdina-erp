@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const appRoot = path.resolve(__dirname, "../..");
 const benchRoot = path.resolve(appRoot, "../../..");
 const assetsSource = fs.readFileSync(
-    path.join(benchRoot, "apps/frappe/frappe/public/js/frappe/assets.js"),
+    process.env.FRAPPE_ASSETS_JS || path.join(benchRoot, "apps/frappe/frappe/public/js/frappe/assets.js"),
     "utf8"
 );
 const pageSource = fs.readFileSync(

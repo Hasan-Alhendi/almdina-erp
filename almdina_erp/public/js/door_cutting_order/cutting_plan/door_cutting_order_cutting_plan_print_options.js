@@ -3,7 +3,6 @@
 
     if (window.AlmdinaCuttingPlanPrintOptions) return;
 
-    const STYLE_ID = "dco-cutting-plan-print-options-style";
     const ROOT_ID = "dco-cutting-plan-print-options";
 
     function translate(message, replacements) {
@@ -24,104 +23,6 @@
         }
         const html = document.documentElement;
         return html && html.getAttribute("dir") === "rtl" ? "rtl" : "ltr";
-    }
-
-    function installStyles() {
-        if (document.getElementById(STYLE_ID)) return;
-        const style = document.createElement("style");
-        style.id = STYLE_ID;
-        style.textContent = `
-.dco-print-options-dialog {
-    position: fixed;
-    inset: 0;
-    z-index: 1055;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: rgba(15, 23, 42, .42);
-    font-family: var(--alm-font-family-ui, Inter, "IBM Plex Sans Arabic", Tahoma, sans-serif);
-}
-.dco-print-options-dialog[hidden] { display: none !important; }
-.dco-print-options-dialog__panel {
-    width: min(420px, 100%);
-    border: 1px solid var(--alm-control-border, #d5dde6);
-    border-radius: var(--alm-radius-md, 10px);
-    background: var(--alm-surface, #fff);
-    color: var(--alm-text-strong, #0f172a);
-    box-shadow: var(--alm-shadow-lg, 0 16px 40px rgba(15, 23, 42, .18));
-}
-.dco-print-options-dialog__header { padding: 14px 16px 8px; }
-.dco-print-options-dialog__title {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 700;
-    line-height: 1.3;
-}
-.dco-print-options-dialog__choices {
-    display: grid;
-    gap: 8px;
-    padding: 8px 16px 4px;
-}
-.dco-print-options-dialog__choice {
-    display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
-    gap: 10px;
-    align-items: center;
-    margin: 0;
-    padding: 8px 10px;
-    border: 1px solid var(--alm-control-border, #d5dde6);
-    border-radius: var(--alm-radius-sm, 8px);
-    background: var(--alm-control-surface, #f8fafc);
-    cursor: pointer;
-}
-.dco-print-options-dialog__choice.is-selected {
-    border-color: var(--alm-brand, #1d4f91);
-    box-shadow: inset 0 0 0 1px var(--alm-brand, #1d4f91);
-}
-.dco-print-options-dialog__choice input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-}
-.dco-print-options-dialog__art {
-    width: 52px;
-    height: 40px;
-    border: 1px solid #111;
-    background: #fff;
-}
-.dco-print-options-dialog__copy strong {
-    display: block;
-    font-size: 13px;
-    font-weight: 700;
-}
-.dco-print-options-dialog__copy span {
-    display: block;
-    margin-top: 2px;
-    color: var(--alm-text-muted, #64748b);
-    font-size: 12px;
-    line-height: 1.35;
-}
-.dco-print-options-dialog__footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 12px 16px 14px;
-}
-[data-theme="dark"] .dco-print-options-dialog__panel {
-    background: var(--alm-nav-dock, #1c1c1c);
-    color: var(--alm-list-header-ink, #e5e5e5);
-    border-color: var(--alm-nav-border, #303030);
-}
-[data-theme="dark"] .dco-print-options-dialog__choice {
-    background: var(--alm-control-surface, #262626);
-    border-color: var(--alm-nav-border, #303030);
-}
-[data-theme="dark"] .dco-print-options-dialog__copy span {
-    color: var(--alm-text-muted, #a3a3a3);
-}
-`;
-        (document.head || document.documentElement).appendChild(style);
     }
 
     function illustration(colored) {
@@ -179,7 +80,6 @@
 
     function choose() {
         if (pending) return pending.promise;
-        installStyles();
         const previous = document.getElementById(ROOT_ID);
         if (previous && previous.parentNode) previous.parentNode.removeChild(previous);
 
