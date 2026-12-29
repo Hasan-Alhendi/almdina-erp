@@ -1,6 +1,23 @@
 (() => {
     "use strict";
     if (window.AlmdinaFactoryProductionSettingsOperationDefaults) return;
+    function translate(message, replacements) {
+        const locale = window.AlmdinaLocale;
+        if (locale && typeof locale.translate === "function") {
+            return locale.translate(message, replacements);
+        }
+        if (typeof __ === "function") {
+            return replacements === undefined ? __(message) : __(message, replacements);
+        }
+        let text = String(message == null ? "" : message);
+        if (Array.isArray(replacements)) {
+            replacements.forEach((value, index) => {
+                text = text.split("{" + index + "}").join(String(value));
+            });
+        }
+        return text;
+    }
+
     function operationDefaults(options) {
         const { $body, store, viewModel, api, translate, render, load, dialogs,
             activeGeneration, isCurrentGeneration, isActive, freezeOptions } = options;
@@ -70,5 +87,5 @@
         } };
     }
 
-    window.AlmdinaFactoryProductionSettingsOperationDefaults = Object.freeze({ attach: operationDefaults });
+    window.AlmdinaFactoryProductionSettingsOperationDefaults = Object.freeze({ attach: operationDefaults, translate });
 })();
