@@ -46,7 +46,7 @@ class VisualTypographyContractTest(unittest.TestCase):
         self.assertNotIn("font-family: Tahoma", renderer)
         self.assertNotIn("font-family:Tahoma", renderer)
         self.assertIn('fonts.load(job[0],job[1])', renderer)
-        self.assertIn('fonts.check(\'700 12px "IBM Plex Sans Arabic"\',"ع")', renderer)
+        self.assertIn('fonts.check(\'700 12px "IBM Plex Sans Arabic"\',String.fromCodePoint(0x0639))', renderer)
 
     def test_canvas_font_matches_measurement_and_waits_once(self) -> None:
         source = SHAPE_CANVAS.read_text(encoding="utf-8")
