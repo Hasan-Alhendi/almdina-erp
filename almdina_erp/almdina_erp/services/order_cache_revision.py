@@ -34,4 +34,21 @@ def bump_order_cache_revision(order_name: str | Any) -> int:
     return revision
 
 
-__all__ = ["bump_order_cache_revision"]
+def preserve_order_cache_revision(order) -> None:
+    """Lock and preserve the authoritative revision before a document update."""
+    if not order.is_new() and order.name:
+        rows = frappe.db.sql(
+            """
+            SELECT cache_revision
+              FROM `tabDoor Cutting Order`
+             WHERE name = %s
+             FOR UPDATE
+            """,
+            (order.name,),
+            as_dict=True,
+        )
+        if rows:
+            order.cache_revision = int(rows[0].get("cache_revision") or 0)
+
+
+__all__ = ["bump_order_cache_revision", "preserve_order_cache_revision"]

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import frappe
-
 from almdina_erp.almdina_erp.application.orders.process_order_save import process_order_save
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_costing_workspace import (
     refresh_order_commercial_totals,
@@ -12,7 +10,7 @@ from almdina_erp.almdina_erp.services.cutting_plan_invalidation_service import (
     invalidate_stale_draft_plans,
 )
 from almdina_erp.almdina_erp.services import new_order_recovery_service
-from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision, preserve_order_cache_revision
 
 from .door_cutting_order import DoorCuttingOrder
 
@@ -49,19 +47,7 @@ class DoorCuttingOrderController(DoorCuttingOrder):
         an older or client-supplied cache_revision.  The normal ``modified``
         optimistic-concurrency check remains owned by Frappe's implementation.
         """
-        if not self.is_new() and self.name:
-            rows = frappe.db.sql(
-                """
-                SELECT cache_revision
-                  FROM `tabDoor Cutting Order`
-                 WHERE name = %s
-                 FOR UPDATE
-                """,
-                (self.name,),
-                as_dict=True,
-            )
-            if rows:
-                self.cache_revision = int(rows[0].get("cache_revision") or 0)
+        preserve_order_cache_revision(self)
         return super().db_update(*args, **kwargs)
 
     def on_update(self) -> None:

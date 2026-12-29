@@ -48,6 +48,12 @@ jobs:
             almdina_erp.tests.test_frontend_asset_loading_contract \
             almdina_erp.tests.test_dco_form_bundle_contract
 
+      - name: Fetch pinned Frappe asset loader
+        run: |
+          git clone --depth 1 --branch v16.17.5 https://github.com/frappe/frappe.git "$RUNNER_TEMP/frappe-assets-source"
+          test "$(git -C "$RUNNER_TEMP/frappe-assets-source" rev-parse HEAD)" = "75baafaa0bde07a86bf28764383b93b5df97bc7e"
+          echo "FRAPPE_ASSETS_JS=$RUNNER_TEMP/frappe-assets-source/frappe/public/js/frappe/assets.js" >> "$GITHUB_ENV"
+
       - name: Simulate shared asset-loader lifecycle
         run: |
           node almdina_erp/tests/js/frontend_asset_loader.test.js
