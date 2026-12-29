@@ -437,7 +437,13 @@
         if (!marks || !piece || !edges) return "";
         const bands = marks.bandsForPiece(piece, edges, scale, geometrySource, defaultType);
         return bands.map((band) => {
-            const points = (band.points || []).map((point) => {
+            // Band points stay in the entry frame. Session mirror/flip is the
+            // same pose already applied to parametric overlays, then rotation
+            // and translation stay in entryPointToWorld.
+            const posed = sessionPiece
+                ? reflectDisplayPath(band.points || [], sessionPiece)
+                : (band.points || []);
+            const points = posed.map((point) => {
                 const world = sessionPiece
                     ? entryPointToWorld(point, sessionPiece, boards)
                     : [Number(point[0]) + (origin.ox || 0), Number(point[1]) + (origin.oy || 0)];
