@@ -50,7 +50,8 @@ def cutter_center_paths(
     ``board`` is retained for caller compatibility; it never clips cutter
     centers. Independent rings remain closed. Shared centers use the existing
     merged segment network so the same physical cut is exported only once.
-    Material bounds and machine travel/clamp safety are separate validations.
+    Connected fragments of that network are rejoined before the paths are
+    sealed. Material bounds and machine travel/clamp safety are separate validations.
     """
 
     radius = max(0.0, float(radius_mm or 0.0))
@@ -76,7 +77,8 @@ def cutter_center_paths(
     if sum(math.dist(*segment) for segment in segments) - sum(
         math.dist(*segment) for segment in merged
     ) > tolerance:
-        return [CutterCenterPath((start, end), False) for start, end in merged]
+        exploded = [CutterCenterPath((start, end), False) for start, end in merged]
+        return _rejoin_generated_paths(exploded, tolerance)
     return paths
 
 
@@ -170,7 +172,10 @@ def cutter_center_from_manufacturing(
     if sum(math.dist(*segment) for segment in straight_segments) - sum(
         math.dist(*segment) for segment in merged
     ) > tolerance:
-        return _mixed_center_network(paths, path_lines, straight_segments, merged, tolerance)
+        return _rejoin_generated_paths(
+            _mixed_center_network(paths, path_lines, straight_segments, merged, tolerance),
+            tolerance,
+        )
     return paths
 
 
@@ -208,6 +213,15 @@ def _mixed_center_network(
         *preserved,
         *(CutterCenterPath((start, end), False) for start, end in merged),
     ]
+
+
+def _rejoin_generated_paths(
+    paths: Sequence[CutterCenterPath],
+    tolerance: float,
+) -> list[CutterCenterPath]:
+    from almdina_erp.almdina_erp.domain.cutting.path_rejoin import rejoin_cutter_paths
+
+    return rejoin_cutter_paths(paths, tolerance=tolerance)
 
 
 def cutter_center_segments(
