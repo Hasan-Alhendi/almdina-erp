@@ -226,7 +226,7 @@ def test_customer_invoice_delegates_layout_and_internal_report_stays_distinct() 
     assert "financial-summary.customer" not in source
 
     # Customer invoice inherits the exact measurement print theme/body.
-    assert 'theme.css("measurements", shapePrintCss())' in customer_print
+    assert 'theme.css("measurements", shapePrintCss(), __)' in customer_print
     assert 'function measurementDocumentBody(frm, customerPhone = "")' in customer_print
     assert 'function measurementDocumentBodyWithPayload(frm, payload, customerPhone = "")' in customer_print
     assert "function quoteDetailsHtml(payload)" in customer_print

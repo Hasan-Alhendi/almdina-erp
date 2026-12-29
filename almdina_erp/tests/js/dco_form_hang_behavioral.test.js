@@ -93,6 +93,8 @@ class FakeNode {
         node.parentElement = this;
         return node;
     }
+    set className(value) { this.classList = new ClassList(); String(value).split(/\s+/).filter(Boolean).forEach(name => this.classList.add(name)); }
+    get className() { return [...this.classList.values].join(" "); }
     get previousElementSibling() {
         if (!this.parentNode) return null;
         const index = this.parentNode.children.indexOf(this);
@@ -333,7 +335,7 @@ const newFrm = harness.makeForm("__new__", true);
 harness.storage.clear();
 harness.resetCounts();
 for (let i = 0; i < 12; i += 1) {
-    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(newFrm), true);
+    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(newFrm, { activate: true }), true);
 }
 const newCounts = harness.counts();
 assert.equal(newCounts.toggleCalls, 0, "preference restore must not use toggle on desktop");

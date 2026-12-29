@@ -296,7 +296,9 @@ def test_real_hole_survives_a_liner_region_and_a_crossing_path(tmp_path):
     assert len(pieces) == 1
     assert pieces[0]["piece_type"] == "Special"
     assert pieces[0]["w"] == pytest.approx(40.0, abs=0.05)
-    assert _hole_sizes(pieces[0]) == pytest.approx([(120.0, 200.0)], abs=0.5)
+    sizes = _hole_sizes(pieces[0])
+    assert len(sizes) == 1
+    assert sizes[0] == pytest.approx((120.0, 200.0), abs=0.5)
     assert [overlay["kind"] for overlay in pieces[0]["overlays"]] == ["liner"]
 
 
