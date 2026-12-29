@@ -3,6 +3,7 @@ import pytest
 pytest.importorskip("shapely", minversion="2.0")
 
 from scripts.industrial_remnants import evaluate
+from almdina_erp.almdina_erp.domain.cutting.industrial_remnants import remnant_value
 
 
 def piece(x, y, w, h, **extra):
@@ -12,8 +13,13 @@ def piece(x, y, w, h, **extra):
 def measure(*pieces, kerf=0, machine="CNC Router", trim=0):
     sheet = dict(w=100, h=100, pieces=list(pieces),
                  applied_trim_width_cm=trim, applied_trim_length_cm=trim)
-    return evaluate(dict(sheets=[sheet], machine_type=machine, kerf_cm=kerf),
-                    minimum=(20, 30, .06))
+    plan = dict(sheets=[sheet], machine_type=machine, kerf_cm=kerf)
+    minimum = (20, 30, .06)
+    result = evaluate(plan, minimum=minimum)
+    assert remnant_value(plan, minimum) == tuple(
+        -round(result[key], 6) for key in ("largest_connected_m2", "reusable_m2")
+    )
+    return result
 
 
 def test_trim_and_tool_sweep_are_excluded_once():
@@ -84,6 +90,41 @@ def test_minimum_and_rotation_of_remnant_footprint():
 def test_unknown_contour_rejected():
     with pytest.raises(ValueError, match="geometry"):
         measure(dict(piece(0, 0, 40, 40), piece_type="Special"))
+
+
+def test_dense_rectangle_grid_bounds_temporary_geometry(monkeypatch):
+    import shapely
+    from almdina_erp.almdina_erp.domain.cutting.industrial_remnants import _rectangle
+
+    # Equal-sized grid cells across both axes. The staircase has a known
+    # maximum inscribed rectangle of 61 × 61.
+    points = [(0, 0), (121, 0)]
+    for step in range(121, 0, -1):
+        points.extend([(step, 122 - step), (step - 1, 122 - step)])
+    polygon = shapely.Polygon(points)
+    original_box = shapely.box
+    sizes = []
+
+    def measure_batch(*args, **kwargs):
+        result = original_box(*args, **kwargs)
+        sizes.append(result.size)
+        return result
+
+    monkeypatch.setattr(shapely, "box", measure_batch)
+    assert _rectangle(polygon, (30, 30, .09)) == pytest.approx((.3721, .3721))
+    assert max(sizes) <= 4096
+
+
+def test_ranking_skips_inscribed_grid_for_provably_ineligible_sliver(monkeypatch):
+    from almdina_erp.almdina_erp.domain.cutting import industrial_remnants
+
+    def reject_grid(*args):
+        pytest.fail("No inscribed rectangle can meet the minimum in this sliver")
+
+    monkeypatch.setattr(industrial_remnants, "_rectangle", reject_grid)
+    sheet = dict(w=100, h=100, pieces=[piece(0, 0, 95, 100)])
+    plan = dict(sheets=[sheet], machine_type="CNC Router", kerf_cm=0)
+    assert remnant_value(plan, (30, 30, .09)) == (0, 0)
 
 
 def test_system_ranking_prefers_connected_usable_area_to_rectangle_proxy():

@@ -335,7 +335,9 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                    for s in plan.get('sheets') or [] for p in s.get('pieces') or [])):
         trace['stop'] = 'unsupported_or_expired'
         return [deepcopy(plan)], trace
-    policy = FixedBoardSearchPolicy(operators=MIXED_LAYOUT_OPERATORS, max_attempts=160,
+    regular_only = all(p.get('piece_type') == 'Regular' for p in sources)
+    operators = tuple(op for op in MIXED_LAYOUT_OPERATORS if op != 'transfer' or not regular_only)
+    policy = FixedBoardSearchPolicy(operators=operators, max_attempts=160,
         pinned_shapes=True, allow_fewer_boards=True, max_removed=32)
     has_shapes = any(p.get('piece_type') in shape._CORNER_TYPES for p in sources)
     # First preserve the ordinary adaptive refinement opportunity. Compound

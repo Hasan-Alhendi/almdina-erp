@@ -18,6 +18,8 @@ from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import (
 )
 from almdina_erp.almdina_erp.domain.cutting.sheet_edge_trim import resolved_sheet_trim_cm
 
+_MAX_GRID_CELLS_PER_BATCH = 4096
+
 
 def _polygons(geometry):
     return [p for p in shapely.get_parts(geometry) if p.geom_type == "Polygon" and p.area > 1e-8]
@@ -37,13 +39,19 @@ def _rectangle(region, minimum):
             coords = coords[np.linspace(0, len(coords)-1, 160, dtype=int)]
         axes.append(coords)
     xs, ys = axes
-    cells = shapely.box(xs[:-1, None], ys[None, :-1], xs[1:, None], ys[None, 1:])
     shapely.prepare(region)
-    covered = shapely.covers(region, cells)
+    columns, rows = len(xs)-1, len(ys)-1
+    covered = np.empty((rows, columns), dtype=bool)
+    rows_per_batch = _MAX_GRID_CELLS_PER_BATCH // columns
+    for start in range(0, rows, rows_per_batch):
+        end = min(start + rows_per_batch, rows)
+        cells = shapely.box(xs[:-1], ys[start:end, None], xs[1:], ys[start+1:end+1, None])
+        covered[start:end] = shapely.covers(region, cells)
+        del cells
     heights = np.zeros(len(xs)-1)
     largest = eligible = 0.
     mw, mh, area = minimum
-    for row, step in zip(covered.T, np.diff(ys)):
+    for row, step in zip(covered, np.diff(ys)):
         heights = np.where(row, heights + step, 0)
         stack = []
         for i, height in enumerate([*heights, 0]):
@@ -87,7 +95,7 @@ def _remaining(width, height, footprints, kerf):
 
 
 @lru_cache(maxsize=128)
-def _sheet(width, height, footprints, kerf, machine, minimum):
+def _sheet(width, height, footprints, kerf, machine, minimum, rank_only):
     board, free, remaining = _remaining(width, height, footprints, kerf)
     regions = _polygons(remaining)
     result = dict(free_m2=free.area/10000, remaining_m2=remaining.area/10000,
@@ -95,7 +103,14 @@ def _sheet(width, height, footprints, kerf, machine, minimum):
                   largest_rectangle_m2=0., reusable_m2=0., largest_connected_m2=0.,
                   narrow_connections=0, reusable_components=0, reasons=[])
     for region in regions:
-        largest, eligible = _rectangle(region, minimum)
+        x, y, right, bottom = region.bounds
+        bounds = sorted((right-x, bottom-y))
+        sides = sorted(minimum[:2])
+        if rank_only and (bounds[0] < sides[0] or bounds[1] < sides[1]
+                          or bounds[0]*bounds[1]/10000 < minimum[2]):
+            largest = eligible = 0.
+        else:
+            largest, eligible = _rectangle(region, minimum)
         result["largest_rectangle_m2"] = max(result["largest_rectangle_m2"], largest)
         reason = "eligible"
         if not eligible:
@@ -103,7 +118,6 @@ def _sheet(width, height, footprints, kerf, machine, minimum):
         elif region.boundary.intersection(board.boundary).length <= 1e-7:
             reason = "enclosed"
         elif machine == "Panel Saw":
-            x, y, right, bottom = region.bounds
             if (not region.equals(box(x, y, right, bottom))
                     or (right-x < width-1e-7 and bottom-y < height-1e-7)):
                 reason = "no_through_strip"
@@ -121,14 +135,12 @@ def _sheet(width, height, footprints, kerf, machine, minimum):
     return result
 
 
-def evaluate(plan, *, minimum, include_network=True):
-    """Measure physical remaining material and screened recoverable remnants."""
+def _plan_sheets(plan, minimum, *, rank_only):
     machine, kerf = plan["machine_type"], plan["kerf_cm"]
     if (machine not in ("Auto", "CNC Router", "Panel Saw") or len(minimum) != 3
             or not all(math.isfinite(v) and v >= 0 for v in (*minimum, kerf))
             or plan.get("unplaced") or not plan["sheets"]):
         raise ValueError("unsupported diagnostic inputs")
-    boards = []
     for sheet in plan["sheets"]:
         tx, ty = (resolved_sheet_trim_cm(sheet, plan, axis=axis) for axis in ("x", "y"))
         footprints = []
@@ -140,9 +152,14 @@ def evaluate(plan, *, minimum, include_network=True):
             if part is None or geometry_reserves_blank(piece):
                 raise ValueError("unavailable finished geometry")
             footprints.append((part.outer, part.holes))
-        values = _sheet(width, height, tuple(sorted(footprints)), kerf, machine, tuple(minimum))
+        values = _sheet(width, height, tuple(sorted(footprints)), kerf, machine, tuple(minimum), rank_only)
         trim = ((width+2*tx)*(height+2*ty)-width*height)/10000
-        boards.append(dict(values, trim_m2=trim, reasons=list(values["reasons"])))
+        yield dict(values, trim_m2=trim, reasons=list(values["reasons"]))
+
+
+def evaluate(plan, *, minimum, include_network=True):
+    """Measure physical remaining material and screened recoverable remnants."""
+    boards = list(_plan_sheets(plan, minimum, rank_only=False))
     result = {key: sum(board[key] for board in boards) for key in (
         "free_m2", "remaining_m2", "kerf_m2", "trim_m2", "components",
         "reusable_m2", "reusable_components", "narrow_connections")}
@@ -153,14 +170,15 @@ def evaluate(plan, *, minimum, include_network=True):
                                if result["reusable_m2"] else 0.)
     result["boards"] = boards
     if include_network:
-        result["cut_network"] = plan_cut_line_quality(plan, kerf)
+        result["cut_network"] = plan_cut_line_quality(plan, plan["kerf_cm"])
     return result
 
 
 def remnant_value(plan, minimum):
     """Rank the best single recoverable region, then total recoverable area."""
     try:
-        metrics = evaluate(plan, minimum=minimum, include_network=False)
+        boards = list(_plan_sheets(plan, minimum, rank_only=True))
     except (ValueError, KeyError, TypeError, shapely.GEOSException):
         return None
-    return (-round(metrics["largest_connected_m2"], 6), -round(metrics["reusable_m2"], 6))
+    return (-round(max(board["largest_connected_m2"] for board in boards), 6),
+            -round(sum(board["reusable_m2"] for board in boards), 6))

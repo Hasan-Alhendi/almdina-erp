@@ -47,6 +47,23 @@ def test_v1_offers_checkpoint_alternatives_individually(monkeypatch):
     assert len(out)>=2
 
 
+def test_large_checkpoint_leaves_its_phase_time_for_materialization(monkeypatch):
+    _, _, settings = case()
+    pieces = expand_piece_groups([dict(width_cm=10, length_cm=20, qty=300,
+                                      allow_rotation=False, piece_instance_id="volume")])
+    budgets = []
+    monkeypatch.setattr(cp, "eligible", lambda *args: True)
+    monkeypatch.setattr(cp, "try_optimize", lambda *args: budgets.append(args[4]))
+    monkeypatch.setattr(searcher, "geometry_eligible", lambda *args: False)
+    monkeypatch.setattr(searcher, "auto_fast", lambda *args, **kwargs: None)
+    monkeypatch.setattr(searcher, "optimize_plan", lambda *args, **kwargs: None)
+    _, trace, _ = searcher.search(ProblemContext.capture(pieces, settings), 10, isolated=False)
+    phase = next(t for t in trace if t["operator"] == "checkpoint122")
+    # The port uses 70% of its argument for the child process. The rest of
+    # this phase must fit verification, materialization and publication.
+    assert phase["allocation"] - .7 * budgets[0] > 1
+
+
 @pytest.mark.skipif(os.name != "posix", reason="Checkpoint is Linux-only")
 def test_v1_offers_unmirrored_checkpoint_subset_without_disabling_order_mirroring(monkeypatch):
     context, pieces, settings = case()

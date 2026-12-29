@@ -56,7 +56,13 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
         details['checkpoint_status']='started'
         trace_event("eligibility", operator="checkpoint122", status="COMPLETED", allocation_sec=allocation,
                     order_mirroring_allowed=c["mirroring_allowed"], worker_mirroring=False)
-        p=checkpoint_engine.try_optimize(pieces,c['width'],c['height'],c['kerf'],allocation,c['remnant'],c['machine_type'],c.get('exact_piece_limit',5),True)
+        # Leave time in the existing phase to map and verify large worker
+        # results before the isolated producer is stopped.
+        certification_reserve = min(allocation * .25, max(0, len(pieces) - 64) * .008)
+        if certification_reserve:
+            trace_event("budget", name="checkpoint_certification", reserved_sec=certification_reserve * .7)
+        p=checkpoint_engine.try_optimize(pieces,c['width'],c['height'],c['kerf'],
+            allocation-certification_reserve,c['remnant'],c['machine_type'],c.get('exact_piece_limit',5),True)
         details['checkpoint_status']='completed' if p else 'no_candidate'
         if p:
             details['checkpoint_settings'] = p.get('smart_search', {}).get('experiment_settings', {})
