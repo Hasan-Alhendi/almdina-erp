@@ -354,7 +354,7 @@ harness.storage.set(
 );
 harness.resetCounts();
 for (let i = 0; i < 12; i += 1) {
-    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(editFrm), true);
+    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(editFrm, { activate: true }), true);
 }
 const editCounts = harness.counts();
 assert.equal(editCounts.toggleCalls, 0, "edit recover must not toggle");
@@ -376,7 +376,7 @@ harness.window.AlmdinaDocumentContext.registerSurface("hang-probe", {
 });
 async function assertSettleBounded() {
     const settleFrm = harness.makeForm("DCO-SETTLE", true);
-    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(settleFrm), true);
+    assert.equal(harness.window.AlmdinaDcoFormPresentationOwner.recover(settleFrm, { activate: true }), true);
     settleFrm.__hangProbeReady = false;
     harness.resetCounts();
     assert.equal(harness.window.AlmdinaDocumentContext.settleSurfaces(settleFrm, 0), false);

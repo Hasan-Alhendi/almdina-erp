@@ -15,7 +15,26 @@ SHARED_SHELL = ROOT / "public" / "js" / "shared_shell.js"
 MAIN_WORKSPACE = ROOT / "almdina_erp" / "workspace" / "almdina_erp" / "almdina_erp.json"
 
 OPERATIONAL_HIDDEN_FIELDS = {
-    "default_packing_mode","whatsapp_session_id", "whatsapp_session_name"}
+    "default_packing_mode","whatsapp_session_id", "whatsapp_session_name",
+    "cnc_default_operational_machine",
+    "cnc_operation_defaults_json",
+    "cnc_operation_defaults_backfill_done",
+    "cnc_default_preset_cut_path",
+    "cnc_default_preset_liner",
+    "cnc_default_preset_rear_groove",
+    "cnc_default_preset_handle_recess",
+    "cnc_machine_tool_number",
+    "cnc_machine_spindle_speed_rpm",
+    "cnc_machine_cutting_feed_mm_min",
+    "cnc_machine_plunge_feed_mm_min",
+    "cnc_machine_retract_z_mm",
+    "cnc_machine_distance_mode",
+    "cnc_machine_work_offset",
+    "cnc_machine_example_depth_a_mm",
+    "cnc_machine_example_depth_b_mm",
+    "cnc_machine_profile_production_approved",
+    "cnc_machine_profile_source",
+}
 LEGACY_PRESERVED_FIELDS = {
     "enforce_stock_control",
     "default_warehouse",
