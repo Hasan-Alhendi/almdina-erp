@@ -14,6 +14,7 @@ from almdina_erp.almdina_erp.domain.orders.revisions import (
     assert_revision_dispatchable,
     revision_root,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +231,7 @@ def finalize_revision_activation(
                 RevisionState.CURRENT,
                 update_modified=False,
             )
+            bump_order_cache_revision(order.name)
         return {"activated_revision": order.name, "replaced_revision": None}
 
     activated_on = now_datetime()
@@ -250,6 +252,7 @@ def finalize_revision_activation(
         },
         update_modified=True,
     )
+    bump_order_cache_revision(context.predecessor_name)
     frappe.db.set_value(
         "Door Cutting Order",
         order.name,
@@ -260,6 +263,7 @@ def finalize_revision_activation(
         },
         update_modified=True,
     )
+    bump_order_cache_revision(order.name)
 
     predecessor = frappe.get_doc("Door Cutting Order", context.predecessor_name)
     predecessor.add_comment(

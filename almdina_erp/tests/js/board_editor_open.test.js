@@ -62,5 +62,9 @@ assert.match(controllerSource, /Board editor render failed/);
 assert.match(controllerSource, /loadedRevisionToken/);
 assert.match(controllerSource, /content_revision_token/);
 assert.match(controllerSource, /responsePlan !== planName/);
+assert.match(controllerSource, /readForOpen/);
+assert.match(controllerSource, /Board editor is not prepared for offline use/);
+assert.match(controllerSource, /sessionIsDirty\(\)/);
+assert.match(controllerSource, /permission_denied/);
 
 console.log("board editor open contract passed");

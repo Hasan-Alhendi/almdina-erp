@@ -5,6 +5,7 @@ sees counts and measured profiles only. No cross-order cache or designer poses.
 """
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from collections import Counter, defaultdict, deque
 from copy import deepcopy
 from dataclasses import dataclass
@@ -71,6 +72,7 @@ class PatternPool:
         self.sheet_context={k:v for k,v in (sheet_context or {}).items() if k in _SHEET_CONTEXT}
 
     def add(self,sheet,origin,*,validated=False):
+        check_cancelled()
         if time.monotonic() >= self.deadline:
             return None
         sheet=dict(sheet,**self.sheet_context)
@@ -206,6 +208,7 @@ def _family_grids(pool,floor=0.):
         for family,choices in groups:
             if rank>=len(choices):
                 continue
+            check_cancelled()
             if time.monotonic()>=pool.deadline or emitted>=min(96,max(32,2*len(families))):
                 return
             _,qty,columns,orientation=choices[rank]
@@ -233,6 +236,7 @@ def _native_owner_plan(owner,template,pool,ordering,method,deadline):
     _cache(sheet,pool.kerf,region.rectangle())
     used={p['id'] for p in sheet['pieces']}
     for piece in sorted((p for p in pool.sources if p['id'] not in used),key=lambda p:(p['area_m2'],p['id'])):
+        check_cancelled()
         if time.monotonic()>=deadline:
             return None
         if len(sheet['pieces'])>=64:
@@ -295,6 +299,7 @@ def _reserve_skeleton(seed,owner,pool):
 def _positions(sheet,source,kerf,heuristic,deadline):
     options=[]
     for free in sheet['free_rects']:
+        check_cancelled()
         if time.monotonic()>=deadline:
             break
         for orientation in orientations_for(source):
@@ -326,6 +331,7 @@ def _beam_repair(skeleton,remaining,pool,deadline,*,order,urgent=()):
     states=[(0.,skeleton)]
     probes=0
     for position,source in enumerate(pending):
+        check_cancelled()
         if time.monotonic()>=deadline or probes>=6000:
             return states[0][1],pending[position:],probes
         branches=[]
@@ -405,6 +411,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     parents=[]
     parent_signatures=set()
     for seed in [incumbent,*seeds[:5]]:
+        check_cancelled()
         if time.monotonic()>=deadline or len(parents)>=5:
             break
         signature=material_signature(seed)
@@ -422,6 +429,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     trace['seed_elapsed_sec']=round(time.monotonic()-started,3)
     if formation_seeds:
         for skeleton in formation_seeds[:4]:
+            check_cancelled()
             if time.monotonic()>=deadline:
                 break
             used={p['id'] for s in skeleton['sheets'] for p in s['pieces']}
@@ -449,6 +457,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         jobs=[(frame,transpose) for transpose in (False,True) for frame in frames]
         priced=[]
         for index,(frame,transpose) in enumerate(jobs):
+            check_cancelled()
             if time.monotonic()>=row_end:
                 break
             local=min(row_end,time.monotonic()+max(.2,(row_end-time.monotonic())/(len(jobs)-index)))
@@ -508,6 +517,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         if (pattern.column.remnant_units>round(best['industrial_metrics']['largest_reusable_free_area_m2']*10**8)
                 and sum(p['w']*p['h'] for p in pattern.sheet['pieces'])+1e-6>=owner_minimum):
             owners.append(index)
+        check_cancelled()
         if time.monotonic()>=initial_end:
             break
     by_area={}
@@ -526,6 +536,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
         jobs=((i,order,method) for order,method in variants for i in owners)
         owner_statistics={}
         for owner_index,ordering,method in jobs:
+            check_cancelled()
             if time.monotonic()>=pricing_end:
                 break
             if owner_index not in owner_statistics:
@@ -557,6 +568,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     urgent=()
     # Repaired board subsets are useful even when that full attempt fails.
     for attempt in range(min(8,len(owners)*2)):
+        check_cancelled()
         if time.monotonic()>=pricing_end or not parents:
             break
         owner=pool.patterns[owners[attempt//2]]
@@ -589,6 +601,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
     # Preserve a few useful sub-patterns; the master can fill their family
     # deficits from another parent without carrying that parent's bad boards.
     for pattern in list(pool.patterns)[:12]:
+        check_cancelled()
         if time.monotonic()>=pricing_end:
             break
         regular=Counter(pool.family_by_id[p['id']] for p in pattern.sheet['pieces'] if _unprotected_regular(p))
@@ -596,6 +609,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
             sheet=deepcopy(pattern.sheet)
             sheet['pieces']=[p for p in sheet['pieces'] if pool.family_by_id[p['id']]!=family]
             pool.add(sheet,'family_deficit')
+    check_cancelled()
     if solver is not None and pool.patterns and time.monotonic()<deadline:
         columns=tuple(p.column for p in pool.patterns)
         hint=[0]*len(columns)
@@ -613,6 +627,7 @@ def refine_pattern_layout(incumbent,seeds,sources,width,height,kerf,*,deadline,
                 trace['master_status']='invalid_or_empty_selection'
         except Exception as error:
             trace['master_status']='solver_error:'+type(error).__name__
+    check_cancelled()
     if time.monotonic()<deadline-.1:
         # A newly concentrated plan creates fresh local opportunities. Reuse
         # the proven ALNS geometry gates at its new remnant floor, within this

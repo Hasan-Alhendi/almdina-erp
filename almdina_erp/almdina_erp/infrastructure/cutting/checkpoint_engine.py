@@ -13,6 +13,10 @@ import sys
 import time
 from decimal import Decimal
 
+from almdina_erp.almdina_erp.domain.cutting.calculation_control import (
+    CalculationCancelled,
+    check_cancelled,
+)
 from almdina_erp.almdina_erp.domain.cutting.evaluation import (
     evaluate_plan, placement_permission_errors, validate_plan,
 )
@@ -136,15 +140,32 @@ def _invoke(case, budget, machine_type, exact_piece_limit, *, capture_portfolio=
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, env=env, start_new_session=True,
     ) as proc:
+        payload = json.dumps({"case": case, "budget": max(.1, budget - .75),
+                              "machine_type": machine_type, "exact_piece_limit": exact_piece_limit,
+                              "capture_portfolio": capture_portfolio,
+                              "target_boards": target_boards})
+        deadline = time.monotonic() + max(0.1, float(budget))
+        out = ""
         try:
-            out, _ = proc.communicate(json.dumps({"case": case, "budget": max(.1, budget - .75),
-                                                  "machine_type": machine_type, "exact_piece_limit": exact_piece_limit,
-                                                  "capture_portfolio": capture_portfolio,
-                                                  "target_boards": target_boards}),
-                                      timeout=budget)
+            first = True
+            while True:
+                check_cancelled()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(proc.args, budget)
+                try:
+                    out, _ = proc.communicate(
+                        payload if first else None,
+                        timeout=min(0.1, remaining),
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    first = False
+                    continue
         except BaseException as error:
             trace_event("worker_error", error=type(error).__name__,
                         status="TIMEOUT" if isinstance(error, subprocess.TimeoutExpired) else "FAILED")
+
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -247,6 +268,8 @@ def try_optimize(pieces, width, length, kerf, budget, remnant, machine_type, exa
             plan['smart_candidates'] = alternatives
         LOGGER.info("checkpoint122 candidate accepted by raw native gate")
         return plan
+    except CalculationCancelled:
+        raise
     except (OSError, ValueError, ArithmeticError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         trace_event("fallback", name="checkpoint122", error=type(exc).__name__)
         LOGGER.warning("checkpoint122 fallback: %s", type(exc).__name__)

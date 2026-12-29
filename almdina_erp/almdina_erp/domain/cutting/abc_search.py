@@ -1,6 +1,7 @@
 """Opt-in ABC research, bounded independently of native winner selection."""
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from copy import deepcopy
 from dataclasses import dataclass, field
 from collections import deque
@@ -110,6 +111,7 @@ class ABCSearchSession:
             self.trace["reason"] = "no_valid_baseline"
             return
         end = min(self.deadline, time.monotonic()+max(0., seconds)*self.policy.share)
+        check_cancelled()
         if time.monotonic() >= end:
             self.trace["reason"] = "deadline"
             return
@@ -122,7 +124,9 @@ class ABCSearchSession:
         # Failed attempts also yield control: a barren A neighborhood cannot
         # consume C's entire window before its first turn (or vice versa).
         jobs = deque([(regroup, False), (templates, True)])
+        check_cancelled()
         while jobs and time.monotonic() < end:
+            check_cancelled()
             iterator, is_template = jobs.popleft()
             try:
                 raw = next(iterator)

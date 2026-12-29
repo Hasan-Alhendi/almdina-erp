@@ -358,7 +358,13 @@ def test_connected_perimeter_keeps_original_paths_if_chaining_loses_a_segment(mo
         known_presets=PRESETS,
         perimeter_join_mode="separate",
     )
-    monkeypatch.setattr(cnc_program, "chain_line_paths", lambda _segments: [])
+    real_split = cnc_program.split_segments_at_vertices
+
+    def drop_one_segment(segments, **kwargs):
+        split = real_split(segments, **kwargs)
+        return split[1:] if split else split
+
+    monkeypatch.setattr(cnc_program, "split_segments_at_vertices", drop_one_segment)
     guarded = compile_sheet_program(
         sheet_no=1,
         pieces=pieces,

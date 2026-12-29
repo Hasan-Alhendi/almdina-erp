@@ -69,12 +69,16 @@ def test_recalculation_mode_policy_never_grants_settings_permission(updates, nee
          patch.object(commands, "initialize_draft_plan_cost_snapshot"), \
          patch.object(commands, "backfill_piece_instance_ids"), \
          patch.object(commands, "calculate_system_plan") as calculate, \
+         patch.object(commands, "apply_calculation_outcome"), \
+         patch.object(commands, "plan_input_fingerprint", return_value="fp-smart"), \
          patch.object(commands, "apply_plan_costs"), \
          patch.object(commands, "factory_execution_edge_cost"), \
          patch.object(commands, "refresh_order_commercial_totals"), \
          patch.object(commands, "plan_payload", return_value={}), \
          patch.object(commands.frappe, "get_all", return_value=[], create=True), \
+         patch.object(commands, "_lock_order_row_for_persist"), \
          patch("almdina_erp.almdina_erp.services.final_price_approval_service.maybe_invalidate_final_price_approval"):
+        repo.get_document.return_value = plan
         if needs_edit:
             with pytest.raises(PermissionError, match="edit denied"):
                 commands.recalculate_system_plan(order, updates)
@@ -83,5 +87,5 @@ def test_recalculation_mode_policy_never_grants_settings_permission(updates, nee
         else:
             result = commands.recalculate_system_plan(order, updates)
             assert result["changed_fields"] == []
-            calculate.assert_called_once_with(order, plan)
+            calculate.assert_called_once_with(order, plan, apply_outcome=False)
             repo.save_document.assert_called_once_with(plan)

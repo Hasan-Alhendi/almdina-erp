@@ -34,6 +34,7 @@
     }
 
     function buttonLabel(frm) {
+        if (frm && frm._almdinaNotesLocalMissing) return __("Notes are not available in the local copy");
         const count = Number(frm && frm._almdinaNotesCount || 0);
         const important = String(frm && frm.doc && frm.doc.important_note_preview || "").trim();
         const countText = count > 0 ? ` ${count}` : "";
@@ -210,6 +211,7 @@
         if (String(context.order || "") !== String(identity || "")) return false;
 
         const counts = context.counts || {};
+        frm._almdinaNotesLocalMissing = false;
         frm._almdinaNotesCount = Number(counts.order || 0);
         // Collaboration projections are presentation state only. Keep them out of
         // the official DCO form/save lifecycle exactly like drawer mutations do.
@@ -235,15 +237,30 @@
         const generation = Number(frm._almdinaNotesSummaryGeneration || 0) + 1;
         frm._almdinaNotesSummaryGeneration = generation;
 
-        const request = Promise.resolve(frappe.call({
+        const network = () => frappe.call({
             method: CONTEXT_METHOD,
             args: { order_name: identity },
             freeze: false,
-        })).then(response => {
+        });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        const request = Promise.resolve(
+            reader && typeof reader.readResource === "function"
+                ? reader.readResource({ key: "notes", orderName: identity, formView: true, load: network })
+                : network()
+        ).then(response => {
             const context = response && response.message;
             applyContextSnapshot(frm, context, identity, generation);
             return context || null;
         }).catch(error => {
+            if (error && error.almdina_stale) return null;
+            // A missing local snapshot is not an empty note list. Leave the count
+            // unset so the toolbar does not present a zero as confirmed data.
+            if (isCurrentSummaryRequest(frm, identity, generation) && error && error.almdina_local_missing) {
+                frm._almdinaNotesLocalMissing = true;
+                frm._almdinaNotesCount = null;
+                ensureNotesButton(frm);
+                return null;
+            }
             // Fail quiet on a toolbar enhancement. Most importantly, never restore
             // stale data from another order or disturb the DCO page lifecycle.
             if (isCurrentSummaryRequest(frm, identity, generation)) {

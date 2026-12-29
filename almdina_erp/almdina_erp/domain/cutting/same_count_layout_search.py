@@ -6,6 +6,7 @@ pieces and their bounding-box nesting contacts; it never repacks their shapes.
 """
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from collections import Counter, deque
 from copy import deepcopy
 from dataclasses import dataclass
@@ -131,6 +132,7 @@ def _repair(trial, sources, ids, receivers, kerf, ordering, heuristic, deadline,
     else:
         pending = order_pieces(pending, ordering)
     for piece in pending:
+        check_cancelled()
         if time.monotonic() >= deadline:
             return False
         options = []
@@ -171,6 +173,7 @@ def _exchange(plan, sources, kerf, region, policy, deadline):
                 continue
             subset = [p for p in sources if p["id"] in incoming]
             for method in ("MaxRects Contact Point", "MaxRects Best Short Side"):
+                check_cancelled()
                 if time.monotonic() >= deadline:
                     return
                 packed = _run_preordered_method(order_pieces(subset, "area_desc"), subset,
@@ -216,6 +219,7 @@ def _frontier(plan, sources, kerf, region, policy, deadline):
             continue
         protected = RemnantRegion(index, **target)
         for order in ("area_desc", "long_side_desc", "family"):
+            check_cancelled()
             if time.monotonic() >= deadline:
                 return
             trial = _remove(plan, removed, kerf, protected)
@@ -285,6 +289,7 @@ def _grid(plan, sources, kerf, region, policy, deadline):
                     continue
                 for ordering in ("long_side_desc", "area_desc", "family"):
                     for heuristic in ("contact_point", "best_short_side", "best_area", "bottom_left"):
+                        check_cancelled()
                         if time.monotonic() >= deadline:
                             return
                         trial = _remove(plan, removed, kerf, region)
@@ -295,7 +300,9 @@ def _grid(plan, sources, kerf, region, policy, deadline):
                         complete = _repair(trial, sources, blockers, tuple(eligible), kerf, ordering, heuristic, deadline)
                         yield trial if complete else None, dict(removed=sorted(removed), grid=[index, x, y, columns, rows], ordering=ordering, heuristic=heuristic)
     pending = deque(iter(proposals(spec)) for spec in chosen[:32])
+    check_cancelled()
     while pending and time.monotonic() < deadline:
+        check_cancelled()
         stream = pending.popleft()
         try:
             yield next(stream)
@@ -316,6 +323,7 @@ def _repack(plan, sources, kerf, region, policy, deadline):
         width, height = plan["sheets"][pair[0]]["w"], plan["sheets"][pair[0]]["h"]
         for ordering in ("width_desc", "area_desc", "long_side_desc", "length_desc", "short_side_desc"):
             for method in ("MaxRects Best Short Side", "MaxRects Contact Point", "MaxRects Best Area", "MaxRects Bottom Left"):
+                check_cancelled()
                 if time.monotonic() >= deadline:
                     return
                 packed = _run_preordered_method(order_pieces(subset, ordering), subset, width, height, kerf, method, ordering)
@@ -348,6 +356,7 @@ def _relocate(plan, sources, kerf, region, policy, deadline):
     pending = deque(groups)
     pairs = []
     while pending and len(pairs) < 48:
+        check_cancelled()
         group = pending.popleft()
         try:
             pairs.append(next(group))
@@ -357,6 +366,7 @@ def _relocate(plan, sources, kerf, region, policy, deadline):
     for ordering in ("long_side_desc", "area_desc"):
         for heuristic in ("best_short_side", "contact_point"):
             for pair in pairs:
+                check_cancelled()
                 if time.monotonic() >= deadline:
                     return
                 trial = _remove(plan, set(pair), kerf, region)
@@ -428,6 +438,7 @@ def _concentrate(plan, sources, kerf, region, policy, deadline):
         removed = outgoing | {p["id"] for p in selected}
         for ordering in ("area_desc", "width_desc", "length_desc", "long_side_desc", "family"):
             for heuristic in ("best_short_side", "contact_point", "best_area"):
+                check_cancelled()
                 if time.monotonic() >= deadline:
                     return
                 trial = _remove(plan, removed, kerf)
@@ -454,6 +465,7 @@ def _global_refill(plan, sources, kerf, region, policy, deadline):
     for ordering in ("width_desc", "area_desc", "length_desc", "long_side_desc", "family"):
         for receivers in orders:
             for heuristic in ("best_short_side", "contact_point", "best_area", "bottom_left"):
+                check_cancelled()
                 if time.monotonic() >= deadline:
                     return
                 trial = _remove(plan, ids, kerf)
@@ -484,6 +496,7 @@ def _owner_repack(plan, sources, kerf, region, policy, deadline):
         return
     for ordering in ('area_desc', 'width_desc', 'length_desc'):
         for method in ('MaxRects Best Short Side', 'MaxRects Contact Point', 'MaxRects Best Area'):
+            check_cancelled()
             if time.monotonic() >= deadline:
                 return
             packed = _run_preordered_method(order_pieces(subset, ordering), subset,
@@ -550,6 +563,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
                 or not all(_unprotected_regular(p) for s in plan.get("sheets") or [] for p in s["pieces"])))):
         trace["stop"] = "unsupported_cohort"
         return [deepcopy(plan)], trace
+    check_cancelled()
     if cancelled() or time.monotonic() >= deadline:
         trace["stop"] = "stopped"
         return [deepcopy(plan)], trace
@@ -588,6 +602,7 @@ def improve_fixed_board_layout(plan, sources, width, height, kerf, *, deadline,
     for op in policy.operators:
         trace["operators"][op] = dict(attempts=0, repaired=0, valid=0, improvements=0, seconds=0., rejects={})
     for iteration in range(policy.max_attempts):
+        check_cancelled()
         if cancelled() or time.monotonic() >= deadline:
             trace["stop"] = "cancelled" if cancelled() else "deadline"
             break

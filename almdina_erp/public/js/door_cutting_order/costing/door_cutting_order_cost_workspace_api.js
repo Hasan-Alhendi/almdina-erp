@@ -82,7 +82,17 @@
     }
 
     function load(orderName) {
-        return call(READ_METHOD, { order_name: orderName });
+        const network = () => call(READ_METHOD, { order_name: orderName });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        if (!reader || typeof reader.readResource !== "function") return network();
+        return reader.readResource({
+            key: "costs",
+            orderName,
+            formView: true,
+            load: network,
+            present: (data) => data,
+            store: (server) => server,
+        });
     }
 
     function saveSettings(orderName, settings, expectedModified) {

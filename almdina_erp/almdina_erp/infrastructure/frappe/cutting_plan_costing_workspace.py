@@ -19,6 +19,7 @@ from almdina_erp.almdina_erp.domain.orders.costing import (
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_runtime_repository import (
     resolve_canonical_cost_plan,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 COST_SNAPSHOT_VERSION = 1
@@ -382,6 +383,7 @@ def refresh_order_commercial_totals(order: Any, plan: Any | None = None) -> dict
     )
     for fieldname, value in values.items():
         setattr(order, fieldname, value)
+    bump_order_cache_revision(order.name)
     return values
 
 

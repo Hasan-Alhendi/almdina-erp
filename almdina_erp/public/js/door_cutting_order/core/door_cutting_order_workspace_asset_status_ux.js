@@ -117,6 +117,13 @@
         }
         if (detail.phase === "loaded") {
             clearStatus(frm, feature);
+            const registry = window.AlmdinaDcoWorkspaceAssetRegistry;
+            const lifecycle = window.AlmdinaDcoWorkspaceActivationLifecycle;
+            const active = frm.get_active_tab && frm.get_active_tab();
+            const activeField = String(active?.df?.fieldname || frm.layout?.current_tab?.df?.fieldname || "");
+            if (registry?.featureForTab?.(activeField) === feature && lifecycle?.schedule) {
+                lifecycle.schedule(frm, { fieldname: activeField, force: true });
+            }
             return;
         }
         if (detail.phase === "failed") {

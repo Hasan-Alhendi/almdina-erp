@@ -28,6 +28,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.order_tracking_repository imp
 from almdina_erp.almdina_erp.infrastructure.frappe.stage_assignment_access import (
     require_stage_assignment_access,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 MAX_DXF_FILE_SIZE = 10 * 1024 * 1024
 
@@ -268,6 +269,7 @@ def mark_dxf_exported(order_name: str) -> dict[str, Any]:
             "Exported",
             update_modified=True,
         )
+        bump_order_cache_revision(order.name)
     return {
         "name": order.name,
         "drawing_dxf_status": frappe.db.get_value(

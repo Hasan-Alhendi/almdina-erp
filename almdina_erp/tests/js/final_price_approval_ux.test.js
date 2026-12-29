@@ -706,8 +706,9 @@ function assertNoTechnicalLeak(html) {
     // 16. Total card order and API/registry wiring
     {
         assert.match(PRESENTER_SOURCE, /dco-price-approval-slot/);
-        const end = PRESENTER_SOURCE.split("dco-invoice-total-end").slice(1).join("dco-invoice-total-end");
-        assert.ok(end.indexOf("approvalSlot") < end.indexOf("${amount}"));
+        assert.match(PRESENTER_SOURCE, /data-price-status-host/);
+        const figure = PRESENTER_SOURCE.split("dco-invoice-total-figure").slice(1).join("dco-invoice-total-figure");
+        assert.ok(figure.indexOf("dco-invoice-total-amount") < figure.indexOf("data-price-approval-panel"));
         assert.match(API_SOURCE, /cancel_order_final_price_approval/);
         assert.match(API_SOURCE, /cancelFinalPriceApproval/);
         assert.match(REGISTRY_SOURCE, /AlmdinaFinalPriceApprovalUX/);
@@ -837,6 +838,77 @@ function assertNoTechnicalLeak(html) {
         });
         vm.runInContext(EDIT_SESSION_SOURCE, context);
         assert.equal(fakeWindow.AlmdinaCostEditSessionUX.canEditCostSettings(frm), false);
+    }
+
+    // 17. Pending doors, complete prices, and translated blocker copy
+    {
+        const pending = loadUx({
+            data: baseSnapshotData({
+                can_approve_final_price: false,
+                pending_factory_price_labels: ["درفة خاصة رقم 3", "درفة خاصة رقم 13"],
+                final_price_approval_blocker: {
+                    code: "pending_prices",
+                    message: "Special or corner prices are still pending: درفة خاصة رقم 3, درفة خاصة رقم 13.",
+                },
+            }),
+        });
+        pending.ux.reconcile(pending.frm);
+        assert.match(pending.panelHtml, /Complete the following door prices before approving the price/);
+        assert.match(pending.panelHtml, /درفة خاصة رقم 3/);
+        assert.match(pending.panelHtml, /درفة خاصة رقم 13/);
+        assert.match(pending.panelHtml, /dco-price-status-chip/);
+        assert.doesNotMatch(
+            pending.panelHtml,
+            /<p>Special or corner prices are still pending/
+        );
+        assert.match(UX_SOURCE, /translateServerMessage/);
+        assert.match(pending.panelHtml, /data-approve-final-price/);
+        assert.match(pending.panelHtml, /disabled/);
+        assert.match(pending.panelHtml, /dco-price-status-card is-warning/);
+        assert.equal((pending.panelHtml.match(/data-approve-final-price/g) || []).length, 1);
+        assert.ok(
+            pending.panelHtml.indexOf("dco-price-status-chip")
+            < pending.panelHtml.indexOf("data-approve-final-price")
+        );
+        assert.match(
+            pending.panelHtml,
+            /dco-price-status-card is-warning[\s\S]*dco-price-status-card-body[\s\S]*data-approve-final-price/
+        );
+        assert.match(pending.panelHtml, /dco-price-approval-actions/);
+
+        const ready = loadUx();
+        ready.ux.reconcile(ready.frm);
+        assert.match(ready.panelHtml, /All prices are complete/);
+        assert.doesNotMatch(ready.panelHtml, /dco-price-status-chip/);
+
+        const blocked = loadUx({
+            data: baseSnapshotData({
+                can_approve_final_price: false,
+                final_price_approval_blocker: {
+                    code: "board_rate_missing",
+                    message: "Board rate must be entered on the cost page before approving the final price.",
+                },
+            }),
+        });
+        blocked.ux.reconcile(blocked.frm);
+        assert.match(
+            blocked.panelHtml,
+            /Board rate must be entered on the cost page before approving the final price/
+        );
+        assert.doesNotMatch(blocked.panelHtml, /All prices are complete/);
+
+        for (const key of [
+            "Order price total",
+            "Current total before pricing is complete",
+            "All prices are complete",
+            "Complete the following door prices before approving the price.",
+            "Special or corner prices are still pending: {0}.",
+        ]) {
+            assert.ok(
+                AR_CSV.includes(`${key},`) || AR_CSV.includes(`"${key}",`),
+                `missing Arabic for ${key}`
+            );
+        }
     }
 
     console.log("Final price approval UX behavior simulation passed");

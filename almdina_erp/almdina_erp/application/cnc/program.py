@@ -725,8 +725,19 @@ def _generated_center_entities(
                 )
             )
         return entities
+    used_closed_keys: set[str] = set()
     for path in generated:
-        piece_id, label, ring, path_key = _bind_open_path(path.points, hosts, radius)
+        if path.closed:
+            piece_id, label, ring, path_key = _bind_closed_generated_path(
+                path.points,
+                hosts,
+                radius,
+                used_closed_keys,
+            )
+            if path_key:
+                used_closed_keys.add(path_key)
+        else:
+            piece_id, label, ring, path_key = _bind_open_path(path.points, hosts, radius)
         if not path_key:
             from almdina_erp.almdina_erp.domain.cnc.program import _source_path_key
 
@@ -973,6 +984,31 @@ def _entity(
         piece_label=piece_label,
         curves=tuple(curves),
     )
+
+
+def _bind_closed_generated_path(
+    points: Sequence[tuple[float, float]],
+    hosts: Sequence[dict[str, Any]],
+    radius: float,
+    used_keys: set[str],
+) -> tuple[str, str, str, str]:
+    """Keep hole/outer identity when rejoin restores a closed ring among open chains."""
+
+    rings = _ring_records(hosts)
+    limit = max(float(radius) + _BIND_TOLERANCE_MM, 0.5)
+    mids = _edge_midpoints(points, True)
+    best: tuple[str, str, str, str] | None = None
+    best_distance = math.inf
+    for ring, piece_id, label, key, host_ring in rings:
+        if key in used_keys or not mids:
+            continue
+        distance = min(_distance_to_ring(point, host_ring) for point in mids)
+        if distance < best_distance:
+            best_distance = distance
+            best = (piece_id, label, ring, key)
+    if best is None or best_distance > limit:
+        return "", "", "unknown", ""
+    return best
 
 
 def _bind_open_path(

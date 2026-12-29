@@ -189,12 +189,21 @@
         return refreshPromise;
     }
 
+    function schedulePermissionRefresh(frm) {
+        const open = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        if (open && typeof open.deferUntilLocalFormVisible === "function") {
+            open.deferUntilLocalFormVisible(frm, () => refreshPermissions(frm));
+            return;
+        }
+        window.setTimeout(() => refreshPermissions(frm), 0);
+    }
+
     frappe.ui.form.on("Door Cutting Order", {
         onload_post_render(frm) {
-            window.setTimeout(() => refreshPermissions(frm), 0);
+            schedulePermissionRefresh(frm);
         },
         refresh(frm) {
-            window.setTimeout(() => refreshPermissions(frm), 0);
+            schedulePermissionRefresh(frm);
         },
     });
 
@@ -246,7 +255,7 @@
     window.setTimeout(() => {
         const frm = window.cur_frm;
         if (frm && frm.doctype === "Door Cutting Order") {
-            refreshPermissions(frm);
+            schedulePermissionRefresh(frm);
         }
     }, 0);
 })();

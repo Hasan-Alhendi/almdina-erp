@@ -12,6 +12,7 @@ from almdina_erp.almdina_erp.domain.cutting.search_trace import (
 from almdina_erp.almdina_erp.application.cutting.execution_trace import (
     build_cutting_execution_trace,
 )
+from almdina_erp.almdina_erp.domain.cutting.calculation_control import check_cancelled
 from almdina_erp.almdina_erp.domain.cutting.adaptive_trim import (
     AdaptiveTrimDecision,
     AppliedTrim,
@@ -146,6 +147,7 @@ def optimize_order_plan(
 ) -> OptimizationOutcome:
     """Expand pieces, resolve Adaptive Trim, optimize, validate, and snapshot."""
 
+    check_cancelled()
     started = time.monotonic()
     board = command.board
     plan_settings = _canonical_trace_settings(command)
@@ -197,6 +199,7 @@ def optimize_order_plan(
     outcome = None
     snapshots = []
     for candidate_index, raw in enumerate(raw_candidates):
+        check_cancelled()
         # Reserve a fair portion of the shared tail allowance for every
         # displayed candidate, without extending the total elapsed deadline.
         alignment_budget["remaining_candidates"] = max(1, native_count - candidate_index)

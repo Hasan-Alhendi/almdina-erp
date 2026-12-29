@@ -554,23 +554,106 @@
             commit(() => {
                 root.innerHTML = `<p role="status">${escapeHtml(translate("Loading order operational settings..."))}</p>`;
             });
-            return serverCall(
-                `${METHOD}.get_cnc_order_operational_settings`,
-                { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
-            )
-                .then(payload => {
+            const offline = window.AlmdinaCncOperationalOffline;
+            const localFirst = !factorySeed && offline && typeof offline.readOrderSettings === "function"
+                ? Promise.resolve(offline.readOrderSettings(orderName)).catch(() => null)
+                : Promise.resolve(null);
+            return Promise.resolve(localFirst).then((local) => {
+                if (local && local.payload) {
                     busy = false;
                     if (disposed) return null;
-                    if (factorySeed) replaceDrafts(state, payload);
-                    else state = createState(payload);
+                    state = createState(local.payload);
+                    if (offline && typeof offline.readDraft === "function") {
+                        offline.readDraft(orderName, 0).then((row) => {
+                            const draft = row && row.draft && row.draft.order_settings;
+                            if (!draft || disposed) return;
+                            if (row.draft.base_settings_revision != null
+                                && Number(row.draft.base_settings_revision) !== Number(state.revision || 0)) {
+                                if (frappe.msgprint) {
+                                    frappe.msgprint(translate("A local draft exists for an older plan or sheet revision and was not applied."));
+                                }
+                                return;
+                            }
+                            replaceDrafts(state, Object.assign({}, local.payload, draft, {
+                                settings_revision: state.revision,
+                                can_edit: state.canEdit,
+                                order_name: orderName,
+                            }));
+                            state.localDraft = true;
+                            paint();
+                        }).catch(() => {});
+                    }
                     paint();
-                    return payload;
-                })
-                .catch(error => {
+                    if (!(offline.networkUnavailable && offline.networkUnavailable())) {
+                        serverCall(
+                            `${METHOD}.get_cnc_order_operational_settings`,
+                            { order_name: orderName, factory_seed: 0 }
+                        ).then((payload) => {
+                            if (disposed || !payload) return;
+                            if (state && state.localDraft) return;
+                            state = createState(payload);
+                            paint();
+                        }).catch(() => {});
+                    }
+                    return local.payload;
+                }
+                if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
                     busy = false;
-                    if (!disposed) showLoadError(error);
+                    const message = typeof offline.missingMessage === "function"
+                        ? offline.missingMessage((local && local.reasons) || ["order_settings_missing"])
+                        : translate("Order operational settings could not be loaded.");
+                    if (!disposed) {
+                        commit(() => {
+                            root.innerHTML = `<p role="alert">${escapeHtml(message)}</p>`;
+                        });
+                    }
                     return null;
-                });
+                }
+                if (factorySeed && offline && typeof offline.requiresServer === "function" && offline.requiresServer()) {
+                    busy = false;
+                    return null;
+                }
+                return serverCall(
+                    `${METHOD}.get_cnc_order_operational_settings`,
+                    { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
+                )
+                    .then(payload => {
+                        busy = false;
+                        if (disposed) return null;
+                        if (factorySeed) replaceDrafts(state, payload);
+                        else state = createState(payload);
+                        paint();
+                        return payload;
+                    })
+                    .catch(error => {
+                        busy = false;
+                        if (!disposed) showLoadError(error);
+                        return null;
+                    });
+            }).catch((failure) => {
+                if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
+                    busy = false;
+                    if (!disposed) showLoadError(failure);
+                    return null;
+                }
+                return serverCall(
+                    `${METHOD}.get_cnc_order_operational_settings`,
+                    { order_name: orderName, factory_seed: factorySeed ? 1 : 0 }
+                )
+                    .then(payload => {
+                        busy = false;
+                        if (disposed) return null;
+                        if (factorySeed) replaceDrafts(state, payload);
+                        else state = createState(payload);
+                        paint();
+                        return payload;
+                    })
+                    .catch(error => {
+                        busy = false;
+                        if (!disposed) showLoadError(error);
+                        return null;
+                    });
+            });
         };
         const onClick = event => {
             const target = event.target && event.target.closest ? event.target.closest("button") : null;
@@ -592,13 +675,107 @@
                 return;
             }
             if (target.hasAttribute("data-restore-factory")) {
+                const offline = window.AlmdinaCncOperationalOffline;
+                const engine = window.AlmdinaCncLocalEngine;
                 const confirmText = translate("The custom operational settings for this order will be replaced by the current factory defaults. Prepared sheets will not change until you save and then restore a sheet.");
-                const apply = () => load(true);
+                const applyLocal = () => {
+                    const runRestore = (runtime) => runtime.run("factory_restore", orderName, 1, {
+                        settings_revision: state.revision,
+                        initialized: true,
+                    }).then((payload) => {
+                        replaceDrafts(state, Object.assign({}, payload, {
+                            profiles: state.profiles,
+                            machines: state.machines,
+                            presets: state.presets,
+                            order_name: orderName,
+                            can_edit: state.canEdit,
+                        }));
+                        paint();
+                        if (offline && typeof offline.saveDraft === "function") {
+                            offline.saveDraft(orderName, 0, {
+                                order_settings: savePayload(state),
+                                local: true,
+                                local_revision: Date.now(),
+                                base_settings_revision: state.revision,
+                            }).catch(() => {
+                                if (frappe.msgprint) {
+                                    frappe.msgprint(translate("Local edits could not be stored on this device."));
+                                }
+                            });
+                        }
+                    }).catch((error) => {
+                        if (frappe.msgprint) {
+                            frappe.msgprint((error && error.almdina_local_message) || translate("Order operational settings could not be loaded."));
+                        }
+                    });
+                    if (engine && typeof engine.run === "function") {
+                        runRestore(engine);
+                        return;
+                    }
+                    const script = document.createElement("script");
+                    script.src = "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1";
+                    script.onload = () => {
+                        if (window.AlmdinaCncLocalEngine && typeof window.AlmdinaCncLocalEngine.run === "function") {
+                            runRestore(window.AlmdinaCncLocalEngine);
+                            return;
+                        }
+                        if (frappe.msgprint) {
+                            frappe.msgprint(translate("The local operational-file engine is not ready."));
+                        }
+                    };
+                    script.onerror = () => {
+                        if (frappe.msgprint) {
+                            frappe.msgprint(translate("The local operational-file engine is not ready."));
+                        }
+                    };
+                    document.head.appendChild(script);
+                };
+                const apply = () => {
+                    if (offline && offline.networkUnavailable && offline.networkUnavailable()) {
+                        applyLocal();
+                        return;
+                    }
+                    load(true);
+                };
                 if (frappe.confirm) frappe.confirm(confirmText, apply);
                 else apply();
                 return;
             }
             if (target.hasAttribute("data-save-order-settings")) {
+                const offline = window.AlmdinaCncOperationalOffline;
+                if (offline && typeof offline.networkUnavailable === "function" && offline.networkUnavailable()) {
+                    if (typeof offline.saveDraft === "function") {
+                        offline.saveDraft(orderName, 0, {
+                            order_settings: savePayload(state),
+                            local: true,
+                            local_revision: Date.now(),
+                            base_settings_revision: state.revision,
+                        }).then(() => {
+                            if (frappe.msgprint) {
+                                frappe.msgprint({
+                                    message: translate("Order operational settings were kept on this device and were not saved officially."),
+                                    indicator: "orange",
+                                });
+                            }
+                        }).catch(() => {
+                            if (frappe.msgprint) {
+                                frappe.msgprint({
+                                    message: translate("Local edits could not be stored on this device."),
+                                    indicator: "red",
+                                });
+                            }
+                        });
+                        return;
+                    }
+                    if (frappe.msgprint) {
+                        frappe.msgprint({
+                            message: translate("Local edits could not be stored on this device."),
+                            indicator: "red",
+                        });
+                    }
+                    return;
+                }
+                if (offline && typeof offline.requiresServer === "function" && offline.requiresServer("official_save")) return;
                 busy = true;
                 serverCall(
                     `${METHOD}.save_cnc_order_operational_settings`,

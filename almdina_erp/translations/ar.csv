@@ -213,6 +213,7 @@ Width (MM),العرض (مم)
 Thickness (MM),السماكة (مم)
 Material,المادة
 Color,اللون
+Colored print,طباعة ملونة
 Source,المصدر
 Source Order,الطلب الذي نتجت عنه
 Source Cutting Plan,خطة القص التي نتجت عنها
@@ -674,6 +675,7 @@ Updated data for {0} door pieces,تم تعديل بيانات {0} درف
 L-Shaped Corner,زاوية على شكل L
 Order calculation results were updated,تم تحديث نتائج حساب الطلب
 Order cost results were updated,تم تحديث نتائج تكلفة الطلب
+Order cost inputs were updated,تم تعديل مدخلات تكلفة الطلب
 Total door area,إجمالي مساحة الدرف
 Total edge meters,إجمالي أمتار القشاط
 Required boards,عدد الألواح المطلوبة
@@ -832,6 +834,7 @@ Documented,موثقة
 Not Required,غير مطلوب
 Estimated Special Unit Price USD,السعر التقديري للدرفة الخاصة
 Approved Special Unit Price USD,السعر المعتمد للدرفة الخاصة
+Clipped Corner Edge Banding Price USD,سعر قشاط الزاوية المقصوصة
 Final Special Unit Price USD,السعر النهائي للدرفة الخاصة
 Special Shape Price Status,حالة سعر الدرفة الخاصة
 Not Applicable,لا ينطبق
@@ -1247,6 +1250,7 @@ Type,النوع
 Custom edge banding,القشاط المخصص
 Door piece add-ons,إضافات الدرفة
 Add-on enabled,مفعّلة
+Enable add-on,تفعيل الإضافة
 Piece preview,معاينة الدرفة
 Apply,تطبيق
 Saving,جارٍ الحفظ
@@ -1937,6 +1941,9 @@ Margin left,يسار
 Margin top,أعلى
 Margin bottom,أسفل
 Print,طباعة
+Print without coloring,طباعة بدون تلوين
+Show door colors from the original measurements.,إظهار ألوان الدرف حسب القياسات الأصلية.
+Keep the previous cutting-plan print design.,الإبقاء على تصميم طباعة خطة القص السابق.
 Order measurement table,جدول قياسات الطلب
 Special door pricing,تسعير الدرفات الخاصة
 Clipped-corner and L-shaped edge pricing,تسعير قشاط درف الزاوية المقصوصة وزاوية L
@@ -3036,6 +3043,17 @@ Add a distinct machining reference that establishes the door orientation then re
 "The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.",تعذر تأكيد حفظ خطة القص. تحقق من الخطة المحفوظة ثم أنشئ معاينة جديدة.
 The plan was verified on the server after its save response was lost.,تم التحقق من حفظ الخطة على الخادم بعد فقدان رد الحفظ.
 Price approval status,حالة السعر
+Order price total,إجمالي سعر الطلب
+Current total before pricing is complete,الإجمالي الحالي قبل استكمال التسعير
+All prices are complete,تم استكمال جميع الأسعار
+Complete the following door prices before approving the price.,يجب استكمال أسعار الدرف التالية قبل اعتماد السعر.
+Special or corner prices are still pending: {0}.,ما زالت أسعار الدرف الخاصة أو الزوايا غير مكتملة: {0}.
+The order document state does not allow final-price approval.,حالة مستند الطلب لا تسمح باعتماد السعر النهائي.
+The selected cutting plan belongs to another order.,خطة القص المحددة تتبع طلبًا آخر.
+Board rate,سعر اللوح
+Cutting fee per board,أجور القص / لوح
+Final price total,إجمالي السعر النهائي
+{0} must be finite.,يجب أن تكون قيمة «{0}» محدودة.
 All price statuses,كل حالات السعر
 Current price approval,اعتماد السعر الحالي
 Door Cutting Price Approval,اعتماد سعر القص
@@ -3381,6 +3399,7 @@ CNC sheet settings,إعدادات لوح CNC
 CNC Sheet Settings,إعدادات لوح CNC
 Loading sheet settings...,جارٍ تحميل إعدادات اللوح...
 Sheet settings could not be loaded.,تعذر تحميل إعدادات اللوح.
+Sheet settings took too long to load. Try again.,استغرق تحميل إعدادات اللوح وقتاً أطول من المتوقع. أعد المحاولة.
 The sheet settings link is incomplete.,رابط إعدادات اللوح غير مكتمل.
 This sheet is not available on the approved plan.,هذا اللوح غير متاح في الخطة المعتمدة.
 Back to the order,العودة إلى الطلب
@@ -3691,6 +3710,11 @@ The selected cutting plan is not available for this order.,خطة القص ال�
 Could not load the board editor,تعذر تحميل محرر الألواح
 Reload the page or return to the order and try again.,أعد تحميل الصفحة أو ارجع إلى الطلب ثم حاول مجددًا.
 Could not load the board editor. Reload the page and try again.,تعذر تحميل محرر الألواح. أعد تحميل الصفحة ثم حاول مجددًا.
+You are viewing a local copy of the board editor.,أنت تشاهد نسخة محلية من محرر الألواح.
+Checking for the latest version.,جارٍ التحقق من أحدث نسخة.
+The server could not be reached. Saving still requires a connection.,تعذر الوصول إلى السيرفر. الحفظ ما زال يتطلب اتصالًا.
+Board editor is not prepared for offline use,محرر الألواح غير مجهّز للعمل دون اتصال
+This cutting plan was not prepared for offline use. Connect to the server and open the order while online.,خطة القص هذه لم تُجهَّز للعمل دون اتصال. اتصل بالسيرفر وافتح الطلب أثناء وجود الاتصال.
 No board editor data,لا توجد بيانات لمحرر الألواح
 The selected cutting plan has no displayable geometry.,خطة القص المحددة لا تحتوي على هندسة قابلة للعرض.
 Hosted,مستضافة
@@ -4866,3 +4890,56 @@ Invalid external benchmark result,نتيجة المقارنة الخارجية �
 Reserved stock only,مساحة خام محجوزة دون محيط قص
 Undrawn Special stock requires a cut outline.,تحتاج الدرفة الخاصة الخام إلى محيط قص قبل التصنيع.
 Row {0}: The L corner cut requires a verified edge thickness.,السطر {0}: يتطلب قص زاوية L سماكة قشاط مؤكدة.
+The requested cache response is too large.,استجابة التخزين المؤقت المطلوبة كبيرة جداً.
+Local data — verifying,بيانات محلية — جارٍ التحقق
+You are viewing a local copy of this order. Checking for the latest version.,أنت تشاهد نسخة محلية من الطلب، جارٍ التحقق من أحدث نسخة.
+You are viewing a local copy of this order.,أنت تشاهد نسخة محلية من الطلب.
+Data is current,البيانات محدثة
+You are viewing a locally saved copy. The order may have changed since the last sync.,أنت تعرض نسخة محفوظة محلياً، وقد تكون بيانات الطلب تغيرت منذ آخر مزامنة.
+A newer copy is available — updating,توجد بيانات أحدث — جارٍ التحديث
+Updating access to this order,جارٍ تحديث صلاحية عرض هذا الطلب
+This view is not available in the local copy,هذه البيانات غير متاحة في النسخة المحلية
+Unable to open this order,تعذر فتح هذا الطلب
+"The saved copy of this order is on this device, but the form is not ready to show it. Reconnect and try again.","النسخة المحفوظة من هذا الطلب موجودة على هذا الجهاز، لكن النموذج غير جاهز لعرضها. أعد الاتصال ثم حاول مرة أخرى."
+No saved copy of this order is available on this device.,لا توجد نسخة محفوظة من هذا الطلب على هذا الجهاز.
+The saved copy of this order could not be shown. Try again.,تعذر عرض النسخة المحفوظة من هذا الطلب. حاول مرة أخرى.
+Notes are not available in the local copy,الملاحظات غير متاحة في النسخة المحلية
+DXF export is not permitted,تصدير DXF غير مسموح
+Reading this order does not allow DXF export.,عرض هذا الطلب لا يمنح صلاحية تصدير DXF.
+DXF file unavailable,ملف DXF غير متوفر
+The cutting plan file is not available on this device. Connect to the internet to download the file.,ملف خطة القص غير متوفر محلياً. يرجى الاتصال بالإنترنت لتنزيل الملف.
+"Local copy — {0} cached orders; this is not the server total.","نسخة محلية — {0} طلبات مخزّنة؛ هذا ليس إجمالي السيرفر."
+This action needs an internet connection.,هذه العملية تحتاج إلى اتصال بالإنترنت.
+Internet connection required,يلزم الاتصال بالإنترنت
+The order is not stored on this device.,الطلب غير مخزّن على هذا الجهاز.
+Operational files data is not prepared on this device.,بيانات الملفات التشغيلية غير مجهّزة على هذا الجهاز.
+Operational files workspace data is missing.,بيانات مساحة الملفات التشغيلية غير متوفرة.
+Order operational settings are not prepared on this device.,إعدادات تشغيل الطلب غير مجهّزة على هذا الجهاز.
+Approved board layout is not available locally.,تخطيط الألواح المعتمد غير متوفر محلياً.
+This sheet is not prepared on this device.,هذا اللوح غير مجهّز على هذا الجهاز.
+Operational files interface files are not prepared.,ملفات واجهة الملفات التشغيلية غير مجهّزة.
+Operational files page definitions are not prepared.,تعريفات صفحات الملفات التشغيلية غير مجهّزة.
+You do not have permission to view operational files.,ليست لديك صلاحية عرض الملفات التشغيلية.
+This order has no approved cutting plan stored locally.,لا توجد خطة قص معتمدة مخزّنة محلياً لهذا الطلب.
+The local access context is not valid.,سياق الوصول المحلي غير صالح.
+Operational files are not available in the local copy.,الملفات التشغيلية غير متاحة في النسخة المحلية.
+Cutting path preview needs an internet connection. Stored board settings remain available.,معاينة مسارات القص تحتاج إلى اتصال بالإنترنت. إعدادات اللوح المخزّنة تبقى متاحة.
+Default operations are not prepared on this device. Connect to the internet to prepare them.,العمليات الافتراضية غير مجهّزة على هذا الجهاز. اتصل بالإنترنت لتجهيزها.
+The local operational-file engine is not ready.,محرك الملفات التشغيلية المحلي غير جاهز.
+Toolpaths were calculated locally and were not saved officially.,حُسبت المسارات محلياً ولم تُحفظ رسمياً.
+Sheet settings were kept on this device and were not saved officially.,حُفظت إعدادات اللوح على هذا الجهاز ولم تُحفظ رسمياً.
+Official save needs an internet connection. Local edits stay on this device.,الحفظ الرسمي يحتاج إلى اتصال بالإنترنت. التعديلات المحلية تبقى على هذا الجهاز.
+Saved locally,حُفظ محلياً
+Local engine not ready,المحرك المحلي غير جاهز
+NC file generated locally and was not saved officially.,وُلّد ملف NC محلياً ولم يُحفظ رسمياً.
+Manufacturing geometry for operational files is not prepared on this device.,هندسة التصنيع للملفات التشغيلية غير مجهّزة على هذا الجهاز.
+The association was calculated locally and was not saved officially.,حُسبت العملية محلياً ولم تُحفظ رسمياً.
+The calculated toolpaths are out of date. Calculate again before downloading the file.,مسارات التشغيل المحسوبة غير محدّثة. أعد الحساب قبل تنزيل الملف.
+Preview NC program,معاينة برنامج NC
+Download operational DXF,تنزيل DXF التشغيلي
+The operational DXF could not be prepared.,تعذّر تجهيز ملف DXF التشغيلي.
+Order operational settings were kept on this device and were not saved officially.,حُفظت إعدادات تشغيل الطلب على هذا الجهاز ولم تُحفظ رسمياً.
+Official settings changed on the server. Your local draft was kept and was not saved.,تغيّرت الإعدادات الرسمية على السيرفر. بقيت مسودتك المحلية ولم تُحفظ.
+Default operations could not be prepared on this device.,تعذّر تجهيز العمليات الافتراضية على هذا الجهاز.
+Local edits could not be stored on this device.,تعذّر حفظ التعديلات المحلية على هذا الجهاز.
+A local draft exists for an older plan or sheet revision and was not applied.,توجد مسودة محلية لإصدار أقدم من الخطة أو اللوح ولم تُطبَّق.

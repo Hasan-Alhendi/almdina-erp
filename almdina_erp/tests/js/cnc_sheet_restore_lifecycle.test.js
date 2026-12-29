@@ -71,8 +71,15 @@ const frappe = {
     msgprint(message) { messages.push(message); },
 };
 const window = { frappe, confirm: () => true };
-vm.runInNewContext(source, { window, frappe, document: { documentElement: null } });
+vm.runInNewContext(source, { window, frappe, document: { documentElement: null }, setTimeout, clearTimeout });
+
+async function flushSheetLoad() {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+}
+
+async function runRestoreLifecycle() {
 window.AlmdinaOperationalFilesUX.mountSheetSettingsPage(main, { orderName: "ORDER", sheetNo: 1 });
+await flushSheetLoad();
 
 function request(method, baseRevision) {
     const pending = rpc.shift();
@@ -117,6 +124,7 @@ function warningDialog() {
 }
 
 request("get_cnc_operational_workspace").callback({ message: workspace(19, "OLD-MACHINE", "separate", []) });
+await flushSheetLoad();
 restore().no();
 assert.equal(rpc.length, 0);
 restore().yes();
@@ -238,3 +246,9 @@ arabicWarning.no();
 assert.equal(state.sheetMutationInFlight, false);
 assert.equal(rpc.length, 0);
 console.log("CNC sheet restore confirms early cut order and adopts saved settings");
+}
+
+runRestoreLifecycle().catch((error) => {
+    console.error(error);
+    process.exit(1);
+});

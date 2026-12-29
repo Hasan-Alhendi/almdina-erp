@@ -40,6 +40,7 @@ jobs:
           almdina_erp/tests/test_manufacturing_curves.py
           almdina_erp/tests/test_cnc_toolpath_coverage.py
           almdina_erp/tests/test_approved_cut_paths.py
+          almdina_erp/tests/test_cutter_path_rejoin.py
           almdina_erp/tests/test_connected_perimeter_curves.py
           almdina_erp/tests/test_cnc_ima_wh_post.py
           almdina_erp/tests/test_artcam_machining.py
@@ -63,6 +64,10 @@ jobs:
           node almdina_erp/tests/js/factory_edge_protection.test.js
           node almdina_erp/tests/js/plan_candidate_gallery.test.js
           node almdina_erp/tests/js/board_editor_open.test.js
+          node almdina_erp/tests/js/dco_offline_route.test.js
+          node almdina_erp/tests/js/dco_offline_worker_route.test.js
+          node almdina_erp/tests/js/dco_official_cache.test.js
+          node almdina_erp/tests/js/board_editor_offline.test.js
 
   static-validation:
     runs-on: ubuntu-latest
@@ -303,6 +308,7 @@ jobs:
             almdina_erp/tests/test_dxf_upload_trim_settings_consistency.py \
             almdina_erp/tests/test_deferred_saw_center_paths.py \
             almdina_erp/tests/test_cutter_center_paths.py \
+            almdina_erp/tests/test_cutter_path_rejoin.py \
             almdina_erp/tests/test_corner_dxf_edge_binding.py \
             almdina_erp/tests/test_mixed_corner_dxf_identity.py \
             almdina_erp/tests/test_regular_machining_orientation.py \
@@ -405,6 +411,9 @@ jobs:
           node almdina_erp/tests/js/financial_documents.test.js
           node almdina_erp/tests/js/cutting_plan_piece_geometry.test.js
           node almdina_erp/tests/js/cutting_plan_renderer.test.js
+          node almdina_erp/tests/js/cutting_plan_piece_coloring.test.js
+          node almdina_erp/tests/js/cutting_plan_piece_coloring_phase2.test.js
+          node almdina_erp/tests/js/cutting_plan_print_coloring.test.js
           node almdina_erp/tests/js/cutting_plan_break_only_edge.test.js
           node almdina_erp/tests/js/cutting_plan_rotated_corner_edges.test.js
           node almdina_erp/tests/js/dxf_physical_edge_rotation.test.js
@@ -421,6 +430,7 @@ jobs:
           node almdina_erp/tests/js/mobile_piece_cards.test.js
           node almdina_erp/tests/js/mobile_smart_piece_table.test.js
           node almdina_erp/tests/js/mobile_smart_piece_edit.test.js
+          node almdina_erp/tests/js/board_dimension_validation_timing.test.js
           node almdina_erp/tests/js/order_list_cards.test.js
           node almdina_erp/tests/js/shop_floor_quick_actions.test.js
           node almdina_erp/tests/js/shop_floor_worker_display.test.js

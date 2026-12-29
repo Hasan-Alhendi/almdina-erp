@@ -3,13 +3,14 @@
 
     if (window.AlmdinaOrderTabLayoutUX) return;
 
-    const STYLE_ID = "dco-order-tab-layout-css-v6";
+    const STYLE_ID = "dco-order-tab-layout-css-v7";
     const LEGACY_STYLE_IDS = Object.freeze([
         "dco-order-tab-layout-css",
         "dco-order-tab-layout-css-v2",
         "dco-order-tab-layout-css-v3",
         "dco-order-tab-layout-css-v4",
         "dco-order-tab-layout-css-v5",
+        "dco-order-tab-layout-css-v6",
     ]);
     const ROOT_CLASS = "dco-order-tab-layout";
 
@@ -45,8 +46,8 @@
     const MATERIAL_ROWS = Object.freeze({
         primary: Object.freeze([
             "board_description",
-            "board_length_cm",
             "board_width_cm",
+            "board_length_cm",
         ]),
         edge: Object.freeze([
             "default_edge_type",
@@ -523,6 +524,13 @@
                     visibility: visible !important;
                     min-width: 0;
                 }
+                /* Link lists use z-index 4. Measurements sticky headers/columns
+                   use 5–12, so an open order-tab Link field must stack above
+                   that table chrome and stay below dialogs (1040+). */
+                .${ROOT_CLASS} .frappe-control[data-fieldtype="Link"]:has(.awesomplete > [role="listbox"]:not([hidden])) {
+                    position: relative;
+                    z-index: 13;
+                }
                 .${ROOT_CLASS} .dco-empty-display:empty::before {
                     content: attr(data-dco-empty-placeholder);
                     color: var(--text-muted,#8a949e);
@@ -979,13 +987,26 @@
         const input = field.$input && field.$input.get(0);
         if (input) input.setAttribute("placeholder", __(placeholder));
 
+        const label = wrapper.querySelector(".control-label");
+        if (label && !String(label.textContent || "").trim() && field.df && field.df.label) {
+            label.textContent = __(field.df.label);
+        }
+
         const value = String((frm.doc && frm.doc[fieldname]) || "").trim();
         const display = wrapper.querySelector(".control-value, .like-disabled-input");
         if (!display) return;
-        if (!value && !String(display.textContent || "").trim()) {
+        // Frappe hides empty read-only Small Text and reuses the same control
+        // across orders. Keep the current document's notes visible, and never
+        // leave the previous document's read-only text in place.
+        const status = field.disp_status || (typeof field.get_status === "function" ? field.get_status() : "");
+        const readOnlyDisplay = !input || status === "Read" || status === "None" || Number(field.df && field.df.read_only || 0) === 1;
+        if (readOnlyDisplay) display.classList.remove("hide");
+        if (!value) {
+            if (String(display.textContent || "").trim()) display.textContent = "";
             display.classList.add("dco-empty-display");
             display.setAttribute("data-dco-empty-placeholder", __(placeholder));
         } else {
+            if (String(display.textContent || "").trim() !== value) display.textContent = value;
             display.classList.remove("dco-empty-display");
             display.removeAttribute("data-dco-empty-placeholder");
         }
@@ -1055,7 +1076,17 @@
         if (mirroring && typeof mirroring.schedule === "function") mirroring.schedule(frm);
     }
 
+    function isReady(frm) {
+        const root = formRoot(frm);
+        return Boolean(
+            root
+            && root.classList.contains(ROOT_CLASS)
+            && root.querySelector(".dco-order-intake-card")
+        );
+    }
+
     function schedule(frm) {
+        apply(frm);
         const context = window.AlmdinaDocumentContext;
         if (context && typeof context.scheduleFrame === "function") {
             context.scheduleFrame(frm, "order-tab-layout", () => apply(frm));
@@ -1089,5 +1120,16 @@
         if (frm && frm.doctype === "Door Cutting Order") schedule(frm);
     });
 
-    window.AlmdinaOrderTabLayoutUX = Object.freeze({ apply, schedule });
+    const documentContext = window.AlmdinaDocumentContext;
+    if (documentContext && typeof documentContext.registerSurface === "function") {
+        documentContext.registerSurface("order-tab-layout", {
+            isReady,
+            recover(frm) {
+                apply(frm);
+                return isReady(frm);
+            },
+        });
+    }
+
+    window.AlmdinaOrderTabLayoutUX = Object.freeze({ apply, schedule, isReady });
 })();

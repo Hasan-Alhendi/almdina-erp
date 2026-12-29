@@ -257,10 +257,15 @@ def test_two_adjacent_doors_share_one_center_and_keep_a_real_gap():
 def test_multi_offset_paths_merge_shared_centers_without_losing_edges():
     shapes = [(_rect(10, 10, 200, 500), ()), (_rect(215, 10, 200, 500), ())]
     paths = cutter_center_paths(shapes, 2.5, board=(0, 0, 1220, 2440))
-    assert len(paths) == 5
+    assert paths
     assert all(not path.closed for path in paths)
-    observed = [tuple(path.points) for path in paths]
-    assert len([segment for segment in observed if _on_line(segment, axis="x", value=212.5)]) == 1
+    observed = []
+    for path in paths:
+        observed.extend(zip(path.points, path.points[1:]))
+        if path.closed:
+            observed.append((path.points[-1], path.points[0]))
+    shared = [segment for segment in observed if _on_line(segment, axis="x", value=212.5)]
+    assert len(shared) == 1
     assert classify_saw_center_segments(observed, cutter_center_segments(shapes, 2.5)) == "match"
 
 

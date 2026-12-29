@@ -1,0 +1,297 @@
+{
+  "engine_version": "cnc-local-1",
+  "technology": "python-shared-source",
+  "files": [
+    {
+      "path": "application/__init__.py",
+      "sha256": "aebe93bf9e2912707e5552e6074dded7f733b8cd6ac11700a8c9474cd050e140",
+      "bytes": 45
+    },
+    {
+      "path": "application/cnc/__init__.py",
+      "sha256": "b7ec3d017f9caddb6ac9517a67d422a42965e1a225e3628632205761dc3a354c",
+      "bytes": 59
+    },
+    {
+      "path": "application/cnc/local_engine.py",
+      "sha256": "813110c5add6e53fa47566633cb741b8b35f33f61cd0eef65a6b76f441215836",
+      "bytes": 25408
+    },
+    {
+      "path": "application/cnc/program.py",
+      "sha256": "df8fbced11199a220b05fcf8bcd890f6fa8dbf1020c50f37ee9bb396fae5f981",
+      "bytes": 110946
+    },
+    {
+      "path": "application/cnc/nc_export.py",
+      "sha256": "fce8d0a5917e81fc7bacbd57ecdc3a5e26908eb5f5940ad92d24d856d3f5d271",
+      "bytes": 5513
+    },
+    {
+      "path": "application/cnc/operation_defaults.py",
+      "sha256": "555cc1f3ee5021d53b874c30aaa58c639ea184faa5f1418ef55f022647396e09",
+      "bytes": 4593
+    },
+    {
+      "path": "application/cnc/machining_setup.py",
+      "sha256": "96d82b6d7caca23ced43db4bbc6db604fc6e4835f0e8907c2d3efd2cf1f885cc",
+      "bytes": 8090
+    },
+    {
+      "path": "application/cnc/workspace.py",
+      "sha256": "7bf31424f9fb99f9dde499b8c98a6d48c1a8822ceaf12dc073d5e5fcb59abe73",
+      "bytes": 34497
+    },
+    {
+      "path": "application/cnc/simulation_nc.py",
+      "sha256": "edcdb77021e4ad833b08099a2ca7f2819aa0fb1ed0b2b7e083aa2bc90eb2cd36",
+      "bytes": 1801
+    },
+    {
+      "path": "application/orders/__init__.py",
+      "sha256": "1170ecbb1209b6c92015e4349ed0a869c25e41e1c84c4ace15fd76a2d416ec9c",
+      "bytes": 73
+    },
+    {
+      "path": "application/orders/plan_snapshot_security.py",
+      "sha256": "77c55187c0371e0f97fdcfe6dcb79dc14ba76ca72170959f7686f940d387dd6c",
+      "bytes": 5370
+    },
+    {
+      "path": "domain/__init__.py",
+      "sha256": "bbc09ab9e28f0facd86871b03238c09c495c96f654958a0ef900037bb96c6a15",
+      "bytes": 142
+    },
+    {
+      "path": "domain/cnc/__init__.py",
+      "sha256": "5c92b6d8126b9c7ab9b552622a59b15eacd60cbc089f831e5799122fc994db7a",
+      "bytes": 83
+    },
+    {
+      "path": "domain/cnc/artcam_machining.py",
+      "sha256": "c458105d7831df50348d7a626317d17f499dcf73aea013058a588f2d13e6edf0",
+      "bytes": 97794
+    },
+    {
+      "path": "domain/cnc/machine_profile.py",
+      "sha256": "f22134baf093d14a2014bfc941f6d767ca361ec0e2ce79178fed41ddf4afbf03",
+      "bytes": 6849
+    },
+    {
+      "path": "domain/cnc/nc_interpreter.py",
+      "sha256": "8e22ebcc7e49d5286e0150121a8036b78b1427538530e02786c5907c1122e697",
+      "bytes": 12120
+    },
+    {
+      "path": "domain/cnc/operation_defaults.py",
+      "sha256": "a36ab27756bfb04f7750401d2524fcb5678d2180d0d74b146e3379199f7b743c",
+      "bytes": 18495
+    },
+    {
+      "path": "domain/cnc/operational_file.py",
+      "sha256": "df9ea7cdaf237664bbd19ffbeda864e7feeed35d2d43b7ad1367f9ac9b0126ac",
+      "bytes": 28266
+    },
+    {
+      "path": "domain/cnc/operations.py",
+      "sha256": "77547d8215d628add679e0e607e35098d225c5d133dd93c57bc44a112b3b9c8d",
+      "bytes": 3406
+    },
+    {
+      "path": "domain/cnc/order_operational_settings.py",
+      "sha256": "15126aa8e2ca171e6e064ca9ff600b0532e4198663efb18d9a0ce3632888ad22",
+      "bytes": 13448
+    },
+    {
+      "path": "domain/cnc/overlay_binding.py",
+      "sha256": "8a70ab74c228c33bc08c95a8de931f65bc7b3b472ca3e29992b63e757ae6aa32",
+      "bytes": 6933
+    },
+    {
+      "path": "domain/cnc/perimeter.py",
+      "sha256": "997b632837b14bb5d9e9735648e0521d921156d420f088e25f90895715dc2a3c",
+      "bytes": 36788
+    },
+    {
+      "path": "domain/cnc/placement.py",
+      "sha256": "a29cd1f29e97fd0d2214322c149f6dfb14f47cb17b6c72256770a656d6eec442",
+      "bytes": 26597
+    },
+    {
+      "path": "domain/cnc/post_processor.py",
+      "sha256": "8d385e7fbe84e1b8a8e48aa065788c713ca3a0430fc928f5211657f674bf491d",
+      "bytes": 10907
+    },
+    {
+      "path": "domain/cnc/post_processors.py",
+      "sha256": "b57eeba5b2ed549ab73cc7b7738461ffe76c5f8eebf7bae5e10b2026ea57593b",
+      "bytes": 16374
+    },
+    {
+      "path": "domain/cnc/program.py",
+      "sha256": "0aa2e4cf757c7bfd735974b660918975de7915ab6971171d74d058c48a856417",
+      "bytes": 48681
+    },
+    {
+      "path": "domain/cnc/tool_preset.py",
+      "sha256": "7203a83ab3fde87e5c1c99e42da4f8c575c15256390a10ca6e09b2ffad5c5a16",
+      "bytes": 10688
+    },
+    {
+      "path": "domain/cutting/__init__.py",
+      "sha256": "6ba90527bf89f435e15a0bfa800098b9e69362575d0d3eb1546c7b44dbc2c36d",
+      "bytes": 70
+    },
+    {
+      "path": "domain/cutting/addon_cutter_rules.py",
+      "sha256": "2b2c694fd93f01471731bd629715f6f628b16e5048b1dfe2b072ef59b3af0229",
+      "bytes": 26430
+    },
+    {
+      "path": "domain/cutting/approved_cut_paths.py",
+      "sha256": "6bb31628eab07e387d05e51ad2855f0da18750b8347b85cfb1e26acedcad9b2b",
+      "bytes": 4693
+    },
+    {
+      "path": "domain/cutting/cutter_center_paths.py",
+      "sha256": "f16b65a4a61890b6b8ae39adc1c2a36aad13a6c9306cce05d8c0640a552b2f4e",
+      "bytes": 21770
+    },
+    {
+      "path": "domain/cutting/dxf_geometry.py",
+      "sha256": "ae1f1d871837a77134ff58efc84dba373a36ea3180a815630f654e4633d11fa5",
+      "bytes": 19717
+    },
+    {
+      "path": "domain/cutting/dxf_geometry_snapshot.py",
+      "sha256": "5b31610f656a6ffeb450edb648985c2949d0005285730bf1463285cfbcda9809",
+      "bytes": 24219
+    },
+    {
+      "path": "domain/cutting/dxf_issue.py",
+      "sha256": "1b05c8c11fd533c12e56a10d24e0bbf820ac6f20afb771a37108a704820378ff",
+      "bytes": 20255
+    },
+    {
+      "path": "domain/cutting/dxf_text_labels.py",
+      "sha256": "60aed88321b830e22460c1a9c3666663da8c75d8c2eb87c7f88b2e497d693792",
+      "bytes": 3086
+    },
+    {
+      "path": "domain/cutting/dxf_topology.py",
+      "sha256": "81be954d102e57d71d1d4c81f8df3dff5f48a2b0ace9f3d6edf839bac8e1732b",
+      "bytes": 64907
+    },
+    {
+      "path": "domain/cutting/extra_overlays.py",
+      "sha256": "7907eb5d1ced4f93dcdaab3fb6f40b841976c2db098380e79e8cfe5bab604f78",
+      "bytes": 24183
+    },
+    {
+      "path": "domain/cutting/finished_outline.py",
+      "sha256": "efe11f80fa1b61c7514f77b9e93f40d5dfbdfcd29aa96f8408692ce025bc2d25",
+      "bytes": 18725
+    },
+    {
+      "path": "domain/cutting/finished_piece_geometry.py",
+      "sha256": "6e0308d63059a092ba7c7c0e5783259ba79bd93c2f3315cf478ff6daec8f683b",
+      "bytes": 5500
+    },
+    {
+      "path": "domain/cutting/glass_opening_dxf.py",
+      "sha256": "d64194e804ee47451e98a2508598f0ee1f307179b44a1752e9d9e6c076d3d733",
+      "bytes": 25581
+    },
+    {
+      "path": "domain/cutting/liner_geometry.py",
+      "sha256": "e2c15f8f7189f38b177334f00c3263e2ad233bf978ab3a706380aef70bbcc528",
+      "bytes": 131602
+    },
+    {
+      "path": "domain/cutting/machining_overlay.py",
+      "sha256": "3eb2d5cd64944372f492057fbecf647aba7c9155953427ed064644768330970c",
+      "bytes": 7875
+    },
+    {
+      "path": "domain/cutting/manufacturing_curves.py",
+      "sha256": "0498460fcfb7f23acb5de996aea9c3adfc34aad2d60ae2100a6bd45f6813b50f",
+      "bytes": 29327
+    },
+    {
+      "path": "domain/cutting/manufacturing_requirements.py",
+      "sha256": "a11011013f9e0daa8628743a58690362d3f7408e93df7eddb6e6aacacb29c268",
+      "bytes": 7331
+    },
+    {
+      "path": "domain/cutting/offcut_policy.py",
+      "sha256": "87251e5ebaeebe49f757461136a10273cb21f4dd8c4c7dd81eafcc1273a1e385",
+      "bytes": 20544
+    },
+    {
+      "path": "domain/cutting/piece_cut_dimensions.py",
+      "sha256": "9d36abab11c2ac01ce164c02129207bfa3331ce7b404a8384c3f544dae7230be",
+      "bytes": 13774
+    },
+    {
+      "path": "domain/cutting/placement_orientation.py",
+      "sha256": "888d0bf78fb89056d927e1ac835311d5984d1ecb675bdc2326b344f23a1f5fb0",
+      "bytes": 4669
+    },
+    {
+      "path": "domain/cutting/primitives.py",
+      "sha256": "64877a14924eda4a7096d960b351cb77a50635dcd9d5b65504bde4e3994a1f22",
+      "bytes": 13692
+    },
+    {
+      "path": "domain/cutting/tool_diameters.py",
+      "sha256": "0b87c361eae533ce31fcc1eb3bedf22548eebd9a022e1bcfe23db293ae8b9b0a",
+      "bytes": 14222
+    },
+    {
+      "path": "domain/orders/__init__.py",
+      "sha256": "880423aec8fdf3a6964d014c2e98f179a6bb7a7ecbd328a340f2b3c32d0d23db",
+      "bytes": 26
+    },
+    {
+      "path": "domain/orders/costing.py",
+      "sha256": "3345c9c9f34c44074f3f7872ddd5d03d249c017e7017851a244586736e850ea7",
+      "bytes": 21144
+    },
+    {
+      "path": "domain/orders/extra_addons.py",
+      "sha256": "37c48787ec35c4ff4ec46a952c9b3a4c35dc01de7dd4ee05e699a82fca734ee8",
+      "bytes": 14175
+    },
+    {
+      "path": "domain/orders/glass_margins.py",
+      "sha256": "fb1395f76393058e33fa6d2d53b04889d133faded4be180fd27c66bb60f21bf7",
+      "bytes": 10391
+    },
+    {
+      "path": "domain/orders/liner_specs.py",
+      "sha256": "960f91c69998744394ac316142c42e7b47b79eafc4bbd34d61cb0dd2a54bb101",
+      "bytes": 9552
+    },
+    {
+      "path": "domain/orders/piece_policy.py",
+      "sha256": "04ecfebeac6e526d21a710ee6cf66edf334ef4d4a37310c81e1b11bbab7f20c7",
+      "bytes": 23570
+    },
+    {
+      "path": "domain/orders/piece_types.py",
+      "sha256": "5f1fb97e9282629b3adb354c3009373b0170c1529c71d4c580bbd1aa4045dce7",
+      "bytes": 102
+    },
+    {
+      "path": "domain/security/__init__.py",
+      "sha256": "9ff65f46b3e58f79eb5d1afe73206ef30e9d2f9dd8cb4b854a93de1e7dda2809",
+      "bytes": 49
+    },
+    {
+      "path": "domain/security/authorization.py",
+      "sha256": "6bff2ab4df0ebe4b565d7fe6ab357149cb6692fa40a912a894e164bf6fa3ac0d",
+      "bytes": 20156
+    }
+  ],
+  "bytes": 1135303
+}

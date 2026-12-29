@@ -507,7 +507,9 @@
             const frm = window.cur_frm && window.cur_frm.doctype === "Door Cutting Order"
                 ? window.cur_frm
                 : cachedOrderForm();
-            if (!frm || frm.doctype !== "Door Cutting Order" || (typeof frm.is_new === "function" && frm.is_new())) return;
+            // page-change fires before the first refresh assigns frm.doc.
+            // Frappe is_new reads doc.__islocal and must not run on that empty form.
+            if (!frm || !frm.doc || frm.doctype !== "Door Cutting Order" || (typeof frm.is_new === "function" && frm.is_new())) return;
             const name = (frm.doc && frm.doc.name) || frm.docname;
             if (name && currentOrderRouteName() !== name) endOrderVisit(frm);
         };
@@ -519,7 +521,7 @@
         window.setTimeout(syncFromRoute, 0);
 
         $(document).on("form-unload", (_event, frm) => {
-            if (!frm || frm.doctype !== "Door Cutting Order" || frm.is_new()) return;
+            if (!frm || !frm.doc || frm.doctype !== "Door Cutting Order" || frm.is_new()) return;
             endOrderVisit(frm);
         });
     }

@@ -37,10 +37,16 @@ override_doctype_class = {
 
 doc_events = {
     "Door Cutting Order": {
-        "before_validate":
+        "before_validate": [
             "almdina_erp.almdina_erp.services.order_plan_permission_service.enforce_plan_and_drawing_permissions",
+            "almdina_erp.almdina_erp.services.order_version_activity_write_service.capture_order_activity_snapshot",
+        ],
         "before_save":
             "almdina_erp.almdina_erp.services.notes_projection_service.preserve_order_projection_on_save",
+    },
+    "Version": {
+        "before_insert":
+            "almdina_erp.almdina_erp.services.order_version_activity_write_service.filter_door_cutting_order_version",
     },
     "Comment": {
         "on_update":
