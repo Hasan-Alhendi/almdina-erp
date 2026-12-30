@@ -41,7 +41,7 @@ assert.match(bootstrapSource, /revalidateOfflinePageDoc/);
 assert.doesNotMatch(bootstrapSource, /frappe\.call\(/);
 assert.doesNotMatch(bootstrapSource, /freeze_count\s*=\s*0/);
 assert.doesNotMatch(pageSource, /unfreeze\(/);
-assert.match(pageSource, /controller\.js\?v=65/);
+assert.match(pageSource, /controller\.js\?v=66/);
 
 const freeze = { count: 0 };
 const locals = { DocType: { Page: { name: "Page" } }, Page: {} };
@@ -154,10 +154,11 @@ assert.equal(context.frappe.views.pageview.__almdinaLocalFirstPage, true);
     const openBody = controllerSource.split("async function open(context, options)", 2)[1]
         .split("function suspend()", 1)[0];
     const localPaint = openBody.indexOf('applyPayload(localPayload, "local")');
-    const revalidate = openBody.indexOf("offlineApi.revalidate(orderName, planName)");
+    const revalidate = openBody.indexOf("startLocalCopyRevalidate");
     assert.ok(localPaint >= 0 && revalidate > localPaint, "local paint happens before background revalidate");
-    assert.match(openBody, /Promise\.resolve\(offlineApi\.revalidate/);
+    assert.match(controllerSource, /Promise\.resolve\(offlineApi\.revalidate/);
     assert.doesNotMatch(openBody, /await offlineApi\.revalidate/);
+    assert.doesNotMatch(openBody, /await startLocalCopyRevalidate/);
 
     console.log("Board editor local-first overlay regression passed");
 })().catch((error) => {

@@ -295,6 +295,12 @@
         let pendingSourceConflict = null;
         let localCopyVisible = false;
         let localCopyChecking = false;
+        let localCopyConflict = false;
+        let localCopyFlight = 0;
+        let localCopyInFlight = false;
+        let openedFromLocalCopy = false;
+        let activeOpenContext = null;
+        let applyLoadedPayload = () => false;
 
         const ACTIVE_JOB = new Set(["queued", "running", "enqueue"]);
         const MAX_FRESHNESS_RETRIES = 8;
@@ -398,12 +404,140 @@
 
         function localCopyBannerHtml() {
             if (!localCopyVisible) return "";
+            const detail = localCopyChecking
+                ? "Checking for the latest version."
+                : localCopyConflict
+                    ? "Plan source changed while editing"
+                    : "The server could not be reached. Saving still requires a connection.";
             return `<div class="abe-freshness-banner is-historical" role="status" data-abe-local-copy="1">
                 <strong>${esc(translate("You are viewing a local copy of the board editor."))}</strong>
-                <span>${esc(translate(localCopyChecking
-                    ? "Checking for the latest version."
-                    : "The server could not be reached. Saving still requires a connection."))}</span>
+                <span>${esc(translate(detail))}</span>
             </div>`;
+        }
+
+        function refreshLocalCopyBanner() {
+            if (suspended) return;
+            const root = ensureShell().querySelector(".abe-root");
+            if (!root) return;
+            const html = localCopyBannerHtml();
+            const existing = root.querySelector("[data-abe-local-copy]");
+            if (!html) {
+                if (existing) existing.remove();
+                return;
+            }
+            if (existing) {
+                existing.outerHTML = html;
+                return;
+            }
+            const body = root.querySelector(".abe-body");
+            const stack = root.querySelector(".abe-floating-banner-stack");
+            if (stack) stack.insertAdjacentHTML("afterend", html);
+            else if (body) body.insertAdjacentHTML("beforebegin", html);
+            else root.insertAdjacentHTML("afterbegin", html);
+        }
+
+        function boardEditorOfflineApi() {
+            return window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.boardEditor;
+        }
+
+        function handleEditorOffline() {
+            if (suspended || !store) return;
+            localCopyFlight += 1;
+            localCopyInFlight = false;
+            localCopyVisible = true;
+            localCopyChecking = false;
+            localCopyConflict = false;
+            refreshLocalCopyBanner();
+        }
+
+        function handleEditorOnline() {
+            if (suspended || !store) return;
+            if (!localCopyVisible && !openedFromLocalCopy) return;
+            startLocalCopyRevalidate();
+        }
+
+        function startLocalCopyRevalidate() {
+            const offlineApi = boardEditorOfflineApi();
+            if (!store || !activeOrderName || !loadedPlanName) return;
+            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                handleEditorOffline();
+                return;
+            }
+            if (!offlineApi || typeof offlineApi.revalidate !== "function") {
+                localCopyVisible = true;
+                localCopyChecking = false;
+                localCopyConflict = false;
+                refreshLocalCopyBanner();
+                return;
+            }
+            if (localCopyInFlight) return;
+            const flight = ++localCopyFlight;
+            const orderName = activeOrderName;
+            const planName = loadedPlanName;
+            const openGeneration = generation;
+            localCopyInFlight = true;
+            localCopyVisible = true;
+            localCopyChecking = true;
+            localCopyConflict = false;
+            refreshLocalCopyBanner();
+            Promise.resolve(offlineApi.revalidate(orderName, planName)).then((result) => {
+                if (flight !== localCopyFlight || suspended || !store) return;
+                if (generation !== openGeneration) return;
+                if (activeOrderName !== orderName || loadedPlanName !== planName) return;
+                if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                    handleEditorOffline();
+                    return;
+                }
+                if (result && result.permission_denied) {
+                    localCopyVisible = false;
+                    localCopyChecking = false;
+                    localCopyConflict = false;
+                    renderState(
+                        "error",
+                        translate("Permission denied"),
+                        translate("You do not have permission to use the board editor."),
+                        recoveryActions()
+                    );
+                    bindStateActions(orderName, activeOpenContext || {});
+                    return;
+                }
+                if (!result || !result.ok || !result.payload) {
+                    localCopyVisible = true;
+                    localCopyChecking = false;
+                    localCopyConflict = false;
+                    refreshLocalCopyBanner();
+                    return;
+                }
+                const nextToken = contentRevisionToken(result.payload);
+                if (nextToken && loadedRevisionToken && nextToken === loadedRevisionToken) {
+                    localCopyVisible = false;
+                    localCopyChecking = false;
+                    localCopyConflict = false;
+                    openedFromLocalCopy = false;
+                    refreshLocalCopyBanner();
+                    return;
+                }
+                if (sessionIsDirty()) {
+                    localCopyVisible = true;
+                    localCopyChecking = false;
+                    localCopyConflict = true;
+                    refreshLocalCopyBanner();
+                    return;
+                }
+                localCopyVisible = false;
+                localCopyChecking = false;
+                localCopyConflict = false;
+                openedFromLocalCopy = false;
+                applyLoadedPayload(result.payload, "server");
+            }).catch(() => {
+                if (flight !== localCopyFlight || suspended || !store) return;
+                localCopyVisible = true;
+                localCopyChecking = false;
+                localCopyConflict = false;
+                refreshLocalCopyBanner();
+            }).finally(() => {
+                if (flight === localCopyFlight) localCopyInFlight = false;
+            });
         }
 
         function composeEditorBanners(payload) {
@@ -4274,6 +4408,9 @@
             clearFreshnessRetry();
             pendingSourceConflict = null;
             const requestToken = requestGate.begin();
+            activeOpenContext = context;
+            localCopyFlight += 1;
+            localCopyInFlight = false;
             if (!orderName || !planName) {
                 renderState(
                     "error",
@@ -4339,6 +4476,8 @@
                 loadedRevisionToken = nextToken;
                 loadedPlanName = responsePlan || planName;
                 localCopyVisible = source === "local";
+                openedFromLocalCopy = source === "local";
+                if (source === "local") localCopyConflict = false;
                 try {
                     renderWorkspace(payload);
                     bindFreshnessActions(orderName, context);
@@ -4368,6 +4507,7 @@
                     return false;
                 }
             };
+            applyLoadedPayload = applyPayload;
             const renderLoadError = (error, unprepared) => {
                 const status = error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type));
                 const permission = String(status || "").includes("Permission")
@@ -4405,44 +4545,9 @@
             }
             if (localPayload) {
                 localCopyChecking = true;
+                localCopyConflict = false;
                 applyPayload(localPayload, "local");
-                const browserOffline = typeof navigator !== "undefined" && navigator.onLine === false;
-                if (browserOffline) {
-                    localCopyChecking = false;
-                    if (store && localCopyVisible) renderWorkspace(store.snapshot().payload || localPayload);
-                    return;
-                }
-                Promise.resolve(offlineApi.revalidate(orderName, planName)).then((result) => {
-                    if (isStale(openGeneration, requestToken)) return;
-                    if (result && result.permission_denied) {
-                        localCopyVisible = false;
-                        localCopyChecking = false;
-                        renderLoadError({ status: 403, message: "Permission denied" }, false);
-                        return;
-                    }
-                    if (!result || !result.ok || !result.payload) {
-                        localCopyChecking = false;
-                        if (store && localCopyVisible) renderWorkspace(store.snapshot().payload || localPayload);
-                        return;
-                    }
-                    const nextToken = contentRevisionToken(result.payload);
-                    if (nextToken && loadedRevisionToken && nextToken === loadedRevisionToken) {
-                        localCopyVisible = false;
-                        localCopyChecking = false;
-                        if (store) renderWorkspace(store.snapshot().payload || result.payload);
-                        return;
-                    }
-                    if (sessionIsDirty()) {
-                        localCopyChecking = false;
-                        return;
-                    }
-                    localCopyVisible = false;
-                    localCopyChecking = false;
-                    applyPayload(result.payload, "server");
-                }).catch(() => {
-                    if (isStale(openGeneration, requestToken)) return;
-                    localCopyChecking = false;
-                });
+                startLocalCopyRevalidate();
                 return;
             }
 
@@ -4458,6 +4563,8 @@
                 if (isStale(openGeneration, requestToken)) return;
                 localCopyVisible = false;
                 localCopyChecking = false;
+                localCopyConflict = false;
+                openedFromLocalCopy = false;
                 applyPayload(payload, "server");
             } catch (error) {
                 if (isStale(openGeneration, requestToken)) return;
@@ -4490,6 +4597,12 @@
             pendingSourceConflict = null;
             localCopyVisible = false;
             localCopyChecking = false;
+            localCopyConflict = false;
+            localCopyFlight += 1;
+            localCopyInFlight = false;
+            openedFromLocalCopy = false;
+            activeOpenContext = null;
+            applyLoadedPayload = () => false;
             closeReviewDialog();
             if (unsubscribe) {
                 unsubscribe();
@@ -4839,6 +4952,8 @@
             }
         }
 
+        lifecycle.listen(window, "offline", handleEditorOffline);
+        lifecycle.listen(window, "online", handleEditorOnline);
         lifecycle.listen(window, "resize", onShellGeometryChange);
         lifecycle.listen(window, "wheel", onCanvasWheel, { capture: true, passive: false }, "abe-wheel-zoom");
         function isMeasureEnter(event) {

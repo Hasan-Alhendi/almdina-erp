@@ -408,6 +408,34 @@
         });
     }
 
+    function hasUnsavedCostEdits(frm) {
+        if (pendingManualPrices(frm).length) return true;
+        const offcutUx = window.AlmdinaCostOffcutAssignmentUX;
+        if (offcutUx && typeof offcutUx.hasPending === "function" && offcutUx.hasPending(frm)) {
+            return true;
+        }
+        const store = storeFor(frm);
+        const state = store && store.snapshot();
+        if (!state || state.editing !== true) return false;
+        const captured = captureCostSettings(frm, state.draft || {});
+        const payload = normalizeCostSettings(captured);
+        const committed = normalizeCostSettings(currentSettings(frm) || {});
+        return JSON.stringify(payload) !== JSON.stringify(committed);
+    }
+
+    function closeEditingWithoutSaving(frm) {
+        const store = storeFor(frm);
+        if (store && store.snapshot() && store.snapshot().editing) {
+            store.cancelEdit();
+        }
+        unmountDraftControls(frm);
+        projectCurrent(frm);
+        applyFieldAccess(frm);
+        sync(frm);
+        signalEditChanged(frm);
+        return true;
+    }
+
     function resumeEditingForRemainingPrices(frm) {
         // Workspace commit applies the confirmed snapshot and closes edit mode.
         // Remaining clipped writes are a later command, so the same session must
@@ -577,6 +605,9 @@
         const state = store && store.snapshot();
         const owner = stateOwner();
         if (!store || !state) return false;
+        if (!hasUnsavedCostEdits(frm)) {
+            return closeEditingWithoutSaving(frm);
+        }
 
         const costRecovery = costRecoveryCheckpoint();
         let costAttempt = null;

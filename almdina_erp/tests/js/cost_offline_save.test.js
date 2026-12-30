@@ -22,6 +22,8 @@ function makeEnvironment(options = {}) {
     let saveCalls = 0;
     let freezeCalls = 0;
     let flushCalls = 0;
+    let reachableCalls = 0;
+    let prepareCalls = 0;
     let generation = 1;
     const finishCalls = [];
     const clippedPiece = {
@@ -116,6 +118,7 @@ function makeEnvironment(options = {}) {
             },
             CostCheckpoint: {
                 async prepareOfficialSave() {
+                    prepareCalls += 1;
                     if (options.localSaveOk === false) return { ok: false };
                     return { ok: true, empty: false, revision: 2, parts: { draft: { board_rate_usd: 12 } } };
                 },
@@ -144,6 +147,7 @@ function makeEnvironment(options = {}) {
                 });
             },
             async officialWriteReachable() {
+                reachableCalls += 1;
                 if (typeof options.reachableImpl === "function") return options.reachableImpl();
                 return options.reachable !== false;
             },
@@ -216,6 +220,8 @@ function makeEnvironment(options = {}) {
         saveCalls: () => saveCalls,
         freezeCalls: () => freezeCalls,
         flushCalls: () => flushCalls,
+        reachableCalls: () => reachableCalls,
+        prepareCalls: () => prepareCalls,
         finishCalls,
         clippedPending() {
             return Boolean(frm.doc.pieces[0] && frm.doc.pieces[0].__almdina_pending_price_edit === "clipped");
@@ -297,9 +303,49 @@ async function editAndDirty(env) {
     assert.equal(partial.clippedPending(), false);
     assert.equal(partialEdit.state.snapshot(partial.frm).editing, false);
 
+    async function editWithoutChanges(env) {
+        const state = env.window.AlmdinaCostWorkspaceState;
+        const edit = env.window.AlmdinaCostEditSessionUX;
+        await state.load(env.frm);
+        assert.equal(await edit.startEditing(env.frm), true);
+        return { state, edit, store: state.storeFor(env.frm) };
+    }
+
+    function assertNoOpSaveClosed(env, editState, label) {
+        assert.equal(editState.state.snapshot(env.frm).editing, false, `${label}: editing returns to read-only`);
+        assert.equal(editState.store.snapshot().dirty, false, `${label}: dirty returns to false`);
+        assert.equal(env.saveCalls(), 0, `${label}: no official save request`);
+        assert.equal(env.reachableCalls(), 0, `${label}: no connection probe`);
+        assert.equal(env.prepareCalls(), 0, `${label}: no local draft checkpoint`);
+        assert.equal(env.freezeCalls(), 0, `${label}: no freeze overlay`);
+        assert.equal(
+            env.alerts.some((row) => String(row.message || "").includes("saved")),
+            false,
+            `${label}: no save success or failure message`,
+        );
+    }
+
+    const onlineNoOp = makeEnvironment({ reachable: true });
+    const onlineNoOpEdit = await editWithoutChanges(onlineNoOp);
+    assert.equal(await onlineNoOpEdit.edit.saveEditing(onlineNoOp.frm), true);
+    assertNoOpSaveClosed(onlineNoOp, onlineNoOpEdit, "online no-op");
+
+    const offlineNoOp = makeEnvironment({ reachable: false, onLine: false, httpReachable: false });
+    const offlineNoOpEdit = await editWithoutChanges(offlineNoOp);
+    assert.equal(await offlineNoOpEdit.edit.saveEditing(offlineNoOp.frm), true);
+    assertNoOpSaveClosed(offlineNoOp, offlineNoOpEdit, "offline no-op");
+
+    const reverted = makeEnvironment({ reachable: true });
+    const revertedEdit = await editWithoutChanges(reverted);
+    assert.equal(revertedEdit.store.patchDraft({ board_rate_usd: 12 }), true);
+    assert.equal(revertedEdit.store.patchDraft({ board_rate_usd: 10 }), true);
+    assert.equal(await revertedEdit.edit.saveEditing(reverted.frm), true);
+    assertNoOpSaveClosed(reverted, revertedEdit, "reverted values");
+
     const sessionSource = source("public/js/door_cutting_order/costing/door_cutting_order_cost_edit_session_ux.js");
     const saveBody = sessionSource.split("async function saveEditing", 2)[1].split("function coordinatorSnapshot", 1)[0];
     assert.match(saveBody, /officialWriteReachable/);
+    assert.ok(saveBody.indexOf("hasUnsavedCostEdits") < saveBody.indexOf("prepareOfficialSave"));
     assert.ok(saveBody.indexOf("prepareOfficialSave") < saveBody.indexOf("officialWriteReachable"));
     assert.ok(saveBody.indexOf("officialWriteReachable") < saveBody.indexOf("api.saveWorkspace"));
     assert.match(saveBody, /notifyLocalCostSave/);

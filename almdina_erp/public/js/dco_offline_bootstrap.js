@@ -76,7 +76,7 @@
         "/assets/almdina_erp/js/board_editor/drawing_properties_panel.js?v=4",
         "/assets/almdina_erp/js/board_editor/sidebar_renderer.js?v=23",
         "/assets/almdina_erp/js/board_editor/right_sidebar_renderer.js?v=5",
-        "/assets/almdina_erp/js/board_editor/controller.js?v=65",
+        "/assets/almdina_erp/js/board_editor/controller.js?v=66",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
