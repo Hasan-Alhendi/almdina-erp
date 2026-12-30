@@ -1563,8 +1563,16 @@
     }
 
     function revalidateOfflinePageDoc(pageName) {
-        // Background read only. Never freeze Desk.
+        // Background read only. Never freeze Desk. Confirmed browser disconnect
+        // must not start a getpage request that cannot complete.
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
         persistDeskPage(currentScope(), pageName).catch(() => {});
+    }
+
+    function localFirstPageContextMatches(name, startRouteKey, startScope) {
+        const scope = currentScope();
+        if (scope.site !== startScope.site || scope.user !== startScope.user) return false;
+        return offlinePageRouteKey(name) === startRouteKey;
     }
 
     function installLocalFirstPageview() {
@@ -1580,11 +1588,20 @@
             // Frappe freezes Desk for getpage until the network returns. Hydrate the
             // scoped cached page definition first so with_page can register the page
             // without waiting for that frozen request.
-            hydrateOfflinePageFromCache(name).then((hydrated) => {
+            const startRouteKey = offlinePageRouteKey(name);
+            const startScope = currentScope();
+            let settled = false;
+            const complete = (hydrated) => {
+                if (settled) return;
+                settled = true;
+                if (!localFirstPageContextMatches(name, startRouteKey, startScope)) return;
                 originalWithPage(name, callback);
                 if (hydrated) revalidateOfflinePageDoc(name);
+            };
+            hydrateOfflinePageFromCache(name).then((hydrated) => {
+                complete(hydrated);
             }).catch(() => {
-                originalWithPage(name, callback);
+                complete(false);
             });
             return undefined;
         };

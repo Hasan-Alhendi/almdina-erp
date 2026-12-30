@@ -408,6 +408,22 @@
         });
     }
 
+    function resumeEditingForRemainingPrices(frm) {
+        // Workspace commit applies the confirmed snapshot and closes edit mode.
+        // Remaining clipped writes are a later command, so the same session must
+        // stay open until those pending markers are confirmed or the user cancels.
+        if (!pendingManualPrices(frm).length) return false;
+        const store = storeFor(frm);
+        if (!store) return false;
+        if (!isEditing(frm)) {
+            const seed = currentSettings(frm);
+            if (!seed || !store.beginEdit(seed)) return false;
+        }
+        sync(frm);
+        signalEditChanged(frm);
+        return isEditing(frm);
+    }
+
     function settleCostRecovery(frm, attempt, proof) {
         const costRecovery = costRecoveryCheckpoint();
         if (!costRecovery || typeof costRecovery.finishOfficialSave !== "function") return null;
@@ -638,6 +654,12 @@
             store.replaceDraft(payload);
             const pending = store.snapshot();
             const specialPrices = pendingSpecialPrices(frm);
+            // replaceDraft() stores the transport payload, which omits read-only
+            // draft keys such as offcut_price_applicable. Compare against the
+            // committed settings so a remaining-price retry does not resend a
+            // workspace write that already succeeded.
+            const settingsChanged = JSON.stringify(payload)
+                !== JSON.stringify(normalizeCostSettings(currentSettings(frm) || {}));
 
             if (pending.dirty && !canEditCostSettings(frm)) {
                 frappe.msgprint({
@@ -653,74 +675,80 @@
             }
 
             if (pending.dirty || specialPrices.length) {
-                const sentSpecial = specialPrices.map((row) => ({
-                    piece_key: row.piece_name,
-                    kind: "special",
-                    input_state: (pendingRaw(frm, row.piece_name) || "").trim() === "" ? "cleared" : "modified",
-                    raw_value: pendingRaw(frm, row.piece_name) ?? String(row.unit_price_usd ?? ""),
-                }));
-                if (!documentStillCurrent(frm, token) || !sessionIsCurrent(frm, sessionContext)) return false;
-                const expectedModified = String(
-                    currentState.data && currentState.data.order_modified
-                    || frm.doc.modified
-                    || ""
-                ).trim();
-                if (!expectedModified) {
-                    frappe.msgprint({
-                        title: translate("Could not save the cost"),
-                        message: translate("Could not verify the current order revision. Reload the order and try again."),
-                        indicator: "red",
-                    });
-                    return false;
-                }
-                if (!(await officialWriteReachable())) {
-                    return notifyLocalCostSave(frm, costAttempt);
-                }
-                let saved;
-                try {
-                    saved = await api.saveWorkspace(
-                        orderName,
-                        {
-                            cost_settings: pending.dirty ? payload : null,
-                            special_prices: specialPrices,
-                        },
-                        expectedModified
-                    );
-                } catch (error) {
-                    return notifyLocalCostSave(frm, costAttempt);
-                }
-                if (!documentStillCurrent(frm, token)) return false;
-                if (!sessionIsCurrent(frm, sessionContext)) return false;
-                if (!validSavedSnapshot(saved)) {
-                    frappe.msgprint({
-                        title: translate("Could not save the cost"),
-                        message: translate("The server did not return the saved cost data. Editing was not closed."),
-                        indicator: "red",
-                    });
-                    await settleCostRecovery(frm, costAttempt, null);
-                    return false;
-                }
-                const prices = priceOwner();
-                const workspaceProof = window.AlmdinaDcoRecovery
-                    && window.AlmdinaDcoRecovery.CostRecovery
-                    && window.AlmdinaDcoRecovery.CostRecovery.proofFromWorkspaceResponse(
-                        { settings: pending.dirty, special: sentSpecial },
-                        saved
-                    );
-                if (prices && typeof prices.clearAcknowledgedPrices === "function") {
-                    prices.clearAcknowledgedPrices(frm, sentSpecial);
+                if (!settingsChanged && !specialPrices.length) {
+                    // Confirmed workspace values are already committed. Continue
+                    // with any remaining independent price writes.
                 } else {
-                    clearPendingSpecialPrices(frm);
-                }
-                await settleCostRecovery(frm, costAttempt, workspaceProof);
-                if (owner && typeof owner.commit === "function") {
-                    owner.commit(frm, saved);
-                } else {
-                    store.commit(saved);
-                }
-                const approvalUx = window.AlmdinaFinalPriceApprovalUX;
-                if (approvalUx && typeof approvalUx.consumeInvalidationSignal === "function") {
-                    approvalUx.consumeInvalidationSignal(frm, saved, token);
+                    const sentSpecial = specialPrices.map((row) => ({
+                        piece_key: row.piece_name,
+                        kind: "special",
+                        input_state: (pendingRaw(frm, row.piece_name) || "").trim() === "" ? "cleared" : "modified",
+                        raw_value: pendingRaw(frm, row.piece_name) ?? String(row.unit_price_usd ?? ""),
+                    }));
+                    if (!documentStillCurrent(frm, token) || !sessionIsCurrent(frm, sessionContext)) return false;
+                    const expectedModified = String(
+                        currentState.data && currentState.data.order_modified
+                        || frm.doc.modified
+                        || ""
+                    ).trim();
+                    if (!expectedModified) {
+                        frappe.msgprint({
+                            title: translate("Could not save the cost"),
+                            message: translate("Could not verify the current order revision. Reload the order and try again."),
+                            indicator: "red",
+                        });
+                        return false;
+                    }
+                    if (!(await officialWriteReachable())) {
+                        return notifyLocalCostSave(frm, costAttempt);
+                    }
+                    let saved;
+                    try {
+                        saved = await api.saveWorkspace(
+                            orderName,
+                            {
+                                cost_settings: pending.dirty ? payload : null,
+                                special_prices: specialPrices,
+                            },
+                            expectedModified
+                        );
+                    } catch (error) {
+                        return notifyLocalCostSave(frm, costAttempt);
+                    }
+                    if (!documentStillCurrent(frm, token)) return false;
+                    if (!sessionIsCurrent(frm, sessionContext)) return false;
+                    if (!validSavedSnapshot(saved)) {
+                        frappe.msgprint({
+                            title: translate("Could not save the cost"),
+                            message: translate("The server did not return the saved cost data. Editing was not closed."),
+                            indicator: "red",
+                        });
+                        await settleCostRecovery(frm, costAttempt, null);
+                        return false;
+                    }
+                    const prices = priceOwner();
+                    const workspaceProof = window.AlmdinaDcoRecovery
+                        && window.AlmdinaDcoRecovery.CostRecovery
+                        && window.AlmdinaDcoRecovery.CostRecovery.proofFromWorkspaceResponse(
+                            { settings: pending.dirty, special: sentSpecial },
+                            saved
+                        );
+                    if (prices && typeof prices.clearAcknowledgedPrices === "function") {
+                        prices.clearAcknowledgedPrices(frm, sentSpecial);
+                    } else {
+                        clearPendingSpecialPrices(frm);
+                    }
+                    await settleCostRecovery(frm, costAttempt, workspaceProof);
+                    if (owner && typeof owner.commit === "function") {
+                        owner.commit(frm, saved);
+                    } else {
+                        store.commit(saved);
+                    }
+                    const approvalUx = window.AlmdinaFinalPriceApprovalUX;
+                    if (approvalUx && typeof approvalUx.consumeInvalidationSignal === "function") {
+                        approvalUx.consumeInvalidationSignal(frm, saved, token);
+                    }
+                    resumeEditingForRemainingPrices(frm);
                 }
             } else if (!pendingManualPrices(frm).length) {
                 store.cancelEdit();
@@ -734,11 +762,9 @@
         if (!sessionIsCurrent(frm, sessionContext)) return false;
         const sentPrices = pendingManualPrices(frm);
         if (sentPrices.length && !(await officialWriteReachable())) {
+            resumeEditingForRemainingPrices(frm);
             return notifyLocalCostSave(frm, costAttempt);
         }
-        unmountDraftControls(frm);
-        projectCurrent(frm);
-        applyFieldAccess(frm);
 
         // Clipped-corner pricing keeps its independent command. Special prices
         // were already part of the unified Cost save above; flush only remaining
@@ -746,6 +772,7 @@
         let flushedPrices = true;
         if (sentPrices.length) {
             if (!(await officialWriteReachable())) {
+                resumeEditingForRemainingPrices(frm);
                 return notifyLocalCostSave(frm, costAttempt);
             }
             try {
@@ -766,7 +793,16 @@
                     offcut: false,
                 });
             }
-            if (!flushedPrices) return false;
+            if (!flushedPrices) {
+                resumeEditingForRemainingPrices(frm);
+                return false;
+            }
+            if (store.snapshot() && store.snapshot().editing) {
+                store.cancelEdit();
+            }
+            unmountDraftControls(frm);
+            projectCurrent(frm);
+            applyFieldAccess(frm);
             if (owner && typeof owner.load === "function") {
                 await owner.load(frm, { force: true });
                 if (!documentStillCurrent(frm, token)) return false;
@@ -774,6 +810,10 @@
             } else {
                 projectCurrent(frm);
             }
+        } else {
+            unmountDraftControls(frm);
+            projectCurrent(frm);
+            applyFieldAccess(frm);
         }
 
         sync(frm);

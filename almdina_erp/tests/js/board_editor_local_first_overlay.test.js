@@ -164,3 +164,200 @@ assert.equal(context.frappe.views.pageview.__almdinaLocalFirstPage, true);
     console.error(error);
     process.exitCode = 1;
 });
+
+function pageDoc(name) {
+    return {
+        docs: [{
+            name,
+            doctype: "Page",
+            script: `frappe.pages['${name}'] = {};`,
+        }],
+    };
+}
+
+function makePageviewHarness(options = {}) {
+    const freeze = { count: 0 };
+    const locals = { DocType: { Page: { name: "Page" } }, Page: {} };
+    const originalCalls = [];
+    const callbackCalls = [];
+    const fetchCalls = [];
+    let releaseHydrate = null;
+    const hydrateGate = options.delayHydrate
+        ? new Promise((resolve) => { releaseHydrate = resolve; })
+        : Promise.resolve();
+    const route = { value: options.route || ["board-editor", "ORD-1", "PLAN-1"] };
+    const locationState = {
+        origin: "http://127.0.0.1:8001",
+        href: `http://127.0.0.1:8001${options.pathname || "/desk/board-editor/ORD-1/PLAN-1"}`,
+        pathname: options.pathname || "/desk/board-editor/ORD-1/PLAN-1",
+    };
+    const session = { user: options.user || "editor@example.com" };
+    const context = {
+        window: {},
+        document: {
+            readyState: "complete",
+            addEventListener() {},
+            querySelector() { return null; },
+        },
+        addEventListener() {},
+        removeEventListener() {},
+        navigator: { onLine: options.onLine !== false, serviceWorker: null },
+        location: locationState,
+        localStorage: {
+            store: {},
+            getItem(key) { return this.store[key] || null; },
+            setItem(key, value) { this.store[key] = String(value); },
+            removeItem(key) { delete this.store[key]; },
+        },
+        caches: {
+            async open() {
+                return {
+                    async match(key) {
+                        await hydrateGate;
+                        const pageName = String(key).split("/").pop();
+                        if (["board-editor", "cnc-sheet-settings", "cnc-order-settings"].includes(pageName)) {
+                            return {
+                                async json() { return pageDoc(pageName); },
+                            };
+                        }
+                        return null;
+                    },
+                    async put() {},
+                };
+            },
+        },
+        fetch: async (url) => {
+            fetchCalls.push(String(url || ""));
+            return { ok: true, status: 200, clone() { return this; }, async json() { return {}; } };
+        },
+        setTimeout,
+        clearTimeout,
+        console,
+        URL,
+    };
+    context.window = context;
+    context.globalThis = context;
+    context.window.addEventListener = context.addEventListener;
+    context.window.removeEventListener = context.removeEventListener;
+    context.frappe = {
+        boot: { sitename: "site1.local", developer_mode: 1 },
+        session,
+        csrf_token: "token",
+        views: {
+            pageview: {
+                with_page(name, callback) {
+                    originalCalls.push(name);
+                    if (!(locals.Page[name] && locals.Page[name].script)) {
+                        freeze.count += 1;
+                    }
+                    callbackCalls.push(name);
+                    callback();
+                },
+            },
+        },
+        model: {
+            sync(payload) {
+                (payload.docs || []).forEach((doc) => {
+                    locals.Page[doc.name] = doc;
+                });
+            },
+        },
+        pages: {},
+        get_route() { return route.value.slice(); },
+        router: { on() {} },
+    };
+    context.locals = locals;
+    context.window.frappe = context.frappe;
+    context.window.locals = locals;
+    context.window.AlmdinaDcoOfflineRoute = {
+        isOfflinePageName: (name) => ["board-editor", "cnc-sheet-settings", "cnc-order-settings"].includes(name),
+        pageDocKey: (site, user, page) => `/page/${site}/${user}/${page}`,
+        doctypeMetaKey: () => "/doctype/Page",
+        boardEditorFromPath: (pathname) => String(pathname || "").includes("board-editor"),
+        cncSheetFromPath: (pathname) => String(pathname || "").includes("cnc-sheet-settings"),
+        cncOrderFromPath: (pathname) => String(pathname || "").includes("cnc-order-settings"),
+        isOfflineDeskPath: () => true,
+    };
+    vm.createContext(context);
+    vm.runInContext(bootstrapSource, context);
+    return {
+        context,
+        freeze,
+        originalCalls,
+        callbackCalls,
+        fetchCalls,
+        locals,
+        releaseHydrate() { if (releaseHydrate) releaseHydrate(); },
+        navigate(pathname, nextRoute) {
+            locationState.pathname = pathname;
+            locationState.href = `http://127.0.0.1:8001${pathname}`;
+            route.value = nextRoute;
+        },
+        setUser(user) { session.user = user; },
+    };
+}
+
+(async () => {
+    const stale = makePageviewHarness({ delayHydrate: true });
+    let staleOpened = false;
+    stale.context.frappe.views.pageview.with_page("board-editor", () => {
+        staleOpened = true;
+    });
+    stale.navigate("/desk/door-cutting-order/ORD-2", ["Form", "Door Cutting Order", "ORD-2"]);
+    stale.releaseHydrate();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(staleOpened, false, "a stale hydrate must not open the page after the route changed");
+    assert.deepEqual(stale.originalCalls, [], "original with_page must not run for a route the user left");
+    assert.deepEqual(stale.callbackCalls, []);
+
+    const once = makePageviewHarness({ delayHydrate: true });
+    let onceCount = 0;
+    once.context.frappe.views.pageview.with_page("board-editor", () => {
+        onceCount += 1;
+    });
+    once.releaseHydrate();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(onceCount, 1, "local-first with_page must invoke the callback once");
+    assert.deepEqual(once.originalCalls, ["board-editor"]);
+
+    const sessionChange = makePageviewHarness({ delayHydrate: true });
+    let sessionOpened = false;
+    sessionChange.context.frappe.views.pageview.with_page("board-editor", () => {
+        sessionOpened = true;
+    });
+    sessionChange.setUser("other@example.com");
+    sessionChange.releaseHydrate();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(sessionOpened, false, "a stale hydrate must not open the page after the user session changed");
+    assert.deepEqual(sessionChange.originalCalls, []);
+
+    const offline = makePageviewHarness({ onLine: false });
+    await new Promise((resolve) => {
+        offline.context.frappe.views.pageview.with_page("board-editor", resolve);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(offline.originalCalls, ["board-editor"]);
+    assert.equal(offline.freeze.count, 0);
+    assert.equal(
+        offline.fetchCalls.some((url) => url.includes("frappe.desk.desk_page.getpage")),
+        false,
+        "confirmed disconnect must not revalidate the cached page definition",
+    );
+
+    const cnc = makePageviewHarness({
+        pathname: "/desk/cnc-sheet-settings/ORD-1/1",
+        route: ["cnc-sheet-settings", "ORD-1", "1"],
+    });
+    await new Promise((resolve) => {
+        cnc.context.frappe.views.pageview.with_page("cnc-sheet-settings", resolve);
+    });
+    assert.deepEqual(cnc.originalCalls, ["cnc-sheet-settings"]);
+    assert.equal(cnc.freeze.count, 0, "cached operational-file pages still open local-first");
+    assert.equal(Boolean(cnc.locals.Page["cnc-sheet-settings"] && cnc.locals.Page["cnc-sheet-settings"].script), true);
+
+    console.log("Board editor stale pageview regression passed");
+    process.exit(process.exitCode || 0);
+})().catch((error) => {
+    console.error(error);
+    process.exit(1);
+});

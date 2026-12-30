@@ -21,7 +21,15 @@ function makeEnvironment(options = {}) {
     const messages = [];
     let saveCalls = 0;
     let freezeCalls = 0;
+    let flushCalls = 0;
     let generation = 1;
+    const finishCalls = [];
+    const clippedPiece = {
+        name: "PIECE-CLIPPED-1",
+        __almdina_pending_price_edit: "clipped",
+        __almdina_pending_price_raw: "4.5",
+        clipped_corner_edge_price_usd: 4.5,
+    };
     const frm = {
         doctype: "Door Cutting Order",
         doc: {
@@ -31,7 +39,7 @@ function makeEnvironment(options = {}) {
             revision_state: "Current",
             status: "Draft",
             modified: "2026-10-21 10:00:00.000000",
-            pieces: [],
+            pieces: options.clippedPending ? [clippedPiece] : [],
         },
         fields_dict: {
             board_rate_usd: makeField(),
@@ -85,11 +93,27 @@ function makeEnvironment(options = {}) {
         },
         AlmdinaCostWorkspacePresenterAdapter: { project() {} },
         AlmdinaCostPermissionsUX: {
-            pendingPricePieces() { return []; },
-            async flushPendingPriceEdits() { return false; },
+            pendingPricePieces(target) {
+                return (target.doc.pieces || []).filter((piece) => piece.__almdina_pending_price_edit);
+            },
+            async flushPendingPriceEdits(target) {
+                flushCalls += 1;
+                if (typeof options.flushImpl === "function") return options.flushImpl(target);
+                return false;
+            },
             async discardPendingPriceEdits() { return false; },
         },
         AlmdinaDcoRecovery: {
+            CostRecovery: {
+                proofFromWorkspaceResponse(sent) {
+                    return {
+                        settings: Boolean(sent && sent.settings),
+                        special: (sent && sent.special) || [],
+                        clipped: [],
+                        offcut: false,
+                    };
+                },
+            },
             CostCheckpoint: {
                 async prepareOfficialSave() {
                     if (options.localSaveOk === false) return { ok: false };
@@ -103,7 +127,10 @@ function makeEnvironment(options = {}) {
                         savedLocally,
                     });
                 },
-                async finishOfficialSave() { return { action: "retain" }; },
+                async finishOfficialSave(_frm, _attempt, proof) {
+                    finishCalls.push(proof);
+                    return { action: "retain" };
+                },
             },
         },
         AlmdinaCostWorkspaceAPI: {
@@ -117,11 +144,13 @@ function makeEnvironment(options = {}) {
                 });
             },
             async officialWriteReachable() {
+                if (typeof options.reachableImpl === "function") return options.reachableImpl();
                 return options.reachable !== false;
             },
             async saveWorkspace() {
                 saveCalls += 1;
                 freezeCalls += 1;
+                if (typeof options.afterWorkspaceSave === "function") options.afterWorkspaceSave();
                 if (options.saveImpl) return options.saveImpl();
                 return {
                     order_name: "DCO-COST-OFFLINE-A",
@@ -186,6 +215,11 @@ function makeEnvironment(options = {}) {
         alerts,
         saveCalls: () => saveCalls,
         freezeCalls: () => freezeCalls,
+        flushCalls: () => flushCalls,
+        finishCalls,
+        clippedPending() {
+            return Boolean(frm.doc.pieces[0] && frm.doc.pieces[0].__almdina_pending_price_edit === "clipped");
+        },
     };
 }
 
@@ -226,6 +260,42 @@ async function editAndDirty(env) {
     const slowEdit = await editAndDirty(slow);
     assert.equal(await slowEdit.edit.saveEditing(slow.frm), true);
     assert.equal(slow.saveCalls(), 1, "Slow 3G / reachable HTTP must still attempt the official save");
+
+    let reachable = true;
+    const partial = makeEnvironment({
+        clippedPending: true,
+        reachableImpl: () => reachable,
+        afterWorkspaceSave() { reachable = false; },
+        flushImpl(target) {
+            const piece = target.doc.pieces[0];
+            if (piece) {
+                delete piece.__almdina_pending_price_edit;
+                delete piece.__almdina_pending_price_raw;
+            }
+            return true;
+        },
+    });
+    const partialEdit = await editAndDirty(partial);
+    assert.equal(await partialEdit.edit.saveEditing(partial.frm), false);
+    assert.equal(partial.saveCalls(), 1, "workspace save may succeed before the remaining clipped write");
+    assert.equal(partial.flushCalls(), 0, "confirmed disconnect must not send the remaining clipped write");
+    assert.equal(partial.clippedPending(), true, "the remaining clipped price stays pending");
+    assert.equal(
+        partialEdit.state.snapshot(partial.frm).editing,
+        true,
+        "partial official success must keep cost edit mode open for retry",
+    );
+    assert.equal(
+        partial.finishCalls.some((proof) => proof && proof.settings === true && !(proof.clipped || []).length),
+        true,
+        "confirmed workspace save may settle settings without deleting the remaining clipped draft",
+    );
+    reachable = true;
+    assert.equal(await partialEdit.edit.saveEditing(partial.frm), true, "retry must save the remaining clipped price");
+    assert.equal(partial.saveCalls(), 1, "retry must not resend the confirmed workspace save");
+    assert.equal(partial.flushCalls(), 1, "retry sends only the remaining clipped write");
+    assert.equal(partial.clippedPending(), false);
+    assert.equal(partialEdit.state.snapshot(partial.frm).editing, false);
 
     const sessionSource = source("public/js/door_cutting_order/costing/door_cutting_order_cost_edit_session_ux.js");
     const saveBody = sessionSource.split("async function saveEditing", 2)[1].split("function coordinatorSnapshot", 1)[0];
