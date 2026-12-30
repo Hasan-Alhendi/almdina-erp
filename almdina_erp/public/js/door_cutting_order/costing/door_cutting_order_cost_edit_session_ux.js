@@ -378,6 +378,22 @@
         return window.AlmdinaDcoRecovery && window.AlmdinaDcoRecovery.CostCheckpoint;
     }
 
+    async function officialWriteReachable() {
+        const api = window.AlmdinaCostWorkspaceAPI;
+        if (api && typeof api.officialWriteReachable === "function") {
+            return Boolean(await api.officialWriteReachable());
+        }
+        return typeof navigator === "undefined" || navigator.onLine !== false;
+    }
+
+    function notifyLocalCostSave(frm, costAttempt) {
+        const costRecovery = costRecoveryCheckpoint();
+        if (costRecovery && typeof costRecovery.notifyOffline === "function") {
+            costRecovery.notifyOffline(frm, Boolean(costAttempt && costAttempt.ok && !costAttempt.empty));
+        }
+        return false;
+    }
+
     function pendingManualPrices(frm) {
         return (frm && frm.doc && frm.doc.pieces || []).flatMap((piece) => {
             const kind = piece && piece.__almdina_pending_price_edit;
@@ -567,8 +583,21 @@
             const capturedBeforeOffcut = captureCostSettings(frm, state.draft || {});
             pendingOffcutPrice = capturedBeforeOffcut.offcut_price_usd;
             store.replaceDraft(normalizeCostSettings(capturedBeforeOffcut));
-            const savedOffcut = await offcutUx.savePending(frm);
-            if (!savedOffcut) return false;
+            if (!(await officialWriteReachable())) {
+                return notifyLocalCostSave(frm, costAttempt);
+            }
+            let savedOffcut = false;
+            try {
+                savedOffcut = await offcutUx.savePending(frm);
+            } catch (error) {
+                return notifyLocalCostSave(frm, costAttempt);
+            }
+            if (!savedOffcut) {
+                if (!(await officialWriteReachable())) {
+                    return notifyLocalCostSave(frm, costAttempt);
+                }
+                return false;
+            }
             await settleCostRecovery(frm, costAttempt, {
                 settings: false,
                 special: [],
@@ -644,6 +673,9 @@
                     });
                     return false;
                 }
+                if (!(await officialWriteReachable())) {
+                    return notifyLocalCostSave(frm, costAttempt);
+                }
                 let saved;
                 try {
                     saved = await api.saveWorkspace(
@@ -655,10 +687,7 @@
                         expectedModified
                     );
                 } catch (error) {
-                    if (costRecovery && typeof costRecovery.notifyOffline === "function") {
-                        costRecovery.notifyOffline(frm, Boolean(costAttempt && costAttempt.ok && !costAttempt.empty));
-                    }
-                    return false;
+                    return notifyLocalCostSave(frm, costAttempt);
                 }
                 if (!documentStillCurrent(frm, token)) return false;
                 if (!sessionIsCurrent(frm, sessionContext)) return false;
@@ -693,16 +722,20 @@
                 if (approvalUx && typeof approvalUx.consumeInvalidationSignal === "function") {
                     approvalUx.consumeInvalidationSignal(frm, saved, token);
                 }
-            } else {
+            } else if (!pendingManualPrices(frm).length) {
                 store.cancelEdit();
             }
-        } else {
+        } else if (!pendingManualPrices(frm).length) {
             // Price-only authority owns no board/cutting settings draft.
             store.cancelEdit();
         }
 
         if (!documentStillCurrent(frm, token)) return false;
         if (!sessionIsCurrent(frm, sessionContext)) return false;
+        const sentPrices = pendingManualPrices(frm);
+        if (sentPrices.length && !(await officialWriteReachable())) {
+            return notifyLocalCostSave(frm, costAttempt);
+        }
         unmountDraftControls(frm);
         projectCurrent(frm);
         applyFieldAccess(frm);
@@ -710,16 +743,16 @@
         // Clipped-corner pricing keeps its independent command. Special prices
         // were already part of the unified Cost save above; flush only remaining
         // clipped edits and reload one authoritative snapshot.
-        const sentPrices = pendingManualPrices(frm);
         let flushedPrices = true;
         if (sentPrices.length) {
+            if (!(await officialWriteReachable())) {
+                return notifyLocalCostSave(frm, costAttempt);
+            }
             try {
                 flushedPrices = await flushPendingPriceEdits(frm, { refresh: false });
             } catch (error) {
                 flushedPrices = false;
-                if (costRecovery && typeof costRecovery.notifyOffline === "function") {
-                    costRecovery.notifyOffline(frm, Boolean(costAttempt && costAttempt.ok && !costAttempt.empty));
-                }
+                notifyLocalCostSave(frm, costAttempt);
             }
             if (!documentStillCurrent(frm, token)) return false;
             if (!sessionIsCurrent(frm, sessionContext)) return false;

@@ -66,5 +66,7 @@ assert.match(controllerSource, /readForOpen/);
 assert.match(controllerSource, /Board editor is not prepared for offline use/);
 assert.match(controllerSource, /sessionIsDirty\(\)/);
 assert.match(controllerSource, /permission_denied/);
+assert.match(controllerSource, /applyPayload\(localPayload, "local"\)/);
+assert.doesNotMatch(controllerSource, /await offlineApi\.revalidate/);
 
 console.log("board editor open contract passed");

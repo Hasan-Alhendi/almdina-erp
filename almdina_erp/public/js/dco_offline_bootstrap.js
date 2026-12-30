@@ -76,7 +76,7 @@
         "/assets/almdina_erp/js/board_editor/drawing_properties_panel.js?v=4",
         "/assets/almdina_erp/js/board_editor/sidebar_renderer.js?v=23",
         "/assets/almdina_erp/js/board_editor/right_sidebar_renderer.js?v=5",
-        "/assets/almdina_erp/js/board_editor/controller.js?v=64",
+        "/assets/almdina_erp/js/board_editor/controller.js?v=65",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_special_shape_geometry.js",
         "/assets/almdina_erp/js/door_cutting_order/drawing/door_cutting_order_shape_output_contract.js",
         "/assets/almdina_erp/fonts/ui/ibm-plex-sans-arabic/IBMPlexSansArabic-Regular.woff2",
@@ -1549,6 +1549,49 @@
         return Boolean(page && page.script);
     }
 
+    function isOfflineManagedPage(pageName) {
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        return Boolean(pageName && routeApi && typeof routeApi.isOfflinePageName === "function"
+            && routeApi.isOfflinePageName(pageName));
+    }
+
+    async function hydrateOfflinePageFromCache(pageName) {
+        await hydrateOfflinePageDoctype();
+        if (offlinePageDocReady(pageName)) return true;
+        const payload = await readCachedOfflinePageDoc(pageName);
+        return Boolean(payload && syncCachedOfflinePageDoc(payload) && offlinePageDocReady(pageName));
+    }
+
+    function revalidateOfflinePageDoc(pageName) {
+        // Background read only. Never freeze Desk.
+        persistDeskPage(currentScope(), pageName).catch(() => {});
+    }
+
+    function installLocalFirstPageview() {
+        const pageview = window.frappe && window.frappe.views && window.frappe.views.pageview;
+        if (!pageview || typeof pageview.with_page !== "function" || pageview.__almdinaLocalFirstPage) {
+            return Boolean(pageview && pageview.__almdinaLocalFirstPage);
+        }
+        const originalWithPage = pageview.with_page.bind(pageview);
+        pageview.with_page = function localFirstWithPage(name, callback) {
+            if (!isOfflineManagedPage(name) || offlinePageDocReady(name)) {
+                return originalWithPage(name, callback);
+            }
+            // Frappe freezes Desk for getpage until the network returns. Hydrate the
+            // scoped cached page definition first so with_page can register the page
+            // without waiting for that frozen request.
+            hydrateOfflinePageFromCache(name).then((hydrated) => {
+                originalWithPage(name, callback);
+                if (hydrated) revalidateOfflinePageDoc(name);
+            }).catch(() => {
+                originalWithPage(name, callback);
+            });
+            return undefined;
+        };
+        pageview.__almdinaLocalFirstPage = true;
+        return true;
+    }
+
     async function readCachedOfflinePageDoc(pageName) {
         const scope = currentScope();
         const routeApi = window.AlmdinaDcoOfflineRoute;
@@ -1659,6 +1702,7 @@
         if (deskStartBound) return;
         deskStartBound = true;
         bindRoutePrepare();
+        installLocalFirstPageview();
         completeOfflinePageOpen("app_ready").catch(() => {});
         ensurePrepared("app_ready");
         if (operationalSurfaceRequested()) prioritizeEnginePrepare();
@@ -1680,6 +1724,7 @@
     });
 
     installRequestGate();
+    installLocalFirstPageview();
     if (!csrfReady() && currentIdentity()) ensureSessionReady();
 
     if (navigator.serviceWorker && !window.__almdinaDcoDeskAccessDenied) {

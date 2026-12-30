@@ -68,6 +68,7 @@ jobs:
           node almdina_erp/tests/js/dco_offline_worker_route.test.js
           node almdina_erp/tests/js/dco_official_cache.test.js
           node almdina_erp/tests/js/board_editor_offline.test.js
+          node almdina_erp/tests/js/board_editor_local_first_overlay.test.js
 
   static-validation:
     runs-on: ubuntu-latest
@@ -400,6 +401,7 @@ jobs:
           node almdina_erp/tests/js/plan_cost_workspace_visual.test.js
           node almdina_erp/tests/js/special_price_workspace_refresh.test.js
           node almdina_erp/tests/js/cost_edit_session_lifecycle.test.js
+          node almdina_erp/tests/js/cost_offline_save.test.js
           node almdina_erp/tests/js/cost_hosted_settings_render.test.js
           node almdina_erp/tests/js/cost_deferred_render_flush.test.js
           node almdina_erp/tests/js/cost_workspace_abandoned_load.test.js

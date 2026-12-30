@@ -268,6 +268,12 @@
 
         const token = captureDocument(frm);
         try {
+            const costApi = window.AlmdinaCostWorkspaceAPI;
+            if (costApi && typeof costApi.officialWriteReachable === "function") {
+                if (!(await costApi.officialWriteReachable())) return false;
+            } else if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                return false;
+            }
             const result = await api.saveOffcutAssignments(offcut.plan_name, assignments(root));
             if (!documentStillCurrent(frm, token)) return false;
             await policy.reconcileOffcutMutation(frm, result);
@@ -275,6 +281,8 @@
             frm.__almdina_offcut_pending_assignments = {};
             frappe.show_alert({ message: translate("The offcut classification was saved."), indicator: "green" }, 4);
             return true;
+        } catch (error) {
+            return false;
         } finally {
 
         }

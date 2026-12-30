@@ -35,26 +35,76 @@
         return response && response.message !== undefined ? response.message : response;
     }
 
+    function bindDisconnectAbort(xhr) {
+        if (!xhr || typeof xhr.abort !== "function" || typeof window.addEventListener !== "function") {
+            return () => {};
+        }
+        const onOffline = () => {
+            try { xhr.abort(); } catch (_) { /* Frappe cleanup owns unfreeze */ }
+        };
+        window.addEventListener("offline", onOffline);
+        return () => {
+            if (typeof window.removeEventListener === "function") {
+                window.removeEventListener("offline", onOffline);
+            }
+        };
+    }
+
     function legacyCall(runtime, request) {
         return new Promise((resolve, reject) => {
             let settled = false;
+            let releaseAbort = () => {};
             const succeed = (response) => {
                 if (settled) return;
                 settled = true;
+                releaseAbort();
                 resolve(unwrapResponse(response));
             };
             const fail = (error) => {
                 if (settled) return;
                 settled = true;
+                releaseAbort();
                 reject(error);
             };
 
             try {
-                runtime.call({ ...request, callback: succeed, error: fail });
+                const xhr = runtime.call({ ...request, callback: succeed, error: fail });
+                if (request.freeze) releaseAbort = bindDisconnectAbort(xhr);
             } catch (error) {
                 fail(error);
             }
         });
+    }
+
+    async function officialWriteReachable() {
+        // navigator.onLine === false is a confirmed client disconnect. onLine === true
+        // is not proof the server is reachable, so a failed HTTP check still gates writes.
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+
+        const cache = window.almdina && window.almdina.dcoCache;
+        let httpReachable = null;
+        if (cache && typeof cache.status === "function") {
+            try {
+                const status = await cache.status();
+                if (status && Object.prototype.hasOwnProperty.call(status, "http_reachable")) {
+                    httpReachable = status.http_reachable;
+                }
+            } catch (_) { /* unknown reachability still attempts the official path */ }
+        }
+        if (httpReachable !== false) return true;
+        if (typeof window.fetch !== "function") return false;
+        try {
+            const response = await window.fetch("/api/method/frappe.auth.get_logged_user", {
+                method: "GET",
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: { Accept: "application/json" },
+            });
+            const status = Number(response && response.status || 0);
+            return Boolean(response && (response.ok || status === 401 || status === 403));
+        } catch (_) {
+            return false;
+        }
     }
 
     async function call(method, args, options = {}) {
@@ -164,6 +214,7 @@
         load,
         saveSettings,
         saveWorkspace,
+        officialWriteReachable,
         approveFinalPrice,
         cancelFinalPriceApproval,
     });

@@ -4406,6 +4406,12 @@
             if (localPayload) {
                 localCopyChecking = true;
                 applyPayload(localPayload, "local");
+                const browserOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+                if (browserOffline) {
+                    localCopyChecking = false;
+                    if (store && localCopyVisible) renderWorkspace(store.snapshot().payload || localPayload);
+                    return;
+                }
                 Promise.resolve(offlineApi.revalidate(orderName, planName)).then((result) => {
                     if (isStale(openGeneration, requestToken)) return;
                     if (result && result.permission_denied) {
@@ -4526,6 +4532,15 @@
             if (await flushTextPreview() === false) return false;
             const forceDistribution = Boolean(options && options.forceDistribution);
             if (!store || !activeOrderName || !loadedPlanName) return false;
+            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                if (window.frappe && typeof frappe.show_alert === "function") {
+                    frappe.show_alert({
+                        message: translate("The server could not be reached. Saving still requires a connection."),
+                        indicator: "orange",
+                    }, 6);
+                }
+                return false;
+            }
             const view = store.snapshot();
             const drawings = drawingSession ? drawingSession.dirtyRecords() : [];
             const persistDistribution = Boolean(view.distributionDirty || forceDistribution);
