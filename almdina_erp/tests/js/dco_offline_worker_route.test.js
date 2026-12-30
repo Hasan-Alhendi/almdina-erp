@@ -844,6 +844,27 @@ async function main() {
     assert.ok(Date.now() - metaStarted < 1000, "cached doctype metadata must not wait for a slow network fetch");
     assert.equal(cachedMeta.fetchCalls.length, 1);
 
+    const precacheHarness = createHarness({ online: true });
+    precacheHarness.store.set("/assets/already-cached.js", new Response("cached", { status: 200 }));
+    await precacheHarness.handlers.message({
+        data: {
+            type: "DCO_PRECACHE",
+            assets: [
+                "/assets/already-cached.js",
+                "/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.wasm",
+                "/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1",
+                "/assets/new-runtime.js",
+            ],
+            site: "site1.local",
+            user: "accountant@gmail.com",
+        },
+        waitUntil(value) { return value; },
+    });
+    assert.equal(precacheHarness.store.has("/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.wasm"), false);
+    assert.equal(precacheHarness.store.has("/assets/almdina_erp/js/cnc/cnc_local_engine.js?v=cnc-local-1"), false);
+    assert.equal(await precacheHarness.store.get("/assets/already-cached.js").text(), "cached");
+    assert.equal(precacheHarness.store.has("/assets/new-runtime.js"), true);
+
     console.log("DCO offline worker route behavior passed");
 }
 

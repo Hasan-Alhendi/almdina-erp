@@ -25,6 +25,8 @@ def test_dco_offline_worker_serves_original_desk_document():
     assert "frappe.csrf_token" in worker
     assert "deskDocumentKey" in worker
     assert "DCO_CACHE_DESK" in worker
+    assert "isCncEngineAsset" in worker
+    assert "cachePrecacheUrl" in worker
     assert "dco-offline-shell" not in worker
     assert "indexedDB" in worker
     assert "cacheFirstAsset" in worker
@@ -63,6 +65,9 @@ def test_bootstrap_registers_and_precaches_original_desk_assets():
     bootstrap = (ROOT / "public/js/dco_offline_bootstrap.js").read_text(encoding="utf-8")
     assert 'navigator.serviceWorker.register(SW_URL, { scope: "/" })' in bootstrap
     assert "DCO_PRECACHE" in bootstrap
+    assert "isCncEngineAsset" in bootstrap
+    assert "inspectEngineStorage" in bootstrap
+    assert "prioritizeEnginePrepare" in bootstrap
     assert "persistOfflineContext" in bootstrap
     assert "frappe.call" not in bootstrap
     assert "offlineContextStatus" in bootstrap

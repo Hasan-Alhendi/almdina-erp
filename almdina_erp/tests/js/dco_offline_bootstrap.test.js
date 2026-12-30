@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -36,6 +37,8 @@ function createHarness({
     restoreHtml = null,
     restoreDelayMs = 0,
     restoreStatus = 200,
+    rafDelayMs = 0,
+    engineFiles = null,
 } = {}) {
     const listeners = new Map();
     const jqueryHandlers = new Map();
@@ -43,6 +46,7 @@ function createHarness({
     const cacheStore = new Map();
     const fetchCalls = [];
     const sentRequests = [];
+    const workerMessages = [];
     class FakeXMLHttpRequest {
         constructor() {
             this.readyState = 0;
@@ -135,14 +139,31 @@ function createHarness({
     const navigator = {
         onLine: online,
         serviceWorker: {
-            controller: { scriptURL: "/dco-service-worker.js", state: "activated" },
+            controller: {
+                scriptURL: "/dco-service-worker.js",
+                state: "activated",
+                postMessage(message, ports) {
+                    workerMessages.push(message);
+                    if (message && message.type === "DCO_CACHE_DESK" && ports && ports[0] && typeof ports[0].postMessage === "function") {
+                        ports[0].postMessage({ type: "DCO_CACHE_DESK_RESULT", cached: true });
+                    }
+                },
+            },
             ready: Promise.resolve(),
             addEventListener() {},
             async register() {
                 return {
                     installing: null,
                     waiting: null,
-                    active: { state: "activated", postMessage() {} },
+                    active: {
+                        state: "activated",
+                        postMessage(message, ports) {
+                            workerMessages.push(message);
+                            if (message && message.type === "DCO_CACHE_DESK" && ports && ports[0] && typeof ports[0].postMessage === "function") {
+                                ports[0].postMessage({ type: "DCO_CACHE_DESK_RESULT", cached: true });
+                            }
+                        },
+                    },
                     async update() {},
                 };
             },
@@ -176,11 +197,14 @@ function createHarness({
         Headers,
         MessageChannel: class {
             constructor() {
-                this.port1 = { onmessage: null };
-                this.port2 = {};
+                const port1 = { onmessage: null, postMessage(data) { if (typeof port2.onmessage === "function") port2.onmessage({ data }); } };
+                const port2 = { onmessage: null, postMessage(data) { if (typeof port1.onmessage === "function") port1.onmessage({ data }); } };
+                this.port1 = port1;
+                this.port2 = port2;
             }
         },
         XMLHttpRequest: FakeXMLHttpRequest,
+        crypto: crypto.webcrypto,
         fetch: async (input, init) => {
             const url = typeof input === "string" ? input : input && input.url;
             const headers = new Headers((init && init.headers) || (input && input.headers) || {});
@@ -188,7 +212,12 @@ function createHarness({
                 url,
                 method: String((init && init.method) || (input && input.method) || "GET").toUpperCase(),
                 headers,
+                priority: init && init.priority,
             });
+            if (engineFiles && engineFiles[url]) {
+                const body = engineFiles[url];
+                return new Response(body, { status: 200 });
+            }
             if (headers.get("X-Almdina-Dco-Session-Restore") === "1") {
                 if (restoreDelayMs) await new Promise((resolve) => setTimeout(resolve, restoreDelayMs));
                 const html = restoreHtml == null
@@ -207,7 +236,12 @@ function createHarness({
         setTimeout: trackedSetTimeout,
         clearTimeout: trackedClearTimeout,
         performance: { getEntriesByType() { return []; } },
+        requestAnimationFrame(callback) {
+            return trackedSetTimeout(callback, rafDelayMs);
+        },
     };
+    window.crypto = crypto.webcrypto;
+    window.requestAnimationFrame = context.requestAnimationFrame;
     context.self = window;
     context.global = window;
     vm.runInNewContext(routeSource, context, { filename: "dco_offline_route.js" });
@@ -223,6 +257,7 @@ function createHarness({
         routeHandlers,
         listeners,
         cacheStore,
+        workerMessages,
         setCacheEnabled(value) { cacheEnabled = value; },
         setContextValid(value) { contextValid = value; },
         triggerAppReady() { return jqueryHandlers.get("app_ready.almdinaDcoOffline")?.(); },
@@ -255,6 +290,10 @@ test("automatic prepare retries after official cache becomes ready", async () =>
     assert.equal(harness.window.AlmdinaDcoOffline.diagnostics().ready, false);
     harness.setCacheEnabled(true);
     harness.setContextValid(true);
+    seedDurableDeskCache(harness);
+    harness.window.AlmdinaDcoOffline.diagnostics().board_editor_assets.forEach((asset) => {
+        harness.cacheStore.set(asset, new Response("asset", { status: 200 }));
+    });
     await harness.window.AlmdinaDcoOffline.ensurePrepared("retry");
     const diagnostics = harness.window.AlmdinaDcoOffline.diagnostics();
     assert.equal(diagnostics.last_trigger, "retry");
@@ -263,6 +302,10 @@ test("automatic prepare retries after official cache becomes ready", async () =>
 
 test("concurrent prepare calls share one in-flight operation", async () => {
     const harness = createHarness({ cacheEnabled: true, contextValid: true });
+    seedDurableDeskCache(harness);
+    harness.window.AlmdinaDcoOffline.diagnostics().board_editor_assets.forEach((asset) => {
+        harness.cacheStore.set(asset, new Response("asset", { status: 200 }));
+    });
     const first = harness.window.AlmdinaDcoOffline.prepare();
     const second = harness.window.AlmdinaDcoOffline.prepare();
     assert.equal(first, second);
@@ -621,4 +664,162 @@ test("first offline board-editor open hydrates the cached page and uses native p
     harness.triggerRoute();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(showCalls, ["board-editor"], "a registered editor must not be shown again");
+});
+
+function cncFetches(harness) {
+    return harness.fetchCalls.filter((call) => String(call.url || "").includes("/cnc_engine/")
+        || String(call.url || "").includes("/js/cnc/cnc_local_engine"));
+}
+
+function seedDurableDeskCache(harness) {
+    const route = harness.window.AlmdinaDcoOfflineRoute;
+    const site = "site1.local";
+    const user = "accountant@gmail.com";
+    harness.cacheStore.set("/assets/almdina_erp/js/dco_offline_route.js", new Response("route", { status: 200 }));
+    harness.cacheStore.set(route.deskDocumentKey(site, user), new Response("desk", { status: 200 }));
+    harness.cacheStore.set(route.listSettingsKey(site, user), new Response("{}", { status: 200 }));
+    ["Door Cutting Order", "Door Cutting Order Detail", "List View Settings", "Page"].forEach((doctype) => {
+        harness.cacheStore.set(route.doctypeMetaKey(site, user, doctype), new Response("{}", { status: 200 }));
+    });
+}
+
+async function sha256Hex(text) {
+    const digest = await crypto.webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+test("durable readiness inspection does not download CNC engine files", async () => {
+    const harness = createHarness({ cacheEnabled: true, contextValid: true, rafDelayMs: 40 });
+    seedDurableDeskCache(harness);
+    harness.triggerAppReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(cncFetches(harness).length, 0);
+    const diagnostics = harness.window.AlmdinaDcoOffline.diagnostics();
+    assert.equal(diagnostics.ready, true);
+    assert.equal(diagnostics.engine_storage_ready, false);
+});
+
+test("CNC engine prepare starts in the background only after the current UI is interactive", async () => {
+    const manifest = {
+        engine_version: "cnc-local-1",
+        files: [{ path: "application/__init__.py", sha256: await sha256Hex("print(1)") }],
+    };
+    const engineFiles = {
+        "/assets/almdina_erp/cnc_engine/manifest.json": JSON.stringify(manifest),
+        "/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/application/__init__.py": "print(1)",
+    };
+    const harness = createHarness({
+        cacheEnabled: true,
+        contextValid: true,
+        rafDelayMs: 40,
+        engineFiles,
+    });
+    seedDurableDeskCache(harness);
+    harness.triggerAppReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(cncFetches(harness).length, 0, "CNC downloads must not start before the UI interactive gate");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.ok(cncFetches(harness).length > 0, "CNC engine prepare must start automatically after the UI is interactive");
+    assert.equal(cncFetches(harness)[0].priority, "low");
+});
+
+test("primary precache excludes CNC engine assets discovered at runtime", async () => {
+    const harness = createHarness({ cacheEnabled: true, contextValid: true, rafDelayMs: 40 });
+    harness.window.performance = {
+        getEntriesByType() {
+            return [{ name: "http://127.0.0.1:8001/assets/almdina_erp/cnc_engine/pyodide/pyodide.asm.wasm" }];
+        },
+    };
+    seedDurableDeskCache(harness);
+    harness.window.AlmdinaDcoOffline.diagnostics().board_editor_assets.forEach((asset) => {
+        harness.cacheStore.set(asset, new Response("asset", { status: 200 }));
+    });
+    await harness.window.AlmdinaDcoOffline.prepare();
+    const precache = harness.workerMessages.find((message) => message && message.type === "DCO_PRECACHE");
+    assert.ok(precache, "primary prepare must still post DCO_PRECACHE");
+    assert.equal((precache.assets || []).some((asset) => String(asset).includes("/cnc_engine/")), false);
+    assert.equal((precache.assets || []).some((asset) => String(asset).includes("cnc_local_engine")), false);
+});
+
+test("opening CNC operational pages boosts engine download priority immediately", async () => {
+    const manifest = {
+        engine_version: "cnc-local-1",
+        files: [{ path: "application/__init__.py", sha256: await sha256Hex("print(1)") }],
+    };
+    const harness = createHarness({
+        cacheEnabled: true,
+        contextValid: true,
+        rafDelayMs: 80,
+        pathname: "/desk/cnc-sheet-settings/DCO-1/5",
+        engineFiles: {
+            "/assets/almdina_erp/cnc_engine/manifest.json": JSON.stringify(manifest),
+            "/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/application/__init__.py": "print(1)",
+        },
+    });
+    harness.window.frappe.get_route = () => ["cnc-sheet-settings", "DCO-1", "5"];
+    seedDurableDeskCache(harness);
+    harness.triggerAppReady();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.ok(cncFetches(harness).length > 0, "opening CNC settings must start engine downloads immediately");
+    assert.equal(harness.window.AlmdinaDcoOffline.diagnostics().engine_priority, "high");
+    assert.equal(cncFetches(harness)[0].priority, "high");
+});
+
+test("cached engine files with a matching SHA-256 are not downloaded again", async () => {
+    const body = "print(1)";
+    const sha256 = await sha256Hex(body);
+    const manifest = {
+        engine_version: "cnc-local-1",
+        files: [{ path: "application/__init__.py", sha256 }],
+    };
+    const pythonUrl = "/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/application/__init__.py";
+    const harness = createHarness({
+        cacheEnabled: true,
+        contextValid: true,
+        rafDelayMs: 0,
+        engineFiles: {
+            "/assets/almdina_erp/cnc_engine/manifest.json": JSON.stringify(manifest),
+            [pythonUrl]: body,
+        },
+    });
+    seedDurableDeskCache(harness);
+    harness.cacheStore.set("/assets/almdina_erp/cnc_engine/manifest.json", new Response(JSON.stringify(manifest), { status: 200 }));
+    harness.cacheStore.set(pythonUrl, new Response(body, { status: 200 }));
+    harness.window.AlmdinaDcoOffline.operationalFilesAssets().forEach((asset) => {
+        if (!harness.cacheStore.has(asset)) harness.cacheStore.set(asset, new Response("asset", { status: 200 }));
+    });
+    ["cnc-sheet-settings", "cnc-order-settings"].forEach((pageName) => {
+        harness.cacheStore.set(
+            harness.window.AlmdinaDcoOfflineRoute.pageDocKey("site1.local", "accountant@gmail.com", pageName),
+            new Response("{}", { status: 200 }),
+        );
+    });
+    await harness.window.AlmdinaDcoOffline.prioritizeEnginePrepare();
+    assert.equal(harness.fetchCalls.some((call) => call.url === pythonUrl), false);
+    assert.equal(harness.fetchCalls.some((call) => call.url === "/assets/almdina_erp/cnc_engine/manifest.json"), false);
+    assert.equal(harness.window.AlmdinaDcoOffline.diagnostics().engine_storage_ready, true);
+});
+
+test("returning online resumes CNC engine prepare without requiring a prior operational-files visit", async () => {
+    const manifest = {
+        engine_version: "cnc-local-1",
+        files: [{ path: "application/__init__.py", sha256: await sha256Hex("print(1)") }],
+    };
+    const harness = createHarness({
+        cacheEnabled: true,
+        contextValid: true,
+        online: false,
+        rafDelayMs: 0,
+        engineFiles: {
+            "/assets/almdina_erp/cnc_engine/manifest.json": JSON.stringify(manifest),
+            "/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/application/__init__.py": "print(1)",
+        },
+    });
+    seedDurableDeskCache(harness);
+    harness.triggerAppReady();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    harness.window.navigator.onLine = true;
+    harness.triggerOnline();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.ok(cncFetches(harness).length > 0);
 });

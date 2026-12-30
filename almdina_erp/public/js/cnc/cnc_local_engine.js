@@ -96,6 +96,11 @@
 
     function start() {
         if (startPromise) return startPromise;
+        try {
+            if (window.AlmdinaDcoOffline && typeof window.AlmdinaDcoOffline.prioritizeEnginePrepare === "function") {
+                window.AlmdinaDcoOffline.prioritizeEnginePrepare();
+            }
+        } catch (_) { /* local calculation still proceeds through the current engine path */ }
         const started = Date.now();
         startPromise = call("start", {}).then((result) => {
             startedMs = result && result.started_ms != null ? result.started_ms : Date.now() - started;

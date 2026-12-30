@@ -1,5 +1,6 @@
 (() => {
     "use strict";
+    window.__almdinaCncEngineStorageReady = false;
     const SW_URL = "/dco-service-worker.js";
     const CACHE_NAME = "almdina-dco-runtime-v4";
     const LOGICAL_BUNDLES = Object.freeze([
@@ -134,6 +135,21 @@
         "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_plan_source_presentation.js",
         "/assets/almdina_erp/js/door_cutting_order/cnc/door_cutting_order_operational_files_ux.js?v=13",
     ]);
+    const CNC_ENGINE_MANIFEST_URL = "/assets/almdina_erp/cnc_engine/manifest.json";
+    const CNC_ENGINE_VERSION = "cnc-local-1";
+    const ENGINE_BACKGROUND_CONCURRENCY = 2;
+    const ENGINE_BOOSTED_CONCURRENCY = 4;
+
+    function isCncEngineAsset(url) {
+        const value = String(url || "");
+        return value.includes("/cnc_engine/")
+            || value.includes("/js/cnc/cnc_local_engine.js")
+            || value.includes("/js/cnc/cnc_local_engine_worker.js");
+    }
+
+    function enginePythonUrl(filePath) {
+        return `/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${filePath}`;
+    }
 
     function translate(message) {
         if (window.AlmdinaLocale?.translate) return window.AlmdinaLocale.translate(message);
@@ -171,18 +187,23 @@
     }
 
     function collectRuntimeAssets() {
-        const urls = new Set([...RAW_ASSETS, ...BOARD_EDITOR_ASSETS, ...OPERATIONAL_FILES_ASSETS]);
+        const urls = new Set([
+            ...RAW_ASSETS,
+            ...BOARD_EDITOR_ASSETS,
+            ...OPERATIONAL_FILES_ASSETS.filter((asset) => !isCncEngineAsset(asset)),
+        ]);
         LOGICAL_BUNDLES.forEach((name) => {
             const resolved = resolvedBundle(name);
             if (resolved) urls.add(resolved);
         });
         document.querySelectorAll("script[src], link[href]").forEach((node) => {
             const value = node.getAttribute("src") || node.getAttribute("href") || "";
-            if (value.includes("/assets/")) urls.add(value);
+            if (value.includes("/assets/") && !isCncEngineAsset(value)) urls.add(value);
         });
         if (window.performance?.getEntriesByType) {
             window.performance.getEntriesByType("resource").forEach((entry) => {
-                if (String(entry.name || "").includes("/assets/")) urls.add(entry.name);
+                const name = String(entry.name || "");
+                if (name.includes("/assets/") && !isCncEngineAsset(name)) urls.add(name);
             });
         }
         return [...urls];
@@ -236,7 +257,55 @@
         return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
     }
 
-    async function verifyEngineFile(cache, url, expectedSha) {
+    const engineFetchFlights = new Map();
+    let engineDownloadPriority = "low";
+
+    function engineFetchPriority() {
+        return engineDownloadPriority === "high" ? "high" : "low";
+    }
+
+    function engineConcurrency() {
+        return engineDownloadPriority === "high" ? ENGINE_BOOSTED_CONCURRENCY : ENGINE_BACKGROUND_CONCURRENCY;
+    }
+
+    async function fetchEngineAsset(url) {
+        const existing = engineFetchFlights.get(url);
+        if (existing) {
+            const shared = await existing;
+            return shared ? shared.clone() : shared;
+        }
+        const flight = (async () => {
+            const response = await fetch(url, {
+                credentials: "same-origin",
+                priority: engineFetchPriority(),
+            });
+            return response;
+        })();
+        engineFetchFlights.set(url, flight);
+        try {
+            const response = await flight;
+            return response ? response.clone() : response;
+        } finally {
+            if (engineFetchFlights.get(url) === flight) engineFetchFlights.delete(url);
+        }
+    }
+
+    async function mapPool(items, limit, worker) {
+        const list = Array.isArray(items) ? items : [];
+        const concurrency = Math.max(1, Number(limit) || 1);
+        let index = 0;
+        const runners = Array.from({ length: Math.min(concurrency, list.length) }, async () => {
+            while (index < list.length) {
+                const current = index;
+                index += 1;
+                await worker(list[current], current);
+            }
+        });
+        await Promise.all(runners);
+    }
+
+    async function verifyEngineFile(cache, url, expectedSha, options = {}) {
+        const downloadMissing = options.downloadMissing !== false;
         const cached = await cache.match(url);
         if (cached) {
             if (!expectedSha) return true;
@@ -244,8 +313,9 @@
             if (hash && hash === expectedSha) return true;
             await cache.delete(url);
         }
+        if (!downloadMissing) return false;
         try {
-            const response = await fetch(url, { credentials: "same-origin" });
+            const response = await fetchEngineAsset(url);
             if (!response || !response.ok) return false;
             const buffer = await response.clone().arrayBuffer();
             if (expectedSha) {
@@ -259,30 +329,114 @@
         }
     }
 
-    async function verifyEngineManifest(cache) {
+    async function readEngineManifest(cache, options = {}) {
+        const downloadMissing = options.downloadMissing === true;
+        let manifestResponse = await cache.match(CNC_ENGINE_MANIFEST_URL);
+        if (!manifestResponse && downloadMissing) {
+            try {
+                manifestResponse = await fetchEngineAsset(CNC_ENGINE_MANIFEST_URL);
+                if (manifestResponse && manifestResponse.ok) {
+                    await cache.put(CNC_ENGINE_MANIFEST_URL, manifestResponse.clone());
+                }
+            } catch (_) {
+                manifestResponse = null;
+            }
+        }
+        if (!manifestResponse || !manifestResponse.ok) {
+            return { ok: false, reason: "engine_manifest_missing", missing: [CNC_ENGINE_MANIFEST_URL] };
+        }
         try {
-            const manifestUrl = "/assets/almdina_erp/cnc_engine/manifest.json";
-            let manifestResponse = await cache.match(manifestUrl);
-            if (!manifestResponse) {
-                manifestResponse = await fetch(manifestUrl, { credentials: "same-origin" });
-                if (manifestResponse && manifestResponse.ok) await cache.put(manifestUrl, manifestResponse.clone());
-            }
-            if (!manifestResponse || !manifestResponse.ok) {
-                window.__almdinaCncEngineStorageReady = false;
-                return { complete: false, reason: "engine_manifest_missing", missing: [manifestUrl] };
-            }
             const manifest = await manifestResponse.clone().json();
-            if (String(manifest.engine_version || "") !== "cnc-local-1") {
-                window.__almdinaCncEngineStorageReady = false;
-                return { complete: false, reason: "engine_version_mismatch", missing: [] };
+            return { ok: true, manifest };
+        } catch (_) {
+            return { ok: false, reason: "engine_manifest_unreadable", missing: [] };
+        }
+    }
+
+    async function inspectEngineStorage(cache) {
+        try {
+            const loaded = await readEngineManifest(cache, { downloadMissing: false });
+            if (!loaded.ok) {
+                return { complete: false, present: false, reason: loaded.reason, missing: loaded.missing || [] };
+            }
+            const manifest = loaded.manifest;
+            if (String(manifest.engine_version || "") !== CNC_ENGINE_VERSION) {
+                return { complete: false, present: false, reason: "engine_version_mismatch", missing: [] };
             }
             const missing = [];
+            for (const asset of OPERATIONAL_FILES_ASSETS.filter((item) => isCncEngineAsset(item))) {
+                if (!(await cacheHasAsset(cache, asset))) missing.push(asset);
+            }
             for (const file of manifest.files || []) {
                 if (!file || !file.path) continue;
-                const url = `/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${file.path}`;
-                const ok = await verifyEngineFile(cache, url, String(file.sha256 || ""));
-                if (!ok) missing.push(url);
+                const url = enginePythonUrl(file.path);
+                if (!(await cacheHasAsset(cache, url))) missing.push(url);
             }
+            const present = missing.length === 0;
+            const verified = window.__almdinaCncEngineStorageReady === true;
+            return {
+                complete: present && verified,
+                present,
+                reason: present ? (verified ? null : "engine_files_unverified") : "engine_files_incomplete",
+                missing,
+                engine_version: manifest.engine_version,
+            };
+        } catch (_) {
+            return { complete: false, present: false, reason: "engine_manifest_unreadable", missing: [] };
+        }
+    }
+
+    async function verifyEngineManifest(cache, options = {}) {
+        const downloadMissing = options.downloadMissing !== false;
+        try {
+            const loaded = await readEngineManifest(cache, { downloadMissing });
+            if (!loaded.ok) {
+                window.__almdinaCncEngineStorageReady = false;
+                return { complete: false, reason: loaded.reason, missing: loaded.missing || [] };
+            }
+            let manifest = loaded.manifest;
+            if (String(manifest.engine_version || "") !== CNC_ENGINE_VERSION) {
+                if (!downloadMissing) {
+                    window.__almdinaCncEngineStorageReady = false;
+                    return { complete: false, reason: "engine_version_mismatch", missing: [] };
+                }
+                try {
+                    const liveManifest = await fetchEngineAsset(CNC_ENGINE_MANIFEST_URL);
+                    if (!liveManifest || !liveManifest.ok) {
+                        window.__almdinaCncEngineStorageReady = false;
+                        return { complete: false, reason: "engine_version_mismatch", missing: [] };
+                    }
+                    await cache.put(CNC_ENGINE_MANIFEST_URL, liveManifest.clone());
+                    manifest = await liveManifest.clone().json();
+                } catch (_) {
+                    window.__almdinaCncEngineStorageReady = false;
+                    return { complete: false, reason: "engine_version_mismatch", missing: [] };
+                }
+                if (String(manifest.engine_version || "") !== CNC_ENGINE_VERSION) {
+                    window.__almdinaCncEngineStorageReady = false;
+                    return { complete: false, reason: "engine_version_mismatch", missing: [] };
+                }
+            }
+            const missing = [];
+            const files = (manifest.files || []).filter((file) => file && file.path);
+            await mapPool(files, engineConcurrency(), async (file) => {
+                const url = enginePythonUrl(file.path);
+                const ok = await verifyEngineFile(cache, url, String(file.sha256 || ""), { downloadMissing });
+                if (!ok) missing.push(url);
+            });
+            const engineAssets = OPERATIONAL_FILES_ASSETS.filter((asset) => isCncEngineAsset(asset));
+            await mapPool(engineAssets, engineConcurrency(), async (asset) => {
+                if (await cacheHasAsset(cache, asset)) return;
+                if (!downloadMissing) {
+                    missing.push(asset);
+                    return;
+                }
+                try {
+                    const response = await fetchEngineAsset(asset);
+                    if (response && response.ok) await cache.put(asset, response.clone());
+                } catch (_) { /* a later engine prepare retries the missing asset */ }
+                if (!(await cacheHasAsset(cache, asset))) missing.push(asset);
+            });
             const complete = missing.length === 0;
             window.__almdinaCncEngineStorageReady = complete;
             return { complete, reason: complete ? null : "engine_files_incomplete", missing, engine_version: manifest.engine_version };
@@ -859,6 +1013,11 @@
     let lifecycleBound = false;
     let routeBound = false;
     let deskStartBound = false;
+    let enginePrepareInFlight = null;
+    let engineRetryTimer = null;
+    let engineAttempts = 0;
+    let enginePrepareQueued = false;
+    let uiInteractive = false;
 
     function sleep(ms) {
         return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -943,9 +1102,7 @@
             )))
         ).every(Boolean);
         const operationalAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
-        const engineStorage = window.__almdinaCncEngineStorageReady === true
-            ? { complete: true }
-            : await verifyEngineManifest(cache);
+        const engineStorage = await inspectEngineStorage(cache);
         const operationalFilesReady = operationalPagesCached && operationalAssetState.complete && engineStorage.complete;
         const ready = Boolean(
             cacheState.enabled
@@ -1003,18 +1160,7 @@
             await navigator.serviceWorker.ready;
             const worker = await waitForActiveWorker(registration);
             const scope = currentScope();
-            const assets = collectRuntimeAssets();
-            try {
-                const manifestResponse = await fetch("/assets/almdina_erp/cnc_engine/manifest.json", { credentials: "same-origin" });
-                if (manifestResponse && manifestResponse.ok) {
-                    const manifest = await manifestResponse.json();
-                    (manifest.files || []).forEach((file) => {
-                        if (file && file.path) {
-                            assets.push(`/assets/almdina_erp/cnc_engine/python/almdina_erp/almdina_erp/${file.path}`);
-                        }
-                    });
-                }
-            } catch (_) { /* engine files stay listed when the manifest is already cached */ }
+            const assets = collectRuntimeAssets().filter((asset) => !isCncEngineAsset(asset));
             if (worker) worker.postMessage({ type: "DCO_PRECACHE", assets, site: scope.site, user: scope.user });
             const online = navigator.onLine !== false;
             let deskStored = false;
@@ -1077,13 +1223,7 @@
                 ).every(Boolean);
             }
             let operationalFilesAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
-            const engineStorage = await verifyEngineManifest(cache);
-            if ((!operationalFilesAssetState.complete || !engineStorage.complete) && online) {
-                cacheMissingAssets(cache, assets.filter((asset) => (
-                    OPERATIONAL_FILES_ASSETS.includes(asset)
-                    || String(asset).includes("/cnc_engine/")
-                ))).then(() => verifyEngineManifest(cache)).catch(() => {});
-            }
+            const engineStorage = await inspectEngineStorage(cache);
             const cacheReady = assetState.complete && deskCached && metadataCached && listSettingsCached;
             const controlled = Boolean(navigator.serviceWorker.controller);
             const activated = Boolean(registration.active && registration.active.state === "activated");
@@ -1196,13 +1336,158 @@
         return { ...result, reasons: lastReasons, attempts: autoAttempts, trigger };
     }
 
-    function prepareOperationalFilesInBackground() {
-        if (prepareInFlight) return;
-        prepare().then((result) => {
-            if (!result?.operational_files_ready) scheduleRetry("operational_files");
-        }).catch(() => {
-            scheduleRetry("operational_files");
+    function currentUiInteractive() {
+        if (!deskSessionReady()) return false;
+        const state = document.readyState;
+        if (state && state !== "complete" && state !== "interactive") return false;
+        return true;
+    }
+
+    function waitForCurrentUiInteractive() {
+        if (uiInteractive && currentUiInteractive()) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            const finish = () => {
+                uiInteractive = currentUiInteractive();
+                resolve(uiInteractive);
+            };
+            const afterPaint = () => {
+                if (currentUiInteractive()) {
+                    finish();
+                    return;
+                }
+                window.setTimeout(() => {
+                    waitForCurrentUiInteractive().then(resolve);
+                }, 50);
+            };
+            if (typeof window.requestAnimationFrame === "function") {
+                window.requestAnimationFrame(() => window.requestAnimationFrame(afterPaint));
+                return;
+            }
+            window.setTimeout(afterPaint, 0);
         });
+    }
+
+    function operationalSurfaceRequested() {
+        const pageName = offlinePageNameFromLocation();
+        if (pageName === "cnc-sheet-settings" || pageName === "cnc-order-settings") return true;
+        try {
+            const route = window.frappe?.get_route?.() || [];
+            return route[0] === "cnc-sheet-settings" || route[0] === "cnc-order-settings";
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function clearEngineRetry() {
+        if (engineRetryTimer) {
+            window.clearTimeout(engineRetryTimer);
+            engineRetryTimer = null;
+        }
+    }
+
+    function scheduleEngineRetry() {
+        if (engineRetryTimer || engineAttempts >= MAX_AUTO_ATTEMPTS) return;
+        if (navigator.onLine === false) return;
+        const delay = RETRY_DELAYS_MS[Math.min(engineAttempts, RETRY_DELAYS_MS.length - 1)];
+        engineRetryTimer = window.setTimeout(() => {
+            engineRetryTimer = null;
+            prepareOperationalFilesInBackground({ immediate: engineDownloadPriority === "high" });
+        }, delay);
+    }
+
+    function applyEnginePrepareResult(engineStorage, operationalAssetState, operationalPagesCached) {
+        const operationalFilesReady = Boolean(
+            operationalPagesCached
+            && operationalAssetState?.complete
+            && engineStorage?.complete
+        );
+        if (lastResult) {
+            lastResult = {
+                ...lastResult,
+                operational_files_assets_cached: Boolean(operationalAssetState?.complete),
+                operational_files_pages_cached: Boolean(operationalPagesCached),
+                operational_files_ready: operationalFilesReady,
+                engine_storage_ready: Boolean(engineStorage?.complete),
+                engine_storage_reason: engineStorage?.reason || null,
+                engine_missing_files: engineStorage?.missing || [],
+            };
+        }
+        lastReasons = operationalFilesReady
+            ? (lastResult?.ready ? [] : lastReasons)
+            : [...new Set([...(lastReasons || []).filter((reason) => reason !== "operational_files_not_ready"), "operational_files_not_ready"])];
+        return operationalFilesReady;
+    }
+
+    async function runEnginePrepare() {
+        if (!deskSessionReady()) {
+            return { complete: false, reason: "desk_session_unavailable" };
+        }
+        const cache = await caches.open(CACHE_NAME);
+        const online = navigator.onLine !== false;
+        const engineStorage = await verifyEngineManifest(cache, { downloadMissing: online });
+        const operationalAssetState = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
+        const scope = currentScope();
+        const routeApi = window.AlmdinaDcoOfflineRoute;
+        let operationalPagesCached = false;
+        if (routeApi?.pageDocKey && scope.site && scope.user) {
+            operationalPagesCached = (
+                await Promise.all(OPERATIONAL_FILES_PAGES.map((pageName) => (
+                    cache.match(routeApi.pageDocKey(scope.site, scope.user, pageName))
+                )))
+            ).every(Boolean);
+        }
+        if (!operationalPagesCached && online) {
+            operationalPagesCached = await persistOperationalFilesPages(scope).catch(() => false);
+        }
+        if (!operationalAssetState.complete && online) {
+            await cacheMissingAssets(
+                cache,
+                OPERATIONAL_FILES_ASSETS.filter((asset) => !isCncEngineAsset(asset)),
+            );
+        }
+        const refreshedAssets = await assetsPresent(cache, OPERATIONAL_FILES_ASSETS);
+        const ready = applyEnginePrepareResult(engineStorage, refreshedAssets, operationalPagesCached);
+        return { complete: ready, engineStorage, operationalAssetState: refreshedAssets, operationalPagesCached };
+    }
+
+    function prepareOperationalFilesInBackground(options = {}) {
+        const immediate = options.immediate === true || engineDownloadPriority === "high" || operationalSurfaceRequested();
+        if (enginePrepareInFlight) {
+            enginePrepareQueued = true;
+            return enginePrepareInFlight;
+        }
+        enginePrepareInFlight = (async () => {
+            if (!immediate) {
+                const interactive = await waitForCurrentUiInteractive();
+                if (!interactive) return { complete: false, reason: "ui_not_interactive" };
+            }
+            engineAttempts += 1;
+            const result = await runEnginePrepare();
+            if (result?.complete) {
+                engineAttempts = 0;
+                clearEngineRetry();
+            } else {
+                scheduleEngineRetry();
+            }
+            return result;
+        })().catch(() => {
+            scheduleEngineRetry();
+            return { complete: false, reason: "engine_prepare_threw" };
+        }).finally(() => {
+            enginePrepareInFlight = null;
+            if (enginePrepareQueued) {
+                enginePrepareQueued = false;
+                if (window.__almdinaCncEngineStorageReady !== true) {
+                    prepareOperationalFilesInBackground({ immediate: engineDownloadPriority === "high" });
+                }
+            }
+        });
+        return enginePrepareInFlight;
+    }
+
+    function prioritizeEnginePrepare() {
+        engineDownloadPriority = "high";
+        return prepareOperationalFilesInBackground({ immediate: true });
     }
 
     function diagnostics() {
@@ -1217,8 +1502,11 @@
             operational_files_assets: OPERATIONAL_FILES_ASSETS.slice(),
             operational_files_pages: OPERATIONAL_FILES_PAGES.slice(),
             operational_files_ready: Boolean(lastResult?.operational_files_ready),
-            engine_storage_ready: Boolean(lastResult?.engine_storage_ready || window.__almdinaCncEngineStorageReady),
+            engine_storage_ready: window.__almdinaCncEngineStorageReady === true,
             engine_missing_files: (lastResult && lastResult.engine_missing_files) || [],
+            engine_prepare_in_flight: Boolean(enginePrepareInFlight),
+            engine_priority: engineDownloadPriority,
+            ui_interactive: uiInteractive,
             online: navigator.onLine !== false,
             desk_session_ready: deskSessionReady(),
             on_dco_surface: currentPath(),
@@ -1351,6 +1639,7 @@
         routeBound = true;
         const onRoute = () => {
             if (offlinePageNameFromLocation()) completeOfflinePageOpen("route").catch(() => {});
+            if (operationalSurfaceRequested()) prioritizeEnginePrepare();
             if (!currentPath()) return;
             if (lastResult?.ready) return;
             ensurePrepared("dco_route");
@@ -1360,6 +1649,7 @@
         }
         window.addEventListener("online", () => {
             autoAttempts = 0;
+            engineAttempts = 0;
             if (!csrfReady()) ensureSessionReady();
             ensurePrepared("online");
         });
@@ -1371,11 +1661,13 @@
         bindRoutePrepare();
         completeOfflinePageOpen("app_ready").catch(() => {});
         ensurePrepared("app_ready");
+        if (operationalSurfaceRequested()) prioritizeEnginePrepare();
     }
 
     window.AlmdinaDcoOffline = Object.freeze({
         prepare,
         ensurePrepared,
+        prioritizeEnginePrepare,
         diagnostics,
         translate,
         cacheName: CACHE_NAME,
