@@ -2927,31 +2927,43 @@ ${printPieceFillCss(colored)}
             && rowAssignmentJson(row) === source.assignmentJson);
     }
 
-    async function choosePrintColoring() {
+    let printInFlight = false;
+
+    function resolvePrintOptions(hint) {
         const api = window.AlmdinaCuttingPlanPrintOptions;
-        if (!api || typeof api.choose !== "function") {
-            frappe.msgprint(translate("Could not prepare printing."));
-            return null;
+        if (api && typeof api.printOptionsFromHint === "function") {
+            return api.printOptionsFromHint(hint);
         }
-        const choice = await api.choose();
-        if (!choice) return null;
-        return { pieceColoring: choice.pieceColoring === true };
+        const explicit = hint && (hint.printMode === "colored" || hint.printMode === "plain")
+            ? hint.printMode
+            : (hint && hint.pieceColoring === true
+                ? "colored"
+                : (hint && hint.pieceColoring === false ? "plain" : null));
+        const mode = explicit === "colored" || explicit === "plain" ? explicit : "plain";
+        return { pieceColoring: mode === "colored", printMode: mode };
     }
 
     async function print_cutting_plan(frm, planOverride = null, hint = null) {
+        if (printInFlight) return false;
+        printInFlight = true;
+        const releasePrintLock = () => {
+            printInFlight = false;
+        };
         const source = printSource(frm, planOverride, hint);
         if (!source) {
+            releasePrintLock();
             frappe.msgprint(translate("Could not prepare printing."));
             return false;
         }
-        const printOptions = await choosePrintColoring();
-        if (!printOptions) return false;
+        const printOptions = resolvePrintOptions(hint);
         if (!printSourceStillCurrent(frm, source)) {
+            releasePrintLock();
             frappe.msgprint(translate("Could not prepare printing."));
             return false;
         }
         if (printOptions.pieceColoring && !(window.AlmdinaPlanPieceColoring
             && typeof window.AlmdinaPlanPieceColoring.contextFor === "function")) {
+            releasePrintLock();
             frappe.msgprint(translate("Could not prepare the cutting plan for printing. Reload the page and try again."));
             return false;
         }
@@ -2961,6 +2973,7 @@ ${printPieceFillCss(colored)}
         // outlive its owning document or represent a different plan revision.
         const planRoot = planRootFromPlan(frozenFrm, plan, printOptions);
         if (!planRoot || !planRoot.querySelector(".dco-sheet-card")) {
+            releasePrintLock();
             frappe.msgprint(translate("There is no cutting plan to print. Recalculate the cutting plan first."));
             return false;
         }
@@ -2968,6 +2981,7 @@ ${printPieceFillCss(colored)}
         const title = translate("Cutting plan - {0}", [source.orderName]);
         const print_window = window.open("", "_blank");
         if (!print_window) {
+            releasePrintLock();
             frappe.msgprint(translate("The browser blocked the print window. Allow pop-ups and try again."));
             return false;
         }
@@ -2998,6 +3012,8 @@ ${printPieceFillCss(colored)}
             try { print_window.close(); } catch (closeError) { /* ignored */ }
             frappe.msgprint(translate("Could not prepare the cutting plan for printing. Reload the page and try again."));
             return false;
+        } finally {
+            printInFlight = false;
         }
     }
 

@@ -136,6 +136,9 @@
                     [t("Contact numbers"), source.print_factory_contacts || "—", true],
                     [t("Factory Print Terms and Instructions"), plainTerms(source.print_factory_terms_html) || "—", true],
                 ], current),
+                section("print_settings", t("Print settings"), t("This preference is applied automatically when any factory user prints a cutting plan."), [
+                    [t("Cutting plan print preference"), source.default_cutting_plan_print_mode === "colored" ? t("Colored print") : t("Print without coloring")],
+                ], current),
                 section("whatsapp_messages", t("WhatsApp messages"), `${t("The measurements text, its edits, and the invoice are attached with the PDF file in one message limited to 1024 characters. Stage completion messages remain text from the production route. Use")} {order_name} ${t("for the order number and")} {stage_label} ${t("for the stage name.")}`, [
                     [t("Measurements message"), source.whatsapp_measurements_text, true],
                     [t("Measurement changes message"), source.whatsapp_measurement_amendments_text, true],

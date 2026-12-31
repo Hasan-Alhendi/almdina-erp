@@ -1434,6 +1434,16 @@ const listSettings = context.frappe.listview_settings["Door Cutting Order"];
 assert(Array.isArray(listSettings.custom_filter_configs));
 assert.strictEqual(listSettings.custom_filter_configs[0].fieldname, "status");
 assert.strictEqual(listSettings.custom_filter_configs[1].fieldname, "current_assignee");
+assert.deepStrictEqual(
+    hostOptions(listSettings.custom_filter_configs.map(config => config.fieldname)),
+    ["status", "current_assignee", "price_approval_status"]
+);
+vm.runInContext(source, context);
+assert.deepStrictEqual(
+    hostOptions(context.frappe.listview_settings["Door Cutting Order"].custom_filter_configs.map(config => config.fieldname)),
+    ["status", "current_assignee", "price_approval_status"],
+    "re-evaluating the list script must not duplicate custom filters"
+);
 
 api.applyLoadedStatusFilterOptions({
     page: { fields_dict: { status: { df: {}, get_value() { return ""; } } } },
@@ -1622,6 +1632,30 @@ assert.strictEqual(api.reconcileStatusFilterLayout(statusListview), true);
 assertBesideFrappeFilter("desktop must also place status then current worker beside Frappe's filter button");
 assert.strictEqual(standardSection.children.filter(child => child === statusWrapper).length, 0);
 assert.strictEqual(standardSection.children.filter(child => child === assigneeWrapper).length, 0);
+
+statusWrapper.setAttribute("data-fieldname", "status");
+assigneeWrapper.setAttribute("data-fieldname", "current_assignee");
+const priceWrapper = mockFilterNode("form-group frappe-control");
+priceWrapper.setAttribute("data-fieldname", "price_approval_status");
+standardSection.appendChild(priceWrapper);
+statusListview.page.fields_dict.price_approval_status = { wrapper: priceWrapper };
+const orphanStatus = mockFilterNode("form-group frappe-control");
+const orphanAssignee = mockFilterNode("form-group frappe-control");
+const orphanPrice = mockFilterNode("form-group frappe-control");
+orphanStatus.setAttribute("data-fieldname", "status");
+orphanAssignee.setAttribute("data-fieldname", "current_assignee");
+orphanPrice.setAttribute("data-fieldname", "price_approval_status");
+standardSection.appendChild(orphanStatus);
+standardSection.appendChild(orphanAssignee);
+standardSection.appendChild(orphanPrice);
+assert.strictEqual(api.reconcileStatusFilterLayout(statusListview), true);
+assert.strictEqual(orphanStatus.parentNode, null);
+assert.strictEqual(orphanAssignee.parentNode, null);
+assert.strictEqual(orphanPrice.parentNode, null);
+assert.strictEqual(standardSection.children.includes(orphanStatus), false);
+assert.strictEqual(statusWrapper.parentNode.classList.contains("dco-status-filter-slot"), true);
+assert.strictEqual(assigneeWrapper.parentNode.classList.contains("dco-status-filter-slot"), true);
+assert.strictEqual(priceWrapper.parentNode.classList.contains("dco-status-filter-slot"), true);
 
 function slotOf(node) {
     return node.getAttribute("data-dco-list-toolbar-slot");

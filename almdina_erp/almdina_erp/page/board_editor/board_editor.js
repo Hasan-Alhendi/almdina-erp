@@ -37,7 +37,7 @@
         `${ASSET_ROOT}/drawing_snap.js?v=1`,
         `${ASSET_ROOT}/drawing_reference.js?v=1`,
         `${ASSET_ROOT}/store.js?v=26`,
-        `${ASSET_ROOT}/canvas_renderer.js?v=69`,
+        `${ASSET_ROOT}/canvas_renderer.js?v=72`,
         `${ASSET_ROOT}/drawing_properties_panel.js?v=4`,
         `${ASSET_ROOT}/sidebar_renderer.js?v=23`,
         `${ASSET_ROOT}/right_sidebar_renderer.js?v=5`,

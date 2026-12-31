@@ -141,11 +141,13 @@ body.dco-plan-results-tab-active .dco-operator-form [data-fieldname="plan_contro
 
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-approve-cutting-plan:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-print-cutting-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-print-split__menu-btn:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-export-dxf:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-upload-dxf-plan:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-actions-shell .dco-open-board-editor:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-approve-cutting-plan:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-print-cutting-plan:disabled,
+body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-print-split__menu-btn:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-export-dxf:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-upload-dxf-plan:disabled,
 body.dco-plan-settings-edit-active .dco-operator-form .dco-plan-document-actions .dco-open-board-editor:disabled {

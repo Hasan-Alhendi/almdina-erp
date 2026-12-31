@@ -86,6 +86,7 @@ const current = {
             extra_addons: { editable: false },
             production: { editable: true },
             print_identity: { editable: false },
+            print_settings: { editable: false },
             whatsapp_messages: { editable: true },
         },
     },
@@ -114,7 +115,7 @@ assert.equal(model.display(null), "—");
 assert.equal(model.values(current).default_kerf_mm, 5);
 
 const sections = model.sections(current);
-assert.equal(sections.length, 6);
+assert.equal(sections.length, 7);
 assert.deepEqual(
     JSON.parse(JSON.stringify(sections.map(section => [section.key, section.editable]))),
     [
@@ -123,6 +124,7 @@ assert.deepEqual(
         ["extra_addons", false],
         ["production", true],
         ["print_identity", false],
+        ["print_settings", false],
         ["whatsapp_messages", true],
     ]
 );
@@ -138,11 +140,13 @@ assert.equal(sections[4].rows[3].multiline, true);
 assert.equal(sections[4].rows[4].label, "Factory Print Terms and Instructions");
 assert.equal(sections[4].rows[4].value, "تأكد من القياسات");
 assert.equal(sections[4].editable, false);
-assert.equal(sections[5].rows[0].multiline, true);
-assert.equal(sections[5].rows[0].value, "قياسات {order_name}");
-assert.equal(sections[5].rows[1].value, "تعديلات {order_name}");
-assert.equal(sections[5].rows.length, 4);
-assert.equal(sections[5].rows[3].value, "انتهى CNC {order_name}");
+assert.equal(sections[5].key, "print_settings");
+assert.equal(sections[5].rows[0].value, "Print without coloring");
+assert.equal(sections[6].rows[0].multiline, true);
+assert.equal(sections[6].rows[0].value, "قياسات {order_name}");
+assert.equal(sections[6].rows[1].value, "تعديلات {order_name}");
+assert.equal(sections[6].rows.length, 4);
+assert.equal(sections[6].rows[3].value, "انتهى CNC {order_name}");
 assert.equal(sections.some(section => section.key === "cnc"), false);
 assert.equal(sections[0].rows[1].value, "Enabled");
 assert.equal(sections[0].rows[2].value, "Same as cutting tool");
@@ -161,7 +165,7 @@ assert.equal(legacy[9].value, "5 USD");
 const page = model.page(current);
 assert.equal(page.hasLegacy, true);
 assert.equal(page.canManageWhatsAppSession, true);
-assert.equal(page.sections.length, 6);
+assert.equal(page.sections.length, 7);
 assert.equal(page.legacy.length, 10);
 assert.equal(page.activeTab, "settings");
 assert.equal(page.operationalFiles.editable, false);
@@ -193,11 +197,11 @@ backupCurrent.values.external_backup_enabled = 0;
 backupCurrent.values.external_backup_frequency = "Weekly";
 backupCurrent.values.external_backup_retention = 4;
 const backupPage = model.page(backupCurrent);
-assert.equal(backupPage.sections.length, 7);
-assert.equal(backupPage.sections[6].key, "backup_restore");
+assert.equal(backupPage.sections.length, 8);
+assert.equal(backupPage.sections[7].key, "backup_restore");
 assert.equal(backupPage.showBackupPanel, true);
-assert.equal(backupPage.sections[6].rows[2].value, "Last 7 backups");
-assert.equal(backupPage.sections[6].rows[5].value, "Last 4 backups");
+assert.equal(backupPage.sections[7].rows[2].value, "Last 7 backups");
+assert.equal(backupPage.sections[7].rows[5].value, "Last 4 backups");
 
 const arModel = moduleApi.create({
     translate(message, replacements) {
@@ -218,7 +222,7 @@ const arModel = moduleApi.create({
     },
 });
 const arBackup = arModel.page(backupCurrent);
-assert.equal(arBackup.sections[6].rows[2].value, "آخر 7 نسخ احتياطية");
+assert.equal(arBackup.sections[7].rows[2].value, "آخر 7 نسخ احتياطية");
 assert.equal(arModel.catalogLabel(current, "optimization_catalog", "auto"), "تلقائي");
 
 const restoreOnly = model.page({

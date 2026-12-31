@@ -26,12 +26,9 @@ def _login(page, fixture):
 
 
 def _confirm_default_cutting_plan_print(page):
-    page.wait_for_selector("#dco-cutting-plan-print-options .dco-print-options-confirm", timeout=15000)
-    assert page.evaluate("""() => {
-        const plain = document.querySelector('#dco-cutting-plan-print-options input[value="plain"]');
-        return Boolean(plain && plain.checked);
-    }"""), "uncolored print must stay the default choice"
-    page.click("#dco-cutting-plan-print-options .dco-print-options-confirm")
+    assert page.evaluate("""() => !document.getElementById('dco-cutting-plan-print-options')"""), (
+        "cutting-plan print must not open the retired color-choice dialog"
+    )
 
 
 def _wait_dco_form_ready(page, name):

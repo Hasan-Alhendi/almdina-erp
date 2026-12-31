@@ -72,7 +72,7 @@
         "/assets/almdina_erp/js/board_editor/drawing_snap.js?v=1",
         "/assets/almdina_erp/js/board_editor/drawing_reference.js?v=1",
         "/assets/almdina_erp/js/board_editor/store.js?v=26",
-        "/assets/almdina_erp/js/board_editor/canvas_renderer.js?v=69",
+        "/assets/almdina_erp/js/board_editor/canvas_renderer.js?v=72",
         "/assets/almdina_erp/js/board_editor/drawing_properties_panel.js?v=4",
         "/assets/almdina_erp/js/board_editor/sidebar_renderer.js?v=23",
         "/assets/almdina_erp/js/board_editor/right_sidebar_renderer.js?v=5",

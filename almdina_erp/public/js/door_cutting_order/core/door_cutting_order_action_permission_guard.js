@@ -228,13 +228,13 @@
             && typeof tabs.printActivePlan === "function"
         ) {
             const originalTabsPrint = tabs.printActivePlan.bind(tabs);
-            tabs.printActivePlan = targetFrm => {
+            tabs.printActivePlan = (targetFrm, options) => {
                 const active = targetFrm || window.cur_frm || frm;
                 if (!can(active, "print_cutting_plan")) {
                     deny("You do not have permission to print the cutting plan.");
                     return false;
                 }
-                return originalTabsPrint(active);
+                return originalTabsPrint(active, options);
             };
             tabs.__almdinaPrintPermissionGuarded = true;
         }

@@ -1,6 +1,11 @@
 (() => {
     "use strict";
 
+    // Frappe and the DCO offline/form meta hydrators can evaluate this file more
+    // than once in the same Desk session. Re-running would append the same
+    // custom_filter_configs again and leave duplicate controls beside search.
+    if (window.AlmdinaDoorCuttingOrderListUX) return;
+
     const METHODS = Object.freeze({
         doctype: "Door Cutting Order",
         roleFlags: "almdina_erp.almdina_erp.services.shop_floor_query_service.get_order_operational_role_flags",
@@ -869,6 +874,24 @@
         return true;
     }
 
+    function removeOrphanCustomFilterControls(root, liveByFieldname) {
+        const pageForm = root && findElement(root, node => hasClassName(node, "page-form"));
+        if (!pageForm) return;
+        const orphans = [];
+        eachElement(pageForm, node => {
+            if (!hasClassName(node, "frappe-control")) return;
+            const fieldname = elementFieldname(node);
+            const live = liveByFieldname[fieldname];
+            if (!live || node === live) return;
+            orphans.push(node);
+        });
+        orphans.forEach(node => {
+            if (node.parentNode && typeof node.parentNode.removeChild === "function") {
+                node.parentNode.removeChild(node);
+            }
+        });
+    }
+
     function reconcileStatusFilterLayout(listview) {
         const root = rootNode(listview);
         const statusWrapper = controlWrapper(statusFilterField(listview));
@@ -881,6 +904,11 @@
         if (statusWrapper.parentNode !== target) target.appendChild(statusWrapper);
         if (assigneeWrapper.parentNode !== target) target.appendChild(assigneeWrapper);
         if (priceWrapper && priceWrapper.parentNode !== target) target.appendChild(priceWrapper);
+        removeOrphanCustomFilterControls(root, {
+            [STATUS_FILTER_FIELDNAME]: statusWrapper,
+            [ASSIGNEE_FILTER_FIELDNAME]: assigneeWrapper,
+            [PRICE_APPROVAL_FILTER_FIELDNAME]: priceWrapper,
+        });
         applyStatusFilterHint(listview);
         applyAssigneeFilterHint(listview);
         applyPriceApprovalFilterHint(listview);
@@ -2327,6 +2355,22 @@
         hydrateAssigneeFilterOptions(listview);
     }
 
+    function dcoCustomFilterConfigs(existingConfigs) {
+        const owned = new Set([
+            STATUS_FILTER_FIELDNAME,
+            ASSIGNEE_FILTER_FIELDNAME,
+            PRICE_APPROVAL_FILTER_FIELDNAME,
+        ]);
+        const preserved = (Array.isArray(existingConfigs) ? existingConfigs : [])
+            .filter(config => config && config.fieldname && !owned.has(config.fieldname));
+        return [
+            ...preserved,
+            statusFilterConfig({ localize: false }),
+            assigneeFilterConfig({ localize: false }),
+            priceApprovalFilterConfig({ localize: false }),
+        ];
+    }
+
     frappe.listview_settings[METHODS.doctype] = Object.assign({}, existing, {
         add_fields: [...new Set([
             ...(existing.add_fields || []),
@@ -2337,12 +2381,7 @@
             "current_production_stage",
             "price_approval_status",
         ])],
-        custom_filter_configs: [
-            ...(Array.isArray(existing.custom_filter_configs) ? existing.custom_filter_configs : []),
-            statusFilterConfig({ localize: false }),
-            assigneeFilterConfig({ localize: false }),
-            priceApprovalFilterConfig({ localize: false }),
-        ],
+        custom_filter_configs: dcoCustomFilterConfigs(existing.custom_filter_configs),
         formatters: Object.assign({}, existing.formatters || {}, {
             current_department(value, df, doc) {
                 let label = value || "";

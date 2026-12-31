@@ -470,13 +470,17 @@
         `);
     }
 
-    function printCuttingPlan(frm) {
+    function printCuttingPlan(frm, printMode) {
         if (!canPrintCuttingPlan(frm)) {
             frappe.msgprint(translate("You do not have permission to print the cutting plan."));
             return false;
         }
         if (window.AlmdinaPlanTabsUX && typeof window.AlmdinaPlanTabsUX.printActivePlan === "function") {
-            window.AlmdinaPlanTabsUX.printActivePlan(frm);
+            if (printMode === "colored" || printMode === "plain") {
+                window.AlmdinaPlanTabsUX.printActivePlan(frm, { printMode });
+            } else {
+                window.AlmdinaPlanTabsUX.printActivePlan(frm);
+            }
             return true;
         }
         frappe.msgprint(translate("Could not prepare the cutting plan print. Reload the page."));
@@ -522,7 +526,12 @@
         return `
             <div class="dco-plan-document-actions">
                 ${printAllowed
-                    ? `<button type="button" class="btn btn-default btn-sm dco-print-cutting-plan">${esc(translate("Print cutting plan"))}</button>`
+                    ? ((window.AlmdinaCuttingPlanPrintOptions && typeof window.AlmdinaCuttingPlanPrintOptions.splitButtonHtml === "function")
+                        ? window.AlmdinaCuttingPlanPrintOptions.splitButtonHtml({
+                            className: "dco-print-cutting-plan",
+                            label: esc(translate("Print cutting plan")),
+                        })
+                        : `<button type="button" class="btn btn-default btn-sm dco-print-cutting-plan">${esc(translate("Print cutting plan"))}</button>`)
                     : ""}
                 ${exportAllowed
                     ? `<button type="button" class="btn btn-default btn-sm dco-export-dxf">${esc(translate("Export DXF for AutoCAD"))}</button>`

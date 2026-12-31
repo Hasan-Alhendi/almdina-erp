@@ -119,7 +119,7 @@ class CustomEvent {
     assert.ok(coloringIndex >= 0 && planRendererIndex > coloringIndex,
         "Plan preview must load measurement coloring before the cutting-plan renderer");
     assert.ok(printOptionsIndex >= 0 && planRendererIndex > printOptionsIndex,
-        "Plan print must load the print-options dialog before the cutting-plan renderer");
+        "Plan print must load the print-mode resolver before the cutting-plan renderer");
     assert.ok(planImports.some(line => line.includes("door_cutting_order_plan_source_presentation.js")));
     assert.ok(planImports.some(line => line.includes("door_cutting_order_plan_edit_session_ux.js")));
     assert.ok(planImports.some(line => line.includes("secure_dxf_export.js")));

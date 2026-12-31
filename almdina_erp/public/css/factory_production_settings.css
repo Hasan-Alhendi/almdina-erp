@@ -82,6 +82,7 @@
 .aps-section[data-section="extra_addons"] { --aps-section-accent: var(--aps-accent-extra); }
 .aps-section[data-section="production"] { --aps-section-accent: var(--aps-accent-production); }
 .aps-section[data-section="print_identity"] { --aps-section-accent: var(--aps-accent-print); }
+.aps-section[data-section="print_settings"] { --aps-section-accent: var(--aps-accent-print); }
 .aps-section[data-section="whatsapp_messages"] { --aps-section-accent: var(--aps-accent-whatsapp); }
 .aps-section[data-section="backup_restore"] { --aps-section-accent: var(--aps-accent-backup); }
 .aps-section.aps-whatsapp { --aps-section-accent: var(--aps-accent-whatsapp); }
@@ -1097,4 +1098,60 @@
             grid-column: 1 / -1;
         }
     }
+}
+
+.aps-print-mode-choices {
+    display: grid;
+    gap: 8px;
+}
+.aps-print-mode-help {
+    margin: 0 0 4px;
+    color: var(--alm-text-muted, #64748b);
+    font-size: 12px;
+    line-height: 1.4;
+}
+.aps-print-mode-choice {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--alm-control-border, #d5dde6);
+    border-radius: var(--alm-radius-sm, 8px);
+    background: var(--alm-control-surface, #f8fafc);
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.aps-print-mode-choice.is-selected {
+    border-color: var(--alm-brand, #1d4f91);
+    box-shadow: inset 0 0 0 1px var(--alm-brand, #1d4f91);
+}
+.aps-print-mode-choice strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+}
+.aps-print-mode-choice small {
+    display: block;
+    margin-top: 2px;
+    color: var(--alm-text-muted, #64748b);
+    font-size: 12px;
+    line-height: 1.35;
+}
+.dco-print-mode-art {
+    width: 52px;
+    height: 40px;
+    border: 1px solid #111;
+    background: #fff;
+}
+[data-theme="dark"] .aps-print-mode-choice {
+    background: var(--alm-control-surface, #262626);
+    border-color: var(--alm-nav-border, #303030);
+}
+[data-theme="dark"] .aps-print-mode-choice small,
+[data-theme="dark"] .aps-print-mode-help {
+    color: var(--alm-text-muted, #a3a3a3);
 }
