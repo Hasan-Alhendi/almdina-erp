@@ -88,6 +88,10 @@ function load() {
                 setAttribute() {},
                 remove() {},
                 contentDocument: {
+                    querySelectorAll(selector) {
+                        assert.equal(selector, "style");
+                        return [];
+                    },
                     fonts: {
                         load() {
                             return Promise.resolve([]);
