@@ -57,7 +57,8 @@ class TestOrderCacheRevisionIntegration(FrappeTestCase):
         self.assertEqual(frappe.db.get_value("Door Cutting Order", name, "order_notes"), "stale form write")
 
         stale.cache_revision = 999999
-        stale.save(ignore_permissions=True)
+        stale.db_update()
+        self.assertEqual(stale.modified, original_modified)
         persisted_after_client_value = int(
             frappe.db.get_value("Door Cutting Order", name, "cache_revision") or 0
         )

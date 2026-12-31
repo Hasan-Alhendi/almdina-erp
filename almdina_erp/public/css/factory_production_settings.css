@@ -1141,12 +1141,6 @@
     font-size: 12px;
     line-height: 1.35;
 }
-.dco-print-mode-art {
-    width: 52px;
-    height: 40px;
-    border: 1px solid #111;
-    background: #fff;
-}
 [data-theme="dark"] .aps-print-mode-choice {
     background: var(--alm-control-surface, #262626);
     border-color: var(--alm-nav-border, #303030);
