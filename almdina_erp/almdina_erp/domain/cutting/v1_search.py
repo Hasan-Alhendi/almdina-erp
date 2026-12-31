@@ -7,6 +7,7 @@ from .optimizer import optimize_plan, AUTO_FAST, SMART_SEARCH, auto_fast
 from .system_layout_refinement import refine_system_layout
 from .pattern_layout_search import refine_pattern_layout
 from .nesting_consolidation import consolidate_nested_boards
+from .joint_nesting import has_joint_sources, joint_nesting_candidates
 from functools import partial
 from .unified_nesting import Constraints, eligible as geometry_eligible, search as geometry_search
 from .same_count_layout_search import OPERATORS, FixedBoardSearchPolicy, improve_fixed_board_layout
@@ -165,6 +166,20 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
             details.setdefault('alns_parents',[]).append(dict(parent=parent.serial,trace=info))
             details['alns']=info
             yield from (Produced(p,(parent.serial,)) for p in plans)
+    def joint_nesting(ctx,b,inputs):
+        if not inputs or not has_joint_sources(pieces, c['machine_type']):
+            return
+        for index, parent in enumerate(inputs):
+            if b.stopped():
+                break
+            end = min(b.end, __import__('time').monotonic()+b.remaining()/(len(inputs)-index))
+            plans, diagnostics = joint_nesting_candidates(
+                parent.plan, parent.plan, pieces, c['width'], c['height'], c['kerf'],
+                machine_type=c['machine_type'], mirroring_allowed=c['mirroring_allowed'],
+                deadline=end, metric_kwargs=metrics,
+            )
+            details['joint_nesting'] = diagnostics
+            yield from (Produced(plan, (parent.serial,)) for plan in plans)
     operators=[]
     if not regular and geometry_eligible(pieces,limits): operators.append(('geometry',StreamingOperator(geometry),cooperative))
     operators.append(('checkpoint122',checkpoint,False))
@@ -178,6 +193,7 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
         result=consolidate_nested_boards(parent.plan,pieces,limits.width,limits.height,limits.kerf,machine_type=limits.machine,mirroring_allowed=limits.mirror,deadline=b.end)
         yield Produced(result,(parent.serial,))
     if geometry_eligible(pieces,limits): operators.append(('consolidation',consolidation,True))
+    operators.append(('joint_nesting',joint_nesting,True))
     operators.append(('alns',alns,True))
     def system(ctx,b,inputs):
         if not inputs:

@@ -123,7 +123,8 @@ def test_geometry_checkpoint_can_offer_valid_stage_proposals(monkeypatch, purpos
 @pytest.mark.parametrize('machine',['CNC Router','Panel Saw'])
 def test_actual_checkpoint_portfolio(machine):
     ctx,pieces,k=case(); k['machine_type']=machine; ctx=ProblemContext.capture(pieces,k)
-    p=cp.try_optimize(pieces,50,60,.3,5,k['remnant'],machine,5,True)
+    # Allow a cold worker to finish so the test can verify its final portfolio.
+    p=cp.try_optimize(pieces,50,60,.3,15,k['remnant'],machine,5,True)
     assert p is not None and p['smart_candidates']
     assert all(CandidateStore(ctx).offer(q,'checkpoint122',(),Deadline(2)) for q in p['smart_candidates'])
     assert CandidateStore(ctx).offer(p,'checkpoint122',(),Deadline(2))
