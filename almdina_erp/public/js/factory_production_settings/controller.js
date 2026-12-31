@@ -34,6 +34,7 @@
             || !rendererModule
             || !interactionsModule
             || !dialogsModule
+            || !window.AlmdinaFactoryProductionSettingsOperationDefaults
         ) {
             throw new Error("Production Settings frontend modules are unavailable");
         }

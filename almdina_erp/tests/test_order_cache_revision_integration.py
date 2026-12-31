@@ -45,13 +45,16 @@ class TestOrderCacheRevisionIntegration(FrappeTestCase):
         latest = bump_order_cache_revision(name)
 
         stale.cache_revision = 0
+        # Exercise the actual controller persistence boundary independently of
+        # unrelated mandatory fields on synthetic integration fixtures.
         stale.order_notes = "stale form write"
-        stale.save(ignore_permissions=True)
+        stale.db_update()
 
-        self.assertEqual(stale.modified != original_modified, True)
+        self.assertEqual(stale.modified, original_modified)
         persisted = int(frappe.db.get_value("Door Cutting Order", name, "cache_revision") or 0)
         self.assertGreaterEqual(persisted, latest)
         self.assertNotEqual(persisted, 0)
+        self.assertEqual(frappe.db.get_value("Door Cutting Order", name, "order_notes"), "stale form write")
 
         stale.cache_revision = 999999
         stale.save(ignore_permissions=True)

@@ -491,18 +491,40 @@
             }
 
             const sentRaw = String(piece.__almdina_pending_price_raw ?? "");
-            const response = await frappe.call({
-                method: "almdina_erp.almdina_erp.services.cost_permission_service.update_clipped_corner_edge_price",
-                args: {
-                    order_name: orderName,
-                    piece_name: piece.name,
-                    edge_price_usd: piece.clipped_corner_edge_price_usd,
-                    note: piece.clipped_corner_edge_price_note || "",
-                    expected_modified: expectedModified,
-                },
-                freeze: true,
-                freeze_message: translate("Saving the edge prices..."),
-            });
+            const costApi = window.AlmdinaCostWorkspaceAPI;
+            if (costApi && typeof costApi.officialWriteReachable === "function") {
+                if (!(await costApi.officialWriteReachable())) {
+                    throw new Error("Official cost write is unavailable");
+                }
+            } else if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                throw new Error("Official cost write is unavailable");
+            }
+            let releaseAbort = () => {};
+            let response;
+            try {
+                const xhr = frappe.call({
+                    method: "almdina_erp.almdina_erp.services.cost_permission_service.update_clipped_corner_edge_price",
+                    args: {
+                        order_name: orderName,
+                        piece_name: piece.name,
+                        edge_price_usd: piece.clipped_corner_edge_price_usd,
+                        note: piece.clipped_corner_edge_price_note || "",
+                        expected_modified: expectedModified,
+                    },
+                    freeze: true,
+                    freeze_message: translate("Saving the edge prices..."),
+                });
+                if (xhr && typeof xhr.abort === "function" && typeof window.addEventListener === "function") {
+                    const onOffline = () => {
+                        try { xhr.abort(); } catch (_) { /* Frappe cleanup owns unfreeze */ }
+                    };
+                    window.addEventListener("offline", onOffline);
+                    releaseAbort = () => window.removeEventListener("offline", onOffline);
+                }
+                response = await xhr;
+            } finally {
+                releaseAbort();
+            }
             if (!documentStillCurrent(frm, token)) return false;
             rememberPricingCommandModified(frm, response);
             clearAcknowledgedPrices(frm, [{

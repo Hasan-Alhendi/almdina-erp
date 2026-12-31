@@ -18,6 +18,19 @@ const META_DOCTYPES = Object.freeze([
 const PRECACHE = ["/assets/almdina_erp/js/dco_offline_route.js?v=9"];
 const GETPAGE_PATH = "/api/method/frappe.desk.desk_page.getpage";
 
+function isCncEngineAsset(url) {
+    const value = String(url || "");
+    return value.includes("/cnc_engine/")
+        || value.includes("/js/cnc/cnc_local_engine.js")
+        || value.includes("/js/cnc/cnc_local_engine_worker.js");
+}
+
+async function cachePrecacheUrl(cache, url) {
+    if (!url || isCncEngineAsset(url)) return;
+    if (await cache.match(url)) return;
+    await cache.add(url);
+}
+
 let runtimeScope = null;
 
 const routeApi = () => self.AlmdinaDcoOfflineRoute || {};
@@ -524,7 +537,7 @@ self.addEventListener("message", (event) => {
         const assets = Array.isArray(event.data.assets) ? event.data.assets : [];
         event.waitUntil(
             caches.open(RUNTIME_CACHE).then((cache) => Promise.allSettled(
-                [...new Set([...PRECACHE, ...assets])].map((url) => cache.add(url)),
+                [...new Set([...PRECACHE, ...assets])].map((url) => cachePrecacheUrl(cache, url)),
             )),
         );
         return;

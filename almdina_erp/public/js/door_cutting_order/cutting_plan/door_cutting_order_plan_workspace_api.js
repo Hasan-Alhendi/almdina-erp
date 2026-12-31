@@ -40,15 +40,37 @@
         return String(message == null ? "" : message);
     }
 
+    function bindDisconnectAbort(xhr) {
+        if (!xhr || typeof xhr.abort !== "function" || typeof window.addEventListener !== "function") {
+            return () => {};
+        }
+        const onOffline = () => {
+            try { xhr.abort(); } catch (_) { /* Frappe cleanup owns unfreeze */ }
+        };
+        window.addEventListener("offline", onOffline);
+        return () => {
+            if (typeof window.removeEventListener === "function") {
+                window.removeEventListener("offline", onOffline);
+            }
+        };
+    }
+
     async function call(method, args, options = {}) {
-        const response = await frappe.call({
-            method,
-            args,
-            freeze: Boolean(options.freeze),
-            freeze_message: options.freezeMessage || undefined,
-            silent: Boolean(options.silent),
-        });
-        return response && response.message !== undefined ? response.message : null;
+        let releaseAbort = () => {};
+        try {
+            const xhr = frappe.call({
+                method,
+                args,
+                freeze: Boolean(options.freeze),
+                freeze_message: options.freezeMessage || undefined,
+                silent: Boolean(options.silent),
+            });
+            if (options.abortOnDisconnect) releaseAbort = bindDisconnectAbort(xhr);
+            const response = await xhr;
+            return response && response.message !== undefined ? response.message : null;
+        } finally {
+            releaseAbort();
+        }
     }
 
     async function downloadEvidence(args) {
@@ -238,6 +260,7 @@
             {
                 freeze: true,
                 freezeMessage: translateCopy(FREEZE_OFFCUT),
+                abortOnDisconnect: true,
             }
         );
     }

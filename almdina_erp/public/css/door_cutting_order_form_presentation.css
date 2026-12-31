@@ -1122,4 +1122,9 @@ body.modal-open .dco-operator-form .form-tabs-list.dco-sticky-tabs.dco-tabs-is-f
     border-color: var(--alm-accent, #2563eb) !important;
     color: var(--alm-on-primary, #fff) !important;
 }
+
+.dco-form-presentation-shell .page-head .primary-action > *,
+.dco-operator-form .page-head .primary-action > * {
+    pointer-events: none;
+}
 /* rtl:end:ignore */

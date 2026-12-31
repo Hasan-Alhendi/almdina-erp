@@ -25,6 +25,16 @@
         init_ms: null,
         at: null,
     };
+    let lastRead = {
+        order_name: "",
+        plan_name: "",
+        ready: false,
+        reasons: [],
+        checks_ms: {},
+        total_ms: null,
+        at: null,
+    };
+    const revalidateFlights = new Map();
     let lastPrepare = {
         state: "idle",
         order_name: "",
@@ -250,9 +260,13 @@
                 });
             }
             if (!response.ok || (data && data.exc)) {
-                throw Object.assign(new Error("Board editor projection failed"), {
+                const missing = status === 404
+                    || String((data && data.exc_type) || "").includes("DoesNotExist")
+                    || String((data && data._server_messages) || "").toLowerCase().includes("not available");
+                throw Object.assign(new Error(missing ? "Board editor plan unavailable" : "Board editor projection failed"), {
                     httpStatus: status,
-                    code: "http_failure",
+                    code: missing ? "missing" : "http_failure",
+                    missing: missing,
                 });
             }
             return data && data.message;
@@ -473,19 +487,53 @@
         };
     }
 
-    async function readForOpen(orderName, planName) {
+    function displayAssetsAlreadyLoaded() {
+        return Boolean(
+            window.AlmdinaBoardEditor
+            && window.AlmdinaBoardEditor.WorkspaceController
+            && window.AlmdinaBoardEditor.Api
+        );
+    }
+
+    async function readForOpen(orderName, planName, options = {}) {
+        const started = Date.now();
         const name = String(orderName || "").trim();
         const plan = String(planName || "").trim();
         const reasons = [];
-        const context = cacheApi()?.offlineContextStatus ? await cacheApi().offlineContextStatus() : { valid: false, reason: "official_cache_unavailable" };
+        const checks = {};
+        const timed = async (label, operation) => {
+            const mark = Date.now();
+            try {
+                return await operation();
+            } finally {
+                checks[label] = Date.now() - mark;
+            }
+        };
+        const cache = cacheApi();
+        if (cache && typeof cache.whenLocallyEnabled === "function" && cache.runtimeContext
+            && cache.runtimeContext().enabled !== true) {
+            await timed("when_locally_enabled", () => cache.whenLocallyEnabled());
+        }
+        const context = await timed("offline_context", async () => (
+            cache?.offlineContextStatus ? cache.offlineContextStatus() : { valid: false, reason: "official_cache_unavailable" }
+        ));
         if (!context.valid) reasons.push(context.reason || "offline_context_invalid");
+        const permissionMark = Date.now();
         if (!permissionAllowed()) reasons.push("use_board_editor_denied");
-        await refreshAssetReadiness();
-        if (!assetsReady) reasons.push(assetsReason || "board_editor_assets_not_ready");
-        const official = await officialOrder(name);
+        checks.permission = Date.now() - permissionMark;
+        const displayReady = options.displayAssetsReady === true || displayAssetsAlreadyLoaded();
+        if (!displayReady) {
+            await timed("asset_readiness", () => refreshAssetReadiness());
+            if (!assetsReady) reasons.push(assetsReason || "board_editor_assets_not_ready");
+        } else {
+            checks.asset_readiness = 0;
+            assetsReady = true;
+            assetsReason = null;
+        }
+        const official = await timed("official_order", () => officialOrder(name));
         if (!official || !official.payload) reasons.push("order_not_cached");
         if (official && official.metadata && official.metadata.permission_invalidated) reasons.push("order_permission_invalidated");
-        const row = await readRecord(name, plan);
+        const row = await timed("projection_record", () => readRecord(name, plan));
         if (!row) reasons.push("projection_not_prepared");
         if (row && row.permission_invalidated) reasons.push("projection_permission_invalidated");
         if (row && !payloadComplete(row.payload, name, plan)) reasons.push("projection_incomplete");
@@ -494,29 +542,64 @@
             && row.permission_fingerprint !== official.metadata.permission_fingerprint) {
             reasons.push("permission_fingerprint_mismatch");
         }
-        if (row && row.assets_token && row.assets_token !== currentAssetToken()) reasons.push("assets_token_mismatch");
+        if (!displayReady && row && row.assets_token && row.assets_token !== currentAssetToken()) {
+            reasons.push("assets_token_mismatch");
+        }
         const ready = reasons.length === 0;
+        lastRead = {
+            order_name: name,
+            plan_name: plan,
+            ready,
+            reasons: reasons.slice(),
+            checks_ms: checks,
+            total_ms: Date.now() - started,
+            at: new Date().toISOString(),
+        };
         return {
             ready,
             reasons,
             payload: ready ? row.payload : null,
             revision_token: row ? row.revision_token : "",
             prepared_at: row ? row.prepared_at : null,
+            checks_ms: checks,
+            total_ms: lastRead.total_ms,
         };
     }
 
-    async function revalidate(orderName, planName) {
-        try {
-            const payload = await serverCall(orderName, planName);
-            await storeProjection(orderName, planName, payload, { prepared_at: new Date().toISOString() });
-            return { ok: true, payload, permission_denied: false };
-        } catch (error) {
-            if (isPermissionDenial(error)) {
-                await deleteRecord(orderName, planName);
-                return { ok: false, payload: null, permission_denied: true, error };
+    function revalidate(orderName, planName) {
+        const name = String(orderName || "").trim();
+        const plan = String(planName || "").trim();
+        const flightKey = generationKey(name, plan);
+        if (revalidateFlights.has(flightKey)) return revalidateFlights.get(flightKey);
+        const startedAt = new Date().toISOString();
+        const generation = (generations.get(flightKey) || 0) + 1;
+        generations.set(flightKey, generation);
+        const flight = (async () => {
+            try {
+                const payload = await serverCall(name, plan);
+                if (generations.get(flightKey) !== generation) {
+                    return { ok: false, payload: null, permission_denied: false, stale: true };
+                }
+                const stored = await storeProjection(name, plan, payload, { prepared_at: startedAt });
+                if (stored && stored.reason === "older_response") {
+                    return { ok: false, payload: null, permission_denied: false, stale: true };
+                }
+                return { ok: true, payload, permission_denied: false, stored: stored && stored.stored === true };
+            } catch (error) {
+                if (isPermissionDenial(error)) {
+                    await deleteRecord(name, plan);
+                    return { ok: false, payload: null, permission_denied: true, error };
+                }
+                if (error && (error.missing === true || error.code === "missing" || Number(error.httpStatus) === 404)) {
+                    return { ok: false, payload: null, permission_denied: false, missing: true, error };
+                }
+                return { ok: false, payload: null, permission_denied: false, offline: true, error };
+            } finally {
+                if (revalidateFlights.get(flightKey) === flight) revalidateFlights.delete(flightKey);
             }
-            return { ok: false, payload: null, permission_denied: false, offline: true, error };
-        }
+        })();
+        revalidateFlights.set(flightKey, flight);
+        return flight;
     }
 
     async function refreshAssetReadiness() {
@@ -536,12 +619,15 @@
             const cacheName = window.AlmdinaDcoOffline?.cacheName || "almdina-dco-runtime-v4";
             const cache = await caches.open(cacheName);
             const assets = token.split("|").filter(Boolean);
+            let cachedUrls = null;
             const matches = await Promise.all(assets.map(async (asset) => {
                 if (await cache.match(asset)) return true;
                 const routeApi = window.AlmdinaDcoOfflineRoute;
                 if (!routeApi || typeof routeApi.selectCompatibleCachedAssetUrl !== "function") return false;
-                const keys = await cache.keys();
-                const cachedUrls = keys.map((entry) => (entry && entry.url) || String(entry || ""));
+                if (!cachedUrls) {
+                    const keys = await cache.keys();
+                    cachedUrls = keys.map((entry) => (entry && entry.url) || String(entry || ""));
+                }
                 const selected = routeApi.selectCompatibleCachedAssetUrl(asset, cachedUrls, window.location.origin);
                 return Boolean(selected && await cache.match(selected));
             }));
@@ -583,6 +669,7 @@
                 last_prepare: lastPrepare,
             },
             last_open: lastOpen,
+            last_read: lastRead,
             plans: rows.map((row) => ({
                 order_name: row.order_name,
                 plan_name: row.plan_name,

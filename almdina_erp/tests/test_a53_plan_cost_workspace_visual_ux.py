@@ -132,7 +132,7 @@ def test_a53_polishes_plan_and_cost_without_replacing_existing_presenters() -> N
         'dco-plan-settings-readonly[data-almdina-plan-settings-summary-owner="stable"]',
         '[data-fieldname="plan_control_actions"] .dco-plan-settings-editor',
         '[data-fieldname="cutting_plan_html"] .dco-plan-tabs',
-        '[data-fieldname="cutting_plan_html"] .dco-plan-context-actions-host',
+        '[data-fieldname="cutting_plan_html"] .dco-plan-workspace-control-row > .dco-plan-context-actions-host',
         '[data-fieldname="cutting_plan_html"] .dco-plan-tab-content',
         '[data-fieldname="cutting_plan_html"] .dco-board-gallery',
     ):

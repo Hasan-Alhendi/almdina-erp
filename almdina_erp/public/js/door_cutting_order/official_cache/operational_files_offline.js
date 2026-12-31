@@ -684,7 +684,16 @@
         return reasons;
     }
 
+    function prioritizeEnginePrepare() {
+        try {
+            if (window.AlmdinaDcoOffline && typeof window.AlmdinaDcoOffline.prioritizeEnginePrepare === "function") {
+                window.AlmdinaDcoOffline.prioritizeEnginePrepare();
+            }
+        } catch (_) { /* engine prepare stays on the background schedule if the boost hook is unavailable */ }
+    }
+
     async function readForOpen(orderName, sheetNo, options = {}) {
+        prioritizeEnginePrepare();
         const name = String(orderName || "").trim();
         const reasons = [];
         const requirePages = options.requirePages !== false;

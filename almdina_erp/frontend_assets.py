@@ -29,7 +29,7 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=14",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=17",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=11",
+    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=12",
     "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=8",
     "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
@@ -71,9 +71,9 @@ app_include_js_sources = [
     # default. The adapter replaces only the document source for an existing
     # Door Cutting Order form. It does not own list queries, Recovery drafts,
     # or write/submit.
-    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=5",
-    "/assets/almdina_erp/js/door_cutting_order/official_cache/board_editor_offline.js?v=5",
-    "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js?v=4",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=6",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/board_editor_offline.js?v=6",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js?v=5",
     "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js",
     "/assets/almdina_erp/js/dco_offline_route.js",
     # DCO-only offline Desk bootstrap. It registers the root-scoped worker
