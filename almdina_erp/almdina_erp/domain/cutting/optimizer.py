@@ -6,7 +6,7 @@ import random
 import time
 from collections import deque
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .evaluation import evaluate_plan, validate_plan
 from .abc_search import ABCSearchPolicy, ABCSearchSession
@@ -24,6 +24,9 @@ from .primitives import (
 )
 from .calculation_control import check_cancelled
 from .registry import METHOD_CONFIGS, PACKING_OPTIONS, STRATEGY_BY_KEY, run_single_method
+
+if TYPE_CHECKING:
+    from .joint_nesting import JointSearchOptions
 
 AUTO_FAST = "Auto"
 AUTO_PRO = "Auto Pro"
@@ -1098,6 +1101,7 @@ def smart_search(
     final_candidate_callback: Any = None,
     raw_candidate_callback: Any = None,
     prioritize_deterministic_orders: bool = False,
+    joint_search: JointSearchOptions | None = None,
     **metric_kwargs: Any,
 ) -> dict[str, Any]:
     """Finish diverse seeds before selection; retain five distinct valid finals.
@@ -1203,22 +1207,27 @@ def smart_search(
     if research is not None and not research_started:
         research.run(finals[0] if finals else initial, offer, budget)
     seed_rank = list(initial.get('industrial_rank') or [])
-    from .joint_nesting import has_joint_sources, joint_nesting_candidates
+    from .joint_nesting import has_joint_sources, joint_nesting_candidates, joint_input_signature
     joint_diagnostics = None
     check_cancelled()
     if finals and has_joint_sources(pieces, machine_type) and time.monotonic() < deadline:
+        joint_budget = budget if joint_search is None else joint_search.budget_sec
+        if joint_search is not None:
+            joint_search.attempts.append(joint_input_signature(seed, initial))
         joint, joint_diagnostics = joint_nesting_candidates(seed, initial, pieces,
             board_w_cm, board_h_cm, kerf_cm, machine_type=machine_type,
             mirroring_allowed=mirroring_allowed,
-            deadline=min(deadline, time.monotonic()+min(1.5, budget*.2)), metric_kwargs=metric_kwargs)
+            deadline=min(deadline, time.monotonic()+min(1.5, joint_budget*.2)), metric_kwargs=metric_kwargs)
         for candidate in joint:
             offer(candidate)
     from .geometry_nesting import geometry_first_candidates, has_shape_sources
     shape_diagnostics = None
     check_cancelled()
     if has_shape_sources(pieces,machine_type) and time.monotonic()<deadline:
+        # V1's Geometry stage still explores the full permitted orientations.
+        # This pass keeps the narrower, unmirrored formation search reachable.
         shaped,shape_diagnostics = geometry_first_candidates(seed,pieces,board_w_cm,board_h_cm,kerf_cm,
-            machine_type=machine_type,mirroring_allowed=mirroring_allowed,
+            machine_type=machine_type,mirroring_allowed=mirroring_allowed and joint_search is None,
             deadline=min(deadline,time.monotonic()+min(3.0,budget*.35)),metric_kwargs=metric_kwargs)
         for candidate in shaped:
             offer(candidate)
@@ -1434,6 +1443,7 @@ def optimize_plan(
     final_candidate_callback: Any = None,
     raw_candidate_callback: Any = None,
     prioritize_deterministic_orders: bool = False,
+    joint_search: JointSearchOptions | None = None,
 ) -> dict[str, Any]:
     check_cancelled()
     mode = selected_mode or AUTO_FAST
@@ -1450,6 +1460,7 @@ def optimize_plan(
             **({'research_abc': research_abc} if research_abc is not None else {}),
             **({'final_candidate_callback': final_candidate_callback} if final_candidate_callback is not None else {}),
             **({'raw_candidate_callback': raw_candidate_callback} if raw_candidate_callback is not None else {}),
+            **({'joint_search': joint_search} if joint_search is not None else {}),
             **({'prioritize_deterministic_orders': True} if prioritize_deterministic_orders else {}), **metric_kwargs,
         )
     if mode == AUTO_FAST:

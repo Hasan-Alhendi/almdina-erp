@@ -14,6 +14,59 @@ from almdina_erp.almdina_erp.domain.cutting.unified_nesting import METHOD, Const
 from almdina_erp.tests.geometry_nesting_cases import CASES, source_rows
 
 
+@pytest.mark.parametrize("cohort,machine,mode,eligible", [
+    ("regular", "CNC Router", "Smart Search", False),
+    ("glass", "CNC Router", "Smart Search", False),
+    ("joint", "Panel Saw", "Smart Search", False),
+    ("joint", "CNC Router", "Auto", False),
+    ("joint", "CNC Router", "Smart Search", True),
+])
+def test_v1_joint_schedule_preserves_ineligible_allocations(monkeypatch, cohort, machine, mode, eligible):
+    from almdina_erp.almdina_erp.domain.cutting import v1_search
+    from almdina_erp.almdina_erp.domain.cutting.v1_foundation import ProblemContext
+    from almdina_erp.tests.joint_nesting_cases import source_rows as joint_rows
+
+    pieces = expand_piece_groups(joint_rows("P4-regular" if cohort == "regular" else "P4-independent"))
+    if cohort == "glass":
+        pieces = [piece for piece in pieces if piece["piece_type"] == "Glass"]
+    context = ProblemContext.capture(pieces, dict(
+        width=122, height=244, kerf=.3, trim=0, machine_type=machine,
+        mirroring_allowed=True, mode=mode, remnant=(30, 30, .09),
+    ))
+    geometry_eligible = machine == "CNC Router"
+    monkeypatch.setattr(v1_search, "geometry_eligible", lambda *_: geometry_eligible)
+
+    def check_schedule(context, budget, store, operators, *, allocate, **kwargs):
+        names = [op[0] for op in operators]
+        fixed_budget = SimpleNamespace(remaining=lambda: 4.)
+        allocations = [allocate(i, fixed_budget) for i in range(len(names))]
+        assert all(0 <= value <= 3.95 for value in allocations)
+        if eligible:
+            assert names == ["native", "geometry", "checkpoint122", "consolidation",
+                             "joint_nesting", "alns", "system_refinement"]
+            assert allocations[4] == pytest.approx(.8)
+            assert allocations[0] < 3.95
+        else:
+            native = ["checkpoint122", "native"]
+            shape = ["geometry"] if geometry_eligible else []
+            expected = native + shape if cohort == "regular" else shape + native
+            expected += (["consolidation"] if shape else []) + ["alns"]
+            if machine == "CNC Router":
+                expected += ["system_refinement"]
+                if cohort == "regular":
+                    expected += ["pattern_search"]
+            assert names == expected
+            for index, name in enumerate(names):
+                expected_allocation = {"geometry": 1.5, "checkpoint122": 3.015, "native": 3.95}
+                assert allocations[index] == pytest.approx(
+                    expected_allocation.get(name, 3.95 / (len(names) - index))
+                )
+        return []
+
+    monkeypatch.setattr(v1_search, "run_operators", check_schedule)
+    v1_search.search(context, 4)
+
+
 @pytest.mark.parametrize('name', ['P5-L-different', 'P5-clip-different', 'P5-many-guests'])
 def test_direct_search_discovers_material_fit_without_a_seed(name):
     width, height, _, _ = CASES[name]

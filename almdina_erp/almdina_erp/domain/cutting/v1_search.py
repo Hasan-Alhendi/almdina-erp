@@ -7,13 +7,13 @@ from .optimizer import optimize_plan, AUTO_FAST, SMART_SEARCH, auto_fast
 from .system_layout_refinement import refine_system_layout
 from .pattern_layout_search import refine_pattern_layout
 from .nesting_consolidation import consolidate_nested_boards
-from .joint_nesting import has_joint_sources, joint_nesting_candidates
+from .joint_nesting import JointSearchOptions, has_joint_sources, joint_input_signature, joint_nesting_candidates
 from functools import partial
 from .unified_nesting import Constraints, eligible as geometry_eligible, search as geometry_search
 from .same_count_layout_search import OPERATORS, FixedBoardSearchPolicy, improve_fixed_board_layout
 from ..v1_ports import load_ports
 from .checkpoint_geometry import corner_errors, special_errors, glass_errors
-from .plan_portfolio import manufacturing_export_rejection
+from .plan_portfolio import geometry_signature, manufacturing_export_rejection
 
 ports = load_ports()
 checkpoint_engine = ports.checkpoint
@@ -45,6 +45,7 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
     admitted_seeds = tuple(item.plan for item in store.snapshot())
     limits=Constraints(c['width'],c['height'],c['kerf'],c['machine_type'],c['mirroring_allowed'],tuple(c['remnant']))
     mode=c.get('mode',AUTO_FAST); seeds=admitted_seeds; round_no=c.get('search_round',0)
+    joint_eligible = mode == SMART_SEARCH and has_joint_sources(pieces, limits.machine)
     metrics=dict(zip(('min_remnant_width_cm','min_remnant_length_cm','min_remnant_area_m2'),c['remnant']))
     def checkpoint(ctx,b,inputs):
         allocation=details.get('checkpoint_allocation',b.remaining())
@@ -91,7 +92,7 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
                         warm_count=len(warm), mode=mode, reason=reason,
                         seed_candidate_ids=[item.serial for item in inputs[:5]] if reason == "shared_portfolio" else [])
 
-        if mode == SMART_SEARCH and not warm and not independent_quality and not round_no and c.get("research_abc") is None:
+        if mode == SMART_SEARCH and not joint_eligible and not warm and not independent_quality and not round_no and c.get("research_abc") is None:
             best_raw = None
             def raw_candidate(candidate):
                 nonlocal best_raw
@@ -118,7 +119,19 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
                 best_raw_rank=rank
                 details['native_raw_proposals']=details.get('native_raw_proposals',0)+1
                 emit(dict(candidate,v1_native_stage='raw_portfolio'))
-        result = optimize_plan(pieces,c['width'],c['height'],c['kerf'],machine_type=c['machine_type'],selected_mode=mode,time_limit_sec=b.remaining(),exact_piece_limit=c.get('exact_piece_limit',5),seed_plans=warm[:5],search_round=round_no,mirroring_allowed=c['mirroring_allowed'],research_abc=c.get('research_abc'),final_candidate_callback=emit,**({'raw_candidate_callback':observe_raw} if mode==SMART_SEARCH and regular and c.get('research_abc') is None else {}),**({'prioritize_deterministic_orders':True} if independent_quality else {}),**metrics)
+        joint_options = {}
+        if joint_eligible:
+            joint_options['joint_search'] = JointSearchOptions(seconds, details.setdefault('joint_attempts', []))
+        raw_callback = observe_raw if mode == SMART_SEARCH and (regular or joint_eligible) and c.get('research_abc') is None else None
+        result = optimize_plan(
+            pieces, c['width'], c['height'], c['kerf'], machine_type=c['machine_type'],
+            selected_mode=mode, time_limit_sec=b.remaining(), exact_piece_limit=c.get('exact_piece_limit', 5),
+            seed_plans=warm[:5], search_round=round_no, mirroring_allowed=c['mirroring_allowed'],
+            research_abc=c.get('research_abc'), final_candidate_callback=emit,
+            **({'raw_candidate_callback': raw_callback} if raw_callback is not None else {}),
+            **({'prioritize_deterministic_orders': True} if independent_quality else {}),
+            **joint_options, **metrics,
+        )
         if result is not None:
             emit(result)
             # Preserve Native's existing final gallery, not only its winner.
@@ -166,24 +179,31 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
             details.setdefault('alns_parents',[]).append(dict(parent=parent.serial,trace=info))
             details['alns']=info
             yield from (Produced(p,(parent.serial,)) for p in plans)
-    def joint_nesting(ctx,b,inputs):
-        if not inputs or not has_joint_sources(pieces, c['machine_type']):
+    def joint_nesting(ctx, b, inputs):
+        if not inputs or len(inputs[0].plan["sheets"]) == 1:
             return
-        for index, parent in enumerate(inputs):
-            if b.stopped():
-                break
-            end = min(b.end, __import__('time').monotonic()+b.remaining()/(len(inputs)-index))
-            plans, diagnostics = joint_nesting_candidates(
-                parent.plan, parent.plan, pieces, c['width'], c['height'], c['kerf'],
-                machine_type=c['machine_type'], mirroring_allowed=c['mirroring_allowed'],
-                deadline=end, metric_kwargs=metrics,
-            )
-            details['joint_nesting'] = diagnostics
-            yield from (Produced(plan, (parent.serial,)) for plan in plans)
+        incumbent = inputs[0]
+        signature = geometry_signature(incumbent.plan)
+        baseline = next((candidate for candidate in inputs if candidate.operator == "geometry"
+                         and geometry_signature(candidate.plan) != signature
+                         and joint_input_signature(candidate.plan, incumbent.plan)
+                         not in details.get('joint_attempts', ())), None)
+        if baseline is None or b.stopped():
+            return
+        plans, diagnostics = joint_nesting_candidates(
+            baseline.plan, incumbent.plan, pieces, c['width'], c['height'], c['kerf'],
+            machine_type=limits.machine, mirroring_allowed=limits.mirror,
+            deadline=b.end, metric_kwargs=metrics,
+        )
+        details['joint_nesting'] = diagnostics
+        yield from (Produced(plan, (baseline.serial, incumbent.serial)) for plan in plans)
     operators=[]
+    if joint_eligible:
+        operators.append(('native', StreamingOperator(native), cooperative))
     if not regular and geometry_eligible(pieces,limits): operators.append(('geometry',StreamingOperator(geometry),cooperative))
     operators.append(('checkpoint122',checkpoint,False))
-    operators.append(('native',StreamingOperator(native),cooperative))
+    if not joint_eligible:
+        operators.append(('native',StreamingOperator(native),cooperative))
     if regular and geometry_eligible(pieces,limits): operators.append(('geometry',StreamingOperator(geometry),cooperative))
     def consolidation(ctx,b,inputs):
         if not inputs:
@@ -193,7 +213,8 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
         result=consolidate_nested_boards(parent.plan,pieces,limits.width,limits.height,limits.kerf,machine_type=limits.machine,mirroring_allowed=limits.mirror,deadline=b.end)
         yield Produced(result,(parent.serial,))
     if geometry_eligible(pieces,limits): operators.append(('consolidation',consolidation,True))
-    operators.append(('joint_nesting',joint_nesting,True))
+    if joint_eligible:
+        operators.append(('joint_nesting', joint_nesting, True))
     operators.append(('alns',alns,True))
     def system(ctx,b,inputs):
         if not inputs:
@@ -235,6 +256,15 @@ def search(context, seconds, *, cancelled=lambda: False, cooperative=True, initi
     # These outer allocations remain experimental, not parity-certified.
     def allocate(i,b):
         available=max(0.,b.remaining()-.05)
+        # Joint sources need a raw Native seed and time to finish it. Give
+        # Native the first slice and let Geometry use half of what remains.
+        # Both run inside the original deadline and leave time for the tail.
+        if joint_eligible and operators[i][0] == 'native':
+            return available * .75
+        if joint_eligible and operators[i][0] == 'geometry':
+            return available * .5
+        if operators[i][0] == 'joint_nesting':
+            return min(1.5, seconds * .2, available / (len(operators) - i))
         if operators[i][0]=='checkpoint122':
             details['checkpoint_allocation']=available
             return min(available, .7*available+min(.25,.1*available))

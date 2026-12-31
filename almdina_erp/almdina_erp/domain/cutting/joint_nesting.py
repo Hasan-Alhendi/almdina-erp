@@ -9,6 +9,7 @@ from __future__ import annotations
 from .calculation_control import check_cancelled
 from collections import Counter
 from copy import deepcopy
+from dataclasses import dataclass, field
 import time
 from typing import Any
 
@@ -31,6 +32,14 @@ _REASSIGNMENT_DEPTH = 2
 from .search_trace import traced, trace_event, candidate as record_candidate
 
 
+@dataclass
+class JointSearchOptions:
+    """Share the outer budget and record the native attempt for a V1 retry."""
+
+    budget_sec: float
+    attempts: list[tuple] = field(default_factory=list)
+
+
 def has_joint_sources(pieces: list[dict[str, Any]], machine_type: str) -> bool:
     """Cheap gate: actual opening/void compatibility is proved inside the budget."""
     return machine_type != 'Panel Saw' and any(p.get('piece_type') in _CORNERS for p in pieces) and any(
@@ -46,6 +55,16 @@ def _shape_ids(plan):
 def _glass_ids(plan):
     return {int(i) for sheet in plan.get('sheets') or [] for p in sheet.get('pieces') or []
             if p.get('glass_host_piece_id') not in (None, '') for i in (p['id'], p['glass_host_piece_id'])}
+
+
+def joint_input_signature(baseline, incumbent):
+    """Identify the two layouts and the incumbent's shape guest choices."""
+    diagnostic = incumbent.get('shape_nesting_diagnostics') or {}
+    return (
+        geometry_signature(baseline), geometry_signature(incumbent),
+        tuple(sorted(_shape_ids(incumbent))),
+        tuple(sorted(diagnostic.get('void_guests') or ())),
+    )
 
 
 @traced("complete_shape_candidate")
