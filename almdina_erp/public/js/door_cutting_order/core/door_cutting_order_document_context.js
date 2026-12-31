@@ -795,7 +795,9 @@
         if (window.AlmdinaCostWorkspaceState?.reset) {
             window.AlmdinaCostWorkspaceState.reset(frm);
         }
-        if (window.AlmdinaPlanPreviewSession?.reset) {
+        if (window.AlmdinaPlanPreviewSession?.detach) {
+            window.AlmdinaPlanPreviewSession.detach(frm);
+        } else if (window.AlmdinaPlanPreviewSession?.reset) {
             window.AlmdinaPlanPreviewSession.reset(frm);
         }
         reconcileNativeInputs(frm);

@@ -150,6 +150,10 @@
             requestedSettings: null,
             identity: null,
             candidateBusy: false,
+            searchBusy: false,
+            searchJobId: null,
+            searchStatus: "idle",
+            searchError: null,
             expiresAt: null,
         };
     }
@@ -179,6 +183,10 @@
                 ? state.addonCutterRejections.map(item => ({ ...item }))
                 : [],
             candidateBusy: state.candidateBusy,
+            searchBusy: Boolean(state.searchBusy),
+            searchJobId: state.searchJobId,
+            searchStatus: state.searchStatus || "idle",
+            searchError: state.searchError,
             requestedSettings: state.requestedSettings ? { ...state.requestedSettings } : null,
         });
     }
@@ -195,10 +203,23 @@
         }));
     }
 
+    function detach(frm) {
+        if (!frm) return;
+        const previous = stateFor(frm);
+        dropExpiry(previous);
+        frm.__almdinaPreviewRestoreAttempted = false;
+        frm[STATE_KEY] = { ...emptyState(), generation: previous.generation + 1 };
+        dispatch(frm);
+    }
+
     function reset(frm) {
         if (!frm) return;
         const previous = stateFor(frm);
         dropExpiry(previous);
+        frm.__almdinaPreviewRestoreAttempted = false;
+        if (previous.searchBusy && window.AlmdinaPlanWorkspaceAPI?.cancelSearch) {
+            Promise.resolve(window.AlmdinaPlanWorkspaceAPI.cancelSearch(frm.doc.name, previous.previewId, previous.searchJobId)).catch(() => {});
+        }
         if (previous.previewId && window.AlmdinaPlanWorkspaceAPI?.discardPreview) {
             Promise.resolve(window.AlmdinaPlanWorkspaceAPI.discardPreview(frm.doc.name, previous.previewId)).catch(() => {});
         }
@@ -210,8 +231,15 @@
         const state = stateFor(frm);
         if (state.status === "idle" || state.status === "stale" || state.status === "saving") return false;
         dropExpiry(state);
+        if (state.searchBusy && window.AlmdinaPlanWorkspaceAPI?.cancelSearch && frm.doc) {
+            Promise.resolve(window.AlmdinaPlanWorkspaceAPI.cancelSearch(frm.doc.name, state.previewId, state.searchJobId)).catch(() => {});
+        }
         state.generation += 1;
         state.candidateBusy = false;
+        state.searchBusy = false;
+        state.searchJobId = null;
+        state.searchStatus = "idle";
+        state.searchError = null;
         state.activeRequestGeneration = null;
         state.requestedSettings = null;
         state.status = "stale";
@@ -251,6 +279,10 @@
             && String(validation.status || "") === "Valid"
             && !validation.needs_recalculation
         );
+    }
+
+    function isSearching(frm) {
+        return Boolean(stateFor(frm).searchBusy);
     }
 
     function previewPlan(frm) {
@@ -366,6 +398,14 @@
 
     async function commit(frm, toolSettings) {
         if (!frm || !frm.doc || !isCommittable(frm) || isBusy(frm)) return false;
+        const searchState = stateFor(frm);
+        if (searchState.searchBusy && window.AlmdinaPlanWorkspaceAPI?.cancelSearch) {
+            Promise.resolve(window.AlmdinaPlanWorkspaceAPI.cancelSearch(
+                frm.doc.name, searchState.previewId, searchState.searchJobId
+            )).catch(() => {});
+            searchState.searchBusy = false;
+            searchState.searchStatus = "cancelling";
+        }
         const api = window.AlmdinaPlanWorkspaceAPI;
         if (!api || typeof api.commitPreview !== "function") return false;
 
@@ -426,41 +466,173 @@
         }
     }
 
-    async function candidateRequest(frm, candidateId, continueSearch = false) {
+    function applyContinuedPreview(frm, state, payload) {
+        state.previewId = payload.preview_id;
+        state.payload = payload;
+        state.expiresAt = Date.now() + Number(payload.expires_in_sec || 0) * 1000;
+        armExpiry(frm, state);
+        state.searchBusy = false;
+        state.searchStatus = "completed";
+        state.searchError = null;
+        state.error = null;
+        state.status = "ready";
+    }
+
+    async function resumeSearch(frm) {
+        const state = stateFor(frm);
+        if (!state.searchBusy || !state.searchJobId) return false;
+        const api = window.AlmdinaPlanWorkspaceAPI;
+        const token = state.previewId;
+        const generation = state.generation;
+        const current = () => frm[STATE_KEY] === state
+            && state.generation === generation
+            && state.identity === identity(frm)
+            && ownsVisit(frm, state.documentToken);
+        try {
+            const job = window.AlmdinaPlanPreviewSearchJob;
+            let finished = job && typeof job.waitForTerminal === "function"
+                ? await job.waitForTerminal(frm, {
+                    job_id: state.searchJobId,
+                    preview_id: token,
+                    status: state.searchStatus,
+                    generation: 0,
+                })
+                : await api.searchStatus(frm.doc.name, token, state.searchJobId);
+            if (!current()) return false;
+            if (String(finished.status || "") !== "completed") {
+                state.searchBusy = false;
+                state.searchStatus = String(finished.status || "failed");
+                if (state.searchStatus === "failed") {
+                    state.searchError = "Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again.";
+                }
+                dispatch(frm);
+                return false;
+            }
+            const payload = await api.searchResult(frm.doc.name, finished.jobId || state.searchJobId);
+            if (!current() || !payload || !payload.preview_id) return false;
+            applyContinuedPreview(frm, state, payload);
+            if (typeof api.acknowledgeSearch === "function") {
+                Promise.resolve(api.acknowledgeSearch(frm.doc.name, finished.jobId || state.searchJobId, payload.preview_id)).catch(() => {});
+            }
+            dispatch(frm);
+            return true;
+        } catch (_error) {
+            if (current()) {
+                state.searchBusy = false;
+                state.searchStatus = "failed";
+                state.searchError = "Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again.";
+                dispatch(frm);
+            }
+            return false;
+        }
+    }
+
+    async function continueSearch(frm) {
+        if (!isReady(frm) || isBusy(frm) || isSearching(frm)) return false;
+        const state = stateFor(frm), api = window.AlmdinaPlanWorkspaceAPI;
+        if (!api || typeof api.continueSearch !== "function") return false;
+        if (!state.payload.can_continue) return false;
+        const token = state.previewId;
+        const generation = state.generation;
+        const requestIdentity = identity(frm);
+        state.searchBusy = true;
+        state.searchStatus = "queued";
+        state.searchError = null;
+        dispatch(frm);
+        const current = () => frm[STATE_KEY] === state
+            && state.generation === generation
+            && state.previewId === token
+            && state.identity === requestIdentity
+            && ownsVisit(frm, state.documentToken);
+        try {
+            const started = await api.continueSearch(frm.doc.name, token);
+            if (!current()) return false;
+            if (started && started.plan && started.preview_id) {
+                if (!validPortfolio(started) || !matchesSettings(started, state.requestedSettings)) {
+                    throw new Error("Invalid search response");
+                }
+                applyContinuedPreview(frm, state, started);
+                dispatch(frm);
+                return true;
+            }
+            if (!started || !started.job_id) throw new Error("Invalid search response");
+            state.searchJobId = started.job_id;
+            state.searchStatus = String(started.status || "queued");
+            dispatch(frm);
+            const job = window.AlmdinaPlanPreviewSearchJob;
+            let finished = job && typeof job.waitForTerminal === "function"
+                ? await job.waitForTerminal(frm, started)
+                : started;
+            if ((!finished || ["queued", "running", "cancelling"].includes(String(finished.status || "")))
+                && typeof api.searchStatus === "function") {
+                while (current()) {
+                    finished = await api.searchStatus(frm.doc.name, token, started.job_id);
+                    if (finished && !["queued", "running", "cancelling"].includes(String(finished.status || ""))) break;
+                    await new Promise(resolve => window.setTimeout(resolve, 2000));
+                }
+            }
+            if (!current()) return false;
+            if (String(finished.status || "") === "cancelled") {
+                state.searchBusy = false;
+                state.searchStatus = "cancelled";
+                dispatch(frm);
+                return false;
+            }
+            if (String(finished.status || "") !== "completed") {
+                throw new Error(finished.error || "Search failed");
+            }
+            const payload = typeof api.searchResult === "function"
+                ? await api.searchResult(frm.doc.name, finished.jobId || started.job_id)
+                : null;
+            if (!current()) return false;
+            if (!payload?.plan || payload.order_name !== frm.doc.name
+                || !matchesSettings(payload, state.requestedSettings)
+                || !payload.preview_id || !validPortfolio(payload)) {
+                throw new Error("Invalid search response");
+            }
+            const previousCandidate = state.payload && state.payload.candidate_id;
+            applyContinuedPreview(frm, state, payload);
+            if (typeof api.acknowledgeSearch === "function") {
+                Promise.resolve(api.acknowledgeSearch(frm.doc.name, finished.jobId || started.job_id, payload.preview_id)).catch(() => {});
+            }
+            dispatch(frm);
+            if (previousCandidate && previousCandidate !== payload.candidate_id
+                && payload.candidates?.some(candidate => candidate.candidate_id === previousCandidate)) {
+                await candidateRequest(frm, previousCandidate);
+            }
+            return true;
+        } catch (error) {
+            if (current()) {
+                state.searchBusy = false;
+                state.searchStatus = "failed";
+                state.searchError = "Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again.";
+                dispatch(frm);
+            }
+            throw error;
+        }
+    }
+
+    async function candidateRequest(frm, candidateId) {
         if (!isReady(frm) || isBusy(frm)) return false;
         const state = stateFor(frm), api = window.AlmdinaPlanWorkspaceAPI;
         if (!api) return false;
-        if (continueSearch && !state.payload.can_continue) return false;
-        if (!continueSearch && !state.payload.candidates?.some(c => c.candidate_id === candidateId)) return false;
-        const token = state.previewId, generation = ++state.generation;
+        if (!state.payload.candidates?.some(c => c.candidate_id === candidateId)) return false;
+        const token = state.previewId, generation = state.generation;
         state.candidateBusy = true;
         dispatch(frm);
         const current = () => frm[STATE_KEY] === state && state.generation === generation
             && state.previewId === token && state.identity === identity(frm) && ownsVisit(frm, state.documentToken);
         try {
-            const payload = continueSearch ? await api.continueSearch(frm.doc.name, token)
-                : await api.selectCandidate(frm.doc.name, token, candidateId);
+            const payload = await api.selectCandidate(frm.doc.name, token, candidateId);
             if (!current()) return false;
-            if (continueSearch && payload && payload.calculation_rejected) {
-                applyCalculationRejection(state, payload);
-                return false;
-            }
             if (!payload?.plan || payload.order_name !== frm.doc.name || !matchesSettings(payload, state.requestedSettings)
-                || (!continueSearch && (payload.preview_id !== token || payload.candidate_id !== candidateId
-                    || payload.plan.preview_candidate_id !== candidateId
-                    || (state.payload.candidates.find(c => c.candidate_id === candidateId)?.geometry_fingerprint
-                        && payload.geometry_fingerprint !== state.payload.candidates.find(c => c.candidate_id === candidateId).geometry_fingerprint)))) {
+                || payload.preview_id !== token || payload.candidate_id !== candidateId
+                || payload.plan.preview_candidate_id !== candidateId
+                || (state.payload.candidates.find(c => c.candidate_id === candidateId)?.geometry_fingerprint
+                    && payload.geometry_fingerprint !== state.payload.candidates.find(c => c.candidate_id === candidateId).geometry_fingerprint)) {
                 throw new Error("Invalid cutting-plan candidate response");
             }
-            if (continueSearch) {
-                if (!payload.preview_id || !validPortfolio(payload)) throw new Error("Invalid search response");
-                state.previewId = payload.preview_id;
-                state.payload = payload;
-                state.expiresAt = Date.now() + Number(payload.expires_in_sec || 0) * 1000;
-                armExpiry(frm, state);
-            } else {
-                state.payload = { ...state.payload, plan: payload.plan, summary: payload.summary, candidate_id: candidateId };
-            }
+            state.payload = { ...state.payload, plan: payload.plan, summary: payload.summary, candidate_id: candidateId };
             return true;
         } catch (error) {
             if (current()) {
@@ -529,10 +701,12 @@
         publicCalculationError,
         snapshot,
         selectCandidate: (frm, id) => candidateRequest(frm, id),
-        continueSearch: frm => candidateRequest(frm, null, true),
+        continueSearch,
+        detach,
         reset,
         invalidate,
         isBusy,
+        isSearching,
         isReady,
         isCommittable,
         previewPlan,
@@ -540,5 +714,60 @@
         displayedPreviewRow,
         preview,
         commit,
+        restore,
     });
+
+    async function restore(frm) {
+        if (!frm || !frm.doc || !frm.doc.name) return false;
+        const api = window.AlmdinaPlanWorkspaceAPI;
+        if (!api || typeof api.restorePreview !== "function") return false;
+        const requestIdentity = identity(frm);
+        try {
+            const restored = await api.restorePreview(frm.doc.name);
+            if (identity(frm) !== requestIdentity) return false;
+            const payload = restored && restored.preview;
+            const search = (restored && restored.search) || {};
+            if (!payload || !payload.preview_id || !payload.plan || payload.order_name !== frm.doc.name) {
+                return false;
+            }
+            const state = stateFor(frm);
+            state.status = "ready";
+            state.previewId = payload.preview_id;
+            state.payload = payload;
+            state.requestedSettings = settingsSnapshot(payload.summary && payload.summary.settings);
+            state.identity = requestIdentity;
+            state.documentToken = window.AlmdinaDocumentContext?.capture?.(frm) || requestIdentity;
+            state.expiresAt = payload.expires_in_sec == null ? null : Date.now() + Number(payload.expires_in_sec) * 1000;
+            armExpiry(frm, state);
+            state.searchJobId = search.job_id || null;
+            state.searchStatus = String(search.status || "idle");
+            state.searchBusy = ["queued", "running", "cancelling"].includes(state.searchStatus);
+            state.searchError = state.searchStatus === "failed"
+                ? "Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again."
+                : null;
+            dispatch(frm);
+            if (state.searchBusy) {
+                Promise.resolve(resumeSearch(frm)).catch(() => {});
+            } else if (state.searchStatus === "completed" && search.result_preview_id
+                && search.result_preview_id !== payload.preview_id
+                && typeof api.searchResult === "function") {
+                const result = await api.searchResult(frm.doc.name, search.job_id);
+                if (identity(frm) === requestIdentity && result && result.preview_id) {
+                    applyContinuedPreview(frm, state, result);
+                    dispatch(frm);
+                    if (typeof api.acknowledgeSearch === "function") {
+                        Promise.resolve(api.acknowledgeSearch(frm.doc.name, search.job_id, result.preview_id)).catch(() => {});
+                    }
+                }
+            } else if (state.searchStatus === "completed"
+                && search.result_preview_id
+                && payload.preview_id === search.result_preview_id
+                && typeof api.acknowledgeSearch === "function") {
+                Promise.resolve(api.acknowledgeSearch(frm.doc.name, search.job_id, payload.preview_id)).catch(() => {});
+            }
+            return true;
+        } catch (_error) {
+            return false;
+        }
+    }
 })();

@@ -4956,3 +4956,11 @@ Print using the factory preference: print without coloring,الطباعة وفق
 Choose a different print mode for this print only,اختيار طريقة طباعة أخرى لهذه المرة فقط
 Cutting plan print preference must be colored or plain.,يجب أن يكون تفضيل طباعة خطة القص ملوناً أو بدون تلوين.
 You do not have permission to view the cutting plan print preference.,ليست لديك صلاحية عرض تفضيل طباعة خطة القص.
+Searching for new cutting plan alternatives,جارٍ البحث عن بدائل جديدة لخطة القص
+The current preview stays available while the search continues in the background.,تبقى المعاينة الحالية متاحة بينما يستمر البحث في الخلفية.
+Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again.,تعذر إكمال البحث عن بدائل جديدة. يمكنك متابعة العمل بالخطة الحالية أو إعادة المحاولة.
+The cutting plan preview expires too soon to continue the search. Create a new preview.,ستنتهي صلاحية معاينة خطة القص قبل اكتمال البحث. أنشئ معاينة جديدة.
+A cutting plan search is already running for this preview.,هناك بحث جارٍ بالفعل عن بدائل خطة القص لهذه المعاينة.
+No cutting plan search job was found.,لم يتم العثور على مهمة بحث خطة القص.
+The cutting plan search result is not ready.,نتيجة بحث خطة القص غير جاهزة بعد.
+Searching,جارٍ البحث

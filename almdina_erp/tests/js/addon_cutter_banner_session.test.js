@@ -206,17 +206,17 @@ async function run() {
 
     const rejectedSearch = session.continueSearch(frm);
     jobs.at(-1).resolve(rejection);
-    assert.equal(await rejectedSearch, false);
+    await assert.rejects(rejectedSearch);
     const searched = session.snapshot(frm);
-    assert.equal(searched.status, "error");
-    assert.equal(searched.payload, null);
-    assert.equal(searched.previewId, null);
+    assert.equal(searched.status, "ready");
+    assert.equal(searched.previewId, "preview-1");
+    assert.equal(searched.payload.plan.preview_candidate_id, "one");
     assert.equal(searched.candidateBusy, false);
-    assert.equal(searched.addonCutterRejections.length, 2);
-    assert.equal(session.isCommittable(frm), false);
-    presenter.renderPersistedEditingState(frm, searched.status);
-    assert.equal(warningHost.children[0].className, "dco-addon-cutter-warning");
-    assert.doesNotMatch(warningHost.children[0].markup, /preview-1/);
+    assert.equal(searched.searchBusy, false);
+    assert.equal(searched.searchStatus, "failed");
+    assert.equal(session.isCommittable(frm), true);
+    presenter.renderPreviewPlan(frm, searched, true);
+    assert.equal(warningHost.querySelector(".dco-addon-cutter-warning"), null);
 
     const correctedAgain = session.preview(frm, settings);
     jobs.at(-1).resolve(success);

@@ -228,6 +228,14 @@
         }
         if (!active || !view || !owner) return;
 
+        if (typeof owner.isReady === "function" && !owner.isReady(frm)
+            && typeof owner.isBusy === "function" && !owner.isBusy(frm)
+            && typeof owner.restore === "function"
+            && !frm.__almdinaPreviewRestoreAttempted) {
+            frm.__almdinaPreviewRestoreAttempted = true;
+            Promise.resolve(owner.restore(frm)).finally(() => schedule(frm));
+        }
+
         if ((state.status === "ready" || state.status === "saving") && state.payload && state.payload.plan) {
             view.renderPreviewPlan(frm, state, committable);
             return;
@@ -277,7 +285,13 @@
     async function startEditingCommand(frm, sessionContext = null) {
         if (legacy.syncPhaseLocks) legacy.syncPhaseLocks(frm);
         const owner = previewOwner();
-        if (owner) owner.reset(frm);
+        if (owner && typeof owner.restore === "function") {
+            const restored = await owner.restore(frm);
+            if (!restored && owner.detach) owner.detach(frm);
+            else if (!restored && owner.reset) owner.reset(frm);
+        } else if (owner) {
+            owner.reset(frm);
+        }
         let result;
         if (firstPlanPreviewAllowed(frm) && !legacy.canEditPlanSettings?.(frm)) {
             const store = window.AlmdinaPlanWorkspaceState?.storeFor?.(frm);
@@ -503,6 +517,7 @@
 
     [
         "almdina:plan-preview-updated",
+        "almdina:plan-preview-search-updated",
         "almdina:plan-workspace-updated",
         "almdina:permissions-updated",
         "almdina:stage-context-ready",

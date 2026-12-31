@@ -54,7 +54,7 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "get_system_plan_recalculation_status",
         ),
     ),
-    ("almdina_erp.almdina_erp.services.cutting_plan_preview_service", C, ("commit_cutting_plan_preview", "preview_cutting_plan", "select_cutting_plan_candidate", "continue_cutting_plan_search", "discard_cutting_plan_preview")),
+    ("almdina_erp.almdina_erp.services.cutting_plan_preview_service", C, ("acknowledge_cutting_plan_search_result", "cancel_cutting_plan_search", "commit_cutting_plan_preview", "continue_cutting_plan_search", "discard_cutting_plan_preview", "get_cutting_plan_search_result", "get_cutting_plan_search_status", "preview_cutting_plan", "restore_cutting_plan_preview", "select_cutting_plan_candidate")),
     ("almdina_erp.almdina_erp.services.cutting_plan_workspace_query_service", C, ("get_plan_workspace_snapshot",)),
     ("almdina_erp.almdina_erp.services.board_editor_query_service", C, ("get_board_editor_projection",)),
     ("almdina_erp.almdina_erp.services.board_editor_draft_service", C, ("save_board_editor_draft", "begin_board_editor_draft_from_current_source")),

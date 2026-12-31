@@ -352,7 +352,7 @@ def _validated_candidates(order,source,settings,*,previous=None):
     return candidates, eligible_seeds
 
 
-def _build_session(order,source,settings,*,previous=None):
+def _build_session(order,source,settings,*,previous=None,update_owner=True):
     candidates, eligible_seeds = _validated_candidates(order,source,settings,previous=previous)
     first = next(iter(candidates.values()))
     session = CuttingPlanPreviewSession(preview_id=frappe.generate_hash(length=32),order_name=order.name,
@@ -362,7 +362,7 @@ def _build_session(order,source,settings,*,previous=None):
         snapshot=first['snapshot'],candidates=candidates,search_seeds=tuple(eligible_seeds),
         search_round=previous.search_round+1 if previous else 0,created_at=str(now_datetime()),
         expires_at=previous.expires_at if previous else str(now_datetime()+timedelta(minutes=15)))
-    FrappeCuttingPlanPreviewStore().put(session)
+    FrappeCuttingPlanPreviewStore().put(session, update_owner=update_owner)
     return session
 
 
@@ -487,24 +487,125 @@ def select_cutting_plan_candidate(order_name: str,preview_id: str,candidate_id: 
 
 @frappe.whitelist()
 def continue_cutting_plan_search(order_name: str,preview_id: str):
-    # Per-order transaction lock serializes continuation and commit. Each explicit
-    # request authorizes one additional batch; three batches and original TTL max.
-    frappe.db.sql('select name from `tabDoor Cutting Order` where name = %s for update',(order_name,))
+    """Queue one continue-search batch and return immediately.
+
+    The long optimizer run happens in a background worker. The current preview
+    stays valid until a later result is published and acknowledged.
+    """
+
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        enqueue_preview_search,
+    )
+
     order = _preview_order(order_name)
     previous,source = _session(order,preview_id)
-    if previous.search_round>=2:
-        frappe.throw(_("The search batch limit was reached. Create a new preview."),frappe.ValidationError)
+    return enqueue_preview_search(order, previous, source)
+
+
+@frappe.whitelist()
+def get_cutting_plan_search_status(order_name: str, preview_id: str | None = None, job_id: str | None = None):
+    from almdina_erp.almdina_erp.application.cutting.plan_preview_search_job import job_presentation
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        authorized_job,
+        overlay_preview_search,
+    )
+
+    order = _preview_order(order_name)
+    overlay = overlay_preview_search(order.name)
+    requested_job = str(job_id or "").strip()
+    requested_preview = str(preview_id or "").strip()
+    if requested_job and overlay.get("job_id") and overlay.get("job_id") != requested_job:
+        try:
+            state = authorized_job(order.name, job_id=requested_job, preview_id=requested_preview)
+            return job_presentation(state)
+        except Exception:
+            return overlay
+    if requested_preview and overlay.get("preview_id") and requested_preview not in {
+        overlay.get("preview_id"),
+        overlay.get("result_preview_id"),
+    }:
+        return overlay
+    return overlay
+
+
+@frappe.whitelist()
+def get_cutting_plan_search_result(order_name: str, job_id: str):
+    from almdina_erp.almdina_erp.application.cutting.plan_preview_search_job import COMPLETED
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import authorized_job
+
+    order = _preview_order(order_name)
+    state = authorized_job(order.name, job_id=str(job_id or ""))
+    if state.status != COMPLETED or not state.result_preview_id:
+        frappe.throw(_("The cutting plan search result is not ready."), frappe.ValidationError)
+    session, source = _session(order, state.result_preview_id)
+    payload = _response(session, source, order)
+    payload["search_job_id"] = state.job_id
+    payload["previous_preview_id"] = state.preview_id
+    return payload
+
+
+@frappe.whitelist()
+def restore_cutting_plan_preview(order_name: str):
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        overlay_preview_search,
+    )
+
+    order = _preview_order(order_name)
+    store = FrappeCuttingPlanPreviewStore()
+    preview_id = store.owner_preview_id(frappe.session.user, order.name)
+    overlay = overlay_preview_search(order.name)
+    if overlay.get("status") == "completed" and overlay.get("result_preview_id"):
+        preview_id = str(overlay.get("result_preview_id") or preview_id)
+    if not preview_id:
+        return {"preview": None, "search": overlay}
     try:
-        session = _build_session(order,source,previous.settings,previous=previous)
-    except AddonCutterRejected as rejected:
-        return _rejected_addon_preview(order, rejected.findings)
-    FrappeCuttingPlanPreviewStore().discard(previous.preview_id)
-    return _response(session,source,order)
+        session, source = _session(order, preview_id)
+    except Exception:
+        return {"preview": None, "search": overlay}
+    payload = _response(session, source, order)
+    payload["search"] = overlay
+    return {"preview": payload, "search": overlay}
+
+
+@frappe.whitelist()
+def acknowledge_cutting_plan_search_result(order_name: str, job_id: str, preview_id: str):
+    from almdina_erp.almdina_erp.application.cutting.plan_preview_search_job import COMPLETED
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import authorized_job
+
+    order = _preview_order(order_name)
+    state = authorized_job(order.name, job_id=str(job_id or ""), preview_id=str(preview_id or ""))
+    if state.status != COMPLETED or state.result_preview_id != str(preview_id or ""):
+        frappe.throw(_("The cutting plan search result is not ready."), frappe.ValidationError)
+    session, source = _session(order, state.result_preview_id)
+    previous = FrappeCuttingPlanPreviewStore().get(state.preview_id)
+    if previous and previous.user == frappe.session.user and previous.order_name == order.name:
+        FrappeCuttingPlanPreviewStore().discard(state.preview_id)
+    return _response(session, source, order)
+
+
+@frappe.whitelist()
+def cancel_cutting_plan_search(order_name: str, preview_id: str | None = None, job_id: str | None = None):
+    from almdina_erp.almdina_erp.application.cutting.plan_preview_search_job import job_presentation
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        authorized_job,
+        cancel_preview_search_for_order,
+    )
+
+    order = _preview_order(order_name)
+    if job_id or preview_id:
+        authorized_job(order.name, job_id=str(job_id or ""), preview_id=str(preview_id or ""))
+    cancelled = cancel_preview_search_for_order(order.name, reason="client")
+    return job_presentation(cancelled)
 
 
 @frappe.whitelist()
 def discard_cutting_plan_preview(order_name: str,preview_id: str):
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        cancel_preview_search_for_order,
+    )
+
     order = _preview_order(order_name)
+    cancel_preview_search_for_order(order.name, reason="discard")
     session = FrappeCuttingPlanPreviewStore().get(preview_id)
     if session and session.order_name==order.name and session.user==frappe.session.user:
         FrappeCuttingPlanPreviewStore().discard(preview_id)
@@ -590,85 +691,112 @@ def commit_cutting_plan_preview(
     if not name or not token:
         frappe.throw(_("معاينة خطة القص غير صالحة للحفظ."), frappe.ValidationError)
 
-    frappe.db.sql(
-        "select name from `tabDoor Cutting Order` where name = %s for update",
-        (name,),
-    )
-    order = frappe.get_doc("Door Cutting Order", name)
-    order.check_permission("read")
-    _require_preview_capabilities(order)
-    require_stage_assignment_access(order)
-    assert_plan_settings_edit_lifecycle(order)
-    _assert_recalculation_state(order)
-
-    session,source = _session(order,token)
-    from almdina_erp.almdina_erp.domain.cutting.piece_cut_dimensions import (
-        coerce_deduct_edge_thickness,
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        cancel_preview_search_for_order,
     )
 
-    previous_deduct = coerce_deduct_edge_thickness(
-        getattr(source, "deduct_edge_thickness", None)
+    cancel_preview_search_for_order(name, reason="preview_commit", save_priority=True)
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        clear_preview_search_save_priority,
+        overlay_preview_search,
     )
-    trusted_diameters = _trusted_committed_tool_diameters(
-        session,
-        liner_tool_diameter_mm=liner_tool_diameter_mm,
-        handle_recess_tool_diameter_mm=handle_recess_tool_diameter_mm,
-        rear_groove_tool_diameter_mm=rear_groove_tool_diameter_mm,
-    )
-    candidate = _candidate(session,candidate_id)
-    consumed = FrappeCuttingPlanPreviewStore().consume(token)
-    if not consumed:
-        frappe.throw(_("The cutting plan preview expired. Create a new preview."),frappe.ValidationError)
-    repository = FrappeCuttingPlanCommandRepository(Capability.RECALCULATE_PLAN)
-    plan = source if source.name!='__new_system__' else repository.ensure_system_draft(order)
-    if int(plan.revision or 0)!=int(source.revision or 0):
-        frappe.throw(_("تغيّرت نسخة خطة القص بعد المعاينة. أعد المعاينة قبل الحفظ."),frappe.ValidationError)
-    initialize_draft_plan_cost_snapshot(order, plan)
-    _apply_committed_tool_diameters(plan, **trusted_diameters)
-    apply_exact_system_preview(
-        order,
-        plan,
-        settings=session.settings,
-        snapshot=candidate["snapshot"],
-        expected_input_fingerprint=session.input_fingerprint,
-    )
-    apply_plan_costs(plan, edge_cost_usd=factory_execution_edge_cost(order, plan))
-    repository.save_document(plan)
-    committed_deduct = coerce_deduct_edge_thickness(
-        getattr(plan, "deduct_edge_thickness", None)
-    )
-    if committed_deduct != previous_deduct:
-        from almdina_erp.almdina_erp.infrastructure.frappe.orders.cut_dimension_adapter import (
-            sync_order_cut_dimensions,
+
+    try:
+        frappe.db.sql(
+            "select name from `tabDoor Cutting Order` where name = %s for update",
+            (name,),
+        )
+        order = frappe.get_doc("Door Cutting Order", name)
+        order.check_permission("read")
+        _require_preview_capabilities(order)
+        require_stage_assignment_access(order)
+        assert_plan_settings_edit_lifecycle(order)
+        _assert_recalculation_state(order)
+
+        session,source = _session(order,token)
+        from almdina_erp.almdina_erp.domain.cutting.piece_cut_dimensions import (
+            coerce_deduct_edge_thickness,
         )
 
-        sync_order_cut_dimensions(order, deduct_edge_thickness=committed_deduct)
-    refresh_order_commercial_totals(order, plan)
-    from almdina_erp.almdina_erp.services.final_price_approval_service import (
-        maybe_invalidate_final_price_approval,
-    )
+        previous_deduct = coerce_deduct_edge_thickness(
+            getattr(source, "deduct_edge_thickness", None)
+        )
+        trusted_diameters = _trusted_committed_tool_diameters(
+            session,
+            liner_tool_diameter_mm=liner_tool_diameter_mm,
+            handle_recess_tool_diameter_mm=handle_recess_tool_diameter_mm,
+            rear_groove_tool_diameter_mm=rear_groove_tool_diameter_mm,
+        )
+        candidate = _candidate(session,candidate_id)
+        consumed = FrappeCuttingPlanPreviewStore().consume(token)
+        if not consumed:
+            frappe.throw(_("The cutting plan preview expired. Create a new preview."),frappe.ValidationError)
+        repository = FrappeCuttingPlanCommandRepository(Capability.RECALCULATE_PLAN)
+        plan = source if source.name!='__new_system__' else repository.ensure_system_draft(order)
+        if int(plan.revision or 0)!=int(source.revision or 0):
+            frappe.throw(_("تغيّرت نسخة خطة القص بعد المعاينة. أعد المعاينة قبل الحفظ."),frappe.ValidationError)
+        initialize_draft_plan_cost_snapshot(order, plan)
+        _apply_committed_tool_diameters(plan, **trusted_diameters)
+        apply_exact_system_preview(
+            order,
+            plan,
+            settings=session.settings,
+            snapshot=candidate["snapshot"],
+            expected_input_fingerprint=session.input_fingerprint,
+        )
+        apply_plan_costs(plan, edge_cost_usd=factory_execution_edge_cost(order, plan))
+        repository.save_document(plan)
+        committed_deduct = coerce_deduct_edge_thickness(
+            getattr(plan, "deduct_edge_thickness", None)
+        )
+        if committed_deduct != previous_deduct:
+            from almdina_erp.almdina_erp.infrastructure.frappe.orders.cut_dimension_adapter import (
+                sync_order_cut_dimensions,
+            )
 
-    maybe_invalidate_final_price_approval(
-        order.name,
-        reason="cost_plan_basis_changed",
-        only_if_basis_changed=True,
-        order=order,
-    )
-    order.add_comment(
-        "Info",
-        text=_("تم حفظ معاينة خطة القص {0} بواسطة {1}.").format(
-            plan.name,
-            frappe.session.user,
-        ),
-    )
+            sync_order_cut_dimensions(order, deduct_edge_thickness=committed_deduct)
+        refresh_order_commercial_totals(order, plan)
+        from almdina_erp.almdina_erp.services.final_price_approval_service import (
+            maybe_invalidate_final_price_approval,
+        )
 
-    result = plan_payload(plan, order)
-    result["committed_preview_id"] = token
-    result["exact_preview_commit"] = True
-    result["committed_candidate_id"] = candidate["candidate_id"]
-    result["candidate_geometry_fingerprint"] = candidate.get("geometry_fingerprint", "")
-    return result
+        maybe_invalidate_final_price_approval(
+            order.name,
+            reason="cost_plan_basis_changed",
+            only_if_basis_changed=True,
+            order=order,
+        )
+        order.add_comment(
+            "Info",
+            text=_("تم حفظ معاينة خطة القص {0} بواسطة {1}.").format(
+                plan.name,
+                frappe.session.user,
+            ),
+        )
+
+        result = plan_payload(plan, order)
+        result["committed_preview_id"] = token
+        result["exact_preview_commit"] = True
+        result["committed_candidate_id"] = candidate["candidate_id"]
+        result["candidate_geometry_fingerprint"] = candidate.get("geometry_fingerprint", "")
+        leftover = overlay_preview_search(order.name)
+        result_preview = str(leftover.get("result_preview_id") or "")
+        if result_preview and result_preview != token:
+            FrappeCuttingPlanPreviewStore().discard(result_preview)
+        return result
+    finally:
+        clear_preview_search_save_priority(name)
 
 
-__all__ = ["commit_cutting_plan_preview", "preview_cutting_plan", "select_cutting_plan_candidate",
-           "continue_cutting_plan_search", "discard_cutting_plan_preview"]
+__all__ = [
+    "acknowledge_cutting_plan_search_result",
+    "cancel_cutting_plan_search",
+    "commit_cutting_plan_preview",
+    "continue_cutting_plan_search",
+    "discard_cutting_plan_preview",
+    "get_cutting_plan_search_result",
+    "get_cutting_plan_search_status",
+    "preview_cutting_plan",
+    "restore_cutting_plan_preview",
+    "select_cutting_plan_candidate",
+]

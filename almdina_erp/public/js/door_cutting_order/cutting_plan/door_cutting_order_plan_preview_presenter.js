@@ -78,6 +78,19 @@
                 .dco-plan-preview-banner.is-error {
                     border-color:rgba(220,38,38,.26);background:rgba(239,68,68,.065);
                 }
+                .dco-plan-preview-banner.is-searching {
+                    border-color:color-mix(in srgb, var(--alm-primary, #172033) 36%, transparent);
+                }
+                .dco-plan-preview-search-spinner {
+                    display:inline-block;width:10px;height:10px;margin-inline-end:6px;
+                    border:2px solid color-mix(in srgb, var(--alm-primary, #172033) 28%, transparent);
+                    border-top-color:var(--alm-primary, #172033);border-radius:50%;
+                    animation:dco-plan-preview-search-spin .8s linear infinite;vertical-align:-1px;
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .dco-plan-preview-search-spinner { animation:none; }
+                }
+                @keyframes dco-plan-preview-search-spin { to { transform:rotate(360deg); } }
                 .dco-plan-preview-banner strong { font-size:11.5px; font-weight:850; }
                 .dco-plan-preview-banner span {
                     display:block;margin-top:2px;color:var(--text-muted,#687481);
@@ -458,28 +471,34 @@
         if (!content || !content.length) return false;
 
         const saving = previewState.status === "saving";
+        const searching = Boolean(previewState.searchBusy);
         const invalid = !saving && !committable;
         const hasCost = Boolean(payload.summary && payload.summary.cost);
         const title = saving
             ? "Saving the selected preview"
-            : invalid
-                ? "Preview cannot be saved"
-                : "Unsaved preview";
+            : searching
+                ? "Searching for new cutting plan alternatives"
+                : invalid
+                    ? "Preview cannot be saved"
+                    : "Unsaved preview";
         const description = saving
             ? "The same plan you see is being saved without running the algorithm again."
-            : invalid
-                ? "The result is shown for review, but it did not pass the engineering check. Try other settings before saving."
-                : hasCost
-                    ? "This plan and its cost are only a preview. They both become official when you press “Save”."
-                    : "This plan is only a preview. The new plan becomes official when you press “Save”.";
+            : searching
+                ? "The current preview stays available while the search continues in the background."
+                : invalid
+                    ? "The result is shown for review, but it did not pass the engineering check. Try other settings before saving."
+                    : hasCost
+                        ? "This plan and its cost are only a preview. They both become official when you press “Save”."
+                        : "This plan is only a preview. The new plan becomes official when you press “Save”.";
+        const searchFailed = previewState.searchStatus === "failed" && previewState.searchError;
         const stateClass = invalid ? " is-error" : "";
-        const badge = saving ? "Save" : invalid ? "Not valid" : "PREVIEW";
+        const badge = saving ? "Save" : searching ? "Searching" : invalid ? "Not valid" : "PREVIEW";
 
         // Tabs render the displayed plan through the workspace owner. This
         // presenter owns only the transient status and summary around it.
         content.prepend(`
-            <div class="dco-plan-preview-banner${stateClass}" dir="${escapeHtml(uiDirection())}">
-                <div><strong>${htmlMessage(title)}</strong><span>${htmlMessage(description)}</span></div>
+            <div class="dco-plan-preview-banner${stateClass}${searching ? " is-searching" : ""}" dir="${escapeHtml(uiDirection())}">
+                <div><strong>${htmlMessage(title)}</strong><span>${htmlMessage(searchFailed ? previewState.searchError : description)}</span></div>
                 <span class="dco-plan-preview-badge">${htmlMessage(badge)}</span>
             </div>
         `);
@@ -575,9 +594,15 @@
         }).join("");
         const ui = window.AlmdinaUi;
         const toggle = galleryToggleMarkup(collapsed);
+        const searching = Boolean(state.searchBusy);
         const more = ui?.button?.({label: translate("Continue search (+{0} seconds)", [payload.search_budget_sec]),
-            className: "dco-candidate-continue", disabled: state.candidateBusy || !payload.can_continue,
+            className: "dco-candidate-continue", disabled: searching || state.candidateBusy || !payload.can_continue,
             attrs: {"data-gallery-action": "continue"}}) || "";
+        const notice = searching
+            ? `<span class="dco-plan-preview-search-spinner" aria-hidden="true"></span>${htmlMessage("Searching for new cutting plan alternatives")}`
+            : state.searchStatus === "failed"
+                ? htmlMessage(state.searchError || "Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again.")
+                : htmlMessage(state.candidateBusy ? "Searching or loading a plan…" : "Search is limited to three batches per preview.");
         return `<div class="almdina-ui dco-candidate-layout${collapsed ? " is-collapsed" : ""}">
             <aside class="dco-candidate-gallery" dir="${escapeHtml(uiDirection())}" aria-label="${escapeHtml(translate("Plan alternatives"))}">
                 <div class="dco-candidate-gallery__header">
@@ -586,7 +611,7 @@
                 </div>
                 <div class="dco-candidate-gallery__body">
                 <div class="dco-candidate-gallery__cards">${cards}</div>${more}
-                <span class="dco-candidate-gallery__notice">${htmlMessage(state.candidateBusy ? "Searching or loading a plan…" : "Search is limited to three batches per preview.")}</span>
+                <span class="dco-candidate-gallery__notice">${notice}</span>
                 </div></aside><div class="dco-candidate-canvas" dir="${escapeHtml(uiDirection())}">${canvas}</div></div>`;
     }
 
@@ -611,6 +636,8 @@
                     await owner.selectCandidate(frm, control.getAttribute("data-candidate-id"));
                 }
             } catch (error) {
+                const state = owner && typeof owner.snapshot === "function" ? owner.snapshot(frm) : null;
+                if (state && state.searchStatus === "failed") return;
                 frappe.msgprint(translate("Could not load the plan alternative. Create a new preview if it expired."));
             }
         });

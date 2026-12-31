@@ -13,6 +13,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization im
 from almdina_erp.almdina_erp.infrastructure.frappe.projected_permission_matrix_repository import ProjectedPermissionMatrixRepository
 from almdina_erp.almdina_erp.services import cutting_plan_command_service as commands
 from almdina_erp.almdina_erp.services import cutting_plan_preview_service as previews
+from almdina_erp.almdina_erp.services import cutting_plan_preview_search_job_service as preview_search
 from almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service import _still_stale
 from almdina_erp.tests.test_smart_cutting_manufacturing import CASES, rows_with_identity, import_saved_plan
 from almdina_erp.tests.test_cutting_industrial_gaps import export_real_js
@@ -344,15 +345,40 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         self.assertEqual(receipt['committed_candidate_id'],preview['candidate_id'])
         self.assertEqual(json.loads(self._plan(order).snapshot_json),preview['plan'])
 
+    def _continue(self, order, preview_id):
+        started = previews.continue_cutting_plan_search(order.name, preview_id)
+        self.assertTrue(started.get("job_id"))
+        self.assertIn(started.get("status"), {"queued", "running"})
+        self.assertIsNone(started.get("plan"))
+        preview_search.run_cutting_plan_preview_search_job(
+            order.name,
+            preview_id,
+            frappe.session.user,
+            started["generation"],
+            started["job_id"],
+        )
+        result = previews.get_cutting_plan_search_result(order.name, started["job_id"])
+        previews.acknowledge_cutting_plan_search_result(
+            order.name, started["job_id"], result["preview_id"]
+        )
+        return result
+
     def test_continuation_retains_the_best_and_invalidates_previous_token(self):
         order,_=self._order(rows=[dict(width_cm=40,length_cm=30,qty=2,allow_rotation=1)])
         first=self._preview(order)
-        second=previews.continue_cutting_plan_search(order.name,first['preview_id'])
+        started = previews.continue_cutting_plan_search(order.name, first['preview_id'])
+        preview_search.run_cutting_plan_preview_search_job(
+            order.name, first['preview_id'], frappe.session.user, started['generation'], started['job_id'],
+        )
+        second = previews.get_cutting_plan_search_result(order.name, started['job_id'])
+        kept = previews.select_cutting_plan_candidate(order.name, first['preview_id'], first['candidate_id'])
+        self.assertEqual(kept['preview_id'], first['preview_id'])
+        previews.acknowledge_cutting_plan_search_result(order.name, started['job_id'], second['preview_id'])
         self.assertLessEqual(tuple(second['plan']['industrial_rank']),tuple(first['plan']['industrial_rank']))
         self.assertEqual(second['search_round'],1)
         with self.assertRaises(frappe.ValidationError):
             previews.commit_cutting_plan_preview(order.name,first['preview_id'],first['candidate_id'])
-        third=previews.continue_cutting_plan_search(order.name,second['preview_id'])
+        third=self._continue(order, second['preview_id'])
         self.assertFalse(third['can_continue'])
         with self.assertRaises(frappe.ValidationError):
             previews.continue_cutting_plan_search(order.name,third['preview_id'])

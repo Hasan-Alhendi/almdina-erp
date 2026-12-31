@@ -16,6 +16,7 @@
             bundle: "door_cutting_order_plan_display.bundle.js",
             assets: Object.freeze([
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_session.js`,
+                `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_preview_search_job.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_piece_geometry.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_edge_display.js`,
                 `${ASSET_ROOT}/cutting_plan/door_cutting_order_plan_piece_coloring.js`,

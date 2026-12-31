@@ -20,6 +20,7 @@ from almdina_erp.tests.test_cutting_industrial_gaps import export_real_js
 from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import unified_v1_enabled_for_site
 from almdina_erp.almdina_erp.services import (
     cutting_plan_command_service as commands,
+    cutting_plan_preview_search_job_service as preview_search,
     cutting_plan_preview_service as previews,
     dxf_export_service as export,
     masar_inspector as inspector,
@@ -101,7 +102,15 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
                 self.assertEqual(first['plan']['smart_search']['experiment_engine'],'unified_v1')
                 self.assertTrue(first['plan']['validation']['is_valid'])
                 self.assertEqual(self._plan(order).snapshot_json,before)
-                second=previews.continue_cutting_plan_search(order.name,first['preview_id'])
+                started=previews.continue_cutting_plan_search(order.name,first['preview_id'])
+                preview_search.run_cutting_plan_preview_search_job(
+                    order.name, first['preview_id'], frappe.session.user,
+                    started['generation'], started['job_id'],
+                )
+                second=previews.get_cutting_plan_search_result(order.name, started['job_id'])
+                previews.acknowledge_cutting_plan_search_result(
+                    order.name, started['job_id'], second['preview_id']
+                )
                 self.assertLessEqual(tuple(second['plan']['industrial_rank']),tuple(first['plan']['industrial_rank']))
                 self.assertEqual(second['search_round'],1)
                 self.assertEqual(second['plan']['smart_search']['experiment_engine'], 'unified_v1')

@@ -238,6 +238,8 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         self.assertIn('bundle: "door_cutting_order_plan_display.bundle.js"', registry)
         self.assertNotIn("requireAssets([previewEditAsset])", registry)
         self.assertIn('"AlmdinaPlanPreviewEditUX"', registry)
+        self.assertIn("door_cutting_order_plan_preview_search_job.js", registry)
+        self.assertLess(registry.index(preview), registry.index("door_cutting_order_plan_preview_search_job.js"))
         self.assertLess(registry.index(preview), registry.index(edit))
         self.assertLess(registry.index(edit), registry.index(presenter))
         self.assertLess(registry.index(presenter), registry.index(preview_edit))

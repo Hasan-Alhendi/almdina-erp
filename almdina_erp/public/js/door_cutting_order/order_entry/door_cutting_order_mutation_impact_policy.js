@@ -120,6 +120,11 @@
         if (coordinator && typeof coordinator.invalidate === "function") {
             coordinator.invalidate(frm, resources, reason || "order_inputs_changed");
         }
+        if ((impact.resources || []).includes("plan")
+            && window.AlmdinaPlanPreviewSession
+            && typeof window.AlmdinaPlanPreviewSession.invalidate === "function") {
+            window.AlmdinaPlanPreviewSession.invalidate(frm);
+        }
         return true;
     }
 

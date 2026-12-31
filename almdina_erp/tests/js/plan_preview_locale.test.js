@@ -29,6 +29,14 @@ for (const row of [
     "Width {0} mm / length {1} mm,عرض {0} مم / طول {1} مم",
     '"The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.",تعذر تأكيد حفظ خطة القص. تحقق من الخطة المحفوظة ثم أنشئ معاينة جديدة.',
     "The plan was verified on the server after its save response was lost.,تم التحقق من حفظ الخطة على الخادم بعد فقدان رد الحفظ.",
+    "Searching for new cutting plan alternatives,جارٍ البحث عن بدائل جديدة لخطة القص",
+    "The current preview stays available while the search continues in the background.,تبقى المعاينة الحالية متاحة بينما يستمر البحث في الخلفية.",
+    "Could not finish the search for new cutting plan alternatives. You can keep working with the current plan or try again.,تعذر إكمال البحث عن بدائل جديدة. يمكنك متابعة العمل بالخطة الحالية أو إعادة المحاولة.",
+    "The cutting plan preview expires too soon to continue the search. Create a new preview.,ستنتهي صلاحية معاينة خطة القص قبل اكتمال البحث. أنشئ معاينة جديدة.",
+    "A cutting plan search is already running for this preview.,هناك بحث جارٍ بالفعل عن بدائل خطة القص لهذه المعاينة.",
+    "No cutting plan search job was found.,لم يتم العثور على مهمة بحث خطة القص.",
+    "The cutting plan search result is not ready.,نتيجة بحث خطة القص غير جاهزة بعد.",
+    "Searching,جارٍ البحث",
 ]) {
     assert.ok(catalog.includes(row), row);
 }

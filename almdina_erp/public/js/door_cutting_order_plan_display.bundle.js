@@ -4,6 +4,7 @@
 // This file is not part of app_include_js. Desk warmup executes it via
 // frappe.require after the form bundle is ready.
 import "./door_cutting_order/cutting_plan/door_cutting_order_plan_preview_session.js";
+import "./door_cutting_order/cutting_plan/door_cutting_order_plan_preview_search_job.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_piece_geometry.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_edge_display.js";
 import "./door_cutting_order/cutting_plan/door_cutting_order_plan_piece_coloring.js";

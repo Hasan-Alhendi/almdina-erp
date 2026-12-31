@@ -43,6 +43,11 @@ def begin_order_save_priority(doc: Any) -> None:
     store = _store()
     store.mark_save_in_progress(name)
     store.record_diagnostic(name, "save_started")
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        cancel_preview_search_for_order,
+    )
+
+    cancel_preview_search_for_order(name, reason="order_save", save_priority=True)
     with store.locked(name):
         current = store.get(name)
         if current is None or current.status not in IN_FLIGHT_STATUSES:
@@ -101,6 +106,11 @@ def finish_order_save_priority(order_name: str, *, succeeded: bool) -> None:
     store = _store()
     store.clear_save_in_progress(name)
     store.record_diagnostic(name, "save_finished", succeeded=bool(succeeded))
+    from almdina_erp.almdina_erp.services.cutting_plan_preview_search_job_service import (
+        clear_preview_search_save_priority,
+    )
+
+    clear_preview_search_save_priority(name)
     from almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service import (
         enqueue_system_plan_recalculation_after_save,
     )

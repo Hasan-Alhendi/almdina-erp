@@ -69,6 +69,7 @@ jobs:
         run: |
           node almdina_erp/tests/js/factory_edge_protection.test.js
           node almdina_erp/tests/js/plan_candidate_gallery.test.js
+          node almdina_erp/tests/js/plan_preview_search_job.test.js
           node almdina_erp/tests/js/board_editor_open.test.js
           node almdina_erp/tests/js/dco_offline_route.test.js
           node almdina_erp/tests/js/dco_offline_worker_route.test.js
@@ -249,7 +250,9 @@ jobs:
             almdina_erp.tests.test_cutting_execution_trace \
             almdina_erp.tests.test_cutting_plan_architecture \
             almdina_erp.tests.test_system_plan_recalculation_job \
-            almdina_erp.tests.test_system_plan_recalculation_job_service
+            almdina_erp.tests.test_system_plan_recalculation_job_service \
+            almdina_erp.tests.test_plan_preview_search_job \
+            almdina_erp.tests.test_plan_preview_search_job_service
 
       - name: Run ALMADINA-176 OFFCUT classification contracts
         run: |
@@ -400,6 +403,7 @@ jobs:
           node almdina_erp/tests/js/dco_cost_recovery.test.js
           node almdina_erp/tests/js/dco_cost_recovery_lifecycle.test.js
           node almdina_erp/tests/js/plan_recalculation_job.test.js
+          node almdina_erp/tests/js/plan_preview_search_job.test.js
           node almdina_erp/tests/js/cost_workspace_document_version.test.js
           node almdina_erp/tests/js/offcut_cost_preview_projection.test.js
           node almdina_erp/tests/js/plan_preview_cost_reconcile.test.js
