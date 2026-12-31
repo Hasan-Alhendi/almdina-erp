@@ -299,8 +299,13 @@
         let localCopyFlight = 0;
         let localCopyInFlight = false;
         let openedFromLocalCopy = false;
+        let localCopyRetryTimer = null;
+        let localCopyRetryAttempt = 0;
+        let localCopyStopReason = null;
         let activeOpenContext = null;
         let applyLoadedPayload = () => false;
+        const LOCAL_COPY_RETRY_BASE_MS = 1500;
+        const LOCAL_COPY_RETRY_MAX_MS = 30000;
 
         const ACTIVE_JOB = new Set(["queued", "running", "enqueue"]);
         const MAX_FRESHNESS_RETRIES = 8;
@@ -325,8 +330,20 @@
             );
         }
 
+        function editorGestureActive() {
+            return Boolean(
+                (moveInteraction && typeof moveInteraction.isActive === "function" && moveInteraction.isActive())
+                || (rotationInteraction && typeof rotationInteraction.isActive === "function" && rotationInteraction.isActive())
+                || (measureInteraction && typeof measureInteraction.isToolGestureActive === "function"
+                    && measureInteraction.isToolGestureActive())
+                || (marqueeInteraction && typeof marqueeInteraction.isSelecting === "function"
+                    && marqueeInteraction.isSelecting())
+                || (store && store.snapshot().dragPreview)
+            );
+        }
+
         function sessionIsDirty() {
-            return editorDirty();
+            return editorDirty() || editorGestureActive();
         }
 
         function clearFreshnessRetry() {
@@ -408,7 +425,7 @@
                 ? "Checking for the latest version."
                 : localCopyConflict
                     ? "Plan source changed while editing"
-                    : "The server could not be reached. Saving still requires a connection.";
+                    : "Saving requires a connection to the server.";
             return `<div class="abe-freshness-banner is-historical" role="status" data-abe-local-copy="1">
                 <strong>${esc(translate("You are viewing a local copy of the board editor."))}</strong>
                 <span>${esc(translate(detail))}</span>
@@ -440,10 +457,44 @@
             return window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.boardEditor;
         }
 
+        function clearLocalCopyRetry() {
+            if (localCopyRetryTimer) {
+                window.clearTimeout(localCopyRetryTimer);
+                localCopyRetryTimer = null;
+            }
+        }
+
+        function browserDisconnected() {
+            return typeof navigator !== "undefined" && navigator.onLine === false;
+        }
+
+        function scheduleLocalCopyRetry() {
+            if (suspended || localCopyStopReason || localCopyRetryTimer) return;
+            if (browserDisconnected()) return;
+            const delay = Math.min(
+                LOCAL_COPY_RETRY_MAX_MS,
+                LOCAL_COPY_RETRY_BASE_MS * (2 ** Math.min(localCopyRetryAttempt, 4))
+            );
+            localCopyRetryAttempt += 1;
+            localCopyRetryTimer = window.setTimeout(() => {
+                localCopyRetryTimer = null;
+                startLocalCopyRevalidate();
+            }, delay);
+        }
+
+        function keepLocalCopyAfterTransientFailure() {
+            localCopyVisible = true;
+            localCopyChecking = false;
+            localCopyConflict = false;
+            refreshLocalCopyBanner();
+            scheduleLocalCopyRetry();
+        }
+
         function handleEditorOffline() {
             if (suspended || !store) return;
             localCopyFlight += 1;
             localCopyInFlight = false;
+            clearLocalCopyRetry();
             localCopyVisible = true;
             localCopyChecking = false;
             localCopyConflict = false;
@@ -452,29 +503,43 @@
 
         function handleEditorOnline() {
             if (suspended || !store) return;
+            if (localCopyStopReason === "permission" || localCopyStopReason === "missing") return;
             if (!localCopyVisible && !openedFromLocalCopy) return;
+            localCopyRetryAttempt = 0;
+            clearLocalCopyRetry();
+            startLocalCopyRevalidate();
+        }
+
+        function handleServerReachable() {
+            if (suspended || !store) return;
+            if (browserDisconnected()) return;
+            if (localCopyStopReason) return;
+            if (!localCopyVisible && !openedFromLocalCopy) return;
+            if (localCopyInFlight) return;
+            localCopyRetryAttempt = 0;
+            clearLocalCopyRetry();
             startLocalCopyRevalidate();
         }
 
         function startLocalCopyRevalidate() {
             const offlineApi = boardEditorOfflineApi();
             if (!store || !activeOrderName || !loadedPlanName) return;
-            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            if (localCopyStopReason === "permission" || localCopyStopReason === "missing") return;
+            if (browserDisconnected()) {
                 handleEditorOffline();
                 return;
             }
             if (!offlineApi || typeof offlineApi.revalidate !== "function") {
-                localCopyVisible = true;
-                localCopyChecking = false;
-                localCopyConflict = false;
-                refreshLocalCopyBanner();
+                keepLocalCopyAfterTransientFailure();
                 return;
             }
             if (localCopyInFlight) return;
+            clearLocalCopyRetry();
             const flight = ++localCopyFlight;
             const orderName = activeOrderName;
             const planName = loadedPlanName;
             const openGeneration = generation;
+            const userName = String(window.frappe && frappe.session && frappe.session.user || "");
             localCopyInFlight = true;
             localCopyVisible = true;
             localCopyChecking = true;
@@ -484,11 +549,15 @@
                 if (flight !== localCopyFlight || suspended || !store) return;
                 if (generation !== openGeneration) return;
                 if (activeOrderName !== orderName || loadedPlanName !== planName) return;
-                if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                if (String(window.frappe && frappe.session && frappe.session.user || "") !== userName) return;
+                if (browserDisconnected()) {
                     handleEditorOffline();
                     return;
                 }
+                if (result && result.stale) return;
                 if (result && result.permission_denied) {
+                    localCopyStopReason = "permission";
+                    clearLocalCopyRetry();
                     localCopyVisible = false;
                     localCopyChecking = false;
                     localCopyConflict = false;
@@ -501,15 +570,29 @@
                     bindStateActions(orderName, activeOpenContext || {});
                     return;
                 }
-                if (!result || !result.ok || !result.payload) {
-                    localCopyVisible = true;
+                if (result && result.missing) {
+                    localCopyStopReason = "missing";
+                    clearLocalCopyRetry();
+                    localCopyVisible = false;
                     localCopyChecking = false;
                     localCopyConflict = false;
-                    refreshLocalCopyBanner();
+                    renderState(
+                        "error",
+                        translate("Cutting plan unavailable"),
+                        translate("The selected cutting plan is not available for this order."),
+                        recoveryActions()
+                    );
+                    bindStateActions(orderName, activeOpenContext || {});
+                    return;
+                }
+                if (!result || !result.ok || !result.payload) {
+                    keepLocalCopyAfterTransientFailure();
                     return;
                 }
                 const nextToken = contentRevisionToken(result.payload);
                 if (nextToken && loadedRevisionToken && nextToken === loadedRevisionToken) {
+                    localCopyRetryAttempt = 0;
+                    localCopyStopReason = null;
                     localCopyVisible = false;
                     localCopyChecking = false;
                     localCopyConflict = false;
@@ -518,12 +601,16 @@
                     return;
                 }
                 if (sessionIsDirty()) {
+                    localCopyStopReason = "conflict";
+                    clearLocalCopyRetry();
                     localCopyVisible = true;
                     localCopyChecking = false;
                     localCopyConflict = true;
                     refreshLocalCopyBanner();
                     return;
                 }
+                localCopyRetryAttempt = 0;
+                localCopyStopReason = null;
                 localCopyVisible = false;
                 localCopyChecking = false;
                 localCopyConflict = false;
@@ -531,10 +618,7 @@
                 applyLoadedPayload(result.payload, "server");
             }).catch(() => {
                 if (flight !== localCopyFlight || suspended || !store) return;
-                localCopyVisible = true;
-                localCopyChecking = false;
-                localCopyConflict = false;
-                refreshLocalCopyBanner();
+                keepLocalCopyAfterTransientFailure();
             }).finally(() => {
                 if (flight === localCopyFlight) localCopyInFlight = false;
             });
@@ -4411,6 +4495,9 @@
             activeOpenContext = context;
             localCopyFlight += 1;
             localCopyInFlight = false;
+            localCopyRetryAttempt = 0;
+            localCopyStopReason = null;
+            clearLocalCopyRetry();
             if (!orderName || !planName) {
                 renderState(
                     "error",
@@ -4455,6 +4542,7 @@
                     renderSourceConflict(orderName, context, nextToken);
                     return false;
                 }
+                const preservedView = store ? store.snapshot() : null;
                 finishActiveGesture();
                 measureArmedBeforeDrawing = false;
                 if (drawingSession) {
@@ -4480,6 +4568,18 @@
                 if (source === "local") localCopyConflict = false;
                 try {
                     renderWorkspace(payload);
+                    if (preservedView && source === "server") {
+                        if (preservedView.viewport) store.setViewport(preservedView.viewport);
+                        if (preservedView.selectedPieceKeys && preservedView.selectedPieceKeys.length
+                            && typeof store.selectPieces === "function") {
+                            store.selectPieces(preservedView.selectedPieceKeys, { mode: "replace" });
+                        } else if (preservedView.selectedPieceId) {
+                            store.selectPiece(preservedView.selectedPieceId, {
+                                pieceKey: preservedView.selectedPieceKey,
+                                elementId: preservedView.selectedElementId,
+                            });
+                        }
+                    }
                     bindFreshnessActions(orderName, context);
                     const freshness = payload.freshness || {};
                     if (freshness.job_active) {
@@ -4538,16 +4638,25 @@
             let localPayload = null;
             if (!opts.forceReload && offlineApi && typeof offlineApi.readForOpen === "function") {
                 try {
-                    const local = await offlineApi.readForOpen(orderName, planName);
+                    const cache = window.almdina && window.almdina.dcoCache;
+                    if (cache && typeof cache.whenLocallyEnabled === "function"
+                        && cache.runtimeContext && cache.runtimeContext().enabled !== true) {
+                        await cache.whenLocallyEnabled();
+                        if (isStale(openGeneration, requestToken)) return;
+                    }
+                    const local = await offlineApi.readForOpen(orderName, planName, { displayAssetsReady: true });
                     if (isStale(openGeneration, requestToken)) return;
                     if (local && local.ready && local.payload) localPayload = local.payload;
                 } catch (_) { /* local read failure falls through to the server path */ }
             }
             if (localPayload) {
-                localCopyChecking = true;
+                localCopyChecking = !browserDisconnected();
                 localCopyConflict = false;
                 applyPayload(localPayload, "local");
-                startLocalCopyRevalidate();
+                window.setTimeout(() => {
+                    if (isStale(openGeneration, requestToken) || suspended || !store) return;
+                    startLocalCopyRevalidate();
+                }, 0);
                 return;
             }
 
@@ -4601,6 +4710,9 @@
             localCopyFlight += 1;
             localCopyInFlight = false;
             openedFromLocalCopy = false;
+            localCopyRetryAttempt = 0;
+            localCopyStopReason = null;
+            clearLocalCopyRetry();
             activeOpenContext = null;
             applyLoadedPayload = () => false;
             closeReviewDialog();
@@ -4954,6 +5066,7 @@
 
         lifecycle.listen(window, "offline", handleEditorOffline);
         lifecycle.listen(window, "online", handleEditorOnline);
+        lifecycle.listen(window, "almdina:dco-server-reachable", handleServerReachable);
         lifecycle.listen(window, "resize", onShellGeometryChange);
         lifecycle.listen(window, "wheel", onCanvasWheel, { capture: true, passive: false }, "abe-wheel-zoom");
         function isMeasureEnter(event) {

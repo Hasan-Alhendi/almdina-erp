@@ -41,7 +41,7 @@ assert.match(bootstrapSource, /revalidateOfflinePageDoc/);
 assert.doesNotMatch(bootstrapSource, /frappe\.call\(/);
 assert.doesNotMatch(bootstrapSource, /freeze_count\s*=\s*0/);
 assert.doesNotMatch(pageSource, /unfreeze\(/);
-assert.match(pageSource, /controller\.js\?v=66/);
+assert.match(pageSource, /controller\.js\?v=68/);
 
 const freeze = { count: 0 };
 const locals = { DocType: { Page: { name: "Page" } }, Page: {} };

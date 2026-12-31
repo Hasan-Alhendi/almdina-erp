@@ -60,6 +60,41 @@
     let online = navigator.onLine !== false;
     let httpReachable = null;
     let permissionDenied = false;
+    const localEnableWaiters = [];
+    function setHttpReachable(value) {
+        const next = value === true;
+        const becameReachable = next && httpReachable !== true;
+        httpReachable = next;
+        if (becameReachable && typeof window.dispatchEvent === "function") {
+            window.dispatchEvent(new CustomEvent("almdina:dco-server-reachable", {
+                detail: { http_reachable: true, browser_network: online },
+            }));
+        }
+    }
+    function notifyLocallyEnabled() {
+        const waiters = localEnableWaiters.splice(0, localEnableWaiters.length);
+        waiters.forEach((resolve) => {
+            try { resolve(true); } catch (_) { /* waiter errors must not block cache enable */ }
+        });
+    }
+    function whenLocallyEnabled(timeoutMs = 5000) {
+        if (enabled) return Promise.resolve(true);
+        const waitMs = Math.max(0, Number(timeoutMs) || 0);
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                resolve(value);
+            };
+            localEnableWaiters.push(() => finish(true));
+            if (waitMs) {
+                setTimeout(() => finish(enabled === true), waitMs);
+            } else {
+                finish(enabled === true);
+            }
+        });
+    }
     const scopeGenerations = new Map();
     const metrics = { http_requests: 0, fetched_orders: 0, stored_orders: 0, unchanged_orders: 0, realtime_events: 0, coalesced_events: 0, rejected_old_responses: 0, storage_rejections: {}, retries: 0, fetched_bytes: 0 };
     let formOpenAdapter = null;
@@ -155,7 +190,7 @@
     const apiCall = (method, args = {}) => new Promise((resolve, reject) => {
         metrics.http_requests += 1;
         if (!window.frappe || typeof window.frappe.call !== "function") {
-            httpReachable = false;
+            setHttpReachable(false);
             reject(Object.assign(new Error("Frappe RPC unavailable"), { code: "http_unavailable" }));
             return;
         }
@@ -164,13 +199,13 @@
                 // A raw 403/PermissionError is not proof that DCO read access
                 // was revoked. Only the server's explicit scope_denied result
                 // below is allowed to trigger destructive cache invalidation.
-                httpReachable = false;
+                setHttpReachable(false);
                 reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure", authorization_unknown: true }));
                 return;
             }
-            httpReachable = true;
+            setHttpReachable(true);
             resolve(response && response.message);
-        }, error: () => { httpReachable = false; reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure", authorization_unknown: true })); } });
+        }, error: () => { setHttpReachable(false); reject(Object.assign(new Error("Frappe RPC failed"), { code: "http_failure", authorization_unknown: true })); } });
     });
 
     function openDb() {
@@ -576,7 +611,7 @@
     async function handleScopeDenied(context) {
         if (!contextValid(context)) return false;
         setPermissionDenied(true);
-        httpReachable = true;
+        setHttpReachable(true);
         retryCount = 0;
         nextRetryAt = null;
         lastErrorCode = "read_permission_denied";
@@ -1243,7 +1278,7 @@
         if (listenersInstalled) return;
         listenersInstalled = true;
         const onOnline = () => { online = true; nextRetryAt = null; checkVersions().then(prefetch).catch(() => {}).finally(() => schedule()); notifyBoardEditorResume(); notifyOperationalFilesResume(); };
-        const onOffline = () => { online = false; if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; notifyBoardEditorPause(); notifyOperationalFilesPause(); };
+        const onOffline = () => { online = false; setHttpReachable(false); if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; notifyBoardEditorPause(); notifyOperationalFilesPause(); };
         const onVisibility = () => { if (document.hidden) { if (periodicTimer) clearTimeout(periodicTimer); periodicTimer = null; } else { checkVersions().catch(() => {}).finally(() => schedule()); } };
         window.addEventListener("online", onOnline); listenerCleanup.push(() => window.removeEventListener("online", onOnline));
         window.addEventListener("offline", onOffline); listenerCleanup.push(() => window.removeEventListener("offline", onOffline));
@@ -1298,6 +1333,7 @@
         enableInFlight = (async () => {
             if (enabled && activeScopeKey && activeScopeKey !== scopeKey()) await disable();
             enabled = true; runtimeEpoch += 1; activeScopeKey = scopeKey();
+            notifyLocallyEnabled();
             activateFormOpen();
             restorePermissionDenied();
             // Install invalidation listeners before asynchronous IDB restore;
@@ -1428,6 +1464,13 @@
                 name: String(name || "").trim(),
                 generation: generationFor(String(name || "").trim()),
                 permissionDenied,
+            };
+        },
+        whenLocallyEnabled,
+        connectivity() {
+            return {
+                browser_online: online,
+                http_reachable: httpReachable,
             };
         },
         registerFormOpen(adapter) {

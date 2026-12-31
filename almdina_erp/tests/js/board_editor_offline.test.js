@@ -31,7 +31,7 @@ assert.match(cacheSource, /official_board_editor_projections/);
 assert.match(cacheSource, /DB_VERSION = 7/);
 assert.match(cacheSource, /registerBoardEditor/);
 assert.match(pageSource, /api\.js\?v=24/);
-assert.match(pageSource, /controller\.js\?v=66/);
+assert.match(pageSource, /controller\.js\?v=68/);
 assert.match(controllerSource, /readForOpen/);
 assert.match(controllerSource, /sessionIsDirty\(\)/);
 assert.match(controllerSource, /permission_denied/);
@@ -140,6 +140,9 @@ function loadRuntime({ payload, permissionDenied = false } = {}) {
             if (permissionDenied) {
                 return { ok: false, status: 403, async json() { return { exc: "denied" }; } };
             }
+            if (window.__boardEditorHang) {
+                return new Promise(() => {});
+            }
             if (window.__boardEditorFail) {
                 return { ok: false, status: 500, async json() { return { exc: "traceback" }; } };
             }
@@ -207,6 +210,8 @@ function samplePayload(overrides = {}) {
     const ready = await api.readForOpen("ORD-1", "PLAN-1");
     assert.equal(ready.ready, true);
     assert.equal(ready.payload.projection.sheets[0].sheet_no, 1);
+    assert.equal(typeof ready.checks_ms.offline_context, "number");
+    assert.equal(typeof ready.total_ms, "number");
     const inspected = await api.inspect("ORD-1", "PLAN-1");
     assert.equal(inspected.stored, true);
     assert.equal(inspected.content_revision_token, "rev-1");
@@ -250,6 +255,41 @@ function samplePayload(overrides = {}) {
     const retried = await failing.api.preparePlan("ORD-1", "PLAN-1", { plan_modified: "2026-12-23 11:00:00" });
     assert.equal(retried.stored, true);
     assert.equal(failing.window.__boardEditorCalls, 2);
+
+    const hanging = loadRuntime({ payload: samplePayload() });
+    await hanging.api.storePayload("ORD-1", "PLAN-1", samplePayload());
+    hanging.window.__boardEditorHang = true;
+    const hangStarted = Date.now();
+    const localWhileHung = await hanging.api.readForOpen("ORD-1", "PLAN-1");
+    assert.equal(localWhileHung.ready, true);
+    assert.ok(Date.now() - hangStarted < 200, "local read must not wait for a hung server");
+    const firstFlight = hanging.api.revalidate("ORD-1", "PLAN-1");
+    const secondFlight = hanging.api.revalidate("ORD-1", "PLAN-1");
+    assert.equal(firstFlight, secondFlight, "overlapping revalidate calls must share one in-flight request");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(hanging.window.__boardEditorCalls, 1, "only one revalidate request may be in flight");
+
+    const older = loadRuntime({ payload: samplePayload() });
+    await older.api.storePayload("ORD-1", "PLAN-1", samplePayload());
+    let releaseOlder = null;
+    older.window.fetch = () => new Promise((resolve) => {
+        releaseOlder = () => resolve({
+            ok: true,
+            status: 200,
+            async json() { return { message: samplePayload() }; },
+        });
+    });
+    const olderFlight = older.api.revalidate("ORD-1", "PLAN-1");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await older.api.storePayload("ORD-1", "PLAN-1", samplePayload({
+        plan: { ...samplePayload().plan, content_revision_token: "rev-new" },
+        freshness: { content_revision_token: "rev-new", job_active: false },
+    }));
+    releaseOlder();
+    const olderResult = await olderFlight;
+    const keptNewer = await older.api.inspect("ORD-1", "PLAN-1");
+    assert.equal(keptNewer.content_revision_token, "rev-new");
+    assert.equal(olderResult.stale, true);
 
     console.log("board editor offline phase 1 passed");
 })().catch((error) => {
