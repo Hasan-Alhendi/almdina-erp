@@ -52,7 +52,13 @@ assert.match(registry, /door_cutting_order_cost_offcut_assignment_ux\.js/);
 assert.match(api, /function saveOffcutAssignments/);
 assert.doesNotMatch(api, /AlmdinaWorkspaceSyncCoordinator/);
 assert.doesNotMatch(api, /cur_frm/);
-assert.doesNotMatch(api, /setTimeout\s*\(/);
+// Inspector download releases its temporary Blob URL after the browser starts
+// the download. This is resource cleanup, not deferred workspace reconciliation.
+const apiWithoutBlobCleanup = api.replace(
+    /setTimeout\(\(\) => URL\.revokeObjectURL\(link\.href\), 1000\);/,
+    ""
+);
+assert.doesNotMatch(apiWithoutBlobCleanup, /setTimeout\s*\(/);
 assert.doesNotMatch(api, /location\.reload\s*\(/);
 
 assert.match(dependencyPolicy, /OFFCUT_CLASSIFICATION_REASON/);
