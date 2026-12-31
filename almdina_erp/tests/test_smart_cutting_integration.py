@@ -84,7 +84,7 @@ class TestSmartCuttingIntegration(FrappeTestCase):
                 commands.recalculate_order_plan(order.name)
                 plan = self._plan(order)
                 snapshot = json.loads(plan.snapshot_json)
-                self.assertEqual(plan.optimization_mode, "smart")
+                self.assertEqual(plan.optimization_mode, "auto")
                 self.assertEqual(plan.validation_status, "Valid")
                 self.assertFalse(_still_stale(order))
                 with TemporaryDirectory() as directory:
@@ -405,7 +405,7 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         frappe.set_user(email)
         self.assertFalse(cutting_plan_capability_allowed(order, Capability.EDIT_OPTIMIZER_SETTINGS))
         result = commands.recalculate_order_plan(order.name, packing_mode="smart")
-        self.assertEqual(result["packing_mode"], "smart")
+        self.assertEqual(result["packing_mode"], "auto")
         preview = previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
             kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=.4)
         self.assertNotIn('cost',preview['summary'])

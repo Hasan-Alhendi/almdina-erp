@@ -13,6 +13,7 @@ class FactorySettingsSection:
     EXTRA_ADDONS = "extra_addons"
     PRODUCTION = "production"
     PRINT_IDENTITY = "print_identity"
+    PRINT_SETTINGS = "print_settings"
     WHATSAPP_MESSAGES = "whatsapp_messages"
     CNC = "cnc"
     CNC_OPERATION_DEFAULTS = "cnc_operation_defaults"
@@ -73,6 +74,11 @@ SECTION_FIELDS = MappingProxyType(
                 "print_factory_terms_html",
             }
         ),
+        FactorySettingsSection.PRINT_SETTINGS: frozenset(
+            {
+                "default_cutting_plan_print_mode",
+            }
+        ),
         FactorySettingsSection.WHATSAPP_MESSAGES: frozenset(
             {
                 "whatsapp_measurements_text",
@@ -118,6 +124,7 @@ SECTION_CAPABILITIES = MappingProxyType(
         FactorySettingsSection.EXTRA_ADDONS: Capability.EDIT_FACTORY_COST_DEFAULTS,
         FactorySettingsSection.PRODUCTION: Capability.EDIT_FACTORY_PRODUCTION_CONTROLS,
         FactorySettingsSection.PRINT_IDENTITY: Capability.EDIT_FACTORY_PRINT_IDENTITY,
+        FactorySettingsSection.PRINT_SETTINGS: Capability.EDIT_FACTORY_PRINT_IDENTITY,
         FactorySettingsSection.WHATSAPP_MESSAGES: Capability.EDIT_WHATSAPP_MESSAGES,
         FactorySettingsSection.CNC: Capability.EDIT_FACTORY_CNC_DEFAULTS,
         FactorySettingsSection.CNC_OPERATION_DEFAULTS: Capability.EDIT_FACTORY_CNC_OPERATION_DEFAULTS,

@@ -222,13 +222,14 @@
     function printCss(direction) {
         const documentDirection = direction === "ltr" ? "ltr" : "rtl";
         const theme = printThemeApi();
-        if (!theme || typeof theme.headerCss !== "function") {
+        if (!theme || typeof theme.headerCss !== "function" || typeof theme.fontCss !== "function" || !theme.fontStack) {
             throw new Error("Unified factory print header styles are unavailable");
         }
         return `
             @page{size:A4 landscape;margin:11mm}
             *{box-sizing:border-box}
-            body{font-family:Tahoma,Arial,sans-serif;color:#172033;margin:0;direction:${documentDirection};font-size:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+            body{font-family:${theme.fontStack};color:#172033;margin:0;direction:${documentDirection};font-size:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+            ${theme.fontCss()}
             ${theme.headerCss()}
             .financial-meta,.financial-summary{display:grid;gap:7px;margin-top:10px}
             .financial-meta{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -288,19 +289,26 @@
             frame.remove();
         };
         frame.onload = () => {
-            try {
-                const printWindow = frame.contentWindow;
-                if (!printWindow) throw new Error("Print frame is unavailable");
-                printWindow.addEventListener("afterprint", cleanup, { once: true });
-                setTimeout(() => {
+            const theme = printThemeApi();
+            const pending = theme && typeof theme.whenDocumentFontsReady === "function"
+                ? theme.whenDocumentFontsReady(frame.contentDocument)
+                : Promise.resolve(false);
+            pending.then(fontsLoaded => {
+                try {
+                    const printWindow = frame.contentWindow;
+                    if (!printWindow || !fontsLoaded) throw new Error("Print fonts unavailable");
+                    printWindow.addEventListener("afterprint", cleanup, { once: true });
                     printWindow.focus();
                     printWindow.print();
-                }, 100);
-            } catch (error) {
-                console.error("Secure financial print failed", error);
+                } catch (error) {
+                    console.error("Secure financial print failed", error);
+                    cleanup();
+                    frappe.msgprint(translate("Could not start printing. Reload the page and try again."));
+                }
+            }, () => {
                 cleanup();
                 frappe.msgprint(translate("Could not start printing. Reload the page and try again."));
-            }
+            });
         };
         frame.srcdoc = html;
         document.body.appendChild(frame);

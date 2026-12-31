@@ -140,6 +140,7 @@
         ".dco-plan-context-approve",
         ".dco-plan-context-cancel",
         ".dco-print-cutting-plan",
+        ".dco-print-split__menu-btn",
         ".dco-export-dxf",
         ".dco-upload-dxf-plan",
         ".dco-open-board-editor",

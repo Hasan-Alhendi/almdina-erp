@@ -2,7 +2,7 @@
     "use strict";
 
     const PAGE_ROUTE = "cnc-order-settings";
-    const STYLE = "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=25";
+    const STYLE = "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=31";
     const PAGE_STYLE = "/assets/almdina_erp/css/cnc_order_settings.css?v=1";
     const DEPENDENCIES = Object.freeze([
         "/assets/almdina_erp/js/almdina_locale.js",

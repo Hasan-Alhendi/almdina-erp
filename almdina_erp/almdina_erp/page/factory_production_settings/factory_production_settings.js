@@ -37,6 +37,7 @@ frappe.pages["factory-production-settings"].on_page_load = function (wrapper) {
         "/assets/almdina_erp/js/factory_production_settings/api.js",
         "/assets/almdina_erp/js/factory_production_settings/state.js",
         "/assets/almdina_erp/js/factory_production_settings/catalog_labels.js",
+        "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js",
         "/assets/almdina_erp/js/factory_production_settings/view_model.js",
         "/assets/almdina_erp/js/factory_production_settings/renderer.js",
         "/assets/almdina_erp/js/factory_production_settings/interactions.js",
@@ -45,9 +46,10 @@ frappe.pages["factory-production-settings"].on_page_load = function (wrapper) {
         "/assets/almdina_erp/js/factory_production_settings/cnc_machines.js",
         "/assets/almdina_erp/js/factory_production_settings/whatsapp_panel.js",
         "/assets/almdina_erp/js/factory_production_settings/backup_panel.js",
+        "/assets/almdina_erp/js/factory_production_settings/operation_defaults.js",
         "/assets/almdina_erp/js/factory_production_settings/controller.js",
     ]);
-    const STYLESHEET = "/assets/almdina_erp/css/factory_production_settings.css?v=4";
+    const STYLESHEET = "/assets/almdina_erp/css/factory_production_settings.css?v=5";
 
     frappe.ui.make_app_page({
         parent: wrapper,

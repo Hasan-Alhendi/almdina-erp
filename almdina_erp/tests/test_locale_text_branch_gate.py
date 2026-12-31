@@ -184,6 +184,7 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
     def test_plan_output_visible_copy_uses_english_message_ids(self) -> None:
         """Compatibility leftovers are data or legacy detectors, not visible UI copy."""
         paths = (
+            PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_cutting_plan_print_options.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_cutting_plan_renderer.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_drawing_approval_ux.js",
             PUBLIC_JS / "door_cutting_order" / "cutting_plan" / "door_cutting_order_drawing_plan_ux.js",
@@ -233,6 +234,11 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
             relative = path.relative_to(ROOT)
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 visible = line
+                if path.name == "shop_floor_order_ux.js" and re.fullmatch(
+                    r'\s*if \(text === "(قيد العمل|مكتمل|بحاجة للعمل)"\) return "(progress|done|waiting)";',
+                    line,
+                ):
+                    continue  # Persisted status comparison, not visible UI copy.
                 for phrase in ordered:
                     visible = visible.replace(phrase, "")
                 if ARABIC_TEXT.search(visible):
@@ -452,6 +458,12 @@ class TestActiveUiHasNoLanguageTextBranches(unittest.TestCase):
             self.assertNotRegex(text, r'\bdir\s*=\s*["\']rtl["\']')
             for number, line in enumerate(text.splitlines(), start=1):
                 visible = line
+                if path.name == "shop_floor_order_ux.js" and line.strip() in (
+                    'if (text === "قيد العمل") return "progress";',
+                    'if (text === "مكتمل") return "done";',
+                    'if (text === "بحاجة للعمل") return "waiting";',
+                ):
+                    continue  # Persisted status values, not UI copy.
                 for phrase in ordered:
                     visible = visible.replace(phrase, "")
                 if ARABIC_TEXT.search(visible):

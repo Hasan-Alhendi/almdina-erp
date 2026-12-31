@@ -132,7 +132,7 @@ def test_factory_print_formats_follow_the_active_locale():
         payload = json.loads(path.read_text(encoding="utf-8"))
         html = payload.get("html", "")
         assert "is_rtl()" in html, path.name
-        assert '{{ _("' in html, path.name
+        assert '{{ (_("' in html or '{{ _("' in html, path.name
         assert 'lang="ar"' not in html
         assert 'dir="rtl"' not in html
         if path.name != "door_cutting_measurements.json":

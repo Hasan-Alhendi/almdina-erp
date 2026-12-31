@@ -51,6 +51,17 @@
         });
     }
 
+    function loadBundle(current) {
+        const path = resolvedAssetPath();
+        // load_asset executes the hashed bundle without freezing Desk. Warmup on
+        // the order list must not raise the global loading overlay.
+        if (current.assets && typeof current.assets.load_asset === "function") {
+            const url = new URL(path, window.location && window.location.origin || undefined).toString();
+            return current.assets.load_asset(path, url);
+        }
+        return current.require(BUNDLE);
+    }
+
     function notifyFailure() {
         const current = runtime();
         if (!current || typeof current.msgprint !== "function") return;
@@ -61,24 +72,46 @@
         });
     }
 
-    function load() {
+    let pendingAnnounce = false;
+
+    function load(options) {
+        const announce = !options || options.announce !== false;
         if (isReady()) return Promise.resolve(true);
-        if (pending) return pending;
+        if (pending) {
+            pendingAnnounce = pendingAnnounce || announce;
+            return pending;
+        }
+
+        const diagnostics = window.AlmdinaDcoFormAssetPreloader;
+        if (diagnostics && typeof diagnostics._recordLoadAttempt === "function") diagnostics._recordLoadAttempt();
+        if (window.performance?.mark) window.performance.mark("dco-form-bundle-load-start");
 
         const current = runtime();
-        if (!current || typeof current.require !== "function") {
+        if (!current || (typeof current.require !== "function"
+            && !(current.assets && typeof current.assets.load_asset === "function"))) {
             return Promise.reject(new Error("Frappe asset loader is unavailable"));
         }
 
-        pending = Promise.resolve(current.require(BUNDLE))
+        pendingAnnounce = announce;
+        pending = Promise.resolve(loadBundle(current))
             .then(() => {
                 if (isReady()) return true;
+                // Frappe resolves script.onerror, then marks the URL executed.
+                // A resolved require is not evidence the bundle ran.
                 forgetFailedAsset();
                 throw new Error("Door Cutting Order form bundle did not become ready");
             })
+            .then(value => {
+                if (window.performance?.mark) window.performance.mark("dco-form-bundle-load-end");
+                const preloader = window.AlmdinaDcoFormAssetPreloader;
+                if (preloader && typeof preloader._recordReady === "function") preloader._recordReady();
+                return value;
+            })
             .catch(error => {
+                const shouldAnnounce = pendingAnnounce;
                 pending = null;
-                notifyFailure();
+                pendingAnnounce = false;
+                if (shouldAnnounce) notifyFailure();
                 throw error;
             });
         return pending;
@@ -93,6 +126,9 @@
     frappe.ui.form.on(DOCTYPE, {
         before_load() {
             return load();
+        },
+        onload_post_render() {
+            if (window.performance?.mark) window.performance.mark("dco-form-ready");
         },
     });
 })();

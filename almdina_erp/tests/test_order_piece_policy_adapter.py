@@ -119,7 +119,10 @@ class TestOrderPiecePolicyAdapter(unittest.TestCase):
         self.assertIn("const sentPrices = pendingManualPrices(frm);", edit_source)
         self.assertIn("if (sentPrices.length)", edit_source)
         self.assertIn("const provenPrices = sentPrices.filter", edit_source)
-        self.assertIn("if (!flushedPrices) return false;", edit_source)
+        self.assertRegex(
+            edit_source,
+            r"if \(!flushedPrices\) \{\s*resumeEditingForRemainingPrices\(frm\);\s*return false;\s*\}",
+        )
         self.assertIn("{ refresh: false }", edit_source)
 
         presenter_source = COST_PRESENTER_ADAPTER_PATH.read_text(encoding="utf-8")

@@ -3,6 +3,7 @@
 
     if (window.AlmdinaPlanWorkspaceAPI) return;
 
+    const INSPECTOR = "almdina_erp.almdina_erp.services.masar_inspector.";
     const READ_METHOD =
         "almdina_erp.almdina_erp.services.cutting_plan_workspace_query_service.get_plan_workspace_snapshot";
     const SAVE_SETTINGS_METHOD =
@@ -39,19 +40,67 @@
         return String(message == null ? "" : message);
     }
 
+    function bindDisconnectAbort(xhr) {
+        if (!xhr || typeof xhr.abort !== "function" || typeof window.addEventListener !== "function") {
+            return () => {};
+        }
+        const onOffline = () => {
+            try { xhr.abort(); } catch (_) { /* Frappe cleanup owns unfreeze */ }
+        };
+        window.addEventListener("offline", onOffline);
+        return () => {
+            if (typeof window.removeEventListener === "function") {
+                window.removeEventListener("offline", onOffline);
+            }
+        };
+    }
+
     async function call(method, args, options = {}) {
-        const response = await frappe.call({
-            method,
-            args,
-            freeze: Boolean(options.freeze),
-            freeze_message: options.freezeMessage || undefined,
-            silent: Boolean(options.silent),
+        let releaseAbort = () => {};
+        try {
+            const xhr = frappe.call({
+                method,
+                args,
+                freeze: Boolean(options.freeze),
+                freeze_message: options.freezeMessage || undefined,
+                silent: Boolean(options.silent),
+            });
+            if (options.abortOnDisconnect) releaseAbort = bindDisconnectAbort(xhr);
+            const response = await xhr;
+            return response && response.message !== undefined ? response.message : null;
+        } finally {
+            releaseAbort();
+        }
+    }
+
+    async function downloadEvidence(args) {
+        const response = await fetch("/api/method/" + INSPECTOR + "download", {
+            method: "POST", headers: {"X-Frappe-CSRF-Token": frappe.csrf_token},
+            body: new URLSearchParams(args),
         });
-        return response && response.message !== undefined ? response.message : null;
+        if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip")) {
+            frappe.msgprint(__("Evidence unavailable or expired"));
+            return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = "masar-" + args.run_id + ".zip";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }
 
     function load(orderName) {
-        return call(READ_METHOD, { order_name: orderName });
+        const network = () => call(READ_METHOD, { order_name: orderName });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        if (!reader || typeof reader.readResource !== "function") return network();
+        return reader.readResource({
+            key: "plan_workspace",
+            orderName,
+            formView: true,
+            load: network,
+            present: (data) => data,
+            store: (server) => server,
+        });
     }
 
     function edgeDeductionArg(values) {
@@ -211,11 +260,18 @@
             {
                 freeze: true,
                 freezeMessage: translateCopy(FREEZE_OFFCUT),
+                abortOnDisconnect: true,
             }
         );
     }
 
     window.AlmdinaPlanWorkspaceAPI = Object.freeze({
+        inspectionAvailable: order_name => call(INSPECTOR + "available", {order_name}, {silent: true}),
+        inspect: args => call(INSPECTOR + "run", args, {
+            freeze: true, freezeMessage: __("Inspecting the cutting engine"),
+        }),
+        inspectView: args => call(INSPECTOR + "view", args),
+        downloadEvidence,
         READ_METHOD,
         SAVE_SETTINGS_METHOD,
         RECALCULATE_METHOD,

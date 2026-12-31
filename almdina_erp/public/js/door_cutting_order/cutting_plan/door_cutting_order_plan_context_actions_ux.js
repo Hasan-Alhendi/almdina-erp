@@ -666,6 +666,8 @@
             .dco-plan-tool-btn:disabled,
             .dco-plan-tool-btn.is-disabled,
             .dco-plan-tool-btn[aria-disabled="true"],
+            .dco-print-split__menu-btn:disabled,
+            .dco-print-split__menu-btn[aria-disabled="true"],
             .dco-plan-context-approve:disabled,
             .dco-plan-context-cancel:disabled {
                 opacity:0.72 !important;
@@ -880,13 +882,38 @@
         });
     }
 
-    function runPrint(frm) {
+    function runPrint(frm, printMode) {
         const row = rowForTab(frm);
         if (!canPrint(frm, row)) return false;
         const tabs = window.AlmdinaPlanTabsUX;
         if (!tabs || typeof tabs.printActivePlan !== "function") return false;
-        tabs.printActivePlan(frm);
+        if (printMode === "colored" || printMode === "plain") {
+            tabs.printActivePlan(frm, { printMode });
+        } else {
+            tabs.printActivePlan(frm);
+        }
         return true;
+    }
+
+    function printSplitHtml(frm, row) {
+        const printEnabled = canPrint(frm, row);
+        const api = window.AlmdinaCuttingPlanPrintOptions;
+        const icon = `<span class="dco-plan-tool-btn__icon" aria-hidden="true">${toolIcon("printer")}</span>`;
+        if (api && typeof api.splitButtonHtml === "function") {
+            return api.splitButtonHtml({
+                className: "dco-print-cutting-plan",
+                label: translate("Print"),
+                iconHtml: icon,
+                disabled: !printEnabled,
+            });
+        }
+        return iconToolButton({
+            className: "dco-print-cutting-plan",
+            label: translate("Print"),
+            icon: "printer",
+            disabled: !printEnabled,
+            title: printEnabled ? translate("Print") : translate(EDIT_SUSPEND_REASON),
+        });
     }
 
     function runExport(frm) {
@@ -902,6 +929,12 @@
             originalIsManufacturingReady: originalIsManufacturingReady(row),
             preferOriginalUpload: preferOriginalUpload(frm, row),
             frm,
+            planIdentity: row ? {
+                name: row.name,
+                revision: row.revision,
+                modified: row.modified || "",
+                source: activeTab(frm),
+            } : null,
         });
     }
 
@@ -1013,16 +1046,7 @@
                 title: boardEnabled ? translate("Open board editor") : suspendTitle,
             })
             : "";
-        const printEnabled = canPrint(frm, row);
-        const print = printEligible(frm, row)
-            ? iconToolButton({
-                className: "dco-print-cutting-plan",
-                label: translate("Print"),
-                icon: "printer",
-                disabled: !printEnabled,
-                title: printEnabled ? translate("Print") : suspendTitle,
-            })
-            : "";
+        const print = printEligible(frm, row) ? printSplitHtml(frm, row) : "";
         const exportEnabled = canExport(frm, row);
         const exportDxf = exportEligible(frm, row)
             ? iconToolButton({
@@ -1179,10 +1203,19 @@
             }
             return runOpenBoardEditor(frm, event);
         });
-        target.find(".dco-print-cutting-plan").off("click").on("click", (event) => {
-            if (event.currentTarget && event.currentTarget.disabled) return false;
-            return runPrint(frm);
-        });
+        const printApi = window.AlmdinaCuttingPlanPrintOptions;
+        if (printApi && typeof printApi.bindSplitButtons === "function") {
+            printApi.bindSplitButtons(target.get(0) || target[0], {
+                onPrint(_event, printMode) {
+                    return runPrint(frm, printMode);
+                },
+            });
+        } else {
+            target.find(".dco-print-cutting-plan").off("click").on("click", (event) => {
+                if (event.currentTarget && event.currentTarget.disabled) return false;
+                return runPrint(frm);
+            });
+        }
         target.find(".dco-export-dxf").off("click").on("click", (event) => {
             if (event.currentTarget && event.currentTarget.disabled) return false;
             return runExport(frm);

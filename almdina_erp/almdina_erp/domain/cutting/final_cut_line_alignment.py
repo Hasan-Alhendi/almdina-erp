@@ -6,6 +6,7 @@ Only rigid translations within an existing FULL_BOARD are considered.
 
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 import math
 import time
 from copy import deepcopy
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
 
+from .search_trace import traced, trace_event
 from .cut_line_quality import sheet_cut_line_quality, final_cut_quality_key
 from .evaluation import placement_permission_errors, validate_plan
 from .optimizer import _largest_reusable_free_area, enrich_plan_metrics
@@ -217,6 +219,7 @@ def _contact_preserving_groups(
         stack = [piece_id]
         members: set[int] = set()
         while stack:
+            check_cancelled()
             current = stack.pop()
             if current in members:
                 continue
@@ -339,6 +342,7 @@ def _candidate_moves(
                 _contact_preserving_groups(sheet, kerf_cm, eligible)
             )
             for ids in sorted(candidate_groups, key=lambda group: (len(group), group)):
+                check_cancelled()
                 if deadline is not None and time.monotonic() >= deadline:
                     break
                 if not set(ids).issubset(eligible):
@@ -447,6 +451,7 @@ def _translation_validation_scope(candidate, baseline, sources, sheet_index):
             [p for p in sources if int(p["id"]) in ids], True)
 
 
+@traced("align_regular_cut_lines")
 def align_regular_cut_lines(
     plan: dict[str, Any],
     sources: list[dict[str, Any]],
@@ -474,6 +479,7 @@ def align_regular_cut_lines(
     if plan.get("unplaced") or len(plan.get("industrial_rank") or ()) != 8:
         diag["reason"] = "incomplete"
         return plan
+    check_cancelled()
     if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         diag["reason"] = "deadline"
         return plan
@@ -527,6 +533,7 @@ def align_regular_cut_lines(
         # that can win this round pays for authoritative validation/enrichment.
         # Every published move still passes all original manufacturing gates.
         for choice in sorted(choices, key=lambda item: item["key"]):
+            check_cancelled()
             if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
                 diag["reason"] = "deadline"
                 return None
@@ -555,8 +562,10 @@ def align_regular_cut_lines(
         return None
 
     for sweep_index in range(_MAX_SWEEPS):
+        check_cancelled()
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             diag["reason"] = "deadline"
+            trace_event("state", reason=diag["reason"], sheets=best["sheets"])
             return best
         winner = None
         choices = []
@@ -579,6 +588,7 @@ def align_regular_cut_lines(
             if attempts >= _MAX_TRIALS:
                 diag["reason"] = "trial_limit"
                 break
+            check_cancelled()
             if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
                 diag["reason"] = "deadline"
                 break
@@ -653,6 +663,7 @@ def align_regular_cut_lines(
         if winner is None and choices:
             winner = checked_winner(choices)
         if winner is None:
+            trace_event("state", reason=diag["reason"], sheets=best["sheets"])
             return best
         best, best_profile, best_axis = winner["candidate"], winner["profile"], winner["alignment"]
         best_inboard = winner["inboard"]
@@ -661,4 +672,5 @@ def align_regular_cut_lines(
         sheet_remnants[winner["sheet_index"]] = winner["sheet_remnant"]
         diag["accepted"] += 1
         diag["reason"] = "improved"
+    trace_event("state", reason=diag["reason"], sheets=best["sheets"])
     return best

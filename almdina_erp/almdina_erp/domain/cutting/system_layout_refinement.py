@@ -6,6 +6,7 @@ No designer geometry, fabricated parts, persisted learning, or new stock.
 """
 from __future__ import annotations
 
+from .calculation_control import check_cancelled
 from copy import deepcopy
 from collections import defaultdict, deque
 from dataclasses import replace
@@ -63,6 +64,7 @@ def _skeletons(plan, sources, width, height, kerf, mirror, deadline, pattern_sin
     # Preserve the early coupled-family probes before the broader scheduler.
     # Breadth alone otherwise starves the second repair order of every family.
     for _ in range(4):
+        check_cancelled()
         if time.monotonic() >= deadline:
             return
         try:
@@ -80,7 +82,9 @@ def _skeletons(plan, sources, width, height, kerf, mirror, deadline, pattern_sin
             except StopIteration:
                 break
         pending.append(stream)
+    check_cancelled()
     while time.monotonic() < deadline and attempts < 256:
+        check_cancelled()
         if not exhausted and len(pending) < 16:
             try:
                 skeleton, remaining, event = next(variations)
@@ -124,6 +128,7 @@ def _repair_variation(skeleton, sources, remaining, event, width, height, kerf, 
         key = (index, order, heuristic, priority)
         if key in seen:
             continue
+        check_cancelled()
         if time.monotonic() >= deadline or len(seen) >= 36:
             return
         seen.add(key)
@@ -163,12 +168,14 @@ def _skeleton_variations(plan, sources, width, height, kerf, mirror, deadline):
         mixed = []
         remaining_corners = list(reversed(bucket))
         while len(remaining_corners) >= 4:
+            check_cancelled()
             cut_groups = defaultdict(deque)
             for p in remaining_corners:
                 cut_groups[(p['clipped_corner_width_cm'],p['clipped_corner_length_cm'])].append(p)
             queue = deque(cut_groups.values())
             nominated = []
             while queue and len(nominated) < 4:
+                check_cancelled()
                 group = queue.popleft()
                 nominated.append(group.popleft())
                 if group:
@@ -203,6 +210,7 @@ def _skeleton_variations(plan, sources, width, height, kerf, mirror, deadline):
                     for members in fragile for spread in (True, False)]
         variants.extend((area, frozenset(), spread) for area in (True, False) for spread in (True, False))
         for area_first, preferred, spread in variants[chunk*4:chunk*4+4]:
+            check_cancelled()
             if time.monotonic() >= deadline:
                 return
             seated = shape._seat_void_guests(blocks, sources, kerf, width, height,
@@ -223,6 +231,7 @@ def _skeleton_variations(plan, sources, width, height, kerf, mirror, deadline):
                 target_sheets = sorted(skeleton['sheets'], key=lambda s: bool(s['pieces'])) if spread else skeleton['sheets']
                 for sheet in target_sheets:
                     for body in bodies:
+                        check_cancelled()
                         if time.monotonic() >= deadline:
                             return
                         found = best_rigid_translation(sheet, body, kerf, width, height,
@@ -289,6 +298,7 @@ def _grid_presets(skeleton, sources, remaining, width, height, kerf, deadline):
 def _place_family_grid(skeleton, family, width, height, kerf, deadline, *, occupied_first, prefer_rotated=None):
     choices = []
     for members, orientation, columns, rows in grid_specs(family, width, height, kerf):
+        check_cancelled()
         if time.monotonic() >= deadline:
             return None
         gw = columns*orientation['w']+(columns-1)*kerf
@@ -318,12 +328,17 @@ def _ranked(plans):
     return [p for _, p in sorted(zip(keys, plans), key=lambda item:item[0])]
 
 
+from .search_trace import traced, trace_event, candidate as record_candidate
+
+
+@traced("refine_system_layout")
 def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                          machine_type, mirroring_allowed, metric_kwargs, pattern_sink=None):
     """Preserve the original; explore compound moves before accepting by quality."""
     started = time.monotonic()
     trace = dict(attempts=0, skeletons=0, compound_attempts=0, compound_improvements=0,
                  stop='deadline', operators={}, exploration=[])
+    check_cancelled()
     if (machine_type not in {'Auto', 'CNC Router'} or time.monotonic() >= deadline
             or any((s.get('resource_kind') or 'FULL_BOARD') != 'FULL_BOARD' for s in plan.get('sheets') or [])
             or any((p.get('resource_kind') or 'FULL_BOARD') != 'FULL_BOARD' for p in sources)
@@ -331,7 +346,9 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                    for s in plan.get('sheets') or [] for p in s.get('pieces') or [])):
         trace['stop'] = 'unsupported_or_expired'
         return [deepcopy(plan)], trace
-    policy = FixedBoardSearchPolicy(operators=MIXED_LAYOUT_OPERATORS, max_attempts=160,
+    regular_only = all(p.get('piece_type') == 'Regular' for p in sources)
+    operators = tuple(op for op in MIXED_LAYOUT_OPERATORS if op != 'transfer' or not regular_only)
+    policy = FixedBoardSearchPolicy(operators=operators, max_attempts=160,
         pinned_shapes=True, allow_fewer_boards=True, max_removed=32)
     has_shapes = any(p.get('piece_type') in shape._CORNER_TYPES for p in sources)
     # First preserve the ordinary adaptive refinement opportunity. Compound
@@ -388,6 +405,7 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
         if checked is None or material_signature(checked) in seen:
             return
         before, after = final_system_sort_keys([best, checked])
+        record_candidate(checked, "improved" if after < before else "no_final_improvement", keys=[before,after])
         if after < before:
             seen.add(material_signature(checked))
             portfolio.append(checked)
@@ -408,9 +426,11 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                 trim_portfolio()
         return False
 
+    check_cancelled()
     if has_shapes and time.monotonic() < deadline:
         skeleton_deadline = started+(deadline-started)*.7
         for skeleton, event in _skeletons(plan, sources, width, height, kerf, mirroring_allowed, skeleton_deadline, pattern_sink):
+            check_cancelled()
             if time.monotonic() >= skeleton_deadline or trace['skeletons'] >= 160:
                 break
             trace['compound_attempts'] += 1
@@ -430,6 +450,7 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
                 remnant_m2=skeleton['industrial_metrics']['largest_reusable_free_area_m2'],
                 elapsed_sec=round(time.monotonic()-started,3)))
     # Use any remaining deadline to adapt around the best accepted skeleton.
+    check_cancelled()
     if time.monotonic() < deadline:
         regular_deadline = started+(deadline-started)*.85 if has_shapes else deadline
         later, late_trace = improve_fixed_board_layout(best, sources, width, height, kerf,
@@ -438,6 +459,7 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
         for proposal in later[1:]:
             offer(proposal, already_validated=True)
         trace['tail'] = late_trace
+    check_cancelled()
     if has_shapes and time.monotonic() < deadline:
         from .rigid_layout_refinement import improve_rigid_contacts
         rigid, rigid_trace = improve_rigid_contacts(best, sources, width, height, kerf,
@@ -467,4 +489,5 @@ def refine_system_layout(plan, sources, width, height, kerf, *, deadline,
         if signature not in signatures:
             signatures.add(signature)
             unique.append(p)
+    trace_event("stop", reason=trace["stop"])
     return [deepcopy(plan), *unique[:4]], trace

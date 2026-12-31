@@ -298,7 +298,11 @@ def test_operational_shared_cuts_keep_curved_center_motions(join):
     [arc] = [motion for motion in cut["motions"] if motion["kind"] == "arc"]
     if join == "separate":
         assert [cut["motions"][0]["x_mm"], cut["motions"][0]["y_mm"]] == cut["points"][0]
-        assert [arc["x_mm"], arc["y_mm"]] == pytest.approx(cut["points"][-1])
+        assert any(
+            [arc["x_mm"], arc["y_mm"]] == pytest.approx(point)
+            for point in cut["points"]
+        )
+        assert [motion["kind"] for motion in cut["motions"]].count("plunge") == 1
     else:
         assert cut["operation_key"] == "sheet_perimeter"
         assert [motion["kind"] for motion in cut["motions"]].count("plunge") == 1

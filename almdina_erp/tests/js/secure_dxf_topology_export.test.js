@@ -886,6 +886,22 @@ async function run() {
             },
         ],
     };
+    const previousPlan = nextPlan;
+    nextPlan = {...nextPlan, sheets: [{...nextPlan.sheets[0], pieces: [{
+        id: 1, piece_type: "Special", special_shape_geometry_json: "",
+        x: 1, y: 1, w: 10, h: 10,
+    }]}]};
+    await fakeFrappe.almdina.export_order_dxf("DCO-RAW-STOCK", "system");
+    assert.equal(polylineRings(downloadedDxf, "RAW_STOCK").length, 1);
+    const layerTable = downloadedDxf.split("2\r\nLAYER\r\n70\r\n")[1].split("0\r\nENDTAB")[0];
+    assert.equal(Number(layerTable.split("\r\n")[0]), layerTable.match(/0\r\nLAYER\r\n/g).length);
+    assert.doesNotMatch(downloadedDxf, /\r\n8\r\n(?:GEOMETRY|CUT_PATH)\r\n/);
+    await assert.rejects(fakeFrappe.almdina.export_order_dxf("DCO-RAW-STOCK", "approved"),
+        /DXF export failed its compatibility self-check/);
+    nextPlan.sheets[0].pieces[0].special_shape_geometry_json = "{invalid";
+    await assert.rejects(fakeFrappe.almdina.export_order_dxf("DCO-BAD-SPECIAL", "system"),
+        /DXF export failed its compatibility self-check/);
+    nextPlan = previousPlan;
     await fakeFrappe.almdina.export_order_dxf("DCO-APPROVED-SYSTEM", "approved");
     assert.match(lastCallMethod, /normalize_dxf_for_autocad/);
     assert.match(downloadedDxf, /\$ACADVER\r\n1\r\nAC1024/);

@@ -42,16 +42,30 @@ def test_print_identity_is_configurable_without_hardcoded_phone_numbers():
 def test_settings_console_exposes_a_dedicated_print_identity_section():
     view = (APP_ROOT / "public" / "js" / "factory_production_settings" / "view_model.js").read_text(encoding="utf-8")
     dialogs = (APP_ROOT / "public" / "js" / "factory_production_settings" / "dialogs.js").read_text(encoding="utf-8")
+    catalog = (APP_ROOT / "translations" / "ar.csv").read_text(encoding="utf-8")
     for fragment in (
         'section("print_identity"',
-        "هوية أوراق الطباعة",
-        "اسم المعمل",
-        "لمحة عن المعمل",
-        "العنوان",
-        "أرقام التواصل",
+        't("Print sheet identity")',
+        't("Factory name")',
+        't("Factory overview")',
+        't("Address")',
+        't("Contact numbers")',
     ):
         assert fragment in view
+    for fragment in (
+        "Print sheet identity,هوية أوراق الطباعة",
+        "Factory name,",
+        "Factory overview,",
+        "Address,العنوان",
+        "Contact numbers,",
+        "Print settings,إعدادات الطباعة",
+        "Cutting plan print preference,تفضيل طباعة خطة القص",
+    ):
+        assert fragment in catalog
     assert 'section === "print_identity"' in dialogs
+    assert 'section("print_settings"' in view
+    assert 'section === "print_settings"' in dialogs
+    assert "default_cutting_plan_print_mode" in view
 
 
 def test_print_identity_is_loaded_once_and_shared_by_all_order_prints():
@@ -151,6 +165,8 @@ def test_cutting_plan_print_is_workshop_monochrome_and_preserves_board_aspect():
         ".dco-edge-line-svg.dco-edge-line--custom",
         "stroke: #2563eb !important;",
         ".dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }",
+        "html.dco-print-uncolored .dco-piece",
+        "html.dco-print-colored .dco-piece--measured",
         "background: #fff !important",
     ]
     assert not [fragment for fragment in required if fragment not in source]

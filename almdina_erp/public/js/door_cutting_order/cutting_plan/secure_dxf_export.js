@@ -16,6 +16,7 @@
     const TEXT_LABEL_LAYER = "TEXT";
     const TEXT_OUTLINE_LAYER = "TEXT_OUTLINE";
     const FINISHED_GEOMETRY_LAYER = "GEOMETRY";
+    const RAW_STOCK_LAYER = "RAW_STOCK";
     const SAW_CENTER_LAYER = "CUT_PATH";
     const COLLINEAR_TOLERANCE_MM = 0.05;
     const EXTRA_DOUBLE_DXF_TEXT = "دبل القشاط";
@@ -893,6 +894,11 @@
         const shapeOutput = window.AlmdinaShapeOutputContract;
         const clipped = clippedGeometry && clippedGeometry.isCornerCut(piece);
         const exactSpecial = shapeOutput && shapeOutput.hasExactCutPath(piece);
+        if (piece.piece_type === "Special" && !exactSpecial
+            && piece.special_shape_geometry_json != null
+            && (typeof piece.special_shape_geometry_json !== "string" || piece.special_shape_geometry_json.trim())) {
+            throw new Error(translate("Undrawn Special stock requires a cut outline."));
+        }
         const cutPath = clipped
             ? clippedGeometry.dxfPoints(piece, x, y, pieceWidth, pieceHeight)
             : (exactSpecial
@@ -989,6 +995,7 @@
 
     function buildDxf(plan, options) {
         const includeSawCenters = Boolean(options && options.includeSawCenters);
+        let hasRawStock = false;
         const authoritativeCuts = Boolean(options && options.authoritativeCuts);
         const cutterMm = cutterDiameterMm(plan);
         if (cutterMm && cutterMm.linerExport) throw cutterMm;
@@ -1161,6 +1168,23 @@
                 // Finished size stays on the optimizer coordinates. The saw center
                 // is derived from that ring; the kerf gap itself is not rewritten.
                 const rings = finishedRings(piece, placement);
+                const rawStock = piece.piece_type === "Special" && !piece.geometry
+                    && !piece.placement_outline_cm && !piece.blank_reservation_cm
+                    && (piece.special_shape_geometry_json == null
+                        || typeof piece.special_shape_geometry_json === "string" && !piece.special_shape_geometry_json.trim());
+                if (rawStock) {
+                    if (includeSawCenters) {
+                        throw new Error(translate("Undrawn Special stock requires a cut outline."));
+                    }
+                    hasRawStock = true;
+                    entities += lwpolyline(RAW_STOCK_LAYER, rings.outer, true);
+                    const bounds = polygonBounds(rings.outer);
+                    entities += textEntity(TEXT_LABEL_LAYER, (bounds.minX + bounds.maxX) / 2,
+                        (bounds.minY + bounds.maxY) / 2,
+                        doorNumberHeight(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY),
+                        doorNumberText(piece));
+                    return;
+                }
                 shapes.push(rings);
                 const manufacturing = piece.geometry && piece.geometry.manufacturing;
                 const manufacturingLoops = manufacturing && Array.isArray(manufacturing.loops)
@@ -1307,10 +1331,11 @@
         dxf += pair(0, "TABLE") + pair(2, "LTYPE") + pair(70, 1);
         dxf += pair(0, "LTYPE") + pair(2, "CONTINUOUS") + pair(70, 0) + pair(3, "Solid line") + pair(72, 65) + pair(73, 0) + pair(40, 0);
         dxf += pair(0, "ENDTAB");
-        dxf += pair(0, "TABLE") + pair(2, "LAYER") + pair(70, DXF_LAYER_COUNT + (textOutlineLayer ? 1 : 0));
+        dxf += pair(0, "TABLE") + pair(2, "LAYER") + pair(70, DXF_LAYER_COUNT + (textOutlineLayer ? 1 : 0) + (hasRawStock ? 1 : 0));
         dxf += layer("0", 7) + layer("SHEET_OUTLINE", 8) + layer("CUT_PATH", 1)
             + layer("OFFCUT", EXTRA_OVERLAY_LAYER_COLORS.OFFCUT)
             + layer(FINISHED_GEOMETRY_LAYER, 4);
+        if (hasRawStock) dxf += layer(RAW_STOCK_LAYER, 30);
         dxf += layer("Liner", EXTRA_OVERLAY_LAYER_COLORS.Liner)
             + layer("Rear Groove", EXTRA_OVERLAY_LAYER_COLORS["Rear Groove"])
             + layer("Handle Recess", EXTRA_OVERLAY_LAYER_COLORS["Handle Recess"]);
@@ -1571,7 +1596,58 @@
         });
     }
 
+    function dxfCache() {
+        return window.almdina && window.almdina.dcoCache;
+    }
+
+    function explainMissingStoredDxf() {
+        if (!frappe || typeof frappe.msgprint !== "function") return;
+        frappe.msgprint({
+            title: __("DXF file unavailable"),
+            indicator: "orange",
+            message: __("The cutting plan file is not available on this device. Connect to the internet to download the file."),
+        });
+    }
+
+    function serveStoredDxf(orderName, planSource, options) {
+        const identity = options && options.planIdentity;
+        if (!canExportDxf(options && options.frm)) {
+            if (frappe && typeof frappe.msgprint === "function") {
+                frappe.msgprint({
+                    title: __("DXF export is not permitted"),
+                    indicator: "red",
+                    message: __("Reading this order does not allow DXF export."),
+                });
+            }
+            return Promise.resolve(null);
+        }
+        const cache = dxfCache();
+        if (!cache || typeof cache.readOfficialDxf !== "function" || !identity || !identity.name) {
+            explainMissingStoredDxf();
+            return Promise.resolve(null);
+        }
+        return cache.readOfficialDxf({
+            order_name: orderName,
+            plan_name: identity.name,
+            plan_revision: identity.revision,
+            plan_modified: identity.modified || "",
+            plan_source: planSource || identity.source,
+            permission_fingerprint: identity.permission_fingerprint || null,
+            export_authorized: true,
+        }).then((stored) => {
+            if (!stored || !stored.content || !stored.filename) {
+                explainMissingStoredDxf();
+                return null;
+            }
+            download(stored.filename, stored.content, "application/dxf");
+            return stored;
+        });
+    }
+
     function exportOrderDxf(orderName, planSource = null, options = null) {
+        if (window.navigator && window.navigator.onLine === false) {
+            return serveStoredDxf(orderName, planSource, options);
+        }
         const args = { order_name: orderName };
         // By-name exports are independent of the visible Desk form. If a caller
         // supplies form-only add-on data, freeze the matching order at invocation.

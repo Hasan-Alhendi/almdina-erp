@@ -103,7 +103,8 @@ class TestDcoPerformanceContract(unittest.TestCase):
 
         self.assertIn('activationField: "results_tab"', source)
         self.assertIn('activationField: "cost_tab"', source)
-        self.assertIn("frontend.requireAssets(assets)", source)
+        self.assertIn("load_asset", source)
+        self.assertNotIn("frontend.requireAssets(assets)", source)
         self.assertIn("const pending = new Map()", source)
         self.assertIn('emit(name, "loading")', source)
         self.assertIn('emit(name, "loaded")', source)

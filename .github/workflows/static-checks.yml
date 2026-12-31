@@ -23,6 +23,14 @@ jobs:
           node-version: "20"
       - name: Install existing test dependencies
         run: python -m pip install '.[test]'
+      - name: Verify experimental MASAR Unified nesting and exact save
+        run: >-
+          python -m pytest -q
+          almdina_erp/tests/test_unified_nesting.py
+          almdina_erp/tests/test_mixed_corner_dxf_identity.py
+          almdina_erp/tests/test_corner_dxf_edge_binding.py
+          almdina_erp/tests/test_l_corner_dxf_roundtrip.py
+
       - name: Verify final positioning, manufacturing, lifecycle and actual DXF
         run: >-
           python -m pytest -q
@@ -32,6 +40,7 @@ jobs:
           almdina_erp/tests/test_manufacturing_curves.py
           almdina_erp/tests/test_cnc_toolpath_coverage.py
           almdina_erp/tests/test_approved_cut_paths.py
+          almdina_erp/tests/test_cutter_path_rejoin.py
           almdina_erp/tests/test_connected_perimeter_curves.py
           almdina_erp/tests/test_cnc_ima_wh_post.py
           almdina_erp/tests/test_artcam_machining.py
@@ -50,11 +59,24 @@ jobs:
           almdina_erp/tests/test_locale_text_branch_gate.py
           almdina_erp/tests/test_translation_catalog_gate.py
           almdina_erp/tests/test_masar_branding.py
+      - name: Fetch pinned Frappe frontend sources
+        run: |
+          git clone --depth 1 --branch v16.17.5 https://github.com/frappe/frappe.git "$RUNNER_TEMP/frappe-assets-source"
+          test "$(git -C "$RUNNER_TEMP/frappe-assets-source" rev-parse HEAD)" = "75baafaa0bde07a86bf28764383b93b5df97bc7e"
+          echo "FRAPPE_ASSETS_JS=$RUNNER_TEMP/frappe-assets-source/frappe/public/js/frappe/assets.js" >> "$GITHUB_ENV"
+          echo "FRAPPE_PAGEVIEW_JS=$RUNNER_TEMP/frappe-assets-source/frappe/public/js/frappe/views/pageview.js" >> "$GITHUB_ENV"
       - name: Verify settings, gallery and Board Editor contracts
         run: |
           node almdina_erp/tests/js/factory_edge_protection.test.js
           node almdina_erp/tests/js/plan_candidate_gallery.test.js
           node almdina_erp/tests/js/board_editor_open.test.js
+          node almdina_erp/tests/js/dco_offline_route.test.js
+          node almdina_erp/tests/js/dco_offline_worker_route.test.js
+          node almdina_erp/tests/js/dco_official_cache.test.js
+          node almdina_erp/tests/js/board_editor_offline.test.js
+          node almdina_erp/tests/js/board_editor_local_first_overlay.test.js
+          node almdina_erp/tests/js/board_editor_local_copy_banner.test.js
+          node almdina_erp/tests/js/board_editor_local_first_runtime.test.js
 
   static-validation:
     runs-on: ubuntu-latest
@@ -99,6 +121,7 @@ jobs:
             almdina_erp.tests.test_frontend_lifecycle_standard_contract \
             almdina_erp.tests.test_frontend_foundation_contract \
             almdina_erp.tests.test_design_system_contract \
+            almdina_erp.tests.test_typography_foundation_contract \
             almdina_erp.tests.test_a5_workspace_state_foundation \
             almdina_erp.tests.test_workspace_freshness_architecture \
             almdina_erp.tests.test_dco_local_recovery_architecture
@@ -294,6 +317,7 @@ jobs:
             almdina_erp/tests/test_dxf_upload_trim_settings_consistency.py \
             almdina_erp/tests/test_deferred_saw_center_paths.py \
             almdina_erp/tests/test_cutter_center_paths.py \
+            almdina_erp/tests/test_cutter_path_rejoin.py \
             almdina_erp/tests/test_corner_dxf_edge_binding.py \
             almdina_erp/tests/test_mixed_corner_dxf_identity.py \
             almdina_erp/tests/test_regular_machining_orientation.py \
@@ -358,6 +382,7 @@ jobs:
           node almdina_erp/tests/js/dco_plan_settings_dialog.test.js
           node almdina_erp/tests/js/desk_sidebar_token_bridge.test.js
           node almdina_erp/tests/js/dco_form_presentation_owner.test.js
+          node almdina_erp/tests/js/dco_primary_action_hit_target.test.js
           node almdina_erp/tests/js/dco_version_timeline_adapter.test.js
           node almdina_erp/tests/js/almdina_ui.test.js
           node almdina_erp/tests/js/workspace_store.test.js
@@ -385,6 +410,7 @@ jobs:
           node almdina_erp/tests/js/plan_cost_workspace_visual.test.js
           node almdina_erp/tests/js/special_price_workspace_refresh.test.js
           node almdina_erp/tests/js/cost_edit_session_lifecycle.test.js
+          node almdina_erp/tests/js/cost_offline_save.test.js
           node almdina_erp/tests/js/cost_hosted_settings_render.test.js
           node almdina_erp/tests/js/cost_deferred_render_flush.test.js
           node almdina_erp/tests/js/cost_workspace_abandoned_load.test.js
@@ -396,6 +422,9 @@ jobs:
           node almdina_erp/tests/js/financial_documents.test.js
           node almdina_erp/tests/js/cutting_plan_piece_geometry.test.js
           node almdina_erp/tests/js/cutting_plan_renderer.test.js
+          node almdina_erp/tests/js/cutting_plan_piece_coloring.test.js
+          node almdina_erp/tests/js/cutting_plan_piece_coloring_phase2.test.js
+          node almdina_erp/tests/js/cutting_plan_print_coloring.test.js
           node almdina_erp/tests/js/cutting_plan_break_only_edge.test.js
           node almdina_erp/tests/js/cutting_plan_rotated_corner_edges.test.js
           node almdina_erp/tests/js/dxf_physical_edge_rotation.test.js
@@ -412,6 +441,7 @@ jobs:
           node almdina_erp/tests/js/mobile_piece_cards.test.js
           node almdina_erp/tests/js/mobile_smart_piece_table.test.js
           node almdina_erp/tests/js/mobile_smart_piece_edit.test.js
+          node almdina_erp/tests/js/board_dimension_validation_timing.test.js
           node almdina_erp/tests/js/order_list_cards.test.js
           node almdina_erp/tests/js/shop_floor_quick_actions.test.js
           node almdina_erp/tests/js/shop_floor_worker_display.test.js

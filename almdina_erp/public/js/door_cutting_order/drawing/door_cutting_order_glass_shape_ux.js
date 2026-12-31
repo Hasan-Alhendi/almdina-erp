@@ -252,25 +252,40 @@
         return formatNumber(state.opening[key]);
     }
 
-    function previewSvg(widthCm, lengthCm, state) {
+    // Same preview canvas as the clipped/L editor (viewBox 420×280): fit the
+    // outer door, center it, and keep a gutter for the external measurements.
+    const PREVIEW_VIEW_WIDTH = 420;
+    const PREVIEW_VIEW_HEIGHT = 280;
+    const PREVIEW_GUTTER = Object.freeze({ left: 64, right: 16, top: 28, bottom: 16 });
+    const PREVIEW_MEASURE_GAP = 10;
+
+    function previewFrame(widthCm, lengthCm) {
         const width = Number(widthCm);
         const length = Number(lengthCm);
-        const safeWidth = Number.isFinite(width) && width > 0 ? width : 1;
-        const safeLength = Number.isFinite(length) && length > 0 ? length : 1;
-        const viewWidth = 220;
-        const viewHeight = 280;
-        const padTop = 18;
-        const padBottom = 20;
-        const padSide = 8;
-        const scale = Math.min(
-            (viewWidth - (padSide * 2)) / safeWidth,
-            (viewHeight - padTop - padBottom) / safeLength
-        );
-        const frameWidth = safeWidth * scale;
-        const frameHeight = safeLength * scale;
-        const x = (viewWidth - frameWidth) / 2;
-        const y = padTop + ((viewHeight - padTop - padBottom - frameHeight) / 2);
+        const pieceWidth = Number.isFinite(width) && width > 0 ? width : 1;
+        const pieceLength = Number.isFinite(length) && length > 0 ? length : 1;
+        const drawWidth = PREVIEW_VIEW_WIDTH - PREVIEW_GUTTER.left - PREVIEW_GUTTER.right;
+        const drawHeight = PREVIEW_VIEW_HEIGHT - PREVIEW_GUTTER.top - PREVIEW_GUTTER.bottom;
+        const scale = Math.min(drawWidth / pieceWidth, drawHeight / pieceLength);
+        const frameWidth = pieceWidth * scale;
+        const frameHeight = pieceLength * scale;
+        return {
+            viewWidth: PREVIEW_VIEW_WIDTH,
+            viewHeight: PREVIEW_VIEW_HEIGHT,
+            x: PREVIEW_GUTTER.left + ((drawWidth - frameWidth) / 2),
+            y: PREVIEW_GUTTER.top + ((drawHeight - frameHeight) / 2),
+            frameWidth,
+            frameHeight,
+            scale,
+        };
+    }
+
+    function previewSvg(widthCm, lengthCm, state) {
+        const frame = previewFrame(widthCm, lengthCm);
+        const { x, y, frameWidth, frameHeight, scale, viewWidth, viewHeight } = frame;
         const round = (value) => Math.round(value * 100) / 100;
+        const widthLabel = `${escapeHtml(formatNumber(Number.isFinite(Number(widthCm)) && Number(widthCm) > 0 ? Number(widthCm) : 1))} ${escapeHtml(__("cm"))}`;
+        const lengthLabel = `${escapeHtml(formatNumber(Number.isFinite(Number(lengthCm)) && Number(lengthCm) > 0 ? Number(lengthCm) : 1))} ${escapeHtml(__("cm"))}`;
         let opening = "";
         if (state && state.status === "valid" && state.opening) {
             const left = ((state.opening.leftMm ?? state.opening.marginMm) / MM_PER_CM) * scale;
@@ -279,14 +294,14 @@
             const innerHeight = (state.opening.openingLengthMm / MM_PER_CM) * scale;
             if (innerWidth > 0 && innerHeight > 0) {
                 opening = `<rect class="dco-glass-opening" x="${round(x + left)}" y="${round(y + top)}" width="${round(innerWidth)}" height="${round(innerHeight)}"></rect>
-                    <text x="${round(x + (frameWidth / 2))}" y="${round(y + (frameHeight / 2))}" text-anchor="middle">${escapeHtml(formatNumber(state.opening.openingWidthMm))} × ${escapeHtml(formatNumber(state.opening.openingLengthMm))}</text>`;
+                    <text class="dco-glass-opening-size" x="${round(x + (frameWidth / 2))}" y="${round(y + (frameHeight / 2))}" text-anchor="middle">${escapeHtml(formatNumber(state.opening.openingWidthMm))} × ${escapeHtml(formatNumber(state.opening.openingLengthMm))}</text>`;
             }
         }
-        return `<svg viewBox="0 0 ${viewWidth} ${viewHeight}" role="img" aria-label="${escapeHtml(__("Glass Opening Dimensions"))}">
+        return `<svg viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="xMidYMid meet" direction="ltr" role="img" aria-label="${escapeHtml(__("Glass Opening Dimensions"))}">
             <rect class="dco-glass-frame" x="${round(x)}" y="${round(y)}" width="${round(frameWidth)}" height="${round(frameHeight)}"></rect>
             ${opening}
-            <text x="${round(x + (frameWidth / 2))}" y="${round(y - 6)}" text-anchor="middle">${escapeHtml(formatNumber(safeWidth))} ${escapeHtml(__("cm"))}</text>
-            <text x="${round(x + (frameWidth / 2))}" y="${round(y + frameHeight + 14)}" text-anchor="middle">${escapeHtml(formatNumber(safeLength))} ${escapeHtml(__("cm"))}</text>
+            <text class="dco-glass-measure dco-glass-width-measure" x="${round(x + (frameWidth / 2))}" y="${round(y - PREVIEW_MEASURE_GAP)}" text-anchor="middle">${widthLabel}</text>
+            <text class="dco-glass-measure dco-glass-length-measure" x="${round(x - PREVIEW_MEASURE_GAP)}" y="${round(y + (frameHeight / 2))}" text-anchor="end" dominant-baseline="middle">${lengthLabel}</text>
         </svg>`;
     }
 

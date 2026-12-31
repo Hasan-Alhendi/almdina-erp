@@ -33,6 +33,9 @@ function elementFrom(html) {
 
 const prints = [];
 const fakeWindow = {
+    AlmdinaCuttingPlanPrintOptions: {
+        printOptionsFromHint() { return { pieceColoring: false, printMode: "plain" }; },
+    },
     AlmdinaOrderDocumentPrintTheme: {
         headerHtml() { return ""; },
         headerCss() { return ""; },
@@ -259,6 +262,7 @@ async function main() {
         snapshot_json: JSON.stringify(planFor(alone)) };
     const before = prints.length;
     const revisionPrint = renderer.print(frm, planFor(alone));
+    await new Promise(resolve => setTimeout(resolve, 0));
     currentRow = { ...currentRow, revision: 2 };
     release({});
     assert.equal(await revisionPrint, false);
@@ -266,6 +270,7 @@ async function main() {
 
     currentRow = { ...currentRow, revision: 3 };
     const generationPrint = renderer.print(frm, planFor(alone));
+    await new Promise(resolve => setTimeout(resolve, 0));
     frm.doc.name = "OTHER";
     generation += 1;
     frm.doc.name = "DCO-BREAK-ONLY";
@@ -275,6 +280,7 @@ async function main() {
     assert.equal(prints.length, before + 2, "route change cannot issue final HTML");
 
     const documentPrint = renderer.print(frm, planFor(alone));
+    await new Promise(resolve => setTimeout(resolve, 0));
     frm.doc.board_description = "changed while waiting";
     release({});
     assert.equal(await documentPrint, false, "a changed board invalidates the frozen print document");

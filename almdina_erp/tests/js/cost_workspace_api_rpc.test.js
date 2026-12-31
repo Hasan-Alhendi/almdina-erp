@@ -60,6 +60,12 @@ function loadApi(frappe) {
     });
     await assert.rejects(errorApi.saveSettings("DCO-ERROR", {}), /rpc-failed/);
 
+    const reachableApi = loadApi({
+        call() {},
+    });
+    assert.equal(typeof reachableApi.officialWriteReachable, "function");
+    assert.equal(await reachableApi.officialWriteReachable(), true);
+
     console.log("Cost workspace RPC compatibility simulation passed");
 })().catch(error => {
     console.error(error);

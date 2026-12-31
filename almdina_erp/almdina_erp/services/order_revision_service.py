@@ -16,6 +16,7 @@ from almdina_erp.almdina_erp.domain.security.authorization import Capability
 from almdina_erp.almdina_erp.infrastructure.frappe.authorization_gateway import (
     doctype_has_capability,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 RESET_FIELDS: dict[str, Any] = {
@@ -157,6 +158,7 @@ def _create_revision(
         revised.name,
         update_modified=True,
     )
+    bump_order_cache_revision(source.name)
     _add_revision_comment(source, revised.name, reason)
 
     return {

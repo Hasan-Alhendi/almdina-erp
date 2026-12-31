@@ -247,6 +247,8 @@ def sync_order_cut_dimensions(order: Any, *, deduct_edge_thickness: bool) -> boo
         )
     if changed:
         _invalidate_plans_for_cut_size_change(order)
+        from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
+        bump_order_cache_revision(order.name)
     return changed
 
 

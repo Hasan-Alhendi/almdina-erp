@@ -1,0 +1,10 @@
+{
+  "familyStack": "Inter, \"IBM Plex Sans Arabic\", Tahoma, \"Segoe UI\", Arial, sans-serif",
+  "svgFamily": "Inter, 'IBM Plex Sans Arabic', Tahoma, 'Segoe UI', Arial, sans-serif",
+  "faces": [
+    {"family": "IBM Plex Sans Arabic", "file": "IBMPlexSansArabic-Regular.ttf", "weight": "400"},
+    {"family": "IBM Plex Sans Arabic", "file": "IBMPlexSansArabic-SemiBold.ttf", "weight": "600"},
+    {"family": "IBM Plex Sans Arabic", "file": "IBMPlexSansArabic-Bold.ttf", "weight": "700"},
+    {"family": "Inter", "file": "Inter-Variable.ttf", "weight": "100 900"}
+  ]
+}

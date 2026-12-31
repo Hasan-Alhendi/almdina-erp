@@ -1,5 +1,6 @@
 (() => {
     "use strict";
+    const PRINT_SVG_FONT_FAMILY = "Inter, 'IBM Plex Sans Arabic', Tahoma, 'Segoe UI', Arial, sans-serif";
     const shapeOutput = window.AlmdinaShapeOutputContract;
     if (!shapeOutput) { console.error("Shape output contract must load before the printable documentation renderer"); return; }
     let sequence = 0;
@@ -17,10 +18,10 @@
             const start = point(element.start), end = point(element.end); if (!start || !end) return ""; const marker = element.type === "arrow" ? ` marker-end="url(#${markerId})"` : element.type === "dimension" ? ` marker-start="url(#${markerId})" marker-end="url(#${markerId})"` : "";
             const line = `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${stroke}" stroke-width="${width}" vector-effect="non-scaling-stroke"${marker}/>`;
             if (element.type !== "dimension") return line; const unit = element.unit === "cm" ? "cm" : "mm"; const value = unit === "cm" ? finite(element.valueMm) / 10 : finite(element.valueMm); const label = `${Math.round(value * 10) / 10} ${unit}`; const x = (start.x + end.x) / 2, y = (start.y + end.y) / 2;
-            return `${line}<g><rect x="${x - 55}" y="${y - 20}" width="110" height="28" rx="5" fill="#fff" stroke="${stroke}" stroke-width="1" vector-effect="non-scaling-stroke"/><text x="${x}" y="${y}" text-anchor="middle" font-family="Tahoma,Arial,sans-serif" font-size="18" font-weight="700" fill="${stroke}">${esc(label)}</text></g>`;
+            return `${line}<g><rect x="${x - 55}" y="${y - 20}" width="110" height="28" rx="5" fill="#fff" stroke="${stroke}" stroke-width="1" vector-effect="non-scaling-stroke"/><text x="${x}" y="${y}" text-anchor="middle" font-family="${PRINT_SVG_FONT_FAMILY}" font-size="18" font-weight="700" fill="${stroke}">${esc(label)}</text></g>`;
         }
         if (["rect", "ellipse"].includes(element.type)) { const x = finite(element.xMm), y = finite(element.yMm), w = Math.max(0, finite(element.widthMm)), h = Math.max(0, finite(element.heightMm)); return element.type === "rect" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${stroke}" stroke-width="${width}" vector-effect="non-scaling-stroke"/>` : `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="none" stroke="${stroke}" stroke-width="${width}" vector-effect="non-scaling-stroke"/>`; }
-        if (element.type === "text") { const position = point(element.position); const fontSize = clampPrintedNoteFontSize(element.font_size || element.fontSize || 24); return position ? `<text data-dco-readable-note="1" x="${position.x}" y="${position.y}" direction="rtl" unicode-bidi="plaintext" text-anchor="end" font-family="Tahoma,Arial,sans-serif" font-size="${fontSize}" font-weight="700" fill="${color(element.style && element.style.color, "#9a4b00")}" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(element.text)}</text>` : ""; }
+        if (element.type === "text") { const position = point(element.position); const fontSize = clampPrintedNoteFontSize(element.font_size || element.fontSize || 24); return position ? `<text data-dco-readable-note="1" x="${position.x}" y="${position.y}" direction="rtl" unicode-bidi="plaintext" text-anchor="end" font-family="${PRINT_SVG_FONT_FAMILY}" font-size="${fontSize}" font-weight="700" fill="${color(element.style && element.style.color, "#9a4b00")}" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(element.text)}</text>` : ""; }
         return "";
     }
     function referenceCrop(reference) {
@@ -138,7 +139,7 @@
             const leader = anchor.short
                 ? `<line x1="${finite(anchor.midX)}" y1="${finite(anchor.midY)}" x2="${finite(anchor.x)}" y2="${finite(anchor.y)}" stroke="#344054" stroke-width="0.9" vector-effect="non-scaling-stroke"/>`
                 : "";
-            return `${leader}<text data-dco-remaining-axis="${esc(anchor.axis)}" x="${finite(anchor.x)}" y="${finite(anchor.y)}" text-anchor="middle" dominant-baseline="middle" direction="ltr" font-family="Tahoma,Arial,sans-serif" font-size="${fontSize}" font-weight="800" fill="#172033">${esc(text)}</text>`;
+            return `${leader}<text data-dco-remaining-axis="${esc(anchor.axis)}" x="${finite(anchor.x)}" y="${finite(anchor.y)}" text-anchor="middle" dominant-baseline="middle" direction="ltr" font-family="${PRINT_SVG_FONT_FAMILY}" font-size="${fontSize}" font-weight="800" fill="#172033">${esc(text)}</text>`;
         }).join("");
     }
     function cornerEdgeBandSvg(piece) {

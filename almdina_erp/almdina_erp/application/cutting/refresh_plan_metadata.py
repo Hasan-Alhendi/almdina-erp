@@ -20,9 +20,6 @@ PLACED_PIECE_METADATA_FIELDS = (
     "piece_type",
     "extra_double",
     "extra_double_reference_sides",
-    "clipped_corner_position",
-    "clipped_corner_width_cm",
-    "clipped_corner_length_cm",
     "extra_liner",
     "liner_reference_side",
     "liner_offset_cm",
@@ -54,7 +51,7 @@ def refresh_plan_metadata(
     input_fingerprint: str,
     metadata_fingerprint: str,
 ) -> dict[str, Any]:
-    """Return a refreshed snapshot without rerunning placement or mutating the input."""
+    """Refresh metadata while preserving the geometry already cut into the plan."""
 
     refreshed = deepcopy(snapshot)
     current_by_id = {

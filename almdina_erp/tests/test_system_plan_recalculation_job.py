@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from almdina_erp.almdina_erp.application.cutting.system_plan_recalculation_job import (
+    CANCELLED,
     COMPLETED,
     ENQUEUE,
     FAILED,
@@ -10,6 +11,7 @@ from almdina_erp.almdina_erp.application.cutting.system_plan_recalculation_job i
     MARK_PENDING_RERUN,
     QUEUED,
     RUNNING,
+    WAIT_FOR_SAVE,
     JobState,
     RecalculationFacts,
     decide_after_system_plan_recalculation_job,
@@ -170,6 +172,45 @@ class TestSystemPlanRecalculationJob(unittest.TestCase):
             ),
             ENQUEUE,
         )
+        self.assertEqual(
+            decide_after_system_plan_recalculation_job(
+                succeeded=False,
+                pending_rerun=True,
+                still_stale=True,
+                cancelled=True,
+            ),
+            ENQUEUE,
+        )
+        self.assertEqual(
+            decide_after_system_plan_recalculation_job(
+                succeeded=False,
+                pending_rerun=False,
+                still_stale=False,
+                cancelled=True,
+            ),
+            CANCELLED,
+        )
+
+    def test_save_in_progress_blocks_new_enqueue(self) -> None:
+        decision = decide_enqueue_system_plan_recalculation(
+            _facts(save_in_progress=True)
+        )
+        self.assertEqual(decision.action, WAIT_FOR_SAVE)
+        self.assertEqual(decision.reason, "save_in_progress")
+
+    def test_same_fingerprint_requests_are_coalesced(self) -> None:
+        current = JobState(
+            "DCO-1",
+            RUNNING,
+            generation=4,
+            input_fingerprint="fp-1",
+        )
+        decision = decide_enqueue_system_plan_recalculation(
+            _facts(input_fingerprint="fp-1"),
+            current,
+        )
+        self.assertEqual(decision.action, MARK_PENDING_RERUN)
+        self.assertEqual(decision.reason, "same_fingerprint")
 
     def test_presentation_omits_error_except_on_failure(self) -> None:
         idle = job_presentation(None)
@@ -182,6 +223,9 @@ class TestSystemPlanRecalculationJob(unittest.TestCase):
         self.assertEqual(running["error"], "")
         failed = job_presentation(JobState("DCO-1", FAILED, 1, error="boom"))
         self.assertEqual(failed["error"], "boom")
+        cancelled = job_presentation(JobState("DCO-1", CANCELLED, 1, error="should-hide"))
+        self.assertEqual(cancelled["status"], IDLE)
+        self.assertEqual(cancelled["error"], "")
         for key in ("mdf_cost_usd", "total_cost_usd", "board_rate_usd"):
             self.assertNotIn(key, idle)
             self.assertNotIn(key, running)

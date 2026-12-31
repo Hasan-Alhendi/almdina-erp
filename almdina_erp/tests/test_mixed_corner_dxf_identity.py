@@ -95,6 +95,29 @@ def test_equal_bbox_noncorner_does_not_turn_a_wrong_notch_into_a_size_match():
     assert match.index is None and match.corner_reason == 'none'
 
 
+def test_distinct_handed_corner_rows_require_an_admissible_transform():
+    # These are mirror variants, not rotation-equivalent copies. A unique
+    # permitted orientation identifies the order row if mirroring is disabled.
+    rows=[dict(piece_type='L-Shaped Corner',width_cm=96,length_cm=93,
+               clipped_corner_position=position,clipped_corner_width_cm=56.1,
+               clipped_corner_length_cm=53.1,qty=1,allow_rotation=1)
+          for position in ('Bottom Left','Top Left')]
+    specs=[_spec(row_index=i+1,piece_type=row['piece_type'],
+                 clipped_corner_position=row['clipped_corner_position'],
+                 finished_width_cm=Decimal('96'),cut_width_cm=Decimal('96'),
+                 finished_length_cm=Decimal('93'),cut_length_cm=Decimal('93'),
+                 clipped_corner_width_cm=Decimal('56.1'),clipped_corner_length_cm=Decimal('53.1'),
+                 allow_rotation=1,side_profiles=(),edge_break=0) for i,row in enumerate(rows)]
+    from almdina_erp.almdina_erp.domain.cutting.glass_opening_nesting import occupancy_outline_cm
+    placed=_placed_corner(expand_piece_groups(rows)[0],x_cm=0,y_cm=0,mirrored=False,turns=0)
+    piece={'geometry':{'outer':[(x*10,y*10) for x,y in occupancy_outline_cm(placed)],'holes':[]}}
+    inventory=[{'spec':spec} for spec in specs]
+    match=_find_exact_candidate(inventory,Decimal('96'),Decimal('93'),rotated=False,piece=piece,mirroring_allowed=False)
+    assert match.index==0
+    ambiguous=_find_exact_candidate(inventory,Decimal('96'),Decimal('93'),rotated=False,piece=piece,mirroring_allowed=True)
+    assert ambiguous.corner_reason=='ambiguous'
+
+
 def test_recorded_mixed_portfolio_alternative_reloads_exports_and_strict_imports(tmp_path):
     # Fixed recorded placement, independent of time-budgeted search scheduling.
     # The equal-bbox clipped contour is exported before the L and Glass.

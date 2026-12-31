@@ -1,5 +1,6 @@
 """Temporary geometry identity for completed optimizer alternatives (no storage)."""
 from __future__ import annotations
+from .calculation_control import check_cancelled
 import hashlib
 import json
 from typing import Any
@@ -30,6 +31,7 @@ def nesting_coverage(plan: dict[str, Any]) -> frozenset[str]:
             ancestors=set()
             host=p.get('glass_host_piece_id')
             while host not in (None,'') and int(host) in located and int(host) not in ancestors:
+                check_cancelled()
                 ancestors.add(int(host))
                 host=located[int(host)].get('glass_host_piece_id')
             interlock = any(p['id'] != q['id'] and
@@ -43,17 +45,24 @@ def nesting_coverage(plan: dict[str, Any]) -> frozenset[str]:
     return frozenset(coverage)
 
 
-def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5) -> list[dict[str, Any]]:
+def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5, *, nominate=None) -> list[dict[str, Any]]:
     """Industrial winner first; preserve useful coverage on the same board count.
 
     A lower-ranked alternative can trade off offcut/complexity explicitly in the
     gallery, but can never replace the winner or reserve an extra-board slot.
     """
-    ranked = sorted(candidates,key=lambda p:tuple(p['industrial_rank']))
+    def key(plan):
+        return tuple(plan["industrial_rank"])
+    ranked = sorted(candidates,key=key)
     if len(ranked)<=limit:
         return ranked
     selected=[ranked[0]]
     boards=len(ranked[0].get('sheets') or [])
+    if nominate is not None and limit > 1:
+        cohort = [p for p in ranked if len(p.get("sheets") or []) == boards]
+        nominee = min(cohort, key=nominate)
+        if nominee is not ranked[0]:
+            selected.append(nominee)
     for kind in ('Joint','L-Shaped Corner','Clipped Corner','Glass'):
         if any(kind in nesting_coverage(p) for p in selected):
             continue
@@ -65,7 +74,7 @@ def retain_diverse_finals(candidates: list[dict[str, Any]], limit: int = 5) -> l
             break
         if all(candidate is not p for p in selected):
             selected.append(candidate)
-    return sorted(selected[:limit],key=lambda p:tuple(p['industrial_rank']))
+    return sorted(selected[:limit],key=key)
 
 
 def _canonical(value: Any) -> Any:

@@ -61,6 +61,11 @@ vm.runInContext(source, context, { filename: "frontend_foundation.js" });
     assert.equal(requireCalls.length, 2);
     assert.equal(JSON.stringify(requireCalls[1]), JSON.stringify(["/assets/c.js"]));
 
+    assert.equal(frontend.invalidateAssetGroup(["/assets/c.js"]), true,
+        "a feature may release a resolved-but-uninitialized group");
+    await frontend.requireAssets("/assets/c.js");
+    assert.equal(requireCalls.length, 3);
+
     console.log("Frontend asset loader batches cold-page dependencies once");
 })().catch(error => {
     console.error(error);

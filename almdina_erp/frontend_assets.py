@@ -11,6 +11,8 @@ app_include_css_sources = [
     # The delivered stylesheet is content-hashed; these revisions stay so
     # existing source contracts can see which file changed.
     "/assets/almdina_erp/css/almdina_design_tokens.css?v=3",
+    # Family tokens and Arabic @font-face. Not applied to elements yet.
+    "/assets/almdina_erp/css/almdina_typography.css?v=1",
     "/assets/almdina_erp/css/almdina_components.css?v=3",
     "/assets/almdina_erp/css/almdina_patterns.css",
     "/assets/almdina_erp/css/almdina_page_templates.css?v=2",
@@ -23,10 +25,12 @@ app_include_css_sources = [
     "/assets/almdina_erp/css/door_cutting_order_measurement_structure.css",
     "/assets/almdina_erp/css/door_cutting_order_responsive.css",
     "/assets/almdina_erp/css/door_cutting_order_recovery.css",
+    "/assets/almdina_erp/css/door_cutting_order_dialog_cache.css",
     "/assets/almdina_erp/css/door_cutting_order_form_tab_layout.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=16",
+    "/assets/almdina_erp/css/door_cutting_order_plan_workspace_layout.css?v=17",
+    "/assets/almdina_erp/css/door_cutting_order_print_options.css",
     "/assets/almdina_erp/css/door_cutting_order_plan_workspace_shell.css?v=14",
-    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=11",
+    "/assets/almdina_erp/css/door_cutting_order_form_presentation.css?v=12",
     "/assets/almdina_erp/css/door_cutting_order_unified_desktop_header.css?v=8",
     "/assets/almdina_erp/css/door_cutting_order_version_timeline.css?v=7",
     "/assets/almdina_erp/css/door_cutting_order_form_sidebar.css",
@@ -37,10 +41,10 @@ app_include_css_sources = [
     # inherit page direction so the checkbox stays at the logical start, and
     # isolate only ID text as LTR.
     "/assets/almdina_erp/css/door_cutting_order_list_rtl_subject.css?v=2",
-    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=e7d1caa06943",
-    "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=2",
-    "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
-    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=30",
+    "/assets/almdina_erp/css/door_cutting_order_extra_addons.css?v=43e51d8109b0",
+    "/assets/almdina_erp/css/door_cutting_order_glass_shape.css?v=4",
+    "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=4",
+    "/assets/almdina_erp/css/door_cutting_order_operational_files.css?v=31",
     "/assets/almdina_erp/css/notes.css?v=1",
     "/assets/almdina_erp/css/notes_interactions.css?v=1",
 ]
@@ -61,6 +65,21 @@ app_include_js_sources = [
     "/assets/almdina_erp/js/almdina_language_switcher.js",
     "/assets/almdina_erp/js/permission_context.js",
     "/assets/almdina_erp/js/frontend_foundation.js?v=2",
+    # Route-aware, non-executing preload for the DCO form bundle. The actual
+    # frappe.require() gate remains owned by doctype_js/bootstrap.
+    "/assets/almdina_erp/js/door_cutting_order/core/door_cutting_order_form_asset_preloader.js",
+    # Official DCO cache and the local-first form adapter. Both are disabled by
+    # default. The adapter replaces only the document source for an existing
+    # Door Cutting Order form. It does not own list queries, Recovery drafts,
+    # or write/submit.
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_cache.js?v=6",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/board_editor_offline.js?v=6",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/operational_files_offline.js?v=5",
+    "/assets/almdina_erp/js/door_cutting_order/official_cache/door_cutting_order_form_open_adapter.js",
+    "/assets/almdina_erp/js/dco_offline_route.js",
+    # DCO-only offline Desk bootstrap. It registers the root-scoped worker
+    # that serves the original Desk document and assets when the network fails.
+    "/assets/almdina_erp/js/dco_offline_bootstrap.js",
     "/assets/almdina_erp/js/almdina_ui.js?v=2",
     "/assets/almdina_erp/js/notes/notes_panel.js",
     "/assets/almdina_erp/js/notes/notes_dco_list_integration.js?v=14",

@@ -135,16 +135,16 @@ def test_cost_save_commits_server_snapshot_without_post_save_reload_race() -> No
     assert "dispatch(frm, snapshot);" in state
     assert "commit," in state
 
-    assert "const saved = await api.saveWorkspace(" in ux
+    assert "saved = await api.saveWorkspace(" in ux
     assert "validSavedSnapshot(saved)" in ux
     assert 'typeof owner.commit === "function"' in ux
     assert "owner.commit(frm, saved);" in ux
-    save_body = ux.split("async function saveEditing", 1)[1].split("function sync", 1)[0]
-    settings_body, pending_body = save_body.split("hadPendingPrices", 1)
+    save_body = ux.split("async function saveEditing", 1)[1].split("function coordinatorSnapshot", 1)[0]
+    settings_body, pending_body = save_body.split("pendingManualPrices(frm)", 1)
     assert "owner.commit(frm, saved);" in settings_body
     assert "owner.load(" not in settings_body
     assert "force: true" not in settings_body
-    assert "pendingPricePieces(frm).length > 0" in save_body
+    assert "pendingManualPrices(frm)" in save_body
     assert "flushPendingPriceEdits(frm, { refresh: false })" in pending_body
     assert "owner.load(frm, { force: true })" in pending_body
 

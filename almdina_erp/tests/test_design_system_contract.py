@@ -60,6 +60,7 @@ LIGHT_SURFACE_PIN: dict[str, str] = {
 EDGE_BANDING_UX = ROOT / "public" / "js" / "edge_banding_type_ux.js"
 SHARED_DS_CSS = (
     TOKENS,
+    ROOT / "public" / "css" / "almdina_typography.css",
     COMPONENTS,
     PATTERNS,
     PAGE_TEMPLATES,
@@ -504,7 +505,7 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn("fill: var(--alm-canvas);", preview_block)
         self.assertNotIn("#12161e", preview)
         self.assertNotIn("#121821", preview)
-        self.assertIn("fill: #ffffff;", preview)
+        self.assertIn("fill: #F3EDE0;", preview)
         self.assertIn("stroke: #F59E0B;", preview)
         self.assertIn("stroke: #6D597A;", preview)
         self.assertIn("stroke: #EC4899;", preview)
@@ -703,7 +704,7 @@ class TestDesignSystemContract(unittest.TestCase):
         self.assertIn(".dco-price-approval-panel", stylesheet)
         self.assertIn(".dco-final-price-approve-dialog", stylesheet)
         self.assertIn(
-            "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=1",
+            "/assets/almdina_erp/css/door_cutting_order_final_price_approval.css?v=4",
             self.assets,
         )
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..search_trace import trace_enabled, trace_event
 from ..primitives import (
     create_sheet,
     make_placed_piece,
@@ -18,6 +19,9 @@ def find_best_position_guillotine(
     best = None
     for free_index, free in enumerate(sheet["free_rects"]):
         for orientation in orientations_for(piece):
+            if trace_enabled():
+                evidence = dict(piece_instance_id=piece.get("piece_instance_id"), sheet_no=sheet["sheet_no"],
+                                x=free["x"], y=free["y"], rotated=orientation["rotated"])
             if orientation["w"] <= free["w"] and orientation["h"] <= free["h"]:
                 leftover_area = (free["w"] * free["h"]) - (
                     orientation["w"] * orientation["h"]
@@ -37,7 +41,11 @@ def find_best_position_guillotine(
                     score = short_side * 100000 + leftover_area
                 if fit_mode == "best_long_side":
                     score = long_side * 100000 + leftover_area
-                if best is None or score < best["score"]:
+                better = best is None or score < best["score"]
+                if trace_enabled():
+                    trace_event("position", reason="better_score" if better else "rank_rejected",
+                                search_score=score, previous_score=best["score"] if best else None, **evidence)
+                if better:
                     best = {
                         "x": free["x"],
                         "y": free["y"],
@@ -47,6 +55,8 @@ def find_best_position_guillotine(
                         "free_index": free_index,
                         "score": score,
                     }
+            elif trace_enabled():
+                trace_event("position", reason="free_rectangle_too_small", **evidence)
     return best
 
 
@@ -57,6 +67,9 @@ def place_piece_guillotine(
     kerf_cm: float,
     split_mode: str,
 ) -> None:
+    if trace_enabled():
+        trace_event("position", piece_instance_id=piece.get("piece_instance_id"), reason="placed",
+                    sheet_no=sheet["sheet_no"], x=position["x"], y=position["y"], rotated=position["rotated"])
     sheet["pieces"].append(
         make_placed_piece(
             piece,

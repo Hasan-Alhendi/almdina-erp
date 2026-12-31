@@ -692,10 +692,16 @@
         frm.__almdina_stage_context_key = cacheKey;
         frm.__almdinaStageContextToken = token;
 
-        const promise = Promise.resolve(frappe.call({
+        const promise = Promise.resolve((() => {
+            const orderName = frm.doc.name;
+            const network = () => frappe.call({
                 method: STAGE_CONTEXT_METHOD,
-                args: { order_name: frm.doc.name },
-            }))
+                args: { order_name: orderName },
+            });
+            const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+            if (!reader || typeof reader.readResource !== "function") return network();
+            return reader.readResource({ key: "stage_context", orderName, formView: true, load: network });
+        })())
             .then((response) => {
                 if (frm.__almdinaStageContextRequestId !== requestId) return false;
                 if (!isSameDocument(frm, token)) return false;
@@ -705,6 +711,15 @@
                 return true;
             })
             .catch((error) => {
+                if (error && error.almdina_stale) return false;
+                if (error && error.almdina_local_missing) {
+                    if (frm.__almdinaStageContextRequestId === requestId && isSameDocument(frm, token)) {
+                        frm.__almdina_stage_context_local_missing = true;
+                        frm.__almdina_stage_context_ready = true;
+                        notifyStageContextReady(frm);
+                    }
+                    return false;
+                }
                 console.error("Failed to load production stage context", error);
                 if (
                     frm.__almdinaStageContextRequestId === requestId

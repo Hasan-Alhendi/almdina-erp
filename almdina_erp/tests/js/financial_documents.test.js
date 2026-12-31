@@ -87,6 +87,20 @@ function load() {
                 srcdoc: "",
                 setAttribute() {},
                 remove() {},
+                contentDocument: {
+                    querySelectorAll(selector) {
+                        assert.equal(selector, "style");
+                        return [];
+                    },
+                    fonts: {
+                        load() {
+                            return Promise.resolve([]);
+                        },
+                        check() {
+                            return true;
+                        },
+                    },
+                },
                 contentWindow: {
                     addEventListener() {},
                     focus() {},

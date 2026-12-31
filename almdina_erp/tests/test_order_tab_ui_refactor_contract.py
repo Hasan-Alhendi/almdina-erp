@@ -116,8 +116,11 @@ def test_order_and_material_controls_follow_exact_requested_rows() -> None:
     assert "dco-order-status-shell" in layout
     assert "function ensureStatusShell" in layout
     assert "border-bottom: none !important" in layout
+    assert "dco-order-tab-layout-css-v7" in layout
     assert "dco-order-tab-layout-css-v6" in layout
     assert "dco-order-tab-layout-css-v4" in layout
+    assert '.frappe-control[data-fieldtype="Link"]:has(.awesomplete > [role="listbox"]:not([hidden]))' in layout
+    assert "z-index: 13;" in layout
     assert "align-items: stretch" in layout
     assert "row-gap: var(--dco-section-stack-gap, 8px)" in layout
     assert "padding-block: var(--dco-tab-card-inset-block, 12px 14px) !important" in layout
@@ -281,6 +284,8 @@ def test_notes_and_edge_color_never_disappear_when_empty() -> None:
     assert "function keepFieldVisible" in layout
     assert 'wrapper.classList.add("dco-keep-empty-field")' in layout
     assert 'wrapper.classList.remove("hide-control")' in layout
+    assert 'display.classList.remove("hide")' in layout
+    assert "label.textContent = __(field.df.label)" in layout
     assert 'wrapper.removeAttribute("hidden")' in layout
     assert 'input.setAttribute("placeholder", __(placeholder))' in layout
     assert "dco-empty-display:empty::before" in layout

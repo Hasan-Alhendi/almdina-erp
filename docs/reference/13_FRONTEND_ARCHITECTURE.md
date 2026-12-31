@@ -195,7 +195,8 @@ Store/selectors/actions الخالصة تحصل على Node/unit tests عند ا
 | الطبقة | الملف | الدور |
 |---|---|---|
 | Ownership | [`docs/design_system/TOKEN_OWNERSHIP.md`](../design_system/TOKEN_OWNERSHIP.md) | من يملك `alm-*` مقابل feature namespaces |
-| Tokens | `public/css/almdina_design_tokens.css` | brand/semantic + typography + spacing + radius + shadow + status |
+| Tokens | `public/css/almdina_design_tokens.css` | brand/semantic + type size/weight + spacing + radius + shadow + status |
+| Typography | `public/css/almdina_typography.css` | عائلات الخط و`@font-face`. المقاس والوزن يبقيان في tokens. التفعيل عبر `--font-stack: var(--alm-font-family-ui)` في جسر Desk وحزمة المصادقة. نصوص المعاينة وSVG وCanvas على الشاشة تقرأ `--alm-font-family-ui`. مستندات الطباعة تستخدم مكدس TTF في `public/fonts/masar-print/manifest.json` ولا تقرأ هذا المتغير. مسارات Noto Naskh الهندسية تبقى خارج هذا التفعيل |
 | Components | `public/css/almdina_components.css` | `.alm-btn-*` / `.alm-control` / `.alm-empty` / `.alm-card` / `.alm-panel` / `.alm-badge` / `.alm-status` / `.alm-state` / `.alm-actions--compact` |
 | Patterns | `public/css/almdina_patterns.css` | `.alm-page-intro` / `.alm-toolbar` / `.alm-summary-*` / `.alm-section-header` |
 | Page templates | `public/css/almdina_page_templates.css` | `.alm-page--admin` / `--workbench` / `--list` / `--transaction` |
@@ -214,7 +215,7 @@ Store/selectors/actions الخالصة تحصل على Node/unit tests عند ا
 - كل surface يعلن عائلة صفحته عبر `.alm-page--admin|workbench|list|transaction`؛ Feature CSS لا يعيد تعريف max-width/shell rhythm الأساسي.
 - Shared DS CSS لا يحتوي Feature selectors (`.apc-*` / `.dco-*` …)؛ allowlist في `test_design_system_contract` فارغ منذ Phase 6 ويجب أن يبقى فارغًا.
 - لا override selector-based لـ `body .btn-primary` داخل `almdina_components.css`.
-- **Frappe Desk bridge (DS-10):** `public/css/almdina_desk_theme.css` يربط متغيرات Desk بـ `--alm-*` باتجاه واحد. `--btn-primary` ← `--alm-action` (منفصل عن `--alm-primary` للشريط الجانبي). لا تُثبَّت `--btn-primary: var(--alm-primary)` على Light+Dark معًا — نص `.btn-primary` في Dark يعتمد `--neutral` الأسود.
+- **Frappe Desk bridge (DS-10):** `public/css/almdina_desk_theme.css` يربط متغيرات Desk بـ `--alm-*` باتجاه واحد. `--btn-primary` ← `--alm-action` (منفصل عن `--alm-primary` للشريط الجانبي). `--font-stack` ← `--alm-font-family-ui`. لا تُثبَّت `--btn-primary: var(--alm-primary)` على Light+Dark معًا — نص `.btn-primary` في Dark يعتمد `--neutral` الأسود.
 - Brand primitives (`--alm-primary` …) تعيش على `:root` + `.almdina-ui` في `almdina_design_tokens.css` حتى يكفي تعديل hex واحد للـDesk وAlmdina surfaces معًا. لا تُفتحّن `--alm-primary` عالميًا لإصلاح نص زر.
 - **Theme boards:** Frappe يملك `data-theme`؛ Light surfaces على `:root`/`[data-theme="light"]` فقط، وDark على `[data-theme="dark"]` فقط. لا تُثبَّت ألوان الأسطح على `.almdina-ui` (انظر `TOKEN_OWNERSHIP.md` + `LIGHT_THEME_PIN.md`).
 - تغيير اللون الأساسي يتم من `--alm-primary` في tokens فقط، ثم `bench build --app almdina_erp` + `clear-cache` (ومع bump `?v=` على مسارات CSS المتغيرة إن لزم).

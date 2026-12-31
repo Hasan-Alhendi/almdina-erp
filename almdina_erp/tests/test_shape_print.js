@@ -218,6 +218,7 @@ global.frappe = {
 window.AlmdinaMultiEdgeBanding = { details() { return []; } };
 window.AlmdinaOrderDocumentPrintTheme = {
     headerHtml() { return "<header>Test</header>"; },
+    footerHtml() { return "<footer>MASAR</footer>"; },
     css(_mode, extra) { return extra; },
 };
 window.AlmdinaFactoryPrintIdentity = { fallback() { return {}; } };

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="@@lang@@" dir="@@direction@@">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>MASAR</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#152e3b;font:15px/1.6 system-ui,sans-serif}
+header,nav,section,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{background:#102e3a;color:white;padding:16px 4%;justify-content:space-between}
+h1,h2{margin:0;font-size:21px}nav{background:#fff;padding:10px 4%;border-bottom:1px solid #d5dee0}
+button,select,input{font:inherit;max-width:100%;border:1px solid #b7c8cd;color:inherit;background:white;border-radius:6px;padding:6px 12px}
+button{cursor:pointer}button[aria-pressed=true],button:hover{background:#006b64;color:white}
+main{width:93%;margin:24px auto}section{margin:16px 0}
+article,details{background:white;border:1px solid #d7e1e4;padding:14px 18px;border-radius:8px;margin:10px 0}
+article{flex:1;min-width:170px}strong{font-size:23px;display:block}
+small,summary{color:#37555c}summary{cursor:pointer}pre,code,bdi{direction:ltr;unicode-bidi:isolate}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:420px;overflow:auto}
+label{display:flex;flex-direction:column;gap:3px;max-width:100%}select{max-width:235px}
+input[type=range]{flex:1;min-width:110px;accent-color:#006b64}
+figure{margin:0;min-width:200px;flex:1;max-width:450px}svg{width:100%;max-height:440px;background:#fff;border:1px solid #c6d9db}
+.tree{border-inline-start:2px solid #7daca9;padding-inline-start:10px}
+.row{margin:10px 0}main>div{overflow-wrap:anywhere}code{font-size:13px}
+@media(max-width:600px){main{width:96%}nav,header{padding:10px}button{padding:5px 8px}article{min-width:130px}}
+</style>
+<header><h1></h1><code id="run"></code></header>
+<nav></nav><main><h2></h2><section id="filters"></section><div id="view"></div></main>
+<script type="application/json" id="data">@@data@@</script>
+<script>
+"use strict";
+const {report:r,labels:L}=JSON.parse(document.getElementById("data").textContent);
+const $=q=>document.querySelector(q), view=$("#view"), filters=$("#filters");
+const make=(tag,text,parent)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;if(parent)parent.append(el);return el};
+const button=(parent,key,action)=>{const e=make("button",L[key],parent);e.onclick=action;return e};
+const details=(parent,key,value)=>{const e=make("details",null,parent);make("summary",L[key]||key,e);make("pre",JSON.stringify(value,null,2),e);return e};
+const row=parent=>{const el=make("div",null,parent);el.className="row";return el};
+const tabs=["Summary","Execution tree","Timeline","Geometry replay","Candidates","Decisions","Piece inspector","Nesting","Performance","Experiments","Coverage"];
+const events=r.events, frames=events.filter(e=>e.frame);
+const frameIndexByEvent=new Map(frames.map((e,i)=>[e.id,i]));
+const valuesByEvent=new Map();
+const fields={piece_instance_id:"Piece",sheet_no:"Board",operator:"Operator",candidate_id:"Candidate",group:"Group"};
+let tab=0,timer=null,frameIndex=0,selection={},query="",limit=100;
+$("h1").textContent=document.title=L["MASAR Inspector"];
+$("#run").textContent=r.manifest.run_id;
+function values(e,k){
+ let fields=valuesByEvent.get(e.id);
+ if(!fields){fields=new Map();valuesByEvent.set(e.id,fields)}
+ if(fields.has(k))return fields.get(k);
+ const values=[e[k]];
+ if(k==="piece_instance_id"&&Array.isArray(e.pieces))values.push(...e.pieces);
+ if(e.frame)for(const id of r.geometry.frames[e.frame]){
+  const board=r.geometry.boards[id];
+  if(k==="sheet_no")values.push(board.sheet_no);
+  if(k==="piece_instance_id"||k==="group")for(const piece of board.pieces)
+   values.push(k==="group"?piece.glass_host_piece_id:piece.piece_instance_id);
+ }
+ const list=[...new Set(values.filter(x=>x!=null).map(String))];
+ fields.set(k,list);return list;
+}
+function matches(e){
+ return Object.entries(selection).every(([k,v])=>!v||values(e,k).includes(v))
+    && (!query||JSON.stringify(e).toLowerCase().includes(query));
+}
+function selectFilters(){
+ filters.replaceChildren();
+ for(const [key,label] of Object.entries(fields)){
+  const s=make("select",null,make("label",L[label],filters));
+  const options=new Set(events.flatMap(e=>values(e,key)));
+  const all=make("option",L.All,s);all.value="";
+  for(const v of options)make("option",v,s);
+  s.value=selection[key]||"";
+  s.onchange=()=>{selection[key]=s.value;limit=100;render()};
+ }
+ const q=make("input",null,make("label",L.Search,filters));q.type="search";q.value=query;
+ q.onchange=()=>{query=q.value.toLowerCase();limit=100;render()};
+}
+function show(index){
+ clearInterval(timer);tab=index;limit=100;
+ $("h2").textContent=L[tabs[tab]];
+ Array.from($("nav").children).forEach((e,i)=>e.setAttribute("aria-pressed",i===tab));
+ filters.replaceChildren();if(tab>=2&&tab<=7)selectFilters();render();
+}
+function empty(){make("p",L["No records"],view)}
+function records(list){
+ const entries=list.filter(matches);
+ if(!entries.length)return empty();
+ make("small",entries.length,view);
+ for(const e of entries.slice(0,limit)){
+  const title=[e.at_ms+" ms",e.operator,e.name,e.kind,e.reason,e.status,e.piece_instance_id].filter(Boolean).join(" · ");
+  const item=details(view,title,e);
+  if(e.frame)button(item,"Open frame",()=>{frameIndex=frameIndexByEvent.get(e.id);show(3)});
+ }
+ if(entries.length>limit)button(view,"Next",()=>{limit+=100;render()});
+}
+function tree(){
+ const parents=new Map();
+ for(const e of events){
+  if(!parents.has(e.span))parents.set(e.span,[]);
+  parents.get(e.span).push(e);
+ }
+ function branch(id,host){
+  for(const e of parents.get(id)||[]){
+   if(!["span_start","operator_start"].includes(e.kind))continue;
+   const end=(parents.get(e.id)||[]).find(x=>x.kind==="span_end"||x.kind==="operator_end");
+   const item=details(host,[e.name||e.operator,end?.status||"UNKNOWN",
+       end?.elapsed_ms!=null?end.elapsed_ms.toFixed(2)+" ms":null].filter(Boolean).join(" · "),{start:e,end});
+   item.className="tree";item.open=host===view;
+   branch(e.id,item);
+  }
+ }
+ branch(null,view);if(!view.children.length)empty();
+}
+function replay(){
+ const list=frames.filter(matches);if(!list.length){make("p",L["No geometry"],view);return}
+ let idx=Math.max(0,list.indexOf(frames[frameIndex]));
+ const bar=row(view),prev=button(bar,"Previous",()=>draw(idx-1)),play=button(bar,"Play",()=>{
+  if(timer){clearInterval(timer);timer=null;play.textContent=L.Play;return}
+  play.textContent=L.Pause;
+  timer=setInterval(()=>{if(idx+1===list.length){clearInterval(timer);timer=null;play.textContent=L.Play}else draw(idx+1)},700);
+ });
+ const seek=make("input",null,bar);seek.setAttribute("aria-label",L.Frame);seek.type="range";seek.min=0;seek.max=list.length-1;seek.oninput=()=>draw(Number(seek.value));
+ const next=button(bar,"Next",()=>draw(idx+1)),caption=make("code",null,view),sheets=make("section",null,view);
+ const svg=(tag,parent,attributes)=>{const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [k,v] of Object.entries(attributes))el.setAttribute(k,v);parent.append(el);return el};
+ function draw(position){
+  idx=Math.max(0,Math.min(list.length-1,position));const event=list[idx];frameIndex=frameIndexByEvent.get(event.id);
+  prev.disabled=idx===0;next.disabled=idx===list.length-1;seek.value=idx;
+  caption.textContent=[idx+1+"/"+list.length,event.at_ms+" ms",event.operator,event.reason].filter(Boolean).join(" · ");
+  sheets.replaceChildren();
+  if(r.geometry.frames[event.frame].some(id=>r.geometry.boards[id].pieces.some(p=>p.stock_reservation)))
+   make("p",L["Reserved stock only"],sheets);
+  for(const id of r.geometry.frames[event.frame]){
+   const b=r.geometry.boards[id];if(selection.sheet_no&&selection.sheet_no!==String(b.sheet_no))continue;
+   const fig=make("figure",null,sheets);make("figcaption",L.Board+" "+b.sheet_no+" · "+b.w+" × "+b.h+" cm",fig);
+   const canvas=svg("svg",fig,{viewBox:"0 0 "+b.w+" "+b.h,role:"img","aria-label":L["Recorded geometry"]});
+   for(const p of b.pieces){
+    const stock=p.stock_reservation;
+    const path=(stock?[stock]:[p.outer,...p.holes]).map(ring=>"M"+ring.map(pt=>pt.join(",")).join("L")+"Z").join("");
+    const color=p.piece_instance_id===selection.piece_instance_id?"#efb45a":p.glass_host_piece_id?"#80d6ce":"#bdd4dd";
+    const shape=svg("path",canvas,{d:path,fill:color,"fill-rule":"evenodd",stroke:"#154750","stroke-width":.3});
+    if(stock){shape.setAttribute("fill","#fde4ba");shape.setAttribute("stroke-dasharray","2 1")}
+    svg("title",shape,{}).textContent=p.piece_instance_id+(stock?" · "+L["Reserved stock only"]:"");
+    svg("text",canvas,{x:p.x+1,y:p.y+5,"font-size":4,fill:"#153640",direction:"ltr"}).textContent=p.source_piece_no+"."+p.copy_no;
+   }
+   details(fig,L.Piece,b.pieces);
+  }
+ }
+ draw(idx);
+}
+function experiment(){
+ const file=make("input",null,make("label",L["Load summary"]+" / "+L["External result"],view));file.type="file";file.accept=".json";
+ const result=make("div",null,view);
+ file.onchange=async()=>{
+  result.replaceChildren();
+  try{
+   const f=file.files[0];if(!f||f.size>2000000)throw Error();
+   const other=JSON.parse(await f.text()),a=r.manifest,b=other.manifest;
+   if(["CutNest CNC","Cutting Optimization Pro","MASAR"].includes(other.engine)){
+    if(a.input_hash!==other.input_hash||a.settings_hash!==other.settings_hash)
+     return make("p",L["Different inputs or settings"],result);
+    if(other.validation!=="external"||!Number.isInteger(other.boards)||other.boards<1
+      ||!Number.isFinite(other.elapsed_ms)||other.elapsed_ms<0||!/^[a-f0-9]{64}$/.test(other.source_sha256))
+     throw Error();
+    details(result,L["Externally reported"],{engine:other.engine,version:other.version,
+        boards:other.boards,elapsed_ms:other.elapsed_ms,source_sha256:other.source_sha256}).open=true;
+    return;
+   }
+   if(!a.input_hash||a.schema!==b.schema||a.input_hash!==b.input_hash||a.settings_hash!==b.settings_hash){
+    make("p",L["Different inputs or settings"],result);return;
+   }
+   for(const run of [r,other])details(result,run.manifest.run_id,{published:run.summary?.published||run.published,performance:run.performance}).open=true;
+  }catch{make("p",L["Invalid report"],result)}
+ };
+}
+function render(){
+ clearInterval(timer);timer=null;view.replaceChildren();
+ if(tab===0){
+  const cards=make("section",null,view);
+  for(const [label,value] of [["Recorded events",events.length],["Wall time",r.performance.wall_ms+" ms"],["Published",r.summary.published.length],["Coverage",r.coverage.status]]){
+   const card=make("article",L[label],cards);make("strong",value,card);
+  }
+  details(view,"Published",r.summary.published).open=true;details(view,"Inputs",r.summary.inputs);details(view,"Settings",r.summary.settings);
+ }else if(tab===1)tree();
+ else if(tab===2)records(events);
+ else if(tab===3)replay();
+ else if(tab===4){
+  const entries=r.candidates.filter(matches);
+  if(!entries.length)return empty();
+  for(const candidate of entries.slice(0,limit)){
+   const title=[candidate.reason,candidate.method||candidate.operator,candidate.boards].filter(x=>x!=null).join(" · ");
+   const panel=details(view,title,candidate);
+   if(candidate.search_score!=null)make("p",L["Search score"]+" "+JSON.stringify(candidate.search_score),panel);
+   if(candidate.industrial_rank)make("p",L["Industrial rank"]+" "+JSON.stringify(candidate.industrial_rank),panel);
+   if(candidate.frame)button(panel,"Open frame",()=>{frameIndex=frameIndexByEvent.get(candidate.id);show(3)});
+  }
+  if(entries.length>limit)button(view,"Next",()=>{limit+=100;render()});
+ }
+ else if(tab===5)records(events.filter(e=>e.reason||e.kind==="comparison"));
+ else if(tab===6)records(events.filter(e=>e.piece_instance_id||e.frame||e.pieces));
+ else if(tab===7)records(events.filter(e=>e.group!=null||e.kind==="nesting"||values(e,"group").length));
+ else if(tab===8){details(view,"Performance",r.performance).open=true;records(events.filter(e=>["stop","attempt","operator_end","worker_error","fallback","worker_end"].includes(e.kind)))}
+ else if(tab===9)experiment();
+ else details(view,"Coverage",r.coverage).open=true;
+}
+tabs.forEach((key,i)=>button($("nav"),key,()=>show(i)));show(0);
+</script>
+</html>

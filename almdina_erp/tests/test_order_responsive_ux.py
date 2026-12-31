@@ -363,6 +363,9 @@ def test_order_list_status_filter_uses_frappe_standard_filter_contract():
     list_source = source(LIST_UX)
 
     assert "custom_filter_configs:" in list_source
+    assert "if (window.AlmdinaDoorCuttingOrderListUX) return;" in list_source
+    assert "function dcoCustomFilterConfigs(existingConfigs)" in list_source
+    assert "function removeOrphanCustomFilterControls(root, liveByFieldname)" in list_source
     assert "function statusFilterConfig(options = {})" in list_source
     assert "statusFilterConfig({ localize: false })" in list_source
     assert "assigneeFilterConfig({ localize: false })" in list_source

@@ -18,6 +18,7 @@ from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_authorization im
 from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_command_repository import (
     FrappeCuttingPlanCommandRepository,
 )
+from almdina_erp.almdina_erp.services.order_cache_revision import bump_order_cache_revision
 
 
 def _reset_drawing_dxf_status(order: Any, repository: FrappeCuttingPlanCommandRepository) -> None:
@@ -47,6 +48,7 @@ def _reset_drawing_dxf_status(order: Any, repository: FrappeCuttingPlanCommandRe
         update_modified=False,
     )
     order.drawing_dxf_status = status
+    bump_order_cache_revision(order.name)
 
 
 def _clear_order_approved_plan(order: Any) -> None:
@@ -58,6 +60,7 @@ def _clear_order_approved_plan(order: Any) -> None:
         update_modified=False,
     )
     order.approved_plan = None
+    bump_order_cache_revision(order.name)
 
 
 def cancel_approved_order_plan(order: Any) -> dict[str, Any]:

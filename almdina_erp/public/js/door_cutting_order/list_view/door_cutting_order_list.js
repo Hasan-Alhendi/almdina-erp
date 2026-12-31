@@ -1,6 +1,11 @@
 (() => {
     "use strict";
 
+    // Frappe and the DCO offline/form meta hydrators can evaluate this file more
+    // than once in the same Desk session. Re-running would append the same
+    // custom_filter_configs again and leave duplicate controls beside search.
+    if (window.AlmdinaDoorCuttingOrderListUX) return;
+
     const METHODS = Object.freeze({
         doctype: "Door Cutting Order",
         roleFlags: "almdina_erp.almdina_erp.services.shop_floor_query_service.get_order_operational_role_flags",
@@ -869,6 +874,24 @@
         return true;
     }
 
+    function removeOrphanCustomFilterControls(root, liveByFieldname) {
+        const pageForm = root && findElement(root, node => hasClassName(node, "page-form"));
+        if (!pageForm) return;
+        const orphans = [];
+        eachElement(pageForm, node => {
+            if (!hasClassName(node, "frappe-control")) return;
+            const fieldname = elementFieldname(node);
+            const live = liveByFieldname[fieldname];
+            if (!live || node === live) return;
+            orphans.push(node);
+        });
+        orphans.forEach(node => {
+            if (node.parentNode && typeof node.parentNode.removeChild === "function") {
+                node.parentNode.removeChild(node);
+            }
+        });
+    }
+
     function reconcileStatusFilterLayout(listview) {
         const root = rootNode(listview);
         const statusWrapper = controlWrapper(statusFilterField(listview));
@@ -881,6 +904,11 @@
         if (statusWrapper.parentNode !== target) target.appendChild(statusWrapper);
         if (assigneeWrapper.parentNode !== target) target.appendChild(assigneeWrapper);
         if (priceWrapper && priceWrapper.parentNode !== target) target.appendChild(priceWrapper);
+        removeOrphanCustomFilterControls(root, {
+            [STATUS_FILTER_FIELDNAME]: statusWrapper,
+            [ASSIGNEE_FILTER_FIELDNAME]: assigneeWrapper,
+            [PRICE_APPROVAL_FILTER_FIELDNAME]: priceWrapper,
+        });
         applyStatusFilterHint(listview);
         applyAssigneeFilterHint(listview);
         applyPriceApprovalFilterHint(listview);
@@ -1882,6 +1910,437 @@
         listview._dcoRowsObserverInstalled = true;
     }
 
+    function localFilterMatch(row, filter) {
+        if (!Array.isArray(filter) || filter.length < 4) return true;
+        const field = String(filter[1] || "").trim();
+        const operator = String(filter[2] || "=").toLowerCase();
+        const expected = String(filter[3] ?? "").trim().toLowerCase();
+        const actual = String((row && row[field]) ?? "").trim().toLowerCase();
+        if (operator === "like") return actual.includes(expected.replace(/^%|%$/g, ""));
+        if (operator === "in") return expected.split(",").map(value => value.trim()).includes(actual);
+        if (operator === "not set") return !actual;
+        if (operator === "!=") return actual !== expected;
+        return actual === expected;
+    }
+
+    function localSearchTerm(listview) {
+        const field = searchField(listview);
+        return normalizedTerm(field && typeof field.get_value === "function" ? field.get_value() : "");
+    }
+
+    function localSearchMatch(row, term) {
+        const needle = normalizedTerm(term).toLowerCase();
+        if (!needle) return true;
+        return [row && row.name, row && row.customer].some(value =>
+            String(value || "").trim().toLowerCase().includes(needle)
+        );
+    }
+
+    function localListRows(listview, records) {
+        const rows = (records || []).map(record => {
+            const document = record && record.payload && (record.payload.document || record.payload);
+            return document && record.metadata && record.metadata.name
+                ? { ...document, doctype: METHODS.doctype, name: record.metadata.name }
+                : null;
+        }).filter(Boolean);
+        const search = localSearchTerm(listview);
+        const filters = typeof listview?.get_filters_for_args === "function" ? listview.get_filters_for_args() : [];
+        const activeFilters = search
+            ? (filters || []).filter(filter => !isNameFilter(filter, METHODS.doctype))
+            : (filters || []);
+        const filtered = rows.filter(row => {
+            if (search && !localSearchMatch(row, search)) return false;
+            return activeFilters.every(filter => localFilterMatch(row, filter));
+        });
+        const field = String(listview.sort_by || "modified").split(" ")[0];
+        const descending = String(listview.sort_order || "desc").toLowerCase() === "desc";
+        filtered.sort((left, right) => {
+            const a = left && left[field] != null ? left[field] : "";
+            const b = right && right[field] != null ? right[field] : "";
+            const result = String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+            return descending ? -result : result;
+        });
+        return filtered;
+    }
+
+    function localListIndicator(listview, count) {
+        const root = rootNode(listview);
+        if (!root) return;
+        let indicator = root.querySelector(".dco-local-list-indicator");
+        if (!indicator) {
+            indicator = document.createElement("div");
+            indicator.className = "dco-local-list-indicator text-muted small mb-2";
+            const target = root.querySelector(".page-form") || root.querySelector(".list-row-container") || root.firstChild;
+            if (target && target.parentNode) target.parentNode.insertBefore(indicator, target);
+        }
+        if (indicator) indicator.textContent = translate("Local copy — {0} cached orders; this is not the server total.", [count]);
+    }
+
+    async function waitForOfficialCache() {
+        for (let attempt = 0; attempt < 80; attempt += 1) {
+            const cache = window.almdina && window.almdina.dcoCache;
+            if (cache && typeof cache.status === "function") {
+                try {
+                    const state = await cache.status();
+                    if (state && state.enabled) return cache;
+                } catch (_) { /* cache boot can lag behind the first offline list paint */ }
+            }
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return window.almdina && window.almdina.dcoCache;
+    }
+
+    const LIST_SETTINGS_BUDGET_MS = 800;
+    const LIST_FILTER_BUDGET_MS = 800;
+
+    function isAccessDeniedError(error) {
+        const status = Number(error && (error.status || error.statusCode || (error.xhr && error.xhr.status)));
+        return status === 401 || status === 403;
+    }
+
+    function settleWithinBudget(promise, budgetMs, fallback) {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                resolve(typeof fallback === "function" ? fallback() : fallback);
+            }, budgetMs);
+            Promise.resolve(promise).then((value) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(value);
+            }).catch((error) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(error);
+            });
+        });
+    }
+
+    function installDcoListSettingsGet() {
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        if (!prototype || prototype.__almdinaDcoListSettingsGetInstalled) return;
+        const originalGetSettings = prototype.get_list_view_settings;
+        if (typeof originalGetSettings !== "function") return;
+        prototype.get_list_view_settings = function dcoGetListViewSettings() {
+            if (!this || this.doctype !== METHODS.doctype) {
+                return originalGetSettings.apply(this, arguments);
+            }
+            const listview = this;
+            const request = frappe.call({
+                method: "frappe.desk.listview.get_list_settings",
+                args: { doctype: this.doctype },
+                type: "GET",
+            }).then((doc) => {
+                listview.list_view_settings = (doc && doc.message) || {};
+                return listview.list_view_settings;
+            }).catch((error) => {
+                if (isAccessDeniedError(error)) throw error;
+                listview.list_view_settings = listview.list_view_settings || {};
+                return listview.list_view_settings;
+            });
+            return settleWithinBudget(request, LIST_SETTINGS_BUDGET_MS, () => {
+                listview.list_view_settings = listview.list_view_settings || {};
+                return listview.list_view_settings;
+            }).catch((error) => {
+                if (isAccessDeniedError(error)) throw error;
+                listview.list_view_settings = listview.list_view_settings || {};
+                return listview.list_view_settings;
+            });
+        };
+        prototype.__almdinaDcoListSettingsGetInstalled = true;
+    }
+
+    function installDcoListFilterSetupGuard() {
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        if (!prototype || prototype.__almdinaDcoListFilterSetupInstalled) return;
+        const originalSetup = prototype.setup_list_filter_by;
+        if (typeof originalSetup !== "function") return;
+        prototype.setup_list_filter_by = function dcoSetupListFilterBy() {
+            if (!this || this.doctype !== METHODS.doctype) {
+                return originalSetup.apply(this, arguments);
+            }
+            const db = frappe.db;
+            const originalGetList = db && db.get_list;
+            if (typeof originalGetList === "function") {
+                db.get_list = function dcoListFilterGetList(doctype, args) {
+                    if (doctype !== "List Filter") {
+                        return originalGetList.apply(this, arguments);
+                    }
+                    // Frappe's get_list resolves only from the success callback.
+                    // A failed offline GET otherwise leaves ListView.show() pending
+                    // and the original list never reaches refresh/loadLocalList.
+                    const requestArgs = Object.assign({}, args || {});
+                    requestArgs.doctype = doctype;
+                    if (!requestArgs.fields) requestArgs.fields = ["name"];
+                    if (!("limit" in requestArgs)) requestArgs.limit = 20;
+                    return new Promise((resolve) => {
+                        let settled = false;
+                        const finish = (rows) => {
+                            if (settled) return;
+                            settled = true;
+                            resolve(rows);
+                        };
+                        const timer = setTimeout(() => finish([]), LIST_FILTER_BUDGET_MS);
+                        frappe.call({
+                            method: "frappe.desk.reportview.get_list",
+                            args: requestArgs,
+                            type: "GET",
+                            callback(response) {
+                                clearTimeout(timer);
+                                finish((response && response.message) || []);
+                            },
+                            error(error) {
+                                clearTimeout(timer);
+                                if (isAccessDeniedError(error)) {
+                                    finish([]);
+                                    return;
+                                }
+                                finish([]);
+                            },
+                        });
+                    });
+                };
+            }
+            return Promise.resolve(originalSetup.apply(this, arguments)).catch(() => undefined).finally(() => {
+                if (typeof originalGetList === "function") db.get_list = originalGetList;
+            });
+        };
+        prototype.__almdinaDcoListFilterSetupInstalled = true;
+    }
+
+    async function loadLocalList(listview) {
+        const cache = await waitForOfficialCache();
+        if (!cache || typeof cache.list !== "function" || typeof cache.readOfficial !== "function") return false;
+        const metadata = (await cache.list() || [])
+            .filter(row => row && row.payload_present && !row.permission_invalidated);
+        const pageLength = Math.max(1, Number(listview.page_length || listview.selected_page_count || 20));
+        const start = Math.max(0, Number(listview.start || 0));
+        const needed = start + pageLength;
+        const search = localSearchTerm(listview);
+        const filters = typeof listview?.get_filters_for_args === "function" ? listview.get_filters_for_args() : [];
+        const requiresPayloadScan = Boolean(search || (filters || []).length);
+        const candidates = requiresPayloadScan ? metadata : metadata.slice().sort((left, right) => (
+            String(right?.server_modified || "").localeCompare(String(left?.server_modified || ""))
+        )).slice(0, needed);
+        const records = [];
+        const batchSize = 10;
+        for (let index = 0; index < candidates.length; index += batchSize) {
+            const batch = candidates.slice(index, index + batchSize);
+            const loaded = await Promise.all(batch.map(async row => ({
+                metadata: row,
+                payload: (await cache.readOfficial(row.name))?.payload,
+            })));
+            loaded.forEach(record => {
+                if (!record.payload) return;
+                if (!requiresPayloadScan || localListRows(listview, [record]).length) records.push(record);
+            });
+        }
+        const rows = localListRows(listview, records);
+        const loaded = rows.slice(0, needed);
+        if (listview._dcoListRefreshGeneration && listview._dcoLocalPaintGeneration
+            && listview._dcoLocalPaintGeneration !== listview._dcoListRefreshGeneration) {
+            return false;
+        }
+        if (listview._dcoServerRefreshGeneration
+            && listview._dcoServerRefreshGeneration === listview._dcoListRefreshGeneration) {
+            return false;
+        }
+        if ((listview._dcoServerPaintToken || 0) !== (listview._dcoLocalPaintToken || 0)) {
+            return false;
+        }
+        if (listview._dcoListDeniedGeneration === listview._dcoListRefreshGeneration) {
+            return false;
+        }
+        listview._dcoOfflineMode = true;
+        listview._dcoOfflineRows = rows;
+        listview.data = loaded;
+        listview.total_count = requiresPayloadScan ? rows.length : metadata.length;
+        listview.start = 0;
+        if (listview.$result) listview.toggle_result_area();
+        listview.before_render();
+        listview.render();
+        listview.after_render();
+        if (typeof listview.set_result_height === "function") listview.set_result_height();
+        if (listview.$paging_area) {
+            listview.$paging_area.toggle(Boolean(loaded.length));
+            const total = requiresPayloadScan ? rows.length : metadata.length;
+            listview.$paging_area.find(".btn-more").toggle(loaded.length < total);
+        }
+        if (typeof listview.freeze === "function") listview.freeze(false);
+        localListIndicator(listview, requiresPayloadScan ? rows.length : metadata.length);
+        installListRuntime(listview);
+        schedulePresentation(listview);
+        return true;
+    }
+
+    function isCurrentListRefresh(listview, generation) {
+        if (!listview || listview.doctype !== METHODS.doctype) return false;
+        if (listview._dcoListRefreshGeneration !== generation) return false;
+        if (window.cur_list && window.cur_list !== listview) return false;
+        return true;
+    }
+
+    function clearLocalListIndicator(listview) {
+        rootNode(listview)?.querySelector(".dco-local-list-indicator")?.remove();
+    }
+
+    function rejectLocalListAfterDenial(listview) {
+        if (!listview) return;
+        listview._dcoOfflineMode = false;
+        listview._dcoOfflineRows = [];
+        listview.data = [];
+        clearLocalListIndicator(listview);
+        if (typeof listview.freeze === "function") listview.freeze(false);
+        if (typeof listview.toggle_result_area === "function") listview.toggle_result_area();
+        if (typeof listview.render === "function") listview.render();
+    }
+
+    async function paintLocalListIfCurrent(listview, generation) {
+        if (!isCurrentListRefresh(listview, generation)) return false;
+        if (listview._dcoServerRefreshGeneration === generation) return false;
+        if (listview._dcoListDeniedGeneration === generation) return false;
+        listview._dcoLocalPaintGeneration = generation;
+        listview._dcoLocalPaintToken = listview._dcoServerPaintToken || 0;
+        const usedLocal = await loadLocalList(listview);
+        if (!isCurrentListRefresh(listview, generation)) return false;
+        if (listview._dcoServerRefreshGeneration === generation) return false;
+        return usedLocal;
+    }
+
+    function runDcoOfflineAwareRefresh(listview, originalRefresh, args) {
+        if (!listview || listview.doctype !== METHODS.doctype) {
+            return originalRefresh.apply(listview, args);
+        }
+        const generation = (listview._dcoListRefreshGeneration || 0) + 1;
+        listview._dcoListRefreshGeneration = generation;
+        const refreshIdBefore = listview.refresh_id || 0;
+        const previousFinish = listview._dcoRefreshFinish;
+        if (typeof previousFinish === "function") previousFinish(true);
+
+        const serverRefresh = Promise.resolve(originalRefresh.apply(listview, args)).then((result) => {
+            if (
+                isCurrentListRefresh(listview, generation)
+                && (listview.refresh_id || 0) !== refreshIdBefore
+            ) {
+                listview._dcoServerPaintToken = (listview._dcoServerPaintToken || 0) + 1;
+                listview._dcoServerRefreshGeneration = generation;
+                listview._dcoOfflineMode = false;
+                listview._dcoOfflineRows = [];
+                clearLocalListIndicator(listview);
+            }
+            return result;
+        });
+
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                if (listview._dcoRefreshFinish === finish) listview._dcoRefreshFinish = null;
+                resolve(value);
+            };
+            const fail = (error) => {
+                if (settled) return;
+                settled = true;
+                if (listview._dcoRefreshFinish === finish) listview._dcoRefreshFinish = null;
+                reject(error);
+            };
+            listview._dcoRefreshFinish = finish;
+
+            const showLocal = () => paintLocalListIfCurrent(listview, generation).then((usedLocal) => {
+                if (usedLocal) finish(true);
+                return usedLocal;
+            });
+
+            // Local IndexedDB rows paint as soon as the list UI is ready.
+            // Official server refresh continues in parallel and replaces them
+            // only after a real new reportview result for this generation.
+            showLocal().catch(() => {});
+
+            serverRefresh.then((result) => {
+                if (!isCurrentListRefresh(listview, generation)) {
+                    finish(result);
+                    return;
+                }
+                // Frappe no_change resolves without a new reportview.get.
+                // That is not a server success and must not wipe a local search.
+                if ((listview.refresh_id || 0) === refreshIdBefore) {
+                    showLocal().then((usedLocal) => {
+                        if (!usedLocal && !settled) finish(result);
+                    }).catch(() => {
+                        if (!settled) finish(result);
+                    });
+                    return;
+                }
+                finish(result);
+            }).catch((error) => {
+                if (isAccessDeniedError(error)) {
+                    if (isCurrentListRefresh(listview, generation)) {
+                        listview._dcoListDeniedGeneration = generation;
+                        rejectLocalListAfterDenial(listview);
+                    }
+                    fail(error);
+                    return;
+                }
+                if (!isCurrentListRefresh(listview, generation)) {
+                    fail(error);
+                    return;
+                }
+                paintLocalListIfCurrent(listview, generation).then((usedLocal) => {
+                    if (usedLocal) finish(true);
+                    else fail(error);
+                }).catch(() => fail(error));
+            });
+        });
+    }
+
+    function bindOfflineListRefresh(listview) {
+        if (!listview || listview.doctype !== METHODS.doctype || listview.__almdinaDcoOfflineRefreshBound) return;
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        const nativeRefresh = prototype && prototype.__almdinaDcoOriginalListRefresh;
+        const originalRefresh = (typeof nativeRefresh === "function"
+            ? nativeRefresh
+            : (listview.refresh_now || listview.refresh || function () {})
+        ).bind(listview);
+        const wrapped = function dcoOfflineAwareRefreshNow(...args) {
+            return runDcoOfflineAwareRefresh(listview, originalRefresh, args);
+        };
+        listview.refresh_now = wrapped;
+        listview.refresh = (frappe.utils && typeof frappe.utils.throttle === "function")
+            ? frappe.utils.throttle(wrapped, 1000)
+            : wrapped;
+        listview.__almdinaDcoOfflineRefreshBound = true;
+    }
+
+    function installOfflineListRuntime() {
+        installDcoListSettingsGet();
+        installDcoListFilterSetupGuard();
+        const prototype = frappe.views && frappe.views.ListView && frappe.views.ListView.prototype;
+        if (prototype && !prototype.__almdinaDcoOfflineListInstalled) {
+            const originalRefresh = prototype.refresh;
+            prototype.__almdinaDcoOriginalListRefresh = originalRefresh;
+            prototype.refresh = function dcoOfflineAwareRefresh(...args) {
+                return runDcoOfflineAwareRefresh(this, originalRefresh.bind(this), args);
+            };
+            prototype.__almdinaDcoOfflineListInstalled = true;
+        }
+        const current = window.cur_list;
+        if (current && current.doctype === METHODS.doctype) {
+            bindOfflineListRefresh(current);
+            if (current.$result && !(current.data && current.data.length)) {
+                Promise.resolve(
+                    typeof current.refresh_now === "function" ? current.refresh_now() : current.refresh()
+                ).catch(() => {});
+            }
+        }
+    }
+
+    installOfflineListRuntime();
+
     function installListRuntime(listview) {
         const root = rootNode(listview);
         if (root) root.classList.add("dco-order-list");
@@ -1896,6 +2355,22 @@
         hydrateAssigneeFilterOptions(listview);
     }
 
+    function dcoCustomFilterConfigs(existingConfigs) {
+        const owned = new Set([
+            STATUS_FILTER_FIELDNAME,
+            ASSIGNEE_FILTER_FIELDNAME,
+            PRICE_APPROVAL_FILTER_FIELDNAME,
+        ]);
+        const preserved = (Array.isArray(existingConfigs) ? existingConfigs : [])
+            .filter(config => config && config.fieldname && !owned.has(config.fieldname));
+        return [
+            ...preserved,
+            statusFilterConfig({ localize: false }),
+            assigneeFilterConfig({ localize: false }),
+            priceApprovalFilterConfig({ localize: false }),
+        ];
+    }
+
     frappe.listview_settings[METHODS.doctype] = Object.assign({}, existing, {
         add_fields: [...new Set([
             ...(existing.add_fields || []),
@@ -1906,12 +2381,7 @@
             "current_production_stage",
             "price_approval_status",
         ])],
-        custom_filter_configs: [
-            ...(Array.isArray(existing.custom_filter_configs) ? existing.custom_filter_configs : []),
-            statusFilterConfig({ localize: false }),
-            assigneeFilterConfig({ localize: false }),
-            priceApprovalFilterConfig({ localize: false }),
-        ],
+        custom_filter_configs: dcoCustomFilterConfigs(existing.custom_filter_configs),
         formatters: Object.assign({}, existing.formatters || {}, {
             current_department(value, df, doc) {
                 let label = value || "";
@@ -1932,6 +2402,7 @@
         }),
         onload(listview) {
             if (typeof originalOnload === "function") originalOnload(listview);
+            bindOfflineListRefresh(listview);
             installListRuntime(listview);
             schedulePresentation(listview);
         },
@@ -1957,6 +2428,8 @@
         isPhoneLayout,
         kanbanCardFields,
         installCombinedSearch,
+        localFilterMatch,
+        localListRows,
         applyPriceApprovalScopeFilter,
         installOverviewDefaultSort,
         isOverviewDefaultSortActive,

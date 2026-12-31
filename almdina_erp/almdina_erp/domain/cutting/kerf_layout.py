@@ -9,6 +9,10 @@ Packer = Callable[..., dict[str, Any]]
 _TOLERANCE = 1e-6
 
 
+from .search_trace import traced, candidate as record_candidate
+
+
+@traced("pack_with_stable_kerf")
 def pack_with_stable_kerf(
     packer: Packer,
     pieces: list[dict[str, Any]],
@@ -36,6 +40,7 @@ def pack_with_stable_kerf(
     kerf = max(0.0, num(kerf_cm))
     direct = packer(deepcopy(pieces), board_w_cm, board_h_cm, kerf, *args)
     if kerf <= _TOLERANCE:
+        record_candidate(direct, "zero_kerf_direct")
         return direct
 
     base = packer(deepcopy(pieces), board_w_cm, board_h_cm, 0.0, *args)
@@ -46,11 +51,15 @@ def pack_with_stable_kerf(
         board_h_cm=board_h_cm,
     )
     if expanded is not None and _placement_quality(expanded) <= _placement_quality(direct):
+        record_candidate(direct, "kerf_expansion_selected_direct_discarded")
+        record_candidate(expanded, "kerf_expansion_selected")
         if discarded_direct_callback is not None:
             # Research-only observation: callbacks cannot mutate the chosen plan.
             # These are raw packer coordinates; evaluate each copy once later.
             discarded_direct_callback(deepcopy(direct), deepcopy(expanded))
         return expanded
+    if expanded is not None:
+        record_candidate(expanded, "kerf_expansion_quality_rejected")
     return direct
 
 

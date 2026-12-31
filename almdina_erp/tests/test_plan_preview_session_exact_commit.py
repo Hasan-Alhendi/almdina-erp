@@ -62,9 +62,12 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         builder = ast.unparse(functions["_build_session"])
         session_guard = ast.unparse(functions["_session"])
         response = ast.unparse(functions["_response"])
-        self.assertIn("calculate_system_plan(order, preview_plan", builder)
+        calculation = ast.unparse(functions["_validated_candidates"])
+        self.assertIn("_validated_candidates(order, source, settings", builder)
+        self.assertIn("calculate_system_plan(order, preview_plan", calculation)
+        self.assertNotIn("FrappeCuttingPlanPreviewStore", calculation)
         self.assertIn("_build_session(order, source_plan, settings)", preview)
-        for body in (preview, builder, ast.unparse(functions["_system_draft"])):
+        for body in (preview, builder, calculation, ast.unparse(functions["_system_draft"])):
             self.assertNotIn("save_document", body)
             self.assertNotIn(".insert(", body)
         self.assertNotIn("save_document", preview)
@@ -223,7 +226,17 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         for asset in (preview, edit, presenter, preview_edit):
             self.assertNotIn(f'public/js/door_cutting_order/cutting_plan/{asset}', manifest)
             self.assertEqual(plan_assets.count(asset), 1)
-        self.assertIn("requireAssets([previewEditAsset])", registry)
+        bundle = (ROOT / "public" / "js" / "door_cutting_order_plan_display.bundle.js").read_text(encoding="utf-8")
+        bundle_imports = [
+            line.split('"./door_cutting_order/cutting_plan/', 1)[1].rstrip('";')
+            for line in bundle.splitlines()
+            if line.startswith("import ")
+        ]
+        self.assertEqual(bundle_imports[-1], preview_edit)
+        self.assertLess(bundle_imports.index(edit), bundle_imports.index(preview_edit))
+        self.assertEqual(len(bundle_imports), len(set(bundle_imports)))
+        self.assertIn('bundle: "door_cutting_order_plan_display.bundle.js"', registry)
+        self.assertNotIn("requireAssets([previewEditAsset])", registry)
         self.assertIn('"AlmdinaPlanPreviewEditUX"', registry)
         self.assertLess(registry.index(preview), registry.index(edit))
         self.assertLess(registry.index(edit), registry.index(presenter))

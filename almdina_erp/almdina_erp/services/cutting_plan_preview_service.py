@@ -298,7 +298,7 @@ def _response(session,source,order):
         expires_at=session.expires_at,expires_in_sec=max(0,(datetime.fromisoformat(session.expires_at)-now_datetime()).total_seconds()) if session.expires_at else 900)
 
 
-def _build_session(order,source,settings,*,previous=None):
+def _validated_candidates(order,source,settings,*,previous=None):
     preview_plan = frappe.copy_doc(source)
     _apply_settings(preview_plan,settings)
     outcome = calculate_system_plan(order,preview_plan,**(
@@ -349,6 +349,11 @@ def _build_session(order,source,settings,*,previous=None):
             "\n".join(_(sentence) for sentence in manufacturing_failure_sentences(rejections)),
             frappe.ValidationError,
         )
+    return candidates, eligible_seeds
+
+
+def _build_session(order,source,settings,*,previous=None):
+    candidates, eligible_seeds = _validated_candidates(order,source,settings,previous=previous)
     first = next(iter(candidates.values()))
     session = CuttingPlanPreviewSession(preview_id=frappe.generate_hash(length=32),order_name=order.name,
         user=frappe.session.user,source_plan_name=source.name,source_plan_modified=str(source.modified or ''),
@@ -440,6 +445,16 @@ def preview_cutting_plan(
     settings["packing_mode"] = settings_for_system_search(
         _settings_from_plan(source_plan, settings)
     ).optimization_mode
+    _apply_factory_settings(settings)
+    _settings_authority(order,source_plan,settings)
+    try:
+        session = _build_session(order,source_plan,settings)
+    except AddonCutterRejected as rejected:
+        return _rejected_addon_preview(order, rejected.findings)
+    return _response(session,source_plan,order)
+
+
+def _apply_factory_settings(settings):
     factory_settings = frappe.get_cached_doc("Almdina ERP Settings")
     settings.update(EdgeProtectionPolicy.from_settings(factory_settings).field_values())
     settings["max_centerable_edge_gap_cm"] = flt(
@@ -448,13 +463,6 @@ def preview_cutting_plan(
     settings["alignment_search_budget_sec"] = flt(
         getattr(factory_settings, "alignment_search_budget_sec", 1.0)
     )
-
-    _settings_authority(order,source_plan,settings)
-    try:
-        session = _build_session(order,source_plan,settings)
-    except AddonCutterRejected as rejected:
-        return _rejected_addon_preview(order, rejected.findings)
-    return _response(session,source_plan,order)
 
 
 def _preview_order(order_name):

@@ -35,6 +35,12 @@ from almdina_erp.almdina_erp.domain.cnc.tool_preset import (
     tool_delete_blockers,
     tool_delete_reason,
 )
+from almdina_erp.almdina_erp.domain.printing.cutting_plan_print_mode import (
+    CUTTING_PLAN_PRINT_MODE_FIELD,
+    DEFAULT_CUTTING_PLAN_PRINT_MODE,
+    normalize_cutting_plan_print_mode,
+    require_cutting_plan_print_mode,
+)
 from almdina_erp.almdina_erp.domain.printing.factory_print_terms import (
     PRINT_TERMS_MAX_LENGTH,
     sanitize_factory_print_terms,
@@ -178,6 +184,7 @@ _SETTINGS_FIELDS = (
     "cnc_operation_defaults_json",
     "cnc_default_operational_machine",
     *_PRINT_IDENTITY_FIELDS,
+    CUTTING_PLAN_PRINT_MODE_FIELD,
     *_WHATSAPP_MESSAGE_FIELDS,
     _WHATSAPP_STAGE_MESSAGES_FIELD,
     *_BACKUP_BOOLEAN_FIELDS,
@@ -540,6 +547,17 @@ def _apply_values(settings: Any, payload: dict[str, Any]) -> None:
             PRINT_FACTORY_TERMS_FIELD,
             _normalized_print_terms(payload[PRINT_FACTORY_TERMS_FIELD]),
         )
+    if CUTTING_PLAN_PRINT_MODE_FIELD in payload:
+        try:
+            settings.set(
+                CUTTING_PLAN_PRINT_MODE_FIELD,
+                require_cutting_plan_print_mode(payload[CUTTING_PLAN_PRINT_MODE_FIELD]),
+            )
+        except ValueError:
+            frappe.throw(
+                _("Cutting plan print preference must be colored or plain."),
+                frappe.ValidationError,
+            )
 
     whatsapp_labels = {
         "whatsapp_measurements_text": _("WhatsApp Measurements Text"),
@@ -664,6 +682,17 @@ def _normalized_print_terms(value: Any) -> str:
             frappe.ValidationError,
         )
     return cleaned
+
+
+def _cutting_plan_print_mode_value(settings: Any) -> str:
+    stored = ""
+    try:
+        stored = str(settings.get(CUTTING_PLAN_PRINT_MODE_FIELD) or "").strip()
+    except Exception:
+        stored = ""
+    if not stored:
+        stored = _single_text(CUTTING_PLAN_PRINT_MODE_FIELD)
+    return normalize_cutting_plan_print_mode(stored or DEFAULT_CUTTING_PLAN_PRINT_MODE)
 
 
 def _print_identity_values(settings: Any) -> dict[str, str]:
@@ -847,6 +876,9 @@ def _settings_values(settings: Any, *, include_backups: bool = True) -> dict[str
         if fieldname in print_values:
             values[fieldname] = print_values[fieldname]
             continue
+        if fieldname == CUTTING_PLAN_PRINT_MODE_FIELD:
+            values[fieldname] = _cutting_plan_print_mode_value(settings)
+            continue
         if fieldname in whatsapp_values:
             values[fieldname] = whatsapp_values[fieldname]
             continue
@@ -917,6 +949,23 @@ def get_print_identity() -> dict[str, str]:
 
     _require_print_identity_view()
     return _print_identity_values(frappe.get_single("Almdina ERP Settings"))
+
+
+@frappe.whitelist()
+def get_cutting_plan_print_preference() -> dict[str, str]:
+    """Return the factory cutting-plan print mode for authorized printers."""
+
+    granted = _granted()
+    if Capability.PRINT_CUTTING_PLAN not in granted and Capability.VIEW_FACTORY_SETTINGS not in granted:
+        frappe.throw(
+            _("You do not have permission to view the cutting plan print preference."),
+            frappe.PermissionError,
+        )
+    return {
+        CUTTING_PLAN_PRINT_MODE_FIELD: _cutting_plan_print_mode_value(
+            frappe.get_single("Almdina ERP Settings")
+        )
+    }
 
 
 @frappe.whitelist()
@@ -1517,6 +1566,7 @@ __all__ = [
     "MACHINE_OPTIONS",
     "PRINT_IDENTITY_DEFAULTS",
     "delete_cnc_tool_preset",
+    "get_cutting_plan_print_preference",
     "get_factory_settings_audit",
     "get_print_identity",
     "get_production_settings",

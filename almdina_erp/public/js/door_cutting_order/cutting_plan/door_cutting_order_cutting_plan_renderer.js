@@ -1018,7 +1018,7 @@
     function extraAddonTextMark(kind, label, options = {}) {
         // In-board marks stay block stacked; legend copy must stay inline beside the swatch.
         const display = options.inline ? "inline" : "block";
-        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:Tahoma,Arial,sans-serif;">${escape_html(label)}</span>`;
+        return `<span class="dco-extra-addon-text" data-addon-kind="${escape_html(kind)}" style="display:${display};color:${extraAddonTextColor(kind)};font-size:9px;font-weight:900;line-height:1.15;white-space:nowrap;padding:1px 3px;font-family:var(--alm-font-family-ui);">${escape_html(label)}</span>`;
     }
 
     function extraAddonLegendSwatch(item) {
@@ -2028,17 +2028,31 @@
         };
     }
 
-    function build_cutting_plan_html(frm, plan) {
+    function build_cutting_plan_html(frm, plan, options) {
         if (!plan || !plan.sheets || !plan.sheets.length) return "";
         addonGuardCache = new Map();
         try {
-        return buildCuttingPlanMarkup(frm, plan);
+        return buildCuttingPlanMarkup(frm, plan, options);
         } finally {
             addonGuardCache = null;
         }
     }
 
-    function buildCuttingPlanMarkup(frm, plan) {
+    function planPieceColoring(frm, plan, options) {
+        // Coloring is opt-in. Print and any caller that omits the flag keep
+        // the existing type fills. Operational previews request the same flag.
+        if (!options || options.pieceColoring !== true) return null;
+        const api = window.AlmdinaPlanPieceColoring;
+        if (!api || typeof api.contextFor !== "function") return null;
+        try {
+            return api.contextFor(frm, plan);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function buildCuttingPlanMarkup(frm, plan, options) {
+        const pieceColoring = planPieceColoring(frm, plan, options);
 
         const board_w_cm = num(plan.usable_board_width_cm);
         const board_h_cm = num(plan.usable_board_length_cm);
@@ -2056,7 +2070,7 @@
         const board_width_px = 560;
 
         let html = `
-            <div class="dco-cutting-plan" dir="${escape_html(uiDirection())}" data-almdina-order="${escape_html(frm.doc.name || "")}" style="font-family:Arial,Tahoma,sans-serif;color:#111;background:#fff;">
+            <div class="dco-cutting-plan" dir="${escape_html(uiDirection())}" data-almdina-order="${escape_html(frm.doc.name || "")}" style="font-family:var(--alm-font-family-ui);color:#111;background:#fff;">
                 <h2 style="margin:0 0 8px 0;font-size:18px;">${htmlText("Cutting plan")}</h2>
                 ${render_plan_header_cards(frm)}
 
@@ -2095,7 +2109,7 @@
                 : "";
 
             html += `
-                <div class="dco-sheet-card" data-resource-kind="${isOffcut ? "OFFCUT" : "FULL_BOARD"}" style="border:1px solid #bbb;border-radius:10px;padding:10px;margin:14px 0;background:#fff;page-break-inside:avoid;break-inside:avoid;">
+                <div class="dco-sheet-card" data-sheet-no="${escape_html(sheet.sheet_no)}" data-resource-kind="${isOffcut ? "OFFCUT" : "FULL_BOARD"}" style="border:1px solid #bbb;border-radius:10px;padding:10px;margin:14px 0;background:#fff;page-break-inside:avoid;break-inside:avoid;">
                     <div class="dco-sheet-title" style="display:flex;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:13px;font-weight:bold;">
                         <div>${escape_html(sheetTitle)}</div>
                         <div>
@@ -2131,21 +2145,40 @@
                 const top = (num(placement.yCm) / frame.usableH) * 100;
                 const width = (num(placement.widthCm) / frame.usableW) * 100;
                 const height = (num(placement.heightCm) / frame.usableH) * 100;
-                const special_piece_style = piece.piece_type === "Special"
-                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
-                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
                 const clippedGeometry = window.AlmdinaClippedCornerGeometry;
                 const clipped = Boolean(clippedGeometry && clippedGeometry.isCornerCut(piece));
                 const exactSpecial = piece.piece_type === "Special"
                     && geometryModel.exact;
                 const shaped = geometryModel.vector;
+                let measurePaint = null;
+                if (pieceColoring && typeof pieceColoring.paint === "function") {
+                    try {
+                        measurePaint = pieceColoring.paint(piece, geometryModel);
+                    } catch (error) {
+                        measurePaint = null;
+                    }
+                }
+                const measureStyle = measurePaint
+                    ? `--dco-piece-measure-fill:${measurePaint.light};--dco-piece-measure-fill-dark:${measurePaint.dark};`
+                    : "";
+                const special_piece_style = piece.piece_type === "Special"
+                    ? "border:2px solid #7a4c13;background:linear-gradient(135deg,var(--dco-door-fill-special, #fff2cf),var(--dco-door-fill-special-end, #ffe2a3));box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);"
+                    : "border:1px solid #111;background:var(--dco-door-fill-regular, #e4f5ff);";
+                const measuredRectStyle = measurePaint && !shaped
+                    ? (piece.piece_type === "Special"
+                        ? `border:2px solid #7a4c13;background:${measurePaint.light};box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);${measureStyle}`
+                        : `border:1px solid #111;background:${measurePaint.light};${measureStyle}`)
+                    : "";
                 const nestDepth = glassNestPaintDepth(piece, piecesById);
+                const shapeFill = measurePaint
+                    ? measurePaint.light
+                    : (exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)");
                 const shapeOutline = shaped
-                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${exactSpecial ? "var(--dco-door-fill-exact, #ffe5ad)" : "var(--dco-door-fill-shaped, #fff0c7)"}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
+                    ? `<svg class="dco-shaped-piece-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible"><path d="${geometryModel.geometry.pathData}" fill="${shapeFill}" fill-rule="evenodd" clip-rule="evenodd" stroke="${exactSpecial ? "#7a4c13" : "#8a5700"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`
                     : "";
                 const pieceStyle = shaped
-                    ? `border:0;background:transparent;box-shadow:none;${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
-                    : special_piece_style;
+                    ? `border:0;background:transparent;box-shadow:none;${measureStyle}${geometryModel.reservesBlank ? "outline:1px dashed #98a2b3;outline-offset:-1px;" : ""}`
+                    : (measuredRectStyle || special_piece_style);
                 const clipId = `dco-clip-${sheet.sheet_no || 0}-${piece.id || piece.label || 0}-${geometryModel.geometryIdentity}`
                     .replace(/[^a-zA-Z0-9_-]/g, "-");
                 const edgeLines = render_piece_edge_lines(manufacturingPiece, geometryModel, clipId, frm);
@@ -2160,7 +2193,7 @@
                     : "";
 
                 html += `
-                    <div class="dco-piece ${piece.piece_type === "Special" ? "dco-special-raw-piece" : ""} ${exactSpecial ? "dco-special-exact-piece" : ""} ${clipped ? "dco-clipped-corner-piece" : ""} ${shaped ? "dco-vector-piece" : ""}" data-piece-type="${escape_html(piece.piece_type || "Regular")}" data-geometry-source="${escape_html(geometryModel.source)}" data-geometry-id="${escape_html(geometryModel.geometryIdentity)}" data-nest-depth="${nestDepth}"${hostAttr} style="position:absolute;left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${2 + nestDepth};${pieceStyle}color:#111;overflow:visible;padding:2px;font-size:10px;line-height:1.2;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">
+                    <div class="dco-piece ${piece.piece_type === "Special" ? "dco-special-raw-piece" : ""} ${exactSpecial ? "dco-special-exact-piece" : ""} ${clipped ? "dco-clipped-corner-piece" : ""} ${shaped ? "dco-vector-piece" : ""} ${measurePaint ? "dco-piece--measured" : ""}" data-piece-type="${escape_html(piece.piece_type || "Regular")}" data-geometry-source="${escape_html(geometryModel.source)}" data-geometry-id="${escape_html(geometryModel.geometryIdentity)}" data-nest-depth="${nestDepth}"${hostAttr}${measurePaint ? ` data-measure-key="${escape_html(measurePaint.key)}"` : ""} style="position:absolute;left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${2 + nestDepth};${pieceStyle}color:#111;overflow:visible;padding:2px;font-size:10px;line-height:1.2;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">
                         ${shapeOutline}
                         ${render_piece_overlays(frm, manufacturingPiece, geometryModel, sheet, frame)}
                         ${edgeLines}
@@ -2192,10 +2225,16 @@
         return planRoot ? planRoot.cloneNode(true) : null;
     }
 
-    function planRootFromPlan(frm, plan) {
+    function printColoringEnabled(options) {
+        return Boolean(options && options.pieceColoring === true);
+    }
+
+    function planRootFromPlan(frm, plan, options) {
         if (!plan || !plan.sheets || !plan.sheets.length) return null;
         const holder = document.createElement("div");
-        const markup = build_cutting_plan_html(frm, plan);
+        const markup = build_cutting_plan_html(frm, plan, printColoringEnabled(options)
+            ? { pieceColoring: true }
+            : undefined);
         const presentation = window.AlmdinaPlanSourcePresentation;
         // Decorate only the verified, frozen plan. OFFCUT assignment labels
         // used to come from a visible DOM clone, which is not a print source.
@@ -2397,12 +2436,69 @@
         }).join("");
     }
 
-    function buildPrintDocument(title, frm, planRoot, plan, identity, source) {
+    function printFontStack() {
+        const theme = window.AlmdinaOrderDocumentPrintTheme;
+        return theme && theme.fontStack
+            ? theme.fontStack
+            : 'Inter, "IBM Plex Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif';
+    }
+
+    function printFontReadyScript() {
+        const failureMessage = JSON.stringify(translate(
+            "Could not prepare the cutting plan for printing. Reload the page and try again."
+        ));
+        return `<script>window.onload=function(){var failureMessage=${failureMessage};function fail(){if(document.getElementById("dco-print-font-failure"))return;var note=document.createElement("p");note.id="dco-print-font-failure";note.setAttribute("role","alert");note.textContent=failureMessage;note.style.cssText="margin:4mm;padding:3mm;border:1px solid #8c1d1d;background:#fff7f7;color:#8c1d1d;font-family:Inter,\\"IBM Plex Sans Arabic\\",Tahoma,sans-serif;font-size:12pt;font-weight:700";document.body.insertBefore(note,document.body.firstChild);}function facesReady(fonts){try{return fonts.check('700 12px "IBM Plex Sans Arabic"',String.fromCodePoint(0x0639))&&fonts.check("400 12px Inter","A");}catch(error){return false;}}var fonts=document.fonts;if(!fonts||!fonts.load||!fonts.check){fail();return;}var jobs=[["400 12px Inter","A"],["700 12px Inter","A"],['400 12px "IBM Plex Sans Arabic"',String.fromCodePoint(0x0639)],['700 12px "IBM Plex Sans Arabic"',String.fromCodePoint(0x0639)]];var pending;try{pending=Promise.all(jobs.map(function(job){return fonts.load(job[0],job[1]).catch(function(){return null;});}));}catch(error){fail();return;}var checked=pending.then(function(){return facesReady(fonts);});var ceiling=new Promise(function(resolve){setTimeout(function(){resolve(facesReady(fonts));},8000);});Promise.race([checked,ceiling]).then(function(ready){if(!ready){fail();return;}setTimeout(function(){window.focus();window.print();},350);});};<\/script>`;
+    }
+
+    function printPieceFillCss(colored) {
+        if (colored) {
+            return `
+html.dco-print-colored .dco-piece {
+    overflow: visible !important;
+    background: #fff !important;
+    border-color: #111 !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+html.dco-print-colored .dco-vector-piece { background: transparent !important; border: 0 !important; }
+html.dco-print-colored .dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }
+html.dco-print-colored .dco-piece--measured:not(.dco-vector-piece) {
+    background: var(--dco-piece-measure-fill) !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+}
+html.dco-print-colored .dco-piece--measured.dco-vector-piece {
+    background: transparent !important;
+}
+html.dco-print-colored .dco-piece--measured .dco-shaped-piece-outline path {
+    fill: var(--dco-piece-measure-fill) !important;
+    stroke: #111 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+}`;
+        }
+        return `
+html.dco-print-uncolored .dco-piece {
+    overflow: visible !important;
+    background: #fff !important;
+    border-color: #111 !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+html.dco-print-uncolored .dco-vector-piece { background: transparent !important; border: 0 !important; }
+html.dco-print-uncolored .dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }`;
+    }
+
+    function buildPrintDocument(title, frm, planRoot, plan, identity, source, options) {
+        const colored = printColoringEnabled(options);
         const pages = buildPrintPages(frm, planRoot, plan, identity, source);
         const language = uiLanguage();
         const direction = uiDirection();
+        const printModeClass = colored ? "dco-print-colored" : "dco-print-uncolored";
         return `<!DOCTYPE html>
-<html lang="${escape_html(language)}" dir="${escape_html(direction)}">
+<html lang="${escape_html(language)}" dir="${escape_html(direction)}" class="${printModeClass}">
 <head>
 <meta charset="UTF-8">
 <title>${escape_html(title)}</title>
@@ -2414,7 +2510,7 @@ html, body {
     padding: 0;
     background: #fff !important;
     color: #111 !important;
-    font-family: Inter,"IBM Plex Sans Arabic",Tahoma,"Segoe UI",Arial,sans-serif;
+    font-family: ${printFontStack()};
     direction: ${direction};
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -2515,7 +2611,7 @@ ${printHeaderCss()}
     font-weight: 900 !important;
     line-height: 1.1 !important;
     white-space: nowrap !important;
-    font-family: Tahoma, Arial, sans-serif !important;
+    font-family: ${printFontStack()} !important;
 }
 .dco-extra-addon-legend .dco-extra-addon-text {
     display: inline !important;
@@ -2625,16 +2721,7 @@ ${printHeaderCss()}
     border: 0 !important;
     background: transparent !important;
 }
-.dco-piece {
-    overflow: visible !important;
-    background: #fff !important;
-    border-color: #111 !important;
-    color: #111 !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-}
-.dco-vector-piece { background: transparent !important; border: 0 !important; }
-.dco-shaped-piece-outline path { fill: #fff !important; stroke: #111 !important; }
+${printPieceFillCss(colored)}
 .dco-piece-label {
     direction: ltr !important;
     text-align: center !important;
@@ -2726,7 +2813,7 @@ ${printHeaderCss()}
 }
 </style>
 </head>
-<body>${pages}<script>window.onload=function(){Promise.race([document.fonts?document.fonts.ready:Promise.resolve(),new Promise(function(resolve){setTimeout(resolve,1500);})]).then(function(){setTimeout(function(){window.focus();window.print();},350);});};<\/script></body>
+<body>${pages}${printFontReadyScript()}</body>
 </html>`;
     }
 
@@ -2840,18 +2927,53 @@ ${printHeaderCss()}
             && rowAssignmentJson(row) === source.assignmentJson);
     }
 
+    let printInFlight = false;
+
+    function resolvePrintOptions(hint) {
+        const api = window.AlmdinaCuttingPlanPrintOptions;
+        if (api && typeof api.printOptionsFromHint === "function") {
+            return api.printOptionsFromHint(hint);
+        }
+        const explicit = hint && (hint.printMode === "colored" || hint.printMode === "plain")
+            ? hint.printMode
+            : (hint && hint.pieceColoring === true
+                ? "colored"
+                : (hint && hint.pieceColoring === false ? "plain" : null));
+        const mode = explicit === "colored" || explicit === "plain" ? explicit : "plain";
+        return { pieceColoring: mode === "colored", printMode: mode };
+    }
+
     async function print_cutting_plan(frm, planOverride = null, hint = null) {
+        if (printInFlight) return false;
+        printInFlight = true;
+        const releasePrintLock = () => {
+            printInFlight = false;
+        };
         const source = printSource(frm, planOverride, hint);
         if (!source) {
+            releasePrintLock();
             frappe.msgprint(translate("Could not prepare printing."));
+            return false;
+        }
+        const printOptions = resolvePrintOptions(hint);
+        if (!printSourceStillCurrent(frm, source)) {
+            releasePrintLock();
+            frappe.msgprint(translate("Could not prepare printing."));
+            return false;
+        }
+        if (printOptions.pieceColoring && !(window.AlmdinaPlanPieceColoring
+            && typeof window.AlmdinaPlanPieceColoring.contextFor === "function")) {
+            releasePrintLock();
+            frappe.msgprint(translate("Could not prepare the cutting plan for printing. Reload the page and try again."));
             return false;
         }
         const plan = source.plan;
         const frozenFrm = source.frm;
         // Always build from the verified Plan row. A visible DOM node may
         // outlive its owning document or represent a different plan revision.
-        const planRoot = planRootFromPlan(frozenFrm, plan);
+        const planRoot = planRootFromPlan(frozenFrm, plan, printOptions);
         if (!planRoot || !planRoot.querySelector(".dco-sheet-card")) {
+            releasePrintLock();
             frappe.msgprint(translate("There is no cutting plan to print. Recalculate the cutting plan first."));
             return false;
         }
@@ -2859,6 +2981,7 @@ ${printHeaderCss()}
         const title = translate("Cutting plan - {0}", [source.orderName]);
         const print_window = window.open("", "_blank");
         if (!print_window) {
+            releasePrintLock();
             frappe.msgprint(translate("The browser blocked the print window. Allow pop-ups and try again."));
             return false;
         }
@@ -2866,7 +2989,7 @@ ${printHeaderCss()}
         print_window.document.open();
         const language = uiLanguage();
         const direction = uiDirection();
-        print_window.document.write(`<!doctype html><html lang="${escape_html(language)}" dir="${escape_html(direction)}"><head><meta charset="utf-8"><title>${htmlText("Preparing the cutting plan…")}</title></head><body style="font-family:Tahoma,Arial,sans-serif;padding:24px">${htmlText("Preparing the cutting plan for printing…")}</body></html>`);
+        print_window.document.write(`<!doctype html><html lang="${escape_html(language)}" dir="${escape_html(direction)}"><head><meta charset="utf-8"><title>${htmlText("Preparing the cutting plan…")}</title></head><body style="font-family:${printFontStack()};padding:24px">${htmlText("Preparing the cutting plan for printing…")}</body></html>`);
         print_window.document.close();
 
         try {
@@ -2879,7 +3002,9 @@ ${printHeaderCss()}
                 return false;
             }
             print_window.document.open();
-            print_window.document.write(buildPrintDocument(title, frozenFrm, planRoot, plan, identity, source));
+            print_window.document.write(buildPrintDocument(
+                title, frozenFrm, planRoot, plan, identity, source, printOptions
+            ));
             print_window.document.close();
             return true;
         } catch (error) {
@@ -2887,6 +3012,8 @@ ${printHeaderCss()}
             try { print_window.close(); } catch (closeError) { /* ignored */ }
             frappe.msgprint(translate("Could not prepare the cutting plan for printing. Reload the page and try again."));
             return false;
+        } finally {
+            printInFlight = false;
         }
     }
 

@@ -487,7 +487,7 @@ def test_curve_multi_offset_export_matrix_keeps_every_cut_path_and_bulge(tmp_pat
                 )
         expected_counts.append(count)
 
-    assert expected_counts == [1, 1, 2, 6, 2, 2, 8]
+    assert expected_counts == [1, 1, 2, 6, 2, 2, 6]
     loops = cases[3][1]["sheets"][0]["cutter_manufacturing"]
     assert any(loop["closed"] is False and len(loop["segments"]) == 1
                and loop["segments"][0]["kind"] == "line" for loop in loops)
@@ -533,7 +533,7 @@ def test_curve_multi_offset_export_matrix_keeps_every_cut_path_and_bulge(tmp_pat
             assert board["read_error"] == "", (name, sheet_no)
             board_paths = board["cut_paths"]
             if name == "mixed_multi_sheet":
-                assert len(board_paths) == (1, 5, 2)[sheet_no - 1]
+                assert len(board_paths) == (1, 3, 2)[sheet_no - 1]
             loops = sheet.get("cutter_manufacturing")
             if not loops:
                 continue

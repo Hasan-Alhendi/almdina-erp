@@ -230,6 +230,22 @@ def _parse_snapshot(plan: Any) -> dict[str, Any]:
     return sanitize_plan_snapshot(parsed)
 
 
+def _order_piece_sizes(order: Any) -> list[dict[str, Any]]:
+    """Finished and cut sizes already stored on the order, for presentation coloring only."""
+
+    rows: list[dict[str, Any]] = []
+    for row in (order.get("pieces") if hasattr(order, "get") else None) or []:
+        rows.append(
+            {
+                "width_cm": getattr(row, "width_cm", None),
+                "length_cm": getattr(row, "length_cm", None),
+                "cut_width_cm": getattr(row, "cut_width_cm", None),
+                "cut_length_cm": getattr(row, "cut_length_cm", None),
+            }
+        )
+    return rows
+
+
 def _order_allow_rotation_by_instance(order: Any) -> dict[str, bool]:
     """Trusted allow_rotation flags from the order detail (not invented by the client)."""
 
@@ -677,6 +693,7 @@ def get_board_editor_projection(
         "saved_drawings": _saved_drawing_versions(str(order.name), str(plan.name)),
         "mode": "view_select_only",
         "projection": projection,
+        "order_piece_sizes": _order_piece_sizes(order),
         "meta": {
             "dxf_enrichment_applied": bool(enrichment["dxf_read"]),
             "writes_on_open": False,

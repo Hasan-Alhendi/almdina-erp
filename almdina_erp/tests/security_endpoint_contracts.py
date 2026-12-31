@@ -32,7 +32,7 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("almdina_erp.almdina_erp.services.plan_settings_activity_service", D, ("get_order_plan_settings_activity",)),
     ("almdina_erp.almdina_erp.services.archive_service", C, ("archive_approved_plan_pdf", "get_archive_context")),
     ("almdina_erp.almdina_erp.services.backup_restore_service", C, ("begin_backup_upload", "cancel_backup_upload", "create_backup_now", "download_backup_zip", "finish_backup_upload", "get_backup_context", "request_restore", "test_ssh_connection", "upload_backup_chunk")),
-    ("almdina_erp.almdina_erp.services.cnc_operational_file_service", C, ("apply_cnc_perimeter_join", "calculate_cnc_association_toolpath", "delete_cnc_association", "download_cnc_sheet_nc", "generate_cnc_sheet_nc", "get_cnc_operational_workspace", "get_cnc_order_operational_settings", "get_cnc_sheet_program", "provision_cnc_sheet_operations", "restore_cnc_sheet_from_order", "retry_cnc_sheet_calculations", "save_cnc_operational_sheet", "save_cnc_order_operational_settings", "set_cnc_path_direction")),
+    ("almdina_erp.almdina_erp.services.cnc_operational_file_service", C, ("apply_cnc_perimeter_join", "calculate_cnc_association_toolpath", "delete_cnc_association", "download_cnc_sheet_nc", "generate_cnc_sheet_nc", "get_cnc_operational_offline_projection", "get_cnc_operational_workspace", "get_cnc_order_operational_settings", "get_cnc_sheet_program", "provision_cnc_sheet_operations", "restore_cnc_sheet_from_order", "retry_cnc_sheet_calculations", "save_cnc_operational_sheet", "save_cnc_order_operational_settings", "set_cnc_path_direction")),
     ("almdina_erp.almdina_erp.services.cost_document_service", C, ("get_customer_invoice_document", "get_internal_cost_report_document")),
     ("almdina_erp.almdina_erp.services.cost_permission_service", C, ("approve_special_piece_price", "get_order_cost_snapshot", "save_cost_workspace", "update_clipped_corner_edge_price", "update_order_cost_settings")),
     (
@@ -41,6 +41,10 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ("approve_order_final_price", "cancel_order_final_price_approval"),
     ),
     ("almdina_erp.almdina_erp.services.cost_service", C, ("refresh_order_costs",)),
+    ("almdina_erp.almdina_erp.services.door_cutting_order_cache_service", C, (
+        "check_order_cache_versions", "get_order_cache_batch", "get_order_cache_candidates",
+        "validate_order_cache_open",
+    )),
     ("almdina_erp.almdina_erp.services.cutting_plan_command_service", C, ("recalculate_order_plan",)),
     (
         "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service",
@@ -77,6 +81,9 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("almdina_erp.almdina_erp.services.export_validation_service", D, ("get_validated_dxf_plan",)),
     ("almdina_erp.almdina_erp.services.legacy_endpoint_service", D, ("finish_legacy_stage", "start_legacy_stage")),
     ("almdina_erp.almdina_erp.services.legacy_endpoint_service", F, ("cancel_legacy_replacement", "retired_product_endpoint")),
+    ("almdina_erp.almdina_erp.services.masar_inspector", C, (
+        "available", "compare_runs", "download", "import_result", "run", "view",
+    )),
     (
         "almdina_erp.almdina_erp.services.master_data_service",
         C,
@@ -113,7 +120,7 @@ _GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("almdina_erp.almdina_erp.services.permission_management_service", C, ("export_permission_bundle", "export_role_permissions", "get_permission_audit", "get_permission_console", "get_role_permissions", "import_permission_bundle", "preview_permission_bundle_import", "preview_permission_import", "preview_role_permissions", "search_permission_roles", "update_role_permissions")),
     ("almdina_erp.almdina_erp.services.production_service", D, ("finish_stage", "start_stage")),
     ("almdina_erp.almdina_erp.services.production_service", F, ("pause_stage", "resume_stage")),
-    ("almdina_erp.almdina_erp.services.production_settings_service", C, ("delete_cnc_tool_preset", "get_factory_settings_audit", "get_print_identity", "get_production_settings", "save_artcam_tool", "save_cnc_machining_profile", "save_cnc_tool_preset", "set_cnc_tool_preset_enabled", "update_production_settings")),
+    ("almdina_erp.almdina_erp.services.production_settings_service", C, ("delete_cnc_tool_preset", "get_cutting_plan_print_preference", "get_factory_settings_audit", "get_print_identity", "get_production_settings", "save_artcam_tool", "save_cnc_machining_profile", "save_cnc_tool_preset", "set_cnc_tool_preset_enabled", "update_production_settings")),
     (
         "almdina_erp.almdina_erp.services.whatsapp_service",
         C,

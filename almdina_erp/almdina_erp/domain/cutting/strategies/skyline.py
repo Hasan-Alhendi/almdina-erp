@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from ..calculation_control import check_cancelled
 from typing import Any
 
+from ..search_trace import trace_event, trace_enabled
 from ..primitives import make_placed_piece, orientations_for, round_value
 
 
@@ -32,6 +34,7 @@ def skyline_rect_fits(
     y = sheet["skyline"][index]["y"]
     current_index = index
     while width_left > 0:
+        check_cancelled()
         if current_index >= len(sheet["skyline"]):
             return None
         y = max(y, sheet["skyline"][current_index]["y"])
@@ -54,6 +57,7 @@ def _skyline_waste(
     remaining = width
     current = index
     while remaining > 1e-9 and current < len(sheet["skyline"]):
+        check_cancelled()
         segment = sheet["skyline"][current]
         used = min(segment["w"], remaining)
         waste += max(0.0, y_pos - segment["y"]) * used
@@ -77,13 +81,22 @@ def skyline_find_position(
                 orientation["h"],
             )
             if not position:
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), skyline_index=index, reason="skyline_fit_failed",
+                            rotated=orientation["rotated"])
                 continue
             if mode == "best_fit":
                 waste = _skyline_waste(sheet, index, orientation["w"], position["y"])
                 score = waste * 1000000 + position["y"] * 1000 + position["x"]
             else:
                 score = position["y"] * 100000 + position["x"]
-            if best is None or score < best["score"]:
+            better = best is None or score < best["score"]
+            if trace_enabled():
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), x=position["x"], y=position["y"],
+                            rotated=orientation["rotated"], search_score=score,
+                            reason="better_score" if better else "rank_rejected")
+            if better:
                 best = {
                     "index": index,
                     "x": position["x"],
@@ -99,6 +112,7 @@ def skyline_find_position(
 def skyline_merge(sheet: dict[str, Any]) -> None:
     index = 0
     while index < len(sheet["skyline"]) - 1:
+        check_cancelled()
         if round_value(sheet["skyline"][index]["y"], 3) == round_value(
             sheet["skyline"][index + 1]["y"], 3
         ):
@@ -124,6 +138,7 @@ def skyline_add_level(
     sheet["skyline"].insert(position["index"], new_node)
     index = position["index"] + 1
     while index < len(sheet["skyline"]):
+        check_cancelled()
         previous = sheet["skyline"][index - 1]
         current = sheet["skyline"][index]
         if current["x"] < previous["x"] + previous["w"]:
@@ -162,6 +177,9 @@ def pack_skyline(
                         position["rotated"],
                     )
                 )
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), x=position["x"], y=position["y"],
+                            rotated=position["rotated"], reason="placed")
                 skyline_add_level(sheet, position, kerf_cm)
                 placed = True
                 break
@@ -183,6 +201,9 @@ def pack_skyline(
                         position["rotated"],
                     )
                 )
+                trace_event("position", piece_instance_id=piece.get("piece_instance_id"),
+                            sheet_no=sheet.get("sheet_no"), x=position["x"], y=position["y"],
+                            rotated=position["rotated"], reason="placed")
                 skyline_add_level(sheet, position, kerf_cm)
                 sheets.append(sheet)
             else:

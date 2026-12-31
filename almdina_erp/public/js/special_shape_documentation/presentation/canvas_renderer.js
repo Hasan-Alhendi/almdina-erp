@@ -10,6 +10,48 @@
 
         const context = canvas.getContext("2d");
         let document = null;
+        let visualFontFamily = "";
+        let visualFontRefreshArmed = false;
+
+        function resolvedVisualFontFamily() {
+            if (visualFontFamily) return visualFontFamily;
+            visualFontFamily = "sans-serif";
+            try {
+                const view = canvas.ownerDocument && canvas.ownerDocument.defaultView;
+                const rootNode = canvas.ownerDocument && canvas.ownerDocument.documentElement;
+                if (view && rootNode && typeof view.getComputedStyle === "function") {
+                    const token = view.getComputedStyle(rootNode).getPropertyValue("--alm-font-family-ui").trim();
+                    if (token) visualFontFamily = token;
+                }
+            } catch (error) {
+                visualFontFamily = "sans-serif";
+            }
+            return visualFontFamily;
+        }
+
+        function canvasFont(weight, sizePx) {
+            return `${weight} ${sizePx}px ${resolvedVisualFontFamily()}`;
+        }
+
+        function noteVisualFont() {
+            if (visualFontRefreshArmed) return;
+            const view = canvas.ownerDocument && canvas.ownerDocument.defaultView;
+            const fonts = view && view.document && view.document.fonts;
+            if (!fonts || typeof fonts.load !== "function" || typeof fonts.check !== "function") return;
+            const spec = canvasFont(600, 13);
+            let ready = false;
+            try {
+                ready = fonts.check(spec);
+            } catch (error) {
+                return;
+            }
+            if (ready) return;
+            visualFontRefreshArmed = true;
+            fonts.load(spec).then(() => {
+                if (!canvas.isConnected || !document) return;
+                draw();
+            }, () => {});
+        }
         let selectedId = null;
         let preview = null;
         let cropSession = null;
@@ -293,7 +335,8 @@
                     const unit = element.unit || "mm";
                     const value = unit === "cm" ? Number(element.valueMm) / 10 : Number(element.valueMm);
                     const label = `${Math.round(value * 10) / 10} ${unit}`;
-                    context.font = "600 13px sans-serif";
+                    const labelFont = canvasFont(600, 13);
+                    context.font = labelFont;
                     const metrics = context.measureText(label);
                     const x = (start.x + end.x) / 2;
                     const y = (start.y + end.y) / 2;
@@ -312,7 +355,7 @@
                 context.stroke();
             } else if (element.type === "text") {
                 const point = toScreen(element.position);
-                context.font = "600 14px sans-serif";
+                context.font = canvasFont(600, 14);
                 context.fillStyle = selected ? "#0b5fff" : "#9a4b00";
                 context.fillText(element.text, point.x, point.y);
             }
@@ -378,6 +421,7 @@
                 path(preview, false);
                 context.restore();
             }
+            noteVisualFont();
         }
 
         function render(nextDocument, options = {}) {

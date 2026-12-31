@@ -373,7 +373,7 @@
 			return "";
 		}
 		if (renderer && renderer.build) {
-			return renderer.build(frm, plan);
+			return renderer.build(frm, plan, { pieceColoring: true });
 		}
 		return `<div style="padding:12px;color:#666;">${frappe.utils.escape_html(translate("Could not display the plan."))}</div>`;
 	}
@@ -791,7 +791,7 @@
 		else list.scrollLeft = (Number(list.scrollLeft) || 0) + delta;
 	}
 
-	function printActivePlan(frm) {
+	function printActivePlan(frm, options) {
 		const tab = activeTab(frm);
 		const plan = window.AlmdinaPlanTabsUX.displayedPlanForTab(frm, tab);
 		const renderer = window.AlmdinaCuttingPlanRender;
@@ -806,6 +806,9 @@
 		if (renderer && typeof renderer.print === "function") {
 			const owner = window.AlmdinaPlanWorkspaceState;
 			const row = owner?.displayedPlanForTab?.(frm, tab);
+			if (options && (options.printMode === "colored" || options.printMode === "plain")) {
+				return renderer.print(frm, plan, { tab, row, printMode: options.printMode });
+			}
 			return renderer.print(frm, plan, { tab, row });
 		}
 		frappe.msgprint(translate("Could not prepare printing."));

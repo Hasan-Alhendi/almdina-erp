@@ -398,7 +398,21 @@
         state.editingComment = "";
         state.editDraft = "";
         render();
-        return apiCall(METHODS.context, { order_name: orderName })
+        const network = () => apiCall(METHODS.context, { order_name: orderName });
+        const reader = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.formOpen;
+        const route = window.frappe && frappe.get_route ? frappe.get_route() : [];
+        const onOrderForm = route[0] === "Form" && route[1] === ORDER_DOCTYPE && route.slice(2).join("/") === orderName;
+        const request = onOrderForm && reader && typeof reader.readResource === "function"
+            ? reader.readResource({
+                key: "notes",
+                orderName,
+                formView: true,
+                load: network,
+                present: (data) => data,
+                store: (server) => server,
+            })
+            : network();
+        return Promise.resolve(request)
             .then(context => {
                 if (generation !== state.loadGeneration || orderName !== state.orderName || !state.isOpen) return null;
                 state.loading = false;
@@ -406,9 +420,12 @@
                 return context;
             })
             .catch(error => {
+                if (error && error.almdina_stale) return null;
                 if (generation !== state.loadGeneration || orderName !== state.orderName || !state.isOpen) return null;
                 state.loading = false;
-                state.error = errorMessage(error);
+                state.error = error && error.almdina_local_missing
+                    ? __("This view is not available in the local copy")
+                    : errorMessage(error);
                 state.context = null;
                 render();
                 return null;

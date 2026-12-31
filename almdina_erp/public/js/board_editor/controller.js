@@ -293,6 +293,19 @@
         let freshnessRetryTimer = null;
         let freshnessRetryCount = 0;
         let pendingSourceConflict = null;
+        let localCopyVisible = false;
+        let localCopyChecking = false;
+        let localCopyConflict = false;
+        let localCopyFlight = 0;
+        let localCopyInFlight = false;
+        let openedFromLocalCopy = false;
+        let localCopyRetryTimer = null;
+        let localCopyRetryAttempt = 0;
+        let localCopyStopReason = null;
+        let activeOpenContext = null;
+        let applyLoadedPayload = () => false;
+        const LOCAL_COPY_RETRY_BASE_MS = 1500;
+        const LOCAL_COPY_RETRY_MAX_MS = 30000;
 
         const ACTIVE_JOB = new Set(["queued", "running", "enqueue"]);
         const MAX_FRESHNESS_RETRIES = 8;
@@ -317,8 +330,20 @@
             );
         }
 
+        function editorGestureActive() {
+            return Boolean(
+                (moveInteraction && typeof moveInteraction.isActive === "function" && moveInteraction.isActive())
+                || (rotationInteraction && typeof rotationInteraction.isActive === "function" && rotationInteraction.isActive())
+                || (measureInteraction && typeof measureInteraction.isToolGestureActive === "function"
+                    && measureInteraction.isToolGestureActive())
+                || (marqueeInteraction && typeof marqueeInteraction.isSelecting === "function"
+                    && marqueeInteraction.isSelecting())
+                || (store && store.snapshot().dragPreview)
+            );
+        }
+
         function sessionIsDirty() {
-            return editorDirty();
+            return editorDirty() || editorGestureActive();
         }
 
         function clearFreshnessRetry() {
@@ -394,10 +419,216 @@
             return "";
         }
 
+        function localCopyBannerHtml() {
+            if (!localCopyVisible) return "";
+            const detail = localCopyChecking
+                ? "Checking for the latest version."
+                : localCopyConflict
+                    ? "Plan source changed while editing"
+                    : "Saving requires a connection to the server.";
+            return `<div class="abe-freshness-banner is-historical" role="status" data-abe-local-copy="1">
+                <strong>${esc(translate("You are viewing a local copy of the board editor."))}</strong>
+                <span>${esc(translate(detail))}</span>
+            </div>`;
+        }
+
+        function refreshLocalCopyBanner() {
+            if (suspended) return;
+            const root = ensureShell().querySelector(".abe-root");
+            if (!root) return;
+            const html = localCopyBannerHtml();
+            const existing = root.querySelector("[data-abe-local-copy]");
+            if (!html) {
+                if (existing) existing.remove();
+                return;
+            }
+            if (existing) {
+                existing.outerHTML = html;
+                return;
+            }
+            const body = root.querySelector(".abe-body");
+            const stack = root.querySelector(".abe-floating-banner-stack");
+            if (stack) stack.insertAdjacentHTML("afterend", html);
+            else if (body) body.insertAdjacentHTML("beforebegin", html);
+            else root.insertAdjacentHTML("afterbegin", html);
+        }
+
+        function boardEditorOfflineApi() {
+            return window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.boardEditor;
+        }
+
+        function clearLocalCopyRetry() {
+            if (localCopyRetryTimer) {
+                window.clearTimeout(localCopyRetryTimer);
+                localCopyRetryTimer = null;
+            }
+        }
+
+        function browserDisconnected() {
+            return typeof navigator !== "undefined" && navigator.onLine === false;
+        }
+
+        function scheduleLocalCopyRetry() {
+            if (suspended || localCopyStopReason || localCopyRetryTimer) return;
+            if (browserDisconnected()) return;
+            const delay = Math.min(
+                LOCAL_COPY_RETRY_MAX_MS,
+                LOCAL_COPY_RETRY_BASE_MS * (2 ** Math.min(localCopyRetryAttempt, 4))
+            );
+            localCopyRetryAttempt += 1;
+            localCopyRetryTimer = window.setTimeout(() => {
+                localCopyRetryTimer = null;
+                startLocalCopyRevalidate();
+            }, delay);
+        }
+
+        function keepLocalCopyAfterTransientFailure() {
+            localCopyVisible = true;
+            localCopyChecking = false;
+            localCopyConflict = false;
+            refreshLocalCopyBanner();
+            scheduleLocalCopyRetry();
+        }
+
+        function handleEditorOffline() {
+            if (suspended || !store) return;
+            localCopyFlight += 1;
+            localCopyInFlight = false;
+            clearLocalCopyRetry();
+            localCopyVisible = true;
+            localCopyChecking = false;
+            localCopyConflict = false;
+            refreshLocalCopyBanner();
+        }
+
+        function handleEditorOnline() {
+            if (suspended || !store) return;
+            if (localCopyStopReason === "permission" || localCopyStopReason === "missing") return;
+            if (!localCopyVisible && !openedFromLocalCopy) return;
+            localCopyRetryAttempt = 0;
+            clearLocalCopyRetry();
+            startLocalCopyRevalidate();
+        }
+
+        function handleServerReachable() {
+            if (suspended || !store) return;
+            if (browserDisconnected()) return;
+            if (localCopyStopReason) return;
+            if (!localCopyVisible && !openedFromLocalCopy) return;
+            if (localCopyInFlight) return;
+            localCopyRetryAttempt = 0;
+            clearLocalCopyRetry();
+            startLocalCopyRevalidate();
+        }
+
+        function startLocalCopyRevalidate() {
+            const offlineApi = boardEditorOfflineApi();
+            if (!store || !activeOrderName || !loadedPlanName) return;
+            if (localCopyStopReason === "permission" || localCopyStopReason === "missing") return;
+            if (browserDisconnected()) {
+                handleEditorOffline();
+                return;
+            }
+            if (!offlineApi || typeof offlineApi.revalidate !== "function") {
+                keepLocalCopyAfterTransientFailure();
+                return;
+            }
+            if (localCopyInFlight) return;
+            clearLocalCopyRetry();
+            const flight = ++localCopyFlight;
+            const orderName = activeOrderName;
+            const planName = loadedPlanName;
+            const openGeneration = generation;
+            const userName = String(window.frappe && frappe.session && frappe.session.user || "");
+            localCopyInFlight = true;
+            localCopyVisible = true;
+            localCopyChecking = true;
+            localCopyConflict = false;
+            refreshLocalCopyBanner();
+            Promise.resolve(offlineApi.revalidate(orderName, planName)).then((result) => {
+                if (flight !== localCopyFlight || suspended || !store) return;
+                if (generation !== openGeneration) return;
+                if (activeOrderName !== orderName || loadedPlanName !== planName) return;
+                if (String(window.frappe && frappe.session && frappe.session.user || "") !== userName) return;
+                if (browserDisconnected()) {
+                    handleEditorOffline();
+                    return;
+                }
+                if (result && result.stale) return;
+                if (result && result.permission_denied) {
+                    localCopyStopReason = "permission";
+                    clearLocalCopyRetry();
+                    localCopyVisible = false;
+                    localCopyChecking = false;
+                    localCopyConflict = false;
+                    renderState(
+                        "error",
+                        translate("Permission denied"),
+                        translate("You do not have permission to use the board editor."),
+                        recoveryActions()
+                    );
+                    bindStateActions(orderName, activeOpenContext || {});
+                    return;
+                }
+                if (result && result.missing) {
+                    localCopyStopReason = "missing";
+                    clearLocalCopyRetry();
+                    localCopyVisible = false;
+                    localCopyChecking = false;
+                    localCopyConflict = false;
+                    renderState(
+                        "error",
+                        translate("Cutting plan unavailable"),
+                        translate("The selected cutting plan is not available for this order."),
+                        recoveryActions()
+                    );
+                    bindStateActions(orderName, activeOpenContext || {});
+                    return;
+                }
+                if (!result || !result.ok || !result.payload) {
+                    keepLocalCopyAfterTransientFailure();
+                    return;
+                }
+                const nextToken = contentRevisionToken(result.payload);
+                if (nextToken && loadedRevisionToken && nextToken === loadedRevisionToken) {
+                    localCopyRetryAttempt = 0;
+                    localCopyStopReason = null;
+                    localCopyVisible = false;
+                    localCopyChecking = false;
+                    localCopyConflict = false;
+                    openedFromLocalCopy = false;
+                    refreshLocalCopyBanner();
+                    return;
+                }
+                if (sessionIsDirty()) {
+                    localCopyStopReason = "conflict";
+                    clearLocalCopyRetry();
+                    localCopyVisible = true;
+                    localCopyChecking = false;
+                    localCopyConflict = true;
+                    refreshLocalCopyBanner();
+                    return;
+                }
+                localCopyRetryAttempt = 0;
+                localCopyStopReason = null;
+                localCopyVisible = false;
+                localCopyChecking = false;
+                localCopyConflict = false;
+                openedFromLocalCopy = false;
+                applyLoadedPayload(result.payload, "server");
+            }).catch(() => {
+                if (flight !== localCopyFlight || suspended || !store) return;
+                keepLocalCopyAfterTransientFailure();
+            }).finally(() => {
+                if (flight === localCopyFlight) localCopyInFlight = false;
+            });
+        }
+
         function composeEditorBanners(payload) {
             // Floating cards share one absolute stack so they never overlap;
             // in-flow strips (calculating / historical / source-view) stay above body.
             const parts = [
+                localCopyBannerHtml(),
                 freshnessBannerHtml(payload),
                 draftBannerHtml(payload),
                 sourceViewBanner(),
@@ -485,6 +716,17 @@
             }
         }
 
+        function serverUnreachable(error) {
+            const status = Number(error && (error.httpStatus || error.status || (error.xhr && error.xhr.status)) || 0);
+            if (status === 401 || status === 403) return false;
+            if (status === 0) return true;
+            const text = String((error && error.message) || "").toLowerCase();
+            return text.includes("failed to fetch")
+                || text.includes("network")
+                || text.includes("offline")
+                || text.includes("unavailable");
+        }
+
         function scheduleFreshnessRetry(context, openGeneration, requestToken) {
             clearFreshnessRetry();
             if (suspended) return;
@@ -500,8 +742,9 @@
                         open(context, { forceReload: true, acceptSourceChange: true });
                         return;
                     }
-                } catch (_error) {
-                    // Status read failures stay soft; the banner keeps Check again.
+                } catch (error) {
+                    // Disconnects stop polling so the editor does not spam errors.
+                    if (serverUnreachable(error)) return;
                 }
                 if (freshnessRetryCount >= MAX_FRESHNESS_RETRIES) return;
                 freshnessRetryTimer = window.setTimeout(tick, FRESHNESS_RETRY_MS);
@@ -4249,6 +4492,12 @@
             clearFreshnessRetry();
             pendingSourceConflict = null;
             const requestToken = requestGate.begin();
+            activeOpenContext = context;
+            localCopyFlight += 1;
+            localCopyInFlight = false;
+            localCopyRetryAttempt = 0;
+            localCopyStopReason = null;
+            clearLocalCopyRetry();
             if (!orderName || !planName) {
                 renderState(
                     "error",
@@ -4257,18 +4506,9 @@
                 );
                 return;
             }
-            // Same route names are not enough — always re-fetch. Keep the loading
-            // shell only when we are not preserving a dirty conflict screen.
-            if (!opts.keepCurrentWorkspace) {
-                renderState(
-                    "loading",
-                    translate("Loading board editor…"),
-                    translate("Preparing layers, boards, and pieces.")
-                );
-            }
-            try {
-                const payload = await Api.load(orderName, planName);
-                if (isStale(openGeneration, requestToken)) return;
+            const startedAt = Date.now();
+            const offlineApi = window.almdina && window.almdina.dcoCache && window.almdina.dcoCache.boardEditor;
+            const applyPayload = (payload, source) => {
                 if (!payload || !payload.projection) {
                     renderState(
                         "empty",
@@ -4277,11 +4517,10 @@
                         recoveryActions()
                     );
                     bindStateActions(orderName, context);
-                    return;
+                    return false;
                 }
                 const nextToken = contentRevisionToken(payload);
                 const responsePlan = String((payload.plan && payload.plan.name) || "").trim();
-                // Never silently swap away from the explicitly requested plan name.
                 if (responsePlan && responsePlan !== planName) {
                     renderState(
                         "error",
@@ -4290,7 +4529,7 @@
                         recoveryActions()
                     );
                     bindStateActions(orderName, context);
-                    return;
+                    return false;
                 }
                 if (
                     store
@@ -4301,8 +4540,9 @@
                     && !opts.acceptSourceChange
                 ) {
                     renderSourceConflict(orderName, context, nextToken);
-                    return;
+                    return false;
                 }
+                const preservedView = store ? store.snapshot() : null;
                 finishActiveGesture();
                 measureArmedBeforeDrawing = false;
                 if (drawingSession) {
@@ -4323,16 +4563,40 @@
                 unsubscribe = store.subscribe(() => paint());
                 loadedRevisionToken = nextToken;
                 loadedPlanName = responsePlan || planName;
+                localCopyVisible = source === "local";
+                openedFromLocalCopy = source === "local";
+                if (source === "local") localCopyConflict = false;
                 try {
                     renderWorkspace(payload);
+                    if (preservedView && source === "server") {
+                        if (preservedView.viewport) store.setViewport(preservedView.viewport);
+                        if (preservedView.selectedPieceKeys && preservedView.selectedPieceKeys.length
+                            && typeof store.selectPieces === "function") {
+                            store.selectPieces(preservedView.selectedPieceKeys, { mode: "replace" });
+                        } else if (preservedView.selectedPieceId) {
+                            store.selectPiece(preservedView.selectedPieceId, {
+                                pieceKey: preservedView.selectedPieceKey,
+                                elementId: preservedView.selectedElementId,
+                            });
+                        }
+                    }
                     bindFreshnessActions(orderName, context);
                     const freshness = payload.freshness || {};
                     if (freshness.job_active) {
                         scheduleFreshnessRetry(context, openGeneration, requestToken);
                     }
+                    if (offlineApi && typeof offlineApi.noteOpen === "function") {
+                        offlineApi.noteOpen({
+                            source,
+                            order_name: orderName,
+                            plan_name: planName,
+                            init_ms: Date.now() - startedAt,
+                        });
+                    }
+                    return true;
                 } catch (renderError) {
                     console.error("Board editor render failed", renderError);
-                    if (isStale(openGeneration, requestToken)) return;
+                    if (isStale(openGeneration, requestToken)) return false;
                     renderState(
                         "error",
                         translate("Could not load the board editor"),
@@ -4340,9 +4604,11 @@
                         recoveryActions()
                     );
                     bindStateActions(orderName, context);
+                    return false;
                 }
-            } catch (error) {
-                if (isStale(openGeneration, requestToken)) return;
+            };
+            applyLoadedPayload = applyPayload;
+            const renderLoadError = (error, unprepared) => {
                 const status = error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type));
                 const permission = String(status || "").includes("Permission")
                     || String((error && error.message) || "").toLowerCase().includes("permission");
@@ -4352,17 +4618,79 @@
                     "error",
                     permission
                         ? translate("Permission denied")
-                        : missing
-                            ? translate("Cutting plan unavailable")
-                            : translate("Could not load the board editor"),
+                        : unprepared
+                            ? translate("Board editor is not prepared for offline use")
+                            : missing
+                                ? translate("Cutting plan unavailable")
+                                : translate("Could not load the board editor"),
                     permission
                         ? translate("You do not have permission to use the board editor.")
-                        : missing
-                            ? translate("The selected cutting plan is not available for this order.")
-                            : translate("Reload the page or return to the order and try again."),
+                        : unprepared
+                            ? translate("This cutting plan was not prepared for offline use. Connect to the server and open the order while online.")
+                            : missing
+                                ? translate("The selected cutting plan is not available for this order.")
+                                : translate("Reload the page or return to the order and try again."),
                     recoveryActions()
                 );
                 bindStateActions(orderName, context);
+            };
+
+            let localPayload = null;
+            if (!opts.forceReload && offlineApi && typeof offlineApi.readForOpen === "function") {
+                try {
+                    const cache = window.almdina && window.almdina.dcoCache;
+                    if (cache && typeof cache.whenLocallyEnabled === "function"
+                        && cache.runtimeContext && cache.runtimeContext().enabled !== true) {
+                        await cache.whenLocallyEnabled();
+                        if (isStale(openGeneration, requestToken)) return;
+                    }
+                    const local = await offlineApi.readForOpen(orderName, planName, { displayAssetsReady: true });
+                    if (isStale(openGeneration, requestToken)) return;
+                    if (local && local.ready && local.payload) localPayload = local.payload;
+                } catch (_) { /* local read failure falls through to the server path */ }
+            }
+            if (localPayload) {
+                localCopyChecking = !browserDisconnected();
+                localCopyConflict = false;
+                applyPayload(localPayload, "local");
+                window.setTimeout(() => {
+                    if (isStale(openGeneration, requestToken) || suspended || !store) return;
+                    startLocalCopyRevalidate();
+                }, 0);
+                return;
+            }
+
+            if (!opts.keepCurrentWorkspace) {
+                renderState(
+                    "loading",
+                    translate("Loading board editor…"),
+                    translate("Preparing layers, boards, and pieces.")
+                );
+            }
+            try {
+                const payload = await Api.load(orderName, planName);
+                if (isStale(openGeneration, requestToken)) return;
+                localCopyVisible = false;
+                localCopyChecking = false;
+                localCopyConflict = false;
+                openedFromLocalCopy = false;
+                applyPayload(payload, "server");
+            } catch (error) {
+                if (isStale(openGeneration, requestToken)) return;
+                const permission = String(error && (error.httpStatus || error.status || (error.responseJSON && error.responseJSON.exc_type) || "")).includes("Permission")
+                    || String((error && error.message) || "").toLowerCase().includes("permission");
+                let unprepared = false;
+                if (!permission && offlineApi && typeof offlineApi.readForOpen === "function") {
+                    try {
+                        const local = await offlineApi.readForOpen(orderName, planName);
+                        unprepared = !(local && local.ready);
+                    } catch (_) {
+                        unprepared = serverUnreachable(error);
+                    }
+                } else if (!permission) {
+                    unprepared = serverUnreachable(error);
+                }
+                renderLoadError(error, unprepared && !permission);
             }
         }
 
@@ -4376,6 +4704,17 @@
             requestGate.invalidate();
             clearFreshnessRetry();
             pendingSourceConflict = null;
+            localCopyVisible = false;
+            localCopyChecking = false;
+            localCopyConflict = false;
+            localCopyFlight += 1;
+            localCopyInFlight = false;
+            openedFromLocalCopy = false;
+            localCopyRetryAttempt = 0;
+            localCopyStopReason = null;
+            clearLocalCopyRetry();
+            activeOpenContext = null;
+            applyLoadedPayload = () => false;
             closeReviewDialog();
             if (unsubscribe) {
                 unsubscribe();
@@ -4418,6 +4757,15 @@
             if (await flushTextPreview() === false) return false;
             const forceDistribution = Boolean(options && options.forceDistribution);
             if (!store || !activeOrderName || !loadedPlanName) return false;
+            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                if (window.frappe && typeof frappe.show_alert === "function") {
+                    frappe.show_alert({
+                        message: translate("The server could not be reached. Saving still requires a connection."),
+                        indicator: "orange",
+                    }, 6);
+                }
+                return false;
+            }
             const view = store.snapshot();
             const drawings = drawingSession ? drawingSession.dirtyRecords() : [];
             const persistDistribution = Boolean(view.distributionDirty || forceDistribution);
@@ -4716,6 +5064,9 @@
             }
         }
 
+        lifecycle.listen(window, "offline", handleEditorOffline);
+        lifecycle.listen(window, "online", handleEditorOnline);
+        lifecycle.listen(window, "almdina:dco-server-reachable", handleServerReachable);
         lifecycle.listen(window, "resize", onShellGeometryChange);
         lifecycle.listen(window, "wheel", onCanvasWheel, { capture: true, passive: false }, "abe-wheel-zoom");
         function isMeasureEnter(event) {
@@ -4859,9 +5210,13 @@
                 return;
             }
             const mod = event.metaKey || event.ctrlKey;
-            if (mod && String(event.key).toLowerCase() === "z" && !event.shiftKey) {
-                if (store) store.undo();
-                event.preventDefault();
+            // Physical KeyZ keeps Ctrl/Cmd+Z working on Arabic and other layouts.
+            // Drawing mode still owns its own history through the earlier branch.
+            if (mod && event.code === "KeyZ" && !event.shiftKey) {
+                if (layoutCommandsAllowed()) {
+                    if (store) store.undo();
+                    event.preventDefault();
+                }
             } else if (mod && (String(event.key).toLowerCase() === "y" || (String(event.key).toLowerCase() === "z" && event.shiftKey))) {
                 if (store) store.redo();
                 event.preventDefault();
