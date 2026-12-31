@@ -139,25 +139,18 @@ def test_worker_timeout_keeps_last_complete_incumbent_frame():
     assert cp._last_complete_incumbent('{"stage":"partial"') is None
 
 
-def test_qa_activation_is_explicit_and_site_bound(monkeypatch):
-    import sys, types
+def test_v1_is_default_and_legacy_engines_remain_selectable(monkeypatch):
     from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import engine_for_current_site
     from almdina_erp.almdina_erp.infrastructure.cutting.domain_engine import domain_cutting_engine
     from almdina_erp.almdina_erp.infrastructure.cutting.v1_domain_engine import V1DomainCuttingEngineAdapter
-    monkeypatch.delenv('MASAR_NESTING_ENGINE',raising=False)
-    assert engine_for_current_site() is domain_cutting_engine
-    for flag in ('checkpoint122','unified'):
-        monkeypatch.setenv('MASAR_NESTING_ENGINE',flag)
+    monkeypatch.delenv("MASAR_NESTING_ENGINE", raising=False)
+    monkeypatch.delenv("MASAR_ACCEPTANCE_SITE", raising=False)
+    assert isinstance(engine_for_current_site(), V1DomainCuttingEngineAdapter)
+    for flag in ("native", "checkpoint122", "unified", ""):
+        monkeypatch.setenv("MASAR_NESTING_ENGINE", flag)
         assert engine_for_current_site() is domain_cutting_engine
-    monkeypatch.setenv('MASAR_NESTING_ENGINE','unified_v1')
-    fake=types.SimpleNamespace(local=types.SimpleNamespace(site='masar-production'))
-    monkeypatch.setitem(sys.modules,'frappe',fake)
-    monkeypatch.setenv('MASAR_ACCEPTANCE_SITE','masar-production')
-    with pytest.raises(RuntimeError): engine_for_current_site()
-    fake.local.site='masar-qa.local'
-    with pytest.raises(RuntimeError): engine_for_current_site()
-    monkeypatch.setenv('MASAR_ACCEPTANCE_SITE','masar-qa.local')
-    assert isinstance(engine_for_current_site(),V1DomainCuttingEngineAdapter)
+    monkeypatch.setenv("MASAR_NESTING_ENGINE", "unified_v1")
+    assert isinstance(engine_for_current_site(), V1DomainCuttingEngineAdapter)
 
 
 @pytest.mark.parametrize("site,expected", [
@@ -167,23 +160,15 @@ def test_qa_activation_is_explicit_and_site_bound(monkeypatch):
     ("almadina-2.horizontechco.com.example", False),
     ("almadina-2.local", False),
 ])
-def test_city2_activation_requires_exact_site_and_pin(monkeypatch, site, expected):
-    import sys
-    from types import SimpleNamespace
-    from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import engine_for_current_site
-    from almdina_erp.almdina_erp.infrastructure.cutting.v1_domain_engine import V1DomainCuttingEngineAdapter
-
-    monkeypatch.setitem(sys.modules, "frappe", SimpleNamespace(local=SimpleNamespace(site=site)))
-    monkeypatch.setenv("MASAR_NESTING_ENGINE", "unified_v1")
+def test_v1_qa_gate_requires_exact_site_and_pin(monkeypatch, site, expected):
+    from almdina_erp.almdina_erp.infrastructure.frappe.v1_qa_engine import unified_v1_enabled_for_site
     monkeypatch.setenv("MASAR_ACCEPTANCE_SITE", site)
-    if expected:
-        assert isinstance(engine_for_current_site(), V1DomainCuttingEngineAdapter)
-        monkeypatch.setenv("MASAR_ACCEPTANCE_SITE", "masar-qa.local")
-        with pytest.raises(RuntimeError):
-            engine_for_current_site()
-    else:
-        with pytest.raises(RuntimeError):
-            engine_for_current_site()
+    monkeypatch.delenv("MASAR_NESTING_ENGINE", raising=False)
+    assert unified_v1_enabled_for_site(site) is False
+    monkeypatch.setenv("MASAR_NESTING_ENGINE", "unified_v1")
+    assert unified_v1_enabled_for_site(site) is expected
+    monkeypatch.setenv("MASAR_ACCEPTANCE_SITE", "masar-qa.local")
+    assert unified_v1_enabled_for_site(site) is False
 
 
 @pytest.mark.skipif(not cp.worker_available(),reason='original C++ helpers unavailable')

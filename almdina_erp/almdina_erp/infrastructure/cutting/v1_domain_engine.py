@@ -1,4 +1,4 @@
-"""Explicit QA adapter for the V1 engine. Never installed as the default port."""
+"""Adapt the Unified V1 optimizer to the application cutting engine port."""
 from copy import deepcopy
 from dataclasses import asdict
 import time

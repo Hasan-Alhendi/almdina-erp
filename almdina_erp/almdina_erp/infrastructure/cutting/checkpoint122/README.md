@@ -22,7 +22,8 @@ MASAR_NESTING_ENGINE=checkpoint122 in the test backend/worker environment;
 restart those processes. Trigger a **new** System calculation using Smart
 Search and CNC Router. Existing persisted plans are not migrated. A successful
 candidate shows method label MASAR Checkpoint 122 and smart_search
-experiment_engine=checkpoint122. Unset the flag and restart for rollback.
+experiment_engine=checkpoint122. Set `MASAR_NESTING_ENGINE=native` and restart
+to roll back to Native.
 Do not set the flag on production. Windows native adapter is deliberately
 ineligible until descendant timeout/cancellation is certified; lab remains
 independent. No app dependencies are changed by this feature.
