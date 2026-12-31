@@ -136,7 +136,7 @@ def test_inspector_service_scope_and_download(monkeypatch):
 
     site = "almadina-2.horizontechco.com"
     for key, value in {"MASAR_INSPECTOR": "1", "MASAR_NESTING_ENGINE": "unified_v1",
-                       "MASAR_ACCEPTANCE_SITE": site}.items():
+                       "MASAR_ACCEPTANCE_SITE": site, "MASAR_INSPECTOR_OWNER": "cutting-qa"}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(svc.frappe, "cache", Cache(), raising=False)
     monkeypatch.setattr(svc.frappe, "lang", "ar", raising=False)
@@ -157,6 +157,13 @@ def test_inspector_service_scope_and_download(monkeypatch):
     monkeypatch.setattr(svc, "_validated_candidates", lambda *args: ({"id": {"snapshot": snapshot}}, []))
 
     assert svc.available("TEST")
+    monkeypatch.delenv("MASAR_INSPECTOR_OWNER")
+    assert not svc.available("TEST")
+    monkeypatch.setenv("MASAR_INSPECTOR_OWNER", "Guest")
+    svc.frappe.session.user = "Guest"
+    assert not svc.available("TEST")
+    svc.frappe.session.user = "cutting-qa"
+    monkeypatch.setenv("MASAR_INSPECTOR_OWNER", "cutting-qa")
     with pytest.raises(svc.frappe.ValidationError):
         svc.run("TEST", "wrong")
     run_id = svc.run("TEST", "full")["run_id"]
@@ -164,9 +171,21 @@ def test_inspector_service_scope_and_download(monkeypatch):
     svc.download("TEST", run_id)
     assert svc.frappe.local.response["filecontent"].startswith(b"PK")
     svc.frappe.session.user = "another-user-with-order-access"
+    assert not svc.available("TEST")
+    with pytest.raises(svc.frappe.PermissionError):
+        svc.run("TEST", "full")
+    assert not trace_enabled()
     with pytest.raises(svc.frappe.PermissionError):
         svc.download("TEST", run_id)
+    # Even after an owner change, the previous user's report stays private.
+    monkeypatch.setenv("MASAR_INSPECTOR_OWNER", svc.frappe.session.user)
+    assert svc.available("TEST")
+    with pytest.raises(svc.frappe.PermissionError):
+        svc.download("TEST", run_id)
+    svc.frappe.session.user = "cutting-qa"
+    monkeypatch.setenv("MASAR_INSPECTOR_OWNER", "cutting-qa")
     svc.frappe.local.site = "almadina.horizontechco.com"
+    monkeypatch.setenv("MASAR_ACCEPTANCE_SITE", svc.frappe.local.site)
     assert not svc.available("TEST")
 
 

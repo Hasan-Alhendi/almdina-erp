@@ -4,7 +4,7 @@
 
 يستخدم التطبيق `unified_v1` افتراضيًا على جميع المواقع عند غياب `MASAR_NESTING_ENGINE`. للرجوع إلى Native، اضبط `MASAR_NESTING_ENGINE=native` في بيئة عمليات backend وworker وأعد تشغيلها. يتوفر `checkpoint122` و`unified` للمقارنة. للتحقق من V1، أنشئ معاينة System جديدة وافحص أن `plan.smart_search.experiment_engine` يحمل القيمة `unified_v1`.
 
-بوابة MASAR Inspector تتطلب `MASAR_INSPECTOR=1` و`MASAR_NESTING_ENGINE=unified_v1` صراحةً، مع مطابقة `MASAR_ACCEPTANCE_SITE` لاسم موقع اختبار مسموح. اترك إعدادات المختبر معطّلة في الإنتاج.
+بوابة MASAR Inspector تتطلب `MASAR_INSPECTOR=1` و`MASAR_NESTING_ENGINE=unified_v1` صراحةً، مع مطابقة `MASAR_ACCEPTANCE_SITE` لاسم موقع اختبار مسموح و`MASAR_INSPECTOR_OWNER` لمعرّف حساب المالك في Frappe. اترك إعدادات المختبر معطّلة في الإنتاج.
 
 تُثبّت تبعيات التطبيق من `pyproject.toml`. قبل النشر، افحص صورة backend وworker الفعلية ومتغيرات تشغيلهما. يستخدم V1 عزل العمليات عبر `fork` على Linux. يحتاج مسار Checkpoint داخل محفظة V1 أيضًا إلى Node.js ومساعدات Checkpoint المترجمة وتبعيات Python المحددة في `checkpoint122/requirements.txt` في بيئة تشغيل العامل.
 

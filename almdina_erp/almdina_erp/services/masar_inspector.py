@@ -22,7 +22,13 @@ from .cutting_plan_preview_service import (
 
 def _enabled():
     site = str(getattr(frappe.local, "site", "") or "")
-    return os.environ.get("MASAR_INSPECTOR") == "1" and unified_v1_enabled_for_site(site)
+    owner = os.environ.get("MASAR_INSPECTOR_OWNER", "").strip()
+    return (
+        os.environ.get("MASAR_INSPECTOR") == "1"
+        and unified_v1_enabled_for_site(site)
+        and owner not in ("", "Guest")
+        and frappe.session.user == owner
+    )
 
 
 def _access(order_name):

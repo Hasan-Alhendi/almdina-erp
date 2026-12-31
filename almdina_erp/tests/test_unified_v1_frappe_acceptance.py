@@ -59,7 +59,7 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
         commands.recalculate_order_plan(order.name, optimization_time_limit_sec=3)
         before = self._plan(order).snapshot_json
         self.assertEqual(json.loads(before)["smart_search"]["experiment_engine"], "unified_v1")
-        with patch.dict(os.environ, {"MASAR_INSPECTOR": "1"}):
+        with patch.dict(os.environ, {"MASAR_INSPECTOR": "1", "MASAR_INSPECTOR_OWNER": frappe.session.user}):
             result = inspector.run(order.name)
             _, store = inspector._access(order.name)
             report = store.get(result["run_id"])
