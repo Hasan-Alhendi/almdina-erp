@@ -30,7 +30,10 @@ const cases = [
         controller: "AlmdinaFactoryProductionSettingsController",
         featureModuleCount: 13,
         modulePrefix: "/assets/almdina_erp/js/factory_production_settings/",
-        sharedModules: [DESIGN_SYSTEM_MODULE],
+        sharedModules: [
+            DESIGN_SYSTEM_MODULE,
+            "/assets/almdina_erp/js/door_cutting_order/cutting_plan/door_cutting_order_cutting_plan_print_options.js",
+        ],
     },
 ];
 
