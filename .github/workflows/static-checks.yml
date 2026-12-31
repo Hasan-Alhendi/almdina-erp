@@ -59,6 +59,12 @@ jobs:
           almdina_erp/tests/test_locale_text_branch_gate.py
           almdina_erp/tests/test_translation_catalog_gate.py
           almdina_erp/tests/test_masar_branding.py
+      - name: Fetch pinned Frappe frontend sources
+        run: |
+          git clone --depth 1 --branch v16.17.5 https://github.com/frappe/frappe.git "$RUNNER_TEMP/frappe-assets-source"
+          test "$(git -C "$RUNNER_TEMP/frappe-assets-source" rev-parse HEAD)" = "75baafaa0bde07a86bf28764383b93b5df97bc7e"
+          echo "FRAPPE_ASSETS_JS=$RUNNER_TEMP/frappe-assets-source/frappe/public/js/frappe/assets.js" >> "$GITHUB_ENV"
+          echo "FRAPPE_PAGEVIEW_JS=$RUNNER_TEMP/frappe-assets-source/frappe/public/js/frappe/views/pageview.js" >> "$GITHUB_ENV"
       - name: Verify settings, gallery and Board Editor contracts
         run: |
           node almdina_erp/tests/js/factory_edge_protection.test.js

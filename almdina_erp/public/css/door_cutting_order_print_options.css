@@ -1,0 +1,16 @@
+.dco-print-split{display:inline-flex;align-items:stretch;position:relative;vertical-align:middle;flex:0 0 auto}
+.dco-print-split .dco-print-cutting-plan{border-start-end-radius:0!important;border-end-end-radius:0!important}
+.dco-print-split__menu-btn{min-width:28px;width:28px;height:36px;padding:0 6px;border-start-start-radius:0!important;border-end-start-radius:0!important;margin-inline-start:-1px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--alm-card-border,#e4e8ee);background:var(--alm-surface-muted,#f4f6f8);color:var(--alm-text-strong,#101828)}
+.dco-print-split__menu-btn:hover,.dco-print-split__menu-btn:focus-visible{border-color:color-mix(in srgb, var(--alm-primary,#172033) 35%, transparent);background:var(--alm-card,#fff);color:var(--alm-primary,#172033);outline:none}
+.dco-print-split__menu-btn[disabled],.dco-print-split .dco-print-cutting-plan[disabled],.dco-print-split.is-disabled .dco-print-split__menu-btn{pointer-events:none;opacity:.72}
+@media (max-width:767px){.dco-print-split__menu-btn{height:40px;min-width:32px;width:32px}}
+.dco-print-split-menu{position:fixed;z-index:1080;min-width:220px;padding:6px;border:1px solid var(--alm-control-border,#d5dde6);border-radius:10px;background:var(--alm-surface,#fff);color:var(--alm-text-strong,#0f172a);box-shadow:var(--alm-shadow-lg,0 16px 40px rgba(15,23,42,.18))}
+.dco-print-split-menu[hidden]{display:none!important}
+.dco-print-split-menu__item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:start;cursor:pointer}
+.dco-print-split-menu__item:hover,.dco-print-split-menu__item:focus-visible{background:var(--alm-control-surface,#f8fafc);outline:none}
+.dco-print-split-menu__check{width:14px;flex:0 0 14px;font-weight:800}
+.dco-print-split-menu__copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dco-print-split-menu__hint{font-size:11px;color:var(--alm-text-muted,#64748b)}
+[data-theme="dark"] .dco-print-split-menu{background:var(--alm-nav-dock,#1c1c1c);color:var(--alm-list-header-ink,#e5e5e5);border-color:var(--alm-nav-border,#303030)}
+[data-theme="dark"] .dco-print-split-menu__item:hover,[data-theme="dark"] .dco-print-split-menu__item:focus-visible{background:var(--alm-control-surface,#262626)}
+.dco-print-mode-art{width:52px;height:40px;border:1px solid #111;background:#fff}

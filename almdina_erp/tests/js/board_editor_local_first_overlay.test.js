@@ -15,11 +15,11 @@ const offlineSource = fs.readFileSync(
     "utf8",
 );
 const pageviewSource = fs.readFileSync(
-    path.resolve(root, "../../frappe/frappe/public/js/frappe/views/pageview.js"),
+    process.env.FRAPPE_PAGEVIEW_JS || path.resolve(root, "../../frappe/frappe/public/js/frappe/views/pageview.js"),
     "utf8",
 );
 const assetsSource = fs.readFileSync(
-    path.resolve(root, "../../frappe/frappe/public/js/frappe/assets.js"),
+    process.env.FRAPPE_ASSETS_JS || path.resolve(root, "../../frappe/frappe/public/js/frappe/assets.js"),
     "utf8",
 );
 
