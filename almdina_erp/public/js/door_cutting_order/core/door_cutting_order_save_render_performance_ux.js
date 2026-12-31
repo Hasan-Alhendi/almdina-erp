@@ -334,7 +334,13 @@
         root._dcoDeferredRenderTabsBound = true;
         root.addEventListener("click", event => {
             const currentFrm = root._dcoDeferredRenderForm || frm;
-            const tab = event.target.closest("[data-fieldname='cost_tab']");
+            const rawTarget = event && event.target;
+            const target = rawTarget && rawTarget.nodeType === 1
+                ? rawTarget
+                : rawTarget && rawTarget.parentElement;
+            const tab = target && typeof target.closest === "function"
+                ? target.closest("[data-fieldname='cost_tab']")
+                : null;
             if (!tab || !currentFrm._dco_cost_render_deferred) return;
             scheduleFlushDeferredCostRender(currentFrm);
         });

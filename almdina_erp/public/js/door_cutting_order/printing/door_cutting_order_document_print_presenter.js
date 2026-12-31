@@ -557,6 +557,13 @@
         return requestAuthorizedInvoice(frm);
     }
 
+    function clickElement(event) {
+        const target = event && event.target;
+        if (!target) return null;
+        if (target.nodeType === 1) return target;
+        return target.parentElement || null;
+    }
+
     function bindPrintInterception() {
         if (document._dcoUnifiedDocumentPrintBound) return;
         document._dcoUnifiedDocumentPrintBound = true;
@@ -564,8 +571,10 @@
             const frm = activeFrm;
             const identity = activeIdentity;
             if (!frm || !isCurrent(frm, identity)) return;
-            const invoiceButton = event.target.closest(".dco-print-customer-invoice");
-            const measurementButton = event.target.closest(".dco-print-measurements,.dco-entry-window-print");
+            const target = clickElement(event);
+            if (!target || typeof target.closest !== "function") return;
+            const invoiceButton = target.closest(".dco-print-customer-invoice");
+            const measurementButton = target.closest(".dco-print-measurements,.dco-entry-window-print");
             if (!invoiceButton && !measurementButton) return;
             event.preventDefault();
             event.stopImmediatePropagation();
