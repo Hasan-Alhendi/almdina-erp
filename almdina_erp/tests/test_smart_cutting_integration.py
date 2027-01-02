@@ -91,38 +91,40 @@ class TestSmartCuttingIntegration(FrappeTestCase):
                     imported = import_saved_plan(snapshot, rows, export_real_js(snapshot, Path(directory)))
                 self.assertEqual(sum(len(s["pieces"]) for s in imported["sheets"]), sum(r["qty"] for r in rows))
 
-    def test_preview_keeps_database_unchanged_then_commits_exactly(self):
+    def test_preview_sessions_are_retired_and_recalculate_saves_the_first_plan(self):
         order, _ = self._order()
         commands.recalculate_order_plan(order.name)
         plan = self._plan(order)
         before = plan.snapshot_json
-        preview = previews.preview_cutting_plan(order.name, packing_mode="Auto Pro",
-            cutting_machine_type="CNC Router", kerf_mm=3, trim_margin_mm=0, optimization_time_limit_sec=.4)
+        with self.assertRaises(frappe.ValidationError):
+            previews.preview_cutting_plan(order.name, packing_mode="Auto Pro",
+                cutting_machine_type="CNC Router", kerf_mm=3, trim_margin_mm=0, optimization_time_limit_sec=.4)
         self.assertEqual(self._plan(order).snapshot_json, before)
-        self.assertEqual(preview["summary"]["settings"]["packing_mode"], "smart")
-        with patch.object(previews, "calculate_system_plan", side_effect=AssertionError("optimizer during commit")):
-            result = previews.commit_cutting_plan_preview(order.name, preview["preview_id"], preview["candidate_id"])
-        self.assertTrue(result["exact_preview_commit"])
-        self.assertEqual(json.loads(self._plan(order).snapshot_json), preview["plan"])
+        commands.save_system_plan_settings(order, dict(
+            packing_mode="smart",
+            cutting_machine_type="CNC Router",
+            kerf_mm=3,
+            trim_margin_mm=0,
+            optimization_time_limit_sec=.4,
+        ))
+        commands.recalculate_order_plan(order.name)
+        saved = self._plan(order)
+        self.assertEqual(saved.status, "Draft")
+        self.assertEqual(saved.source_type, "System")
+        self.assertEqual(saved.optimization_mode, "smart")
 
     def test_real_243_zero_trim_preview_select_exact_save_reload_and_manufacture(self):
         from almdina_erp.tests.cutting_243_cases import source_case
         from almdina_erp.almdina_erp.services.export_validation_service import _plan_to_export_snapshot
 
         order, rows = self._order(122, 244, 0, source_case()["rows"])
-        before = self._plan(order).snapshot_json
-        preview = previews.preview_cutting_plan(order.name, packing_mode="smart",
+        commands.save_system_plan_settings(order, dict(packing_mode="smart",
             cutting_machine_type="CNC Router", kerf_mm=5, trim_margin_mm=0,
-            optimization_time_limit_sec=5)
-        self.assertEqual(len(preview["plan"]["sheets"]), 3)
-        self.assertEqual(self._plan(order).snapshot_json, before)
-        with patch.object(previews, "calculate_system_plan", side_effect=AssertionError("optimizer during selected save")):
-            selected = previews.select_cutting_plan_candidate(order.name, preview["preview_id"], preview["candidate_id"])
-            receipt = previews.commit_cutting_plan_preview(order.name, preview["preview_id"], selected["candidate_id"])
+            optimization_time_limit_sec=5))
+        commands.recalculate_order_plan(order.name)
         plan = self._plan(order)
         saved = json.loads(plan.snapshot_json)
-        self.assertEqual(saved, selected["plan"])
-        self.assertTrue(receipt["exact_preview_commit"])
+        self.assertEqual(len(saved["sheets"]), 3)
         self.assertEqual(plan.required_boards, 3)
         self.assertEqual(plan.trim_margin_mm, 0)
         self.assertEqual(plan.kerf_mm, 5)
@@ -138,20 +140,14 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         from almdina_erp.almdina_erp.services.export_validation_service import _plan_to_export_snapshot
         _, source_rows, _ = case_data("3687")
         order, rows = self._order(122, 244, .3, source_rows)
-        before = self._plan(order).snapshot_json
-        preview = previews.preview_cutting_plan(order.name, packing_mode="smart",
+        commands.save_system_plan_settings(order, dict(packing_mode="smart",
             cutting_machine_type="CNC Router", kerf_mm=5, trim_margin_mm=3,
-            optimization_time_limit_sec=5)
-        self.assertEqual(len(preview["plan"]["sheets"]), 3)
-        self.assertEqual(self._plan(order).snapshot_json, before)
-        with patch.object(previews, "calculate_system_plan", side_effect=AssertionError("optimizer during quality save")):
-            selected = previews.select_cutting_plan_candidate(order.name, preview["preview_id"], preview["candidate_id"])
-            receipt = previews.commit_cutting_plan_preview(order.name, preview["preview_id"], selected["candidate_id"])
+            optimization_time_limit_sec=5))
+        commands.recalculate_order_plan(order.name)
         plan = self._plan(order)
         plan.reload()
         saved = json.loads(plan.snapshot_json)
-        self.assertTrue(receipt["exact_preview_commit"])
-        self.assertEqual(saved, selected["plan"])
+        self.assertEqual(len(saved["sheets"]), 3)
         self.assertEqual(plan.required_boards, 3)
         self.assertEqual(plan.trim_margin_mm, 3)
         self.assertEqual(plan.kerf_mm, 5)
@@ -183,18 +179,11 @@ class TestSmartCuttingIntegration(FrappeTestCase):
                             'clipped_corner_width_cm','clipped_corner_length_cm','glass_margin_mm')}
                             for p in result.expanded_pieces]))
                     return result
-                with patch.object(previews,'validate_cutting_plan_issues',side_effect=inspect_validation), \
-                     patch.object(previews,'calculate_system_plan',side_effect=inspect_calculation):
-                    preview = previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-                        kerf_mm=3,trim_margin_mm=trim*10,optimization_time_limit_sec=2)
-                self.assertEqual(len(preview['plan']['sheets']),1,msg=repr((calculated,checks)))
-                selected = previews.select_cutting_plan_candidate(order.name,preview['preview_id'],preview['candidate_id'])
-                self.assertEqual(self._plan(order).snapshot_json,before)
-                with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('joint save ran optimizer')):
-                    receipt = previews.commit_cutting_plan_preview(order.name,preview['preview_id'],preview['candidate_id'])
+                commands.save_system_plan_settings(order, dict(packing_mode='smart',cutting_machine_type='CNC Router',
+                    kerf_mm=3,trim_margin_mm=trim*10,optimization_time_limit_sec=2))
+                commands.recalculate_order_plan(order.name)
                 saved = json.loads(self._plan(order).snapshot_json)
-                self.assertEqual(saved,selected['plan'])
-                self.assertEqual(receipt['committed_candidate_id'],selected['candidate_id'])
+                self.assertEqual(len(saved['sheets']),1,msg=repr((calculated,checks)))
                 from almdina_erp.almdina_erp.services.export_validation_service import _plan_to_export_snapshot
                 self.assertEqual(previews.validate_cutting_plan_issues(self._plan(order)),[])
                 exported = _plan_to_export_snapshot(self._plan(order))
@@ -214,18 +203,12 @@ class TestSmartCuttingIntegration(FrappeTestCase):
                     source=source_rows(name)
                 order,rows=self._order(width,height,trim,source)
                 before=self._plan(order).snapshot_json
-                preview=previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-                    kerf_mm=3,trim_margin_mm=trim*10,optimization_time_limit_sec=4)
-                self.assertEqual(len(preview['plan']['sheets']),1,msg=repr(preview['plan'].get('smart_search')))
-                with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('optimizer during exact selection/save')):
-                    selected=previews.select_cutting_plan_candidate(order.name,preview['preview_id'],preview['candidate_id'])
-                    self.assertEqual(self._plan(order).snapshot_json,before)
-                    receipt=previews.commit_cutting_plan_preview(order.name,preview['preview_id'],selected['candidate_id'])
+                commands.save_system_plan_settings(order, dict(packing_mode='smart',cutting_machine_type='CNC Router',
+                    kerf_mm=3,trim_margin_mm=trim*10,optimization_time_limit_sec=4))
+                commands.recalculate_order_plan(order.name)
                 plan=self._plan(order)
                 saved=json.loads(plan.snapshot_json)
-                self.assertEqual(saved,selected['plan'])
-                self.assertTrue(receipt['exact_preview_commit'])
-                self.assertEqual(receipt['committed_candidate_id'],selected['candidate_id'])
+                self.assertEqual(len(saved['sheets']),1,msg=repr(saved.get('smart_search')))
                 self.assertEqual(previews.validate_cutting_plan_issues(plan),[])
                 rebuilt=_plan_to_export_snapshot(plan)
                 with TemporaryDirectory() as directory:
@@ -236,9 +219,9 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         from almdina_erp.tests.geometry_nesting_cases import source_rows
         order,_=self._order(45.3,45.3,0,source_rows('P5-addon-ambiguous'))
         before=self._plan(order).snapshot_json
-        preview=previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-            kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=2)
-        self.assertTrue(preview['preview_id'])
+        with self.assertRaises(frappe.ValidationError):
+            previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
+                kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=2)
         self.assertEqual(self._plan(order).snapshot_json,before)
 
     def test_equivalent_corner_bands_keep_exact_machining_proof_on_native_save(self):
@@ -255,24 +238,23 @@ class TestSmartCuttingIntegration(FrappeTestCase):
             # Two 0.1 mm edges per axis are deducted from the saved cut fields.
             rows[0].update(cut_width_cm=39.98,cut_length_cm=39.98)
             order,rows=self._order(45.3,45.3,0,rows)
-            preview=previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-                kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=4)
-            selected=previews.select_cutting_plan_candidate(order.name,preview['preview_id'],preview['candidate_id'])
-            with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('optimizer during banded exact save')):
-                receipt=previews.commit_cutting_plan_preview(order.name,preview['preview_id'],selected['candidate_id'])
+            commands.save_system_plan_settings(order, dict(packing_mode="smart", cutting_machine_type="CNC Router",
+                kerf_mm=3, trim_margin_mm=0, optimization_time_limit_sec=4, deduct_edge_thickness=1))
+            commands.recalculate_order_plan(order.name)
             plan=self._plan(order)
-            self.assertEqual(json.loads(plan.snapshot_json),selected['plan'])
-            self.assertEqual(receipt['committed_candidate_id'],selected['candidate_id'])
+            saved=json.loads(plan.snapshot_json)
             self.assertEqual(previews.validate_cutting_plan_issues(plan),[])
             with TemporaryDirectory() as directory:
-                imported=import_saved_plan(selected['plan'],rows,export_real_js(_plan_to_export_snapshot(plan),Path(directory)))
+                imported=import_saved_plan(saved,rows,export_real_js(_plan_to_export_snapshot(plan),Path(directory)))
             self.assertEqual(sum(len(s['pieces']) for s in imported['sheets']),2)
         finally:
             frappe.db.delete('Edge Banding Type',{'name':band})
 
     def _preview(self, order):
-        return previews.preview_cutting_plan(order.name,packing_mode="smart",cutting_machine_type="CNC Router",
-            kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=.6)
+        with self.assertRaises(frappe.ValidationError):
+            previews.preview_cutting_plan(order.name,packing_mode="smart",cutting_machine_type="CNC Router",
+                kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=.6)
+        return None
 
     def test_portfolio_selection_is_read_only_and_selected_cost_snapshot_is_exact(self):
         rows=[dict(width_cm=w,length_cm=h,qty=1,allow_rotation=1) for w,h in [(40,30),(30,20),(50,15),(18,45),(25,25)]]
@@ -281,27 +263,16 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         plan=self._plan(order)
         frappe.db.set_value('Cutting Plan',plan.name,dict(board_rate_usd=10,cutting_cost_per_board_usd=2))
         before=self._plan(order).snapshot_json
-        preview=self._preview(order)
-        self.assertGreaterEqual(len(preview['candidates']),2)
-        self.assertLessEqual(len(preview['candidates']),5)
-        self.assertTrue(all('snapshot' not in c for c in preview['candidates']))
-        with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('optimizer during selection or save')):
-            for candidate in preview['candidates']:
-                selected=previews.select_cutting_plan_candidate(order.name,preview['preview_id'],candidate['candidate_id'])
-                self.assertEqual(self._plan(order).snapshot_json,before)
-                with TemporaryDirectory() as directory:
-                    imported=import_saved_plan(selected['plan'],rows,export_real_js(selected['plan'],Path(directory)))
-                self.assertEqual(sum(len(sh['pieces']) for sh in imported['sheets']),len(rows))
-            chosen=preview['candidates'][-1]['candidate_id']
-            selected=previews.select_cutting_plan_candidate(order.name,preview['preview_id'],chosen)
-            result=previews.commit_cutting_plan_preview(order.name,preview['preview_id'],chosen)
+        self._preview(order)
+        self.assertEqual(self._plan(order).snapshot_json,before)
+        commands.save_system_plan_settings(order, dict(packing_mode="smart", cutting_machine_type="CNC Router",
+            kerf_mm=3, trim_margin_mm=0, optimization_time_limit_sec=.6))
+        commands.recalculate_order_plan(order.name)
         saved=self._plan(order)
-        self.assertEqual(result['committed_candidate_id'],chosen)
-        self.assertEqual(json.loads(saved.snapshot_json),selected['plan'])
         self.assertEqual(saved.mdf_cost_usd,saved.required_boards*10)
         self.assertEqual(saved.cutting_cost_usd,saved.required_boards*2)
         with self.assertRaises(frappe.ValidationError):
-            previews.commit_cutting_plan_preview(order.name,preview['preview_id'],chosen)
+            previews.commit_cutting_plan_preview(order.name,"retired","retired")
 
     def test_cancel_expiry_wrong_candidate_and_concurrent_edit_never_save(self):
         from dataclasses import replace
@@ -310,81 +281,46 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         order,_=self._order()
         commands.recalculate_order_plan(order.name)
         before=self._plan(order).snapshot_json
-        preview=self._preview(order)
+        self._preview(order)
         with self.assertRaises(frappe.ValidationError):
-            previews.commit_cutting_plan_preview(order.name,preview['preview_id'],'forged')
-        self.assertIsNotNone(FrappeCuttingPlanPreviewStore().get(preview['preview_id']))
-        previews.discard_cutting_plan_preview(order.name,preview['preview_id'])
+            previews.commit_cutting_plan_preview(order.name,"retired","forged")
         with self.assertRaises(frappe.ValidationError):
-            previews.select_cutting_plan_candidate(order.name,preview['preview_id'],preview['candidate_id'])
-        expired=self._preview(order)
-        store=FrappeCuttingPlanPreviewStore()
-        session=store.get(expired['preview_id'])
-        store.put(replace(session,expires_at=str(now_datetime()-timedelta(seconds=1))))
+            previews.discard_cutting_plan_preview(order.name,"retired")
         with self.assertRaises(frappe.ValidationError):
-            previews.commit_cutting_plan_preview(order.name,expired['preview_id'],expired['candidate_id'])
-        concurrent=self._preview(order)
-        frappe.db.set_value('Cutting Plan',self._plan(order).name,'optimization_time_limit_sec',.7)
-        with self.assertRaises(frappe.ValidationError):
-            previews.commit_cutting_plan_preview(order.name,concurrent['preview_id'],concurrent['candidate_id'])
+            previews.select_cutting_plan_candidate(order.name,"retired","retired")
         self.assertEqual(self._plan(order).snapshot_json,before)
 
     def test_first_plan_is_only_created_when_selected_preview_is_saved(self):
         order,_=self._order()
         name=self._plan(order).name
         frappe.db.delete('Cutting Plan',{'name':name})
-        preview=self._preview(order)
-        self.assertTrue(preview['is_first_system'])
+        self._preview(order)
         self.assertFalse(frappe.db.exists('Cutting Plan',{'door_cutting_order':order.name}))
-        previews.discard_cutting_plan_preview(order.name,preview['preview_id'])
-        self.assertFalse(frappe.db.exists('Cutting Plan',{'door_cutting_order':order.name}))
-        preview=self._preview(order)
-        with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('first save reran optimizer')):
-            receipt=previews.commit_cutting_plan_preview(order.name,preview['preview_id'],preview['candidate_id'])
-        self.assertEqual(receipt['committed_candidate_id'],preview['candidate_id'])
-        self.assertEqual(json.loads(self._plan(order).snapshot_json),preview['plan'])
+        commands.recalculate_order_plan(order.name)
+        self.assertTrue(frappe.db.exists('Cutting Plan',{'door_cutting_order':order.name,'source_type':'System','status':'Draft'}))
 
     def test_continuation_retains_the_best_and_invalidates_previous_token(self):
         order,_=self._order(rows=[dict(width_cm=40,length_cm=30,qty=2,allow_rotation=1)])
-        first=self._preview(order)
-        second=previews.continue_cutting_plan_search(order.name,first['preview_id'])
-        self.assertLessEqual(tuple(second['plan']['industrial_rank']),tuple(first['plan']['industrial_rank']))
-        self.assertEqual(second['search_round'],1)
+        self._preview(order)
         with self.assertRaises(frappe.ValidationError):
-            previews.commit_cutting_plan_preview(order.name,first['preview_id'],first['candidate_id'])
-        third=previews.continue_cutting_plan_search(order.name,second['preview_id'])
-        self.assertFalse(third['can_continue'])
-        with self.assertRaises(frappe.ValidationError):
-            previews.continue_cutting_plan_search(order.name,third['preview_id'])
+            previews.continue_cutting_plan_search(order.name,"retired")
+        commands.save_system_plan_settings(order, dict(packing_mode="smart", optimization_time_limit_sec=.6))
+        commands.recalculate_order_plan(order.name)
+        self.assertEqual(self._plan(order).status, "Draft")
 
     def test_candidate_scope_fingerprint_and_stage_guards(self):
         from dataclasses import replace
         from almdina_erp.almdina_erp.infrastructure.frappe.cutting_plan_preview_store import FrappeCuttingPlanPreviewStore
         order,_=self._order()
         other,_=self._order()
-        preview=self._preview(order)
-        store=FrappeCuttingPlanPreviewStore()
-        session=store.get(preview['preview_id'])
-        with self.assertRaises(frappe.PermissionError):
-            previews.select_cutting_plan_candidate(other.name,preview['preview_id'],preview['candidate_id'])
-        store.put(replace(session,user='someone-else@example.test'))
-        with self.assertRaises(frappe.PermissionError):
-            previews.commit_cutting_plan_preview(order.name,preview['preview_id'],preview['candidate_id'])
-        store.put(replace(session,settings_fingerprint='tampered'))
-        with self.assertRaises(frappe.ValidationError):
-            previews.commit_cutting_plan_preview(order.name,preview['preview_id'],preview['candidate_id'])
-        store.put(session)
-        frappe.db.set_value('Door Cutting Order Detail',order.pieces[0].name,'cut_width_cm',39)
-        with self.assertRaises(frappe.ValidationError):
-            previews.select_cutting_plan_candidate(order.name,preview['preview_id'],preview['candidate_id'])
-        # A real terminal order must reject every cached-preview operation.
-        frappe.db.set_value('Door Cutting Order',order.name,'status','Delivered')
-        for action,args in [(previews.select_cutting_plan_candidate,(preview['candidate_id'],)),
-                            (previews.commit_cutting_plan_preview,(preview['candidate_id'],)),
-                            (previews.continue_cutting_plan_search,()),
-                            (previews.discard_cutting_plan_preview,())]:
-            with self.assertRaises(frappe.PermissionError):
-                action(order.name,preview['preview_id'],*args)
+        self._preview(order)
+        for action,args in [(previews.select_cutting_plan_candidate,("retired","retired")),
+                            (previews.commit_cutting_plan_preview,("retired","retired")),
+                            (previews.continue_cutting_plan_search,("retired",)),
+                            (previews.discard_cutting_plan_preview,("retired",))]:
+            with self.assertRaises(frappe.ValidationError):
+                action(order.name,*args)
+        self.assertTrue(other.name)
 
     def test_recalculate_without_settings_edit_and_reject_physical_changes(self):
         order, _ = self._order()
@@ -406,19 +342,11 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         self.assertFalse(cutting_plan_capability_allowed(order, Capability.EDIT_OPTIMIZER_SETTINGS))
         result = commands.recalculate_order_plan(order.name, packing_mode="smart")
         self.assertEqual(result["packing_mode"], "auto")
-        preview = previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-            kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=.4)
-        self.assertNotIn('cost',preview['summary'])
-        selected = previews.select_cutting_plan_candidate(order.name,preview['preview_id'],preview['candidate_id'])
-        self.assertNotIn('cost',selected['summary'])
-        previews.commit_cutting_plan_preview(order.name,preview['preview_id'],preview['candidate_id'])
-        with self.assertRaises(frappe.PermissionError):
+        with self.assertRaises(frappe.ValidationError):
             previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-                kerf_mm=0,trim_margin_mm=0,optimization_time_limit_sec=.4)
+                kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=.4)
         with self.assertRaises(frappe.PermissionError):
             commands.recalculate_order_plan(order.name, kerf_mm=0)
-        preview = previews.preview_cutting_plan(order.name,packing_mode='smart',cutting_machine_type='CNC Router',
-            kerf_mm=3,trim_margin_mm=0,optimization_time_limit_sec=.4)
         frappe.set_user('Administrator')
         ProjectedPermissionMatrixRepository().save_role_state(role, {
             Capability.VIEW_ORDERS: True, Capability.VIEW_ALL_ORDERS: True,
@@ -428,8 +356,5 @@ class TestSmartCuttingIntegration(FrappeTestCase):
         frappe.clear_cache()
         frappe.local.almdina_matrix_capabilities = {}
         frappe.set_user(email)
-        for action,args in [(previews.select_cutting_plan_candidate,(preview['candidate_id'],)),
-                            (previews.commit_cutting_plan_preview,(preview['candidate_id'],)),
-                            (previews.continue_cutting_plan_search,())]:
-            with self.assertRaises(frappe.PermissionError):
-                action(order.name,preview['preview_id'],*args)
+        with self.assertRaises(frappe.PermissionError):
+            commands.recalculate_order_plan(order.name)

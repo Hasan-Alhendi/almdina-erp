@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 import frappe
@@ -20,10 +21,12 @@ from almdina_erp.almdina_erp.application.cutting.system_plan_recalculation_job i
     WAIT_FOR_SAVE,
     WAITING_FOR_SAVE,
     RecalculationFacts,
+    SKIP,
     decide_after_system_plan_recalculation_job,
     decide_enqueue_system_plan_recalculation,
     has_cuttable_pieces,
     job_presentation,
+    settings_fingerprint,
     system_draft_is_stale,
     JobState,
 )
@@ -47,10 +50,15 @@ from almdina_erp.almdina_erp.infrastructure.frappe.system_plan_recalculation_job
     RedisCancellationToken,
 )
 from almdina_erp.almdina_erp.services.cutting_plan_command_service import (
+    apply_requested_plan_settings_in_memory,
     calculate_system_plan_result,
+    persist_requested_plan_settings,
     persist_system_plan_result,
     prepare_system_plan_recalculation,
     recalculation_is_allowed,
+)
+from almdina_erp.almdina_erp.services.plan_settings_edit_service import (
+    normalize_plan_settings_updates,
 )
 
 
@@ -120,7 +128,23 @@ def _latest_system_draft(order_name: str) -> Any | None:
     return frappe.get_doc("Cutting Plan", names[0])
 
 
-def _facts_for(order: Any) -> RecalculationFacts:
+def _normalized_requested_settings(values: dict[str, Any] | None) -> dict[str, Any]:
+    provided = {
+        key: value
+        for key, value in dict(values or {}).items()
+        if value is not None and str(value) != ""
+    }
+    if not provided:
+        return {}
+    return normalize_plan_settings_updates(provided)
+
+
+def _facts_for(
+    order: Any,
+    *,
+    force_recalculate: bool = False,
+    requested_settings: dict[str, Any] | None = None,
+) -> RecalculationFacts:
     plan = _latest_system_draft(order.name)
     expected = (
         freshness_expected_fingerprint(
@@ -149,6 +173,8 @@ def _facts_for(order: Any) -> RecalculationFacts:
         ),
         save_in_progress=store.save_in_progress(order.name),
         input_fingerprint=fingerprint,
+        force_recalculate=bool(force_recalculate),
+        settings_fingerprint=settings_fingerprint(requested_settings or {}),
     )
 
 
@@ -157,9 +183,10 @@ def _still_stale(order: Any) -> bool:
     return (not facts.has_system_draft) or facts.system_draft_is_stale
 
 
-def _job_timeout_sec(order: Any) -> int:
+def _job_timeout_sec(order: Any, requested_settings: dict[str, Any] | None = None) -> int:
     plan = _latest_system_draft(order.name)
-    time_limit = flt(getattr(plan, "optimization_time_limit_sec", 0) or 0)
+    requested_limit = flt((requested_settings or {}).get("optimization_time_limit_sec") or 0)
+    time_limit = requested_limit or flt(getattr(plan, "optimization_time_limit_sec", 0) or 0)
     if time_limit <= 0:
         settings = frappe.get_cached_doc("Almdina ERP Settings")
         time_limit = flt(getattr(settings, "default_optimization_time_limit_sec", 0) or 10)
@@ -177,12 +204,17 @@ def _persist(state: JobState, *, notify: bool = True) -> JobState:
     return state
 
 
-def _enqueue_worker(order: Any, requested_by: str, generation: int) -> None:
+def _enqueue_worker(
+    order: Any,
+    requested_by: str,
+    generation: int,
+    requested_settings: dict[str, Any] | None = None,
+) -> None:
     frappe.enqueue(
         "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service."
         "run_system_plan_recalculation_job",
         queue="long",
-        timeout=_job_timeout_sec(order),
+        timeout=_job_timeout_sec(order, requested_settings),
         enqueue_after_commit=True,
         job_id=_job_id(order.name, generation),
         order_name=order.name,
@@ -194,7 +226,10 @@ def _enqueue_worker(order: Any, requested_by: str, generation: int) -> None:
 def overlay_background_recalculation(order_name: str) -> dict[str, Any]:
     """Progress overlay for the plan workspace. Contains no cost scalars."""
 
-    return job_presentation(_store().get(str(order_name or "").strip()))
+    name = str(order_name or "").strip()
+    store = _store()
+    current = _reclaim_abandoned_job(name, store.get(name))
+    return job_presentation(current)
 
 
 def _hold_for_test(order_name: str) -> None:
@@ -278,16 +313,11 @@ def _reclaim_abandoned_job(order_name: str, current: JobState | None) -> JobStat
         job_id=current.job_id,
         status=status,
     )
-    reclaimed = JobState(
-        order_name=order_name,
+    reclaimed = replace(
+        current,
         status=CANCELLED,
-        generation=int(current.generation or 0),
         pending_rerun=True,
-        queued_at=current.queued_at,
         error="",
-        job_id=current.job_id,
-        input_fingerprint=current.input_fingerprint,
-        requested_by=current.requested_by,
     )
     store.clear_cancel(order_name)
     store.clear_heartbeat(order_name)
@@ -295,10 +325,21 @@ def _reclaim_abandoned_job(order_name: str, current: JobState | None) -> JobStat
     return reclaimed
 
 
-def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
+def _enqueue_decision_locked(
+    order: Any,
+    requested_by: str,
+    *,
+    force_recalculate: bool = False,
+    requested_settings: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     store = _store()
     current = _reclaim_abandoned_job(order.name, store.get(order.name))
-    facts = _facts_for(order)
+    settings = dict(requested_settings or {})
+    facts = _facts_for(
+        order,
+        force_recalculate=force_recalculate,
+        requested_settings=settings,
+    )
     decision = decide_enqueue_system_plan_recalculation(facts, current)
     store.record_diagnostic(
         order.name,
@@ -319,6 +360,10 @@ def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
             job_id=current.job_id if current else "",
             input_fingerprint=facts.input_fingerprint,
             requested_by=requested_by,
+            force_recalculate=bool(force_recalculate or (current.force_recalculate if current else False)),
+            requested_settings=settings or (dict(current.requested_settings or {}) if current else {}),
+            pending_settings=settings or (dict(current.pending_settings or {}) if current else {}),
+            settings_fingerprint=facts.settings_fingerprint or (current.settings_fingerprint if current else ""),
         )
         _persist(state, notify=False)
         return {"queued": False, "reason": decision.reason, **job_presentation(state)}
@@ -335,7 +380,12 @@ def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
             and current.input_fingerprint
             and facts.input_fingerprint != current.input_fingerprint
         )
-        if fingerprint_changed and current.status in {QUEUED, RUNNING, CANCELLING}:
+        settings_changed = (
+            facts.settings_fingerprint
+            and current.settings_fingerprint
+            and facts.settings_fingerprint != current.settings_fingerprint
+        )
+        if (fingerprint_changed or settings_changed) and current.status in {QUEUED, RUNNING, CANCELLING}:
             store.request_cancel(
                 order.name,
                 generation=int(current.generation or 0),
@@ -353,6 +403,10 @@ def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
                 job_id=current.job_id,
                 input_fingerprint=current.input_fingerprint,
                 requested_by=current.requested_by,
+                force_recalculate=bool(force_recalculate or current.force_recalculate),
+                requested_settings=dict(current.requested_settings or {}),
+                pending_settings=settings or dict(current.pending_settings or {}),
+                settings_fingerprint=current.settings_fingerprint,
             )
             _persist(state)
             return {"queued": False, "reason": "cancelling_stale_job", **job_presentation(state)}
@@ -366,11 +420,21 @@ def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
             job_id=current.job_id,
             input_fingerprint=current.input_fingerprint,
             requested_by=current.requested_by,
+            force_recalculate=bool(force_recalculate or current.force_recalculate),
+            requested_settings=dict(current.requested_settings or {}),
+            pending_settings=settings or dict(current.pending_settings or {}),
+            settings_fingerprint=current.settings_fingerprint,
         )
         _persist(state, notify=False)
         return {"queued": False, "reason": decision.reason, **job_presentation(state)}
 
     if decision.action != ENQUEUE:
+        if decision.reason == "already_active_same_request":
+            return {
+                "queued": False,
+                "reason": decision.reason,
+                **job_presentation(current),
+            }
         if decision.reason == "fresh" and current is not None:
             settled = JobState(
                 order_name=order.name,
@@ -402,11 +466,15 @@ def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
         job_id=_job_id(order.name, generation),
         input_fingerprint=facts.input_fingerprint,
         requested_by=requested_by,
+        force_recalculate=bool(force_recalculate),
+        requested_settings=settings,
+        pending_settings={},
+        settings_fingerprint=facts.settings_fingerprint,
     )
     store.clear_cancel(order.name)
     _persist(state)
     try:
-        _enqueue_worker(order, requested_by, state.generation)
+        _enqueue_worker(order, requested_by, state.generation, settings)
     except Exception as exc:
         failed = JobState(
             order_name=order.name,
@@ -427,8 +495,20 @@ def _enqueue_decision_locked(order: Any, requested_by: str) -> dict[str, Any]:
 
 
 @frappe.whitelist()
-def enqueue_system_plan_recalculation(order_name: str) -> dict[str, Any]:
-    """Queue a System plan + cost recalculation after an explicit order save."""
+def enqueue_system_plan_recalculation(
+    order_name: str,
+    packing_mode: str | None = None,
+    cutting_machine_type: str | None = None,
+    kerf_mm: float | None = None,
+    trim_margin_mm: float | None = None,
+    optimization_time_limit_sec: float | None = None,
+    deduct_edge_thickness: int | str | bool | None = None,
+    liner_tool_diameter_mm: float | None = None,
+    handle_recess_tool_diameter_mm: float | None = None,
+    rear_groove_tool_diameter_mm: float | None = None,
+    force_recalculate: int | str | bool | None = None,
+) -> dict[str, Any]:
+    """Queue a System plan + cost recalculation without running the optimizer."""
 
     order = _authorized_order(order_name)
     require_cutting_plan_capability(
@@ -436,9 +516,39 @@ def enqueue_system_plan_recalculation(order_name: str) -> dict[str, Any]:
         Capability.RECALCULATE_PLAN,
         message=_("لا تملك صلاحية إعادة حساب خطة القص لهذا الطلب."),
     )
+    requested_settings = _normalized_requested_settings(
+        {
+            "packing_mode": packing_mode,
+            "cutting_machine_type": cutting_machine_type,
+            "kerf_mm": kerf_mm,
+            "trim_margin_mm": trim_margin_mm,
+            "optimization_time_limit_sec": optimization_time_limit_sec,
+            "deduct_edge_thickness": deduct_edge_thickness,
+            "liner_tool_diameter_mm": liner_tool_diameter_mm,
+            "handle_recess_tool_diameter_mm": handle_recess_tool_diameter_mm,
+            "rear_groove_tool_diameter_mm": rear_groove_tool_diameter_mm,
+        }
+    )
+    explicit = bool(cint(force_recalculate) or requested_settings)
+    if explicit:
+        from almdina_erp.almdina_erp.services.cutting_plan_command_service import (
+            _assert_recalculation_state,
+        )
+        from almdina_erp.almdina_erp.services.plan_settings_edit_service import (
+            assert_plan_settings_edit_lifecycle,
+        )
+
+        _assert_recalculation_state(order)
+        if requested_settings:
+            assert_plan_settings_edit_lifecycle(order)
     store = _store()
     with store.locked(order.name):
-        return _enqueue_decision_locked(order, frappe.session.user)
+        return _enqueue_decision_locked(
+            order,
+            frappe.session.user,
+            force_recalculate=explicit,
+            requested_settings=requested_settings,
+        )
 
 
 def enqueue_system_plan_recalculation_after_save(order_name: str, *, reason: str) -> dict[str, Any]:
@@ -454,15 +564,10 @@ def enqueue_system_plan_recalculation_after_save(order_name: str, *, reason: str
         current = _reclaim_abandoned_job(name, store.get(name))
         if current is not None and current.status in {CANCELLING, RUNNING, QUEUED}:
             # The cancelled worker still owns the in-flight slot until it stops.
-            pending = JobState(
-                order_name=name,
-                status=current.status,
-                generation=current.generation,
+            pending = replace(
+                current,
                 pending_rerun=True,
-                queued_at=current.queued_at,
                 error="",
-                job_id=current.job_id,
-                input_fingerprint=current.input_fingerprint,
                 requested_by=current.requested_by or frappe.session.user,
             )
             _persist(pending, notify=False)
@@ -473,7 +578,17 @@ def enqueue_system_plan_recalculation_after_save(order_name: str, *, reason: str
         )
         if not cutting_plan_capability_allowed(order, Capability.RECALCULATE_PLAN):
             return {"queued": False, "reason": "no_capability", **job_presentation(current)}
-        return _enqueue_decision_locked(order, requested_by)
+        follow_settings = dict(
+            (current.pending_settings or current.requested_settings or {}) if current else {}
+        )
+        return _enqueue_decision_locked(
+            order,
+            requested_by,
+            force_recalculate=bool(
+                follow_settings or (current.force_recalculate if current else False)
+            ),
+            requested_settings=follow_settings,
+        )
 
 
 def _finish_cancelled_job(
@@ -488,15 +603,13 @@ def _finish_cancelled_job(
     latest = store.get(name) or running
     if int(latest.generation or 0) != int(running.generation or 0):
         return
-    cancelled = JobState(
-        order_name=name,
+    follow_settings = dict(latest.pending_settings or latest.requested_settings or {})
+    cancelled = replace(
+        latest,
         status=CANCELLED,
-        generation=running.generation,
         pending_rerun=bool(latest.pending_rerun),
-        queued_at=latest.queued_at,
         error="",
         job_id=running.job_id,
-        input_fingerprint=running.input_fingerprint,
         requested_by=running.requested_by or user,
     )
     _persist(cancelled)
@@ -523,6 +636,7 @@ def _finish_cancelled_job(
         pending_rerun=True,
         still_stale=still_stale,
         cancelled=True,
+        force_recalculate=bool(follow_settings or latest.force_recalculate),
     )
     if next_action == ENQUEUE:
         follow = JobState(
@@ -535,22 +649,23 @@ def _finish_cancelled_job(
             job_id=_job_id(name, running.generation + 1),
             input_fingerprint="",
             requested_by=user or frappe.session.user,
+            force_recalculate=bool(follow_settings),
+            requested_settings=follow_settings,
+            settings_fingerprint=settings_fingerprint(follow_settings),
         )
         _persist(follow)
         order = frappe.get_doc("Door Cutting Order", name)
-        follow = JobState(
-            order_name=name,
-            status=QUEUED,
-            generation=follow.generation,
-            pending_rerun=False,
-            queued_at=follow.queued_at,
-            error="",
-            job_id=follow.job_id,
+        follow = replace(
+            follow,
             input_fingerprint=_facts_for(order).input_fingerprint,
-            requested_by=follow.requested_by,
         )
         _persist(follow)
-        _enqueue_worker(order, user or frappe.session.user, follow.generation)
+        _enqueue_worker(
+            order,
+            user or frappe.session.user,
+            follow.generation,
+            follow_settings,
+        )
 
 
 def run_system_plan_recalculation_job(
@@ -573,28 +688,22 @@ def run_system_plan_recalculation_job(
         if current.status not in {QUEUED, RUNNING}:
             return
         if store.save_in_progress(name):
-            waiting = JobState(
-                order_name=name,
+            waiting = replace(
+                current,
                 status=WAITING_FOR_SAVE,
-                generation=expected_generation,
                 pending_rerun=True,
-                queued_at=current.queued_at,
                 error="",
                 job_id=job_id,
-                input_fingerprint=current.input_fingerprint,
                 requested_by=user or current.requested_by,
             )
             _persist(waiting)
             return
-        running = JobState(
-            order_name=name,
+        running = replace(
+            current,
             status=RUNNING,
             generation=expected_generation,
-            pending_rerun=current.pending_rerun,
-            queued_at=current.queued_at,
             error="",
             job_id=job_id,
-            input_fingerprint=current.input_fingerprint,
             requested_by=user or current.requested_by,
         )
         _persist(running)
@@ -627,36 +736,36 @@ def run_system_plan_recalculation_job(
         if not has_cuttable_pieces(getattr(order, "pieces", None)):
             raise frappe.ValidationError(_("لا توجد قطع صالحة لحساب خطة القص."))
 
-        if not _still_stale(order):
+        requested_settings = dict(running.requested_settings or {})
+        force_recalculate = bool(running.force_recalculate or requested_settings)
+        if not force_recalculate and not _still_stale(order):
             latest = store.get(name) or running
             if int(latest.generation or 0) != expected_generation:
                 return
             _persist(
-                JobState(
-                    order_name=name,
+                replace(
+                    latest,
                     status=COMPLETED,
-                    generation=expected_generation,
                     pending_rerun=False,
-                    queued_at=latest.queued_at,
                     error="",
                     job_id=job_id,
                     input_fingerprint=running.input_fingerprint,
-                    requested_by=running.requested_by,
                 )
             )
             return
 
-        prepared = prepare_system_plan_recalculation(order)
-        running = JobState(
-            order_name=name,
-            status=RUNNING,
-            generation=expected_generation,
+        prepared = prepare_system_plan_recalculation(
+            order,
+            requested_settings or None,
+            persist_settings=not bool(requested_settings),
+        )
+        running = replace(
+            running,
             pending_rerun=running.pending_rerun,
-            queued_at=running.queued_at,
-            error="",
-            job_id=job_id,
             input_fingerprint=prepared["fingerprint"],
-            requested_by=running.requested_by,
+            requested_settings=requested_settings,
+            force_recalculate=force_recalculate,
+            settings_fingerprint=settings_fingerprint(requested_settings),
         )
         _persist(running, notify=False)
         _release_read_transaction()
@@ -666,6 +775,8 @@ def run_system_plan_recalculation_job(
             _hold_for_test(name)
             order = frappe.get_doc("Door Cutting Order", name)
             plan = frappe.get_doc("Cutting Plan", prepared["plan_name"])
+            if requested_settings:
+                apply_requested_plan_settings_in_memory(plan, requested_settings)
             outcome = calculate_system_plan_result(order, plan)
             check_cancelled()
 
@@ -689,6 +800,13 @@ def run_system_plan_recalculation_job(
         if not recalculation_is_allowed(order):
             frappe.db.rollback()
             raise CalculationCancelled()
+        require_cutting_plan_capability(
+            order,
+            Capability.RECALCULATE_PLAN,
+            message=_("لا تملك صلاحية إعادة حساب خطة القص لهذا الطلب."),
+        )
+        if requested_settings:
+            apply_requested_plan_settings_in_memory(plan, requested_settings)
         persist_system_plan_result(
             order,
             plan,
@@ -696,17 +814,22 @@ def run_system_plan_recalculation_job(
             fingerprint=prepared["fingerprint"],
             changed_fields=prepared["changed_fields"],
         )
+        if requested_settings:
+            persist_requested_plan_settings(order, plan, requested_settings)
         frappe.db.commit()
 
         latest = store.get(name) or running
         if int(latest.generation or 0) != expected_generation:
             return
         pending = bool(latest.pending_rerun)
+        follow_settings = dict(latest.pending_settings or {})
         order = frappe.get_doc("Door Cutting Order", name)
+        plan = frappe.get_doc("Cutting Plan", prepared["plan_name"])
         next_action = decide_after_system_plan_recalculation_job(
             succeeded=True,
             pending_rerun=pending,
             still_stale=_still_stale(order),
+            force_recalculate=bool(follow_settings),
         )
         store.record_diagnostic(
             name,
@@ -727,9 +850,17 @@ def run_system_plan_recalculation_job(
                 job_id=_job_id(name, expected_generation + 1),
                 input_fingerprint=_facts_for(order).input_fingerprint,
                 requested_by=user or frappe.session.user,
+                force_recalculate=bool(follow_settings or latest.force_recalculate),
+                requested_settings=follow_settings,
+                settings_fingerprint=settings_fingerprint(follow_settings),
             )
             _persist(follow)
-            _enqueue_worker(order, user or frappe.session.user, follow.generation)
+            _enqueue_worker(
+                order,
+                user or frappe.session.user,
+                follow.generation,
+                follow_settings,
+            )
             return
         _persist(
             JobState(
@@ -742,6 +873,12 @@ def run_system_plan_recalculation_job(
                 job_id=job_id,
                 input_fingerprint=prepared["fingerprint"],
                 requested_by=running.requested_by,
+                force_recalculate=False,
+                requested_settings={},
+                pending_settings={},
+                settings_fingerprint="",
+                plan_name=str(getattr(plan, "name", "") or ""),
+                plan_revision=int(getattr(plan, "revision", 0) or 0),
             )
         )
     except CalculationCancelled:
@@ -776,17 +913,19 @@ def run_system_plan_recalculation_job(
         message = str(exc)
         frappe.log_error(message, "System plan recalculation job failed")
         pending = bool(latest.pending_rerun)
+        follow_settings = dict(latest.pending_settings or {})
         retry = pending
         if retry:
             try:
                 order = frappe.get_doc("Door Cutting Order", name)
-                retry = _still_stale(order)
+                retry = _still_stale(order) or bool(follow_settings)
             except Exception:
                 retry = False
         next_action = decide_after_system_plan_recalculation_job(
             succeeded=False,
             pending_rerun=retry,
             still_stale=retry,
+            force_recalculate=bool(follow_settings),
         )
         store.clear_heartbeat(name)
         if next_action == ENQUEUE:
@@ -801,21 +940,27 @@ def run_system_plan_recalculation_job(
                 job_id=_job_id(name, expected_generation + 1),
                 input_fingerprint=_facts_for(order).input_fingerprint,
                 requested_by=user or frappe.session.user,
+                force_recalculate=bool(follow_settings or latest.force_recalculate),
+                requested_settings=follow_settings or dict(latest.requested_settings or {}),
+                settings_fingerprint=settings_fingerprint(
+                    follow_settings or dict(latest.requested_settings or {})
+                ),
             )
             _persist(follow)
-            _enqueue_worker(order, user or frappe.session.user, follow.generation)
+            _enqueue_worker(
+                order,
+                user or frappe.session.user,
+                follow.generation,
+                dict(follow.requested_settings or {}),
+            )
             return
         _persist(
-            JobState(
-                order_name=name,
+            replace(
+                latest,
                 status=FAILED,
-                generation=expected_generation,
                 pending_rerun=False,
-                queued_at=latest.queued_at,
                 error=message,
                 job_id=job_id,
-                input_fingerprint=latest.input_fingerprint,
-                requested_by=latest.requested_by,
             )
         )
 

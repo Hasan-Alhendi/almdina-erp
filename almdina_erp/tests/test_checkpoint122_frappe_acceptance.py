@@ -63,16 +63,15 @@ class TestCheckpoint122FrappeAcceptance(FrappeTestCase):
         frappe.db.set_value("Door Cutting Order",order.name,"allow_piece_mirroring",0,update_modified=False)
         order.reload()
         before = self._plan(order).snapshot_json
-        preview = previews.preview_cutting_plan(order.name,packing_mode="smart",
+        commands.save_system_plan_settings(order, dict(packing_mode="smart",
             cutting_machine_type="CNC Router",kerf_mm=5,trim_margin_mm=3,
-            optimization_time_limit_sec=10)
-        self.assertEqual(preview["plan"]["smart_search"].get("experiment_engine_status"),"accepted")
-        self.assertTrue(preview["plan"]["validation"]["is_valid"])
-        self.assertEqual(self._plan(order).snapshot_json,before)
-        previews.commit_cutting_plan_preview(order.name,preview["preview_id"],preview["candidate_id"])
+            optimization_time_limit_sec=10))
+        commands.recalculate_order_plan(order.name)
         plan=self._plan(order)
         saved=json.loads(plan.snapshot_json)
-        self.assertEqual(saved,preview["plan"])
+        self.assertEqual(saved["smart_search"].get("experiment_engine_status"),"accepted")
+        self.assertTrue(saved["validation"]["is_valid"])
+        self.assertNotEqual(plan.snapshot_json, before)
         return order, plan, saved
 
     def test_tc22_23_approved_cut_paths_and_dxf(self):

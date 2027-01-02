@@ -455,29 +455,20 @@ async function run() {
                 return Boolean(host.querySelector(".dco-addon-cutter-warning"));
             },
         },
-        AlmdinaPlanWorkspaceAPI: {
-            preview(_name, requested) {
-                const job = {};
-                job.promise = new Promise((resolve, reject) => {
-                    job.resolve = resolve;
-                    job.reject = reject;
-                });
-                calls.push({ requested, job });
-                return job.promise;
+        AlmdinaTextBoardPlanUX: { preparePlanInputs: () => Promise.resolve(true) },
+        AlmdinaPlanRecalculationJob: {
+            isActive() { return false; },
+            enqueueManual(_frm, settings) {
+                calls.push({ requested: { ...settings } });
+                return Promise.resolve(true);
             },
-            commitPreview(name, id) {
-                const requested = calls.filter(call => call.requested).at(-1).requested;
-                calls.push({ commit: id, name });
-                return Promise.resolve({
-                    exact_preview_commit: true,
-                    committed_preview_id: id,
-                    name,
-                    cutting_plan: "CP-1",
-                    plan_revision: 1,
-                    plan_source_type: "System",
-                    plan_status: "Draft",
-                    ...requested,
-                });
+        },
+        AlmdinaPlanWorkspaceAPI: {
+            preview() {
+                throw new Error("preview API must not be called");
+            },
+            commitPreview() {
+                throw new Error("preview commit API must not be called");
             },
         },
     };
@@ -532,163 +523,32 @@ async function run() {
 
     inputs.rear_groove_tool_diameter_mm.focus();
     inputs.rear_groove_tool_diameter_mm.setSelectionRange(1, 1);
-    const rejected = preview.preview(frm, workspace.draft);
+    assert.equal(await preview.preview(frm, workspace.draft), false);
     flush();
-    assert.equal(preview.snapshot(frm).status, "previewing");
+    assert.equal(preview.snapshot(frm).status, "idle");
     assert.equal(editors().length, 1);
-    assert.equal(editors()[0], editor, "the edit card must stay mounted while calculation is in flight");
-    assert.equal(button.disabled, true);
-    assert.equal(saveButton().disabled, true);
-    assert.equal(cancel.disabled, false);
-
-    calls[0].job.resolve({
-        calculation_rejected: true,
-        addon_cutter_rejections: [{ door_no: "12", kind: "back_groove", width_mm: 4, diameter_mm: 5 }],
-    });
-    assert.equal(await rejected, false);
-    flush();
-
-    assert.equal(workspace.editing, true, "a rejected preview must not end the edit session");
-    assert.equal(editors().length, 1);
-    assert.equal(editors()[0], editor);
-    assert.equal(editor.parent.className, "dco-plan-workspace-settings-slot");
+    assert.equal(editors()[0], editor, "the edit card must stay mounted after a retired preview call");
+    assert.equal(workspace.editing, true);
     assert.equal(inputs.rear_groove_tool_diameter_mm.value, "5");
     assert.equal(inputs.kerf_mm.value, "4");
-    assert.equal(workspace.draft.rear_groove_tool_diameter_mm, 5);
-    assert.equal(workspace.draft.kerf_mm, 4);
     assert.equal(document.activeElement, inputs.rear_groove_tool_diameter_mm);
-    assert.equal(inputs.rear_groove_tool_diameter_mm.selectionStart, 1);
-    for (const input of Object.values(inputs)) assert.equal(input.parent, editor);
-    assert.equal(warnings().length, 1);
-    assert.match(warnings()[0].markup, /12/);
-    assert.equal(queryAll(plan, ".dco-plan-preview-banner").length, 1);
-    assert.equal(button.disabled, false);
-    assert.equal(button.textContent, "Recalculate with the current settings");
-    assert.equal(saveButton().disabled, true);
-    assert.equal(preview.isCommittable(frm), false);
     assert.equal(await preview.commit(frm), false);
-    assert.equal(cancel.parent, toolbar);
+    assert.equal(calls.length, 0);
 
-    const repeated = preview.preview(frm, workspace.draft);
+    window.AlmdinaPlanControlsUX.syncRecalculateButton(frm);
+    assert.equal(await window.AlmdinaPlanControlsUX.runRecalculation(frm), true);
     flush();
-    calls.at(-1).job.resolve({
-        calculation_rejected: true,
-        addon_cutter_rejections: [{ door_no: "12", kind: "back_groove" }],
-    });
-    assert.equal(await repeated, false);
-    flush();
-    assert.equal(editors().length, 1);
-    assert.equal(queryAll(plan, ".dco-recalculate-plan").length, 1);
-    assert.equal(warnings().length, 1);
-    assert.equal(button.disabled, false);
-
-    const disconnected = preview.preview(frm, workspace.draft);
-    flush();
-    calls.at(-1).job.reject(new Error("network down"));
-    await assert.rejects(disconnected, /network down/);
-    flush();
-    assert.equal(preview.snapshot(frm).status, "error");
+    assert.equal(calls.length, 1);
+    assert.equal(Number(calls[0].requested.kerf_mm), 4);
     assert.equal(editors()[0], editor);
-    assert.equal(button.disabled, false);
-    assert.equal(saveButton().disabled, true);
-    assert.equal(messages.some(message => /network down/.test(message)), false);
-
-    inputs.rear_groove_tool_diameter_mm.value = "4";
-    emit(inputs.rear_groove_tool_diameter_mm, "input");
-    flush();
-    assert.equal(workspace.draft.rear_groove_tool_diameter_mm, "4");
-    assert.equal(preview.snapshot(frm).status, "stale");
-    assert.equal(preview.isCommittable(frm), false);
-    assert.equal(warnings().length, 0);
-    assert.equal(editors()[0], editor);
-
-    const corrected = preview.preview(frm, workspace.draft);
-    flush();
-    calls.at(-1).job.resolve({
-        preview_id: "preview-ok",
-        order_name: "DCO-1",
-        source_plan_name: "CP-1",
-        source_plan_revision: 1,
-        source_plan_modified: "saved",
-        plan: { sheets: [{ id: "next" }] },
-        summary: {
-            settings: calls.at(-1).requested,
-            validation: { status: "Valid", needs_recalculation: false },
-        },
-    });
-    assert.equal(await corrected, true);
-    flush();
-    assert.equal(preview.isCommittable(frm), true);
-    assert.equal(warnings().length, 0);
-    assert.equal(editors()[0], editor);
-    assert.equal(saveButton().disabled, false);
-    assert.equal(button.disabled, false);
+    assert.equal(workspace.editing, true);
 
     inputs.kerf_mm.value = "8";
     emit(inputs.kerf_mm, "input");
     flush();
-    assert.equal(preview.snapshot(frm).status, "stale");
-    assert.equal(preview.isCommittable(frm), false);
-    assert.equal(saveButton().disabled, true);
-    assert.equal(inputs.kerf_mm.value, "8");
+    assert.equal(workspace.draft.kerf_mm, "8");
     assert.equal(editors()[0], editor);
 
-    const restored = preview.preview(frm, workspace.draft);
-    flush();
-    calls.at(-1).job.resolve({
-        preview_id: "preview-commit",
-        order_name: "DCO-1",
-        source_plan_name: "CP-1",
-        source_plan_revision: 1,
-        source_plan_modified: "saved",
-        plan: { sheets: [{ id: "commit" }] },
-        summary: {
-            settings: calls.at(-1).requested,
-            validation: { status: "Valid", needs_recalculation: false },
-        },
-    });
-    assert.equal(await restored, true);
-    flush();
-    const saving = preview.commit(frm);
-    flush();
-    assert.equal(editors()[0], editor);
-    assert.equal(Boolean(await saving), true);
-    flush();
-    assert.equal(workspace.editing, true);
-    assert.equal(editors()[0], editor);
-
-    workspace.data.plans.system_draft = null;
-    frm.doc.system_plan_json = null;
-    const firstPlan = preview.preview(frm, workspace.draft);
-    flush();
-    calls.at(-1).job.resolve({
-        calculation_rejected: true,
-        addon_cutter_rejections: [{ door_no: "1", kind: "liner" }],
-    });
-    assert.equal(await firstPlan, false);
-    flush();
-    assert.equal(editors()[0], editor);
-    assert.equal(button.textContent, "Calculate the cutting plan");
-    assert.equal(button.disabled, false);
-    assert.equal(warnings().length, 1);
-    assert.equal(saveButton().disabled, true);
-
-    const switched = preview.preview(frm, workspace.draft);
-    flush();
-    frm.doc.name = "DCO-OTHER";
-    calls.at(-1).job.resolve({
-        calculation_rejected: true,
-        addon_cutter_rejections: [{ door_no: "99", kind: "back_groove" }],
-    });
-    assert.equal(await switched, false);
-    flush();
-    window.AlmdinaPlanPreviewEditUX.sync(frm);
-    assert.notEqual(preview.snapshot(frm).status, "error");
-    assert.equal(editors()[0], editor);
-    assert.equal(inputs.kerf_mm.value, "8");
-    assert.equal(warnings().length, 0);
-
-    frm.doc.name = "DCO-1";
     allowRecalc = false;
     window.AlmdinaPlanControlsUX.syncRecalculateButton(frm);
     assert.equal(button.disabled, true);
@@ -704,7 +564,7 @@ async function run() {
 }
 
 run().then(() => {
-    console.log("plan settings editor survives preview failure");
+    console.log("plan settings editor survives retired preview and background recalculation");
 }).catch(error => {
     console.error(error);
     process.exit(1);

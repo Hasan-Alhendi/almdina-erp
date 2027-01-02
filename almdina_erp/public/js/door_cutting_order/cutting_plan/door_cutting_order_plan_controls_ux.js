@@ -292,18 +292,26 @@
         return "Assign the current stage to a user before editing the cutting plan.";
     }
 
+    function jobOwner() {
+        return window.AlmdinaPlanRecalculationJob || null;
+    }
+
+    function calculationBusy(frm) {
+        const job = jobOwner();
+        return Boolean(job && typeof job.isActive === "function" && job.isActive(frm));
+    }
+
     function canCalculate(frm) {
-        const previews = previewOwner();
-        const transport = api();
+        const job = jobOwner();
         const firstPlan = !hasSystemDraft(frm);
-        const canRun = Boolean(transport && previews && typeof previews.preview === "function");
+        const canRun = Boolean(job && typeof job.enqueueManual === "function");
         return Boolean(
             workspaceReady(frm)
             && (firstPlan || workspaceEditing(frm))
             && canTuneCuttingAlgorithm(frm)
             && can(frm, "recalculate_plan")
             && canRun
-            && !(previews && typeof previews.isBusy === "function" && previews.isBusy(frm))
+            && !calculationBusy(frm)
         );
     }
 
@@ -312,11 +320,10 @@
         if (!workspaceReady(frm)) return "Wait until the cutting plan finishes loading.";
         const firstPlan = !hasSystemDraft(frm);
         if (!firstPlan && !workspaceEditing(frm)) {
-            return "Press “Edit” to try new settings, then recalculate to preview.";
+            return "Press “Edit” to try new settings, then recalculate.";
         }
-        const previews = previewOwner();
-        if (previews && typeof previews.isBusy === "function" && previews.isBusy(frm)) {
-            return "Wait until the current preview or save finishes.";
+        if (calculationBusy(frm)) {
+            return "Wait until the current cutting plan calculation finishes.";
         }
         const approved = approvedPlanName(frm);
         const status = String(frm.doc.status || "Draft").trim();
@@ -379,7 +386,7 @@
 
     async function runRecalculation(frm) {
         if (frm.__almdinaRecalculateInflight) {
-            frappe.msgprint(translate("Wait until the current preview or save finishes."));
+            frappe.msgprint(translate("Wait until the current cutting plan calculation finishes."));
             return false;
         }
         frm.__almdinaRecalculateInflight = true;
@@ -396,6 +403,17 @@
         }
     }
 
+    async function releasePlanEditAfterEnqueue(frm) {
+        const editor = window.AlmdinaPlanEditSessionUX;
+        if (!editor || typeof editor.isEditing !== "function" || !editor.isEditing(frm)) return;
+        if (typeof editor.cancelEditing !== "function") return;
+        try {
+            await editor.cancelEditing(frm);
+        } catch (error) {
+            console.debug("Plan edit session close after enqueue failed", error);
+        }
+    }
+
     async function runRecalculationNow(frm) {
         await ensureWorkspaceLoaded(frm);
         if (!canCalculate(frm)) {
@@ -404,9 +422,8 @@
             return false;
         }
 
-        const previews = previewOwner();
-        const transport = api();
-        if (!transport) {
+        const job = window.AlmdinaPlanRecalculationJob;
+        if (!job || typeof job.enqueueManual !== "function") {
             frappe.msgprint(translate("Could not prepare the cutting plan service. Reload the page and try again."));
             return false;
         }
@@ -414,47 +431,18 @@
         if (!(await persistPendingOrderInputs(frm))) return false;
 
         try {
-            const firstPlan = !hasSystemDraft(frm);
-            if (firstPlan && !workspaceEditing(frm)) {
-                const editor = window.AlmdinaPlanEditSessionUX;
-                if (!editor || typeof editor.startEditing !== "function") {
-                    frappe.msgprint(translate("Could not prepare the cutting plan service. Reload the page and try again."));
-                    return false;
-                }
-                if (!(await editor.startEditing(frm))) return false;
-            }
             const settings = activeSettings(frm);
-            if (!settings || !previews || typeof previews.preview !== "function") {
+            if (!settings) {
                 frappe.msgprint(translate("Could not prepare the cutting plan service. Reload the page and try again."));
                 return false;
             }
-            const ok = await previews.preview(frm, settings);
-            if (ok && !firstPlan) {
-                frappe.show_alert({
-                    message: translate("A new preview was created. Review it, then press “Save” to apply this change to the plan."),
-                    indicator: "blue",
-                }, 5);
-            } else if (!ok) {
-                const snapshot = typeof previews.snapshot === "function" ? previews.snapshot(frm) : null;
-                const banner = snapshot && Array.isArray(snapshot.addonCutterRejections)
-                    ? snapshot.addonCutterRejections
-                    : [];
-                const mounted = banner.length
-                    && window.AlmdinaPlanPreviewPresenter?.syncAddonCutterBanner?.(frm) === true;
-                if (banner.length && !mounted) {
-                    const details = window.AlmdinaCuttingPlanRender?.addonCutterMessage?.(banner);
-                    frappe.msgprint(details || translate(snapshot && snapshot.error));
-                } else if (!banner.length && snapshot && snapshot.error) {
-                    frappe.msgprint(translate(snapshot.error));
-                }
-            }
-            return Boolean(ok);
+            const started = Boolean(await job.enqueueManual(frm, settings));
+            if (started) await releasePlanEditAfterEnqueue(frm);
+            if (started && typeof job.syncOverlay === "function") job.syncOverlay(frm);
+            return started;
         } catch (error) {
             console.error("Cutting plan calculation failed", error);
-            const reported = previews && typeof previews.publicCalculationError === "function"
-                ? previews.publicCalculationError(error)
-                : (error && error.message) || "No manufacturing-valid cutting plan was found.";
-            frappe.msgprint(translate(reported));
+            frappe.msgprint(translate((error && error.message) || "No manufacturing-valid cutting plan was found."));
             return false;
         }
     }

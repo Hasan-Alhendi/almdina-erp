@@ -53,7 +53,7 @@ const french = {
     "Start with “Calculate the cutting plan” using the current settings.": "Commencez par calculer le plan.",
     "The cutting plan needs recalculation": "Le plan doit être recalculé.",
     "Finish your changes, then recalculate with the current settings.": "Terminez puis recalculez.",
-    "Press “Edit” to try new settings, then recalculate to preview.": "Appuyez sur Modifier.",
+    "Press “Edit” to try new settings, then recalculate.": "Appuyez sur Modifier.",
     "You need the “Recalculate plan” permission to run the engine.": "Permission requise.",
     "Saving cutting plan settings...": "Enregistrement des réglages...",
     "mm": "mm",

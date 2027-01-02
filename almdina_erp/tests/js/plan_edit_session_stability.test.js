@@ -161,7 +161,7 @@ function $(input) {
 
 const host = new Node("plan-control-actions");
 host.prepends = 0;
-const previewCalls = [];
+const enqueueCalls = [];
 const commits = [];
 const messages = [];
 let allowRecalculate = true;
@@ -198,12 +198,15 @@ const window = {
             return `<button type="button" class="alm-button ${options.className || ""}"></button>`;
         },
     },
-    AlmdinaPlanPreviewSession: {
-        isBusy: () => false,
-        preview(_frm, settings) {
-            previewCalls.push({ ...settings });
+    AlmdinaPlanRecalculationJob: {
+        isActive: () => false,
+        enqueueManual(_frm, settings) {
+            enqueueCalls.push({ ...settings });
             return Promise.resolve(true);
         },
+    },
+    AlmdinaPlanPreviewSession: {
+        isBusy: () => false,
         commit() { commits.push("commit"); },
         snapshot() { return { error: "" }; },
     },
@@ -299,28 +302,28 @@ function click(node) {
 assert.equal(click(buttons()[0]), 1);
 click(buttons()[0]);
 await new Promise((resolve) => setTimeout(resolve, 0));
-assert.equal(previewCalls.length, 1);
-assert.equal(previewCalls[0].deduct_edge_thickness, 0);
-assert.equal(previewCalls[0].kerf_mm, 3.5);
+assert.equal(enqueueCalls.length, 1);
+assert.equal(enqueueCalls[0].deduct_edge_thickness, 0);
+assert.equal(enqueueCalls[0].kerf_mm, 3.5);
 assert.equal(commits.length, 0);
 
 store.patchDraft({ deduct_edge_thickness: 1, kerf_mm: 4 });
 window.AlmdinaPlanEditSessionUX.schedule(frm);
 assert.equal(host.children.find((child) => child.className.includes("dco-plan-settings-editor")), editor);
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await new Promise((resolve) => setTimeout(resolve, 0));
-assert.equal(previewCalls.length, 1);
-assert.equal(previewCalls[0].deduct_edge_thickness, 1);
-assert.equal(previewCalls[0].kerf_mm, 4);
+assert.equal(enqueueCalls.length, 1);
+assert.equal(enqueueCalls[0].deduct_edge_thickness, 1);
+assert.equal(enqueueCalls[0].kerf_mm, 4);
 
 allowRecalculate = false;
 window.AlmdinaPlanControlsUX.syncRecalculateButton(frm);
 assert.equal(buttons()[0].disabled, true);
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await window.AlmdinaPlanControlsUX.runRecalculation(frm);
-assert.equal(previewCalls.length, 0);
+assert.equal(enqueueCalls.length, 0);
 assert.equal(store.snapshot().data.approved_plan, "");
 
 const recovery = vm.createContext({

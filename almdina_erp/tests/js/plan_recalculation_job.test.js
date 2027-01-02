@@ -124,9 +124,12 @@ assert.equal(ignored.generation, 4);
 const cancelled = job.applyState(frm, { status: "cancelled", generation: 4, error: "nope" }, { force: true });
 assert.equal(cancelled.status, "idle", "cooperative cancel is a normal terminal state");
 assert.equal(cancelled.error, "");
-assert.match(jobSource, /POLL_BACKUP_MS/);
+assert.doesNotMatch(jobSource, /POLL_MS|POLL_BACKUP_MS|POLL_MAX_MS|schedulePoll|plan-recalculation-poll/);
 assert.match(jobSource, /STATUS_INFLIGHT_KEY/);
 assert.match(jobSource, /frappe\.realtime\.on\("connect"/);
+assert.match(jobSource, /enqueueManual/);
+assert.match(jobSource, /Calculating the cutting plan/);
+assert.doesNotMatch(jobSource, /freeze:\s*true/);
 const staleActive = job.applyState(frm, { status: "running", generation: 4 });
 assert.equal(staleActive.status, "idle", "an old running event must not revive a cancelled generation");
 

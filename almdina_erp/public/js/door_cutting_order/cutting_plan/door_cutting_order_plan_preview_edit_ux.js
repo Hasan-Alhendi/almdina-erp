@@ -138,14 +138,14 @@
 
     function canSaveEditing(frm) {
         if (!editing(frm)) return false;
-        const owner = previewOwner();
-        if (owner && typeof owner.isBusy === "function" && owner.isBusy(frm)) return false;
+        const job = window.AlmdinaPlanRecalculationJob;
+        if (job && typeof job.isActive === "function" && job.isActive(frm)) return false;
         const draft = editDraft(frm);
         const persisted = persistedEditableSettings(frm);
         if (draft && persisted && !optimizerDirty(draft, persisted) && Object.keys(changedDiameters(draft, persisted)).length) {
             return true;
         }
-        return nestingCommitAllowed(frm);
+        return Boolean(draft && persisted && optimizerDirty(draft, persisted));
     }
 
     function translate(message, replacements) {
@@ -409,47 +409,35 @@
             return finishToolDiameterSave(frm, sessionContext);
         }
 
-        const owner = previewOwner();
-        if (!owner || !owner.isCommittable(frm)) {
-            frappe.msgprint(translate(saveBlockedReason(frm)));
+        const job = window.AlmdinaPlanRecalculationJob;
+        if (!job || typeof job.enqueueManual !== "function") {
+            frappe.msgprint(translate("Could not prepare the cutting plan service. Reload the page and try again."));
             schedule(frm);
             return false;
         }
-
         let committed = false;
         try {
-            committed = await owner.commit(frm, diameterUpdates);
+            committed = await job.enqueueManual(frm, { ...(draft || {}), ...diameterUpdates });
         } catch (error) {
-            console.error("Cutting plan preview commit failed", error);
+            console.error("Cutting plan background recalculation failed", error);
             schedule(frm);
             return false;
         }
         if (!committed) return false;
 
-        // The durable mutation is complete at this point. Close the same Plan edit
-        // session through the undecorated base adapter so workspace state and the
-        // coordinator transition finish atomically; never recurse through the public
-        // coordinated cancel command while the coordinator is in its saving phase.
+        // Enqueue only starts the background calculation. Close the edit
+        // projection so the overlay can sit on the last saved plan.
         if (legacy.isEditing(frm)) {
             try {
                 await Promise.resolve(runBaseCommand("cancel", frm, sessionContext));
             } catch (error) {
-                console.error("Cutting plan post-commit edit-session cleanup failed", error);
+                console.error("Cutting plan post-enqueue edit-session cleanup failed", error);
             }
         }
-
-        let workspacesRefreshed = false;
-        try {
-            workspacesRefreshed = await refreshCommittedWorkspaces(frm);
-        } catch (error) {
-            console.error("Cutting plan post-commit workspace refresh failed", error);
-        }
-
-        const view = presenter();
-        if (view && typeof view.restorePersistedPresentation === "function") {
-            view.restorePersistedPresentation(frm);
-        }
-        showCommittedResult(workspacesRefreshed, committed.reconciled_commit === true);
+        frappe.show_alert({
+            message: translate("Calculating the cutting plan"),
+            indicator: "blue",
+        }, 5);
         schedule(frm);
         return true;
     }

@@ -994,9 +994,64 @@ def save_system_plan_settings(
     return result
 
 
+def apply_requested_plan_settings_in_memory(
+    plan: Any,
+    updates: dict[str, Any] | None = None,
+) -> list[str]:
+    """Apply requested optimizer settings on a loaded plan without saving."""
+
+    updates = dict(updates or {})
+    if not updates:
+        return []
+    changed = _changed_settings(plan, updates)
+    settings = _settings_from_plan(plan, updates)
+    plan.optimization_mode = settings.optimization_mode
+    plan.machine_type = settings.machine_type
+    plan.optimization_time_limit_sec = settings.optimization_time_limit_sec
+    plan.kerf_mm = settings.kerf_mm
+    plan.trim_margin_mm = settings.preferred_trim_mm
+    plan.deduct_edge_thickness = 1 if settings.deduct_edge_thickness else 0
+    diameter_changed = _apply_tool_diameters(plan, updates)
+    return [*changed, *diameter_changed]
+
+
+def persist_requested_plan_settings(
+    order: Any,
+    plan: Any,
+    updates: dict[str, Any] | None = None,
+) -> list[str]:
+    """Write requested settings onto the live System draft after a successful calculation."""
+
+    updates = dict(updates or {})
+    if not updates:
+        return []
+    previous_deduct = coerce_deduct_edge_thickness(
+        getattr(plan, "deduct_edge_thickness", None)
+    )
+    changed = apply_requested_plan_settings_in_memory(plan, updates)
+    if changed:
+        require_cutting_plan_capability(
+            order,
+            Capability.EDIT_OPTIMIZER_SETTINGS,
+            message=_("لا تملك صلاحية تغيير خوارزمية أو إعدادات محسن خطة القص."),
+        )
+        repository = FrappeCuttingPlanCommandRepository(Capability.EDIT_OPTIMIZER_SETTINGS)
+        repository.save_document(plan)
+    committed_deduct = coerce_deduct_edge_thickness(
+        getattr(plan, "deduct_edge_thickness", None)
+    )
+    if "deduct_edge_thickness" in updates and committed_deduct != previous_deduct:
+        _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
+    elif "deduct_edge_thickness" in changed:
+        _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
+    return changed
+
+
 def prepare_system_plan_recalculation(
     order: Any,
     updates: dict[str, Any] | None = None,
+    *,
+    persist_settings: bool = True,
 ) -> dict[str, Any]:
     """Load a consistent calculation snapshot and finish short writes first."""
 
@@ -1010,28 +1065,50 @@ def prepare_system_plan_recalculation(
     initialize_draft_plan_cost_snapshot(order, plan)
     updates = dict(updates or {})
     if "packing_mode" in updates:
-        require_executable_optimization_mode(updates.pop("packing_mode"))
+        require_executable_optimization_mode(updates["packing_mode"])
+        if persist_settings:
+            updates.pop("packing_mode")
     changed = _changed_settings(plan, updates)
-    if changed:
+    diameter_fields = (
+        "liner_tool_diameter_mm",
+        "handle_recess_tool_diameter_mm",
+        "rear_groove_tool_diameter_mm",
+    )
+    diameter_changed = [
+        fieldname
+        for fieldname in diameter_fields
+        if fieldname in updates
+        and updates[fieldname] is not None
+        and abs(flt(getattr(plan, fieldname, 0) or 0) - flt(updates[fieldname])) >= 0.000001
+    ]
+    if changed or diameter_changed:
         require_cutting_plan_capability(
             order,
             Capability.EDIT_OPTIMIZER_SETTINGS,
             message=_("لا تملك صلاحية تغيير خوارزمية أو إعدادات محسن خطة القص."),
         )
-        edit_repository = FrappeCuttingPlanCommandRepository(
-            Capability.EDIT_OPTIMIZER_SETTINGS
-        )
-        update_settings(
-            UpdatePlanSettingsCommand(
-                plan_name=plan.name,
-                settings=_settings_from_plan(plan, updates),
-            ),
-            edit_repository,
-        )
-        plan = repository.get_document(plan.name)
-        initialize_draft_plan_cost_snapshot(order, plan)
-        if "deduct_edge_thickness" in changed:
-            _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
+        if persist_settings:
+            edit_repository = FrappeCuttingPlanCommandRepository(
+                Capability.EDIT_OPTIMIZER_SETTINGS
+            )
+            if changed:
+                update_settings(
+                    UpdatePlanSettingsCommand(
+                        plan_name=plan.name,
+                        settings=_settings_from_plan(plan, updates),
+                    ),
+                    edit_repository,
+                )
+                plan = repository.get_document(plan.name)
+                initialize_draft_plan_cost_snapshot(order, plan)
+                if "deduct_edge_thickness" in changed:
+                    _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
+            if diameter_changed:
+                _apply_tool_diameters(plan, updates)
+                edit_repository.save_document(plan)
+                plan = repository.get_document(plan.name)
+        else:
+            apply_requested_plan_settings_in_memory(plan, updates)
 
     backfill_piece_instance_ids(order)
     fingerprint = plan_input_fingerprint(order, plan)
@@ -1039,10 +1116,12 @@ def prepare_system_plan_recalculation(
         "order_name": order.name,
         "plan_name": plan.name,
         "fingerprint": fingerprint,
-        "changed_fields": changed,
+        "changed_fields": [*changed, *diameter_changed],
         "order_modified": str(getattr(order, "modified", "") or ""),
         "plan_modified": str(getattr(plan, "modified", "") or ""),
         "plan_status": str(getattr(plan, "status", "") or ""),
+        "persist_settings": bool(persist_settings),
+        "requested_settings": dict(updates),
     }
 
 
@@ -1205,6 +1284,8 @@ __all__ = [
     "recalculate_order_plan",
     "calculate_system_plan_result",
     "persist_system_plan_result",
+    "apply_requested_plan_settings_in_memory",
+    "persist_requested_plan_settings",
     "prepare_system_plan_recalculation",
     "recalculate_system_plan",
     "recalculation_is_allowed",

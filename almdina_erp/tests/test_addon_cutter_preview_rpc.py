@@ -87,17 +87,24 @@ def test_an_authorized_preview_call_returns_the_plan(monkeypatch):
     monkeypatch.setattr(service, "_build_session", lambda *_args, **_kwargs: session)
     monkeypatch.setattr(service, "_selected_summary", lambda *_args, **_kwargs: {"validation": {"status": "Valid"}})
 
-    result = service.preview_cutting_plan(
-        "DCO-AUTH",
-        packing_mode="smart",
-        cutting_machine_type="CNC Router",
-        kerf_mm=4,
-        trim_margin_mm=0,
-        optimization_time_limit_sec=5,
-        deduct_edge_thickness=1,
-    )
+    thrown = {}
 
-    assert result["preview_id"] == "preview-auth"
-    assert result["order_name"] == "DCO-AUTH"
-    assert result["plan"]["sheets"] == []
-    assert result["is_preview"] is True
+    def boom(message, exc=None):
+        thrown["message"] = str(message)
+        raise (exc or Exception)(message)
+
+    monkeypatch.setattr(service.frappe, "throw", boom)
+    try:
+        service.preview_cutting_plan(
+            "DCO-AUTH",
+            packing_mode="smart",
+            cutting_machine_type="CNC Router",
+            kerf_mm=4,
+            trim_margin_mm=0,
+            optimization_time_limit_sec=5,
+            deduct_edge_thickness=1,
+        )
+    except Exception:
+        assert "preview sessions are no longer used" in thrown.get("message", "").lower()
+        return
+    raise AssertionError("retired preview RPC must fail closed")

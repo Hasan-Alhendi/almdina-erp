@@ -378,6 +378,15 @@ def _rejected_addon_preview(order: Any, findings: list[dict[str, Any]]) -> dict[
     }
 
 
+def _retired_preview_session() -> None:
+    frappe.throw(
+        _(
+            "Cutting plan preview sessions are no longer used. Recalculate the plan to save the first recommended result."
+        ),
+        frappe.ValidationError,
+    )
+
+
 @frappe.whitelist()
 def preview_cutting_plan(
     order_name: str,
@@ -393,6 +402,7 @@ def preview_cutting_plan(
 ) -> dict[str, Any]:
     """Calculate a disposable System-plan preview without any DB mutation."""
 
+    _retired_preview_session()
     name = str(order_name or "").strip()
     if not name:
         frappe.throw(_("يجب تحديد طلب القص."), frappe.ValidationError)
@@ -477,6 +487,7 @@ def _preview_order(order_name):
 
 @frappe.whitelist()
 def select_cutting_plan_candidate(order_name: str,preview_id: str,candidate_id: str):
+    _retired_preview_session()
     order = _preview_order(order_name)
     session,source = _session(order,preview_id)
     candidate = _candidate(session,candidate_id)
@@ -487,6 +498,7 @@ def select_cutting_plan_candidate(order_name: str,preview_id: str,candidate_id: 
 
 @frappe.whitelist()
 def continue_cutting_plan_search(order_name: str,preview_id: str):
+    _retired_preview_session()
     # Per-order transaction lock serializes continuation and commit. Each explicit
     # request authorizes one additional batch; three batches and original TTL max.
     frappe.db.sql('select name from `tabDoor Cutting Order` where name = %s for update',(order_name,))
@@ -504,6 +516,7 @@ def continue_cutting_plan_search(order_name: str,preview_id: str):
 
 @frappe.whitelist()
 def discard_cutting_plan_preview(order_name: str,preview_id: str):
+    _retired_preview_session()
     order = _preview_order(order_name)
     session = FrappeCuttingPlanPreviewStore().get(preview_id)
     if session and session.order_name==order.name and session.user==frappe.session.user:
@@ -585,6 +598,7 @@ def commit_cutting_plan_preview(
 ) -> dict[str, Any]:
     """Commit exactly one trusted preview; never execute the optimizer again."""
 
+    _retired_preview_session()
     name = str(order_name or "").strip()
     token = str(preview_id or "").strip()
     if not name or not token:

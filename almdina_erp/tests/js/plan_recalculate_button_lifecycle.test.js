@@ -147,11 +147,11 @@ const root = new Node("plan-control-actions");
 const slot = new Node("");
 slot.attrs["data-role"] = "recalc";
 
-const previewCalls = [];
+const enqueueCalls = [];
 const commits = [];
 let permissions = { recalculate: true };
 let busy = false;
-let failPreview = false;
+let failEnqueue = false;
 
 function state() {
     return root.state;
@@ -180,13 +180,16 @@ const window = {
         },
     },
     AlmdinaPlanWorkspaceState: { snapshot: state },
-    AlmdinaPlanPreviewSession: {
-        isBusy: () => busy,
-        preview(_frm, settings) {
-            previewCalls.push({ ...settings });
-            if (failPreview) return Promise.reject(new Error("preview failed"));
+    AlmdinaPlanRecalculationJob: {
+        isActive: () => busy,
+        enqueueManual(_frm, settings) {
+            enqueueCalls.push({ ...settings });
+            if (failEnqueue) return Promise.reject(new Error("enqueue failed"));
             return Promise.resolve(true);
         },
+    },
+    AlmdinaPlanPreviewSession: {
+        isBusy: () => busy,
         commit() { commits.push("commit"); return Promise.resolve(true); },
     },
     AlmdinaPlanWorkspaceAPI: { preview() { return Promise.resolve(true); } },
@@ -283,22 +286,22 @@ assert.equal(buttons()[0].parent.parent, actionSlot);
 click(buttons()[0]);
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
-assert.equal(previewCalls[0].deduct_edge_thickness, 0);
+assert.equal(enqueueCalls.length, 1);
+assert.equal(enqueueCalls[0].deduct_edge_thickness, 0);
 assert.equal(commits.length, 0);
 assert.equal(root.state.data.approved_plan, "");
 
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 readyState({ deduct: 1 });
 sync();
 assert.equal(buttons()[0].disabled, false);
 assert.equal(buttons()[0].parent.parent, actionSlot);
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
-assert.equal(previewCalls[0].deduct_edge_thickness, 1);
+assert.equal(enqueueCalls.length, 1);
+assert.equal(enqueueCalls[0].deduct_edge_thickness, 1);
 
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 const systemDraft = { name: "CP-1", status: "Draft" };
 root.children = [slot];
 slot.parent = root;
@@ -314,18 +317,18 @@ assert.equal(buttons()[0].parent, slot);
 assert.equal(buttons()[0].textValue, "Recalculate with the current settings");
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
-assert.equal(previewCalls[0].deduct_edge_thickness, 0);
-assert.equal(previewCalls[0].kerf_mm, 3);
+assert.equal(enqueueCalls.length, 1);
+assert.equal(enqueueCalls[0].deduct_edge_thickness, 0);
+assert.equal(enqueueCalls[0].kerf_mm, 3);
 
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 root.state.draft = { deduct_edge_thickness: 1, kerf_mm: 4 };
 sync();
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
-assert.equal(previewCalls[0].deduct_edge_thickness, 1);
-assert.equal(previewCalls[0].kerf_mm, 4);
+assert.equal(enqueueCalls.length, 1);
+assert.equal(enqueueCalls[0].deduct_edge_thickness, 1);
+assert.equal(enqueueCalls[0].kerf_mm, 4);
 
 const previous = buttons()[0];
 previous.parent.children = previous.parent.children.filter((item) => item !== previous);
@@ -337,32 +340,32 @@ frm.__almdina_active_plan_tab = "System";
 sync();
 assert.equal(buttons().length, 1);
 assert.notEqual(buttons()[0], previous);
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
+assert.equal(enqueueCalls.length, 1);
 
-failPreview = true;
-previewCalls.length = 0;
+failEnqueue = true;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
-failPreview = false;
+assert.equal(enqueueCalls.length, 1);
+failEnqueue = false;
 sync();
 assert.equal(buttons()[0].disabled, false);
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await flush();
-assert.equal(previewCalls.length, 1);
+assert.equal(enqueueCalls.length, 1);
 
 permissions.recalculate = false;
 sync();
 assert.equal(buttons()[0].disabled, true);
 assert.match(String(buttons()[0].attrs.title || ""), /Recalculate plan/);
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await controls.runRecalculation(frm);
-assert.equal(previewCalls.length, 0);
+assert.equal(enqueueCalls.length, 0);
 
 permissions.recalculate = true;
 frm.doc.status = "At CNC";
@@ -370,10 +373,10 @@ frm.doc.current_production_stage = "CNC";
 root.state.data.approved_plan = "CP-APPROVED";
 sync();
 assert.equal(buttons()[0].disabled, true);
-previewCalls.length = 0;
+enqueueCalls.length = 0;
 click(buttons()[0]);
 await controls.runRecalculation(frm);
-assert.equal(previewCalls.length, 0);
+assert.equal(enqueueCalls.length, 0);
 assert.equal(commits.length, 0);
 assert.equal(root.state.data.approved_plan, "CP-APPROVED");
 

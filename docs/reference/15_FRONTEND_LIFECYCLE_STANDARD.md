@@ -9,16 +9,16 @@
 
 ## Cutting Plan preview display ownership
 
-The Plan workspace owns the canonical row returned by `planForTab()`. A Plan
-edit session may additionally own one disposable preview. For the System tab,
-`displayedPlanForTab()` returns that preview while it is ready or saving;
-otherwise it returns the canonical row. Custom and Approved remain canonical.
-The tab renderer, Plan content decorations and method display consume the same
-displayed projection. The preview presenter adds only status, validation and
-summary UI; it does not replace rendered geometry. Each preview captures its
-settings and document identity. Invalidation or a newer request revokes an old
-response's authority over state, DOM and Save. A forced canonical Plan load is
-deferred while its workspace owns an edit draft, then reconciled after exit.
+The Plan workspace owns the canonical row returned by `planForTab()`.
+`displayedPlanForTab()` returns that canonical row for System, Custom and
+Approved. Recalculate enqueues the existing System Plan Recalculation Job,
+keeps a tab-local overlay on the visible `results_tab` pane, closes the plan edit session after the calculation is queued so other tabs stay usable, and refreshes the saved plan after
+the realtime completion event when the operator is still on that tab. Returning
+to the plan tab performs one status read so a missed realtime event cannot leave
+the overlay stuck. Preview
+sessions, candidate galleries and Continue search are retired. A forced
+canonical Plan load is deferred while its workspace owns an edit draft, then
+reconciled after exit.
 
 ## DCO workspace keep-last-paint
 

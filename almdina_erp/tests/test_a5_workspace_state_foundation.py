@@ -275,9 +275,10 @@ class TestA5WorkspaceStateFoundation(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("AlmdinaPlanWorkspaceState", source)
         self.assertIn("AlmdinaPlanWorkspaceAPI", source)
-        self.assertIn("AlmdinaPlanPreviewSession", source)
+        self.assertIn("AlmdinaPlanRecalculationJob", source)
         self.assertIn("activeSettings", source)
-        self.assertIn("previews.preview(frm, settings)", source)
+        self.assertIn("job.enqueueManual(frm, settings)", source)
+        self.assertNotIn("previews.preview(frm, settings)", source)
         self.assertNotIn("transport.recalculate(frm.doc.name, settings)", source)
         self.assertIn(
             "transport.approve(frm.doc.name, source, planName || null)",

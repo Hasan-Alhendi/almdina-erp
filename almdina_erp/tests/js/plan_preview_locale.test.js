@@ -334,34 +334,9 @@ const settings = {
     rear_groove_tool_diameter_mm: 5,
 };
 const previewOk = await session.preview(order, settings);
-assert.equal(previewOk, true);
-const ready = session.snapshot(order);
-assert.equal(ready.status, "ready");
-assert.equal(ready.previewId, "PV-1");
-assert.equal(apiCalls[0].method, "preview");
-assert.equal(apiCalls[0].name, "DCO-1");
-assert.deepEqual(apiCalls[0].settings, { ...settings, packing_mode: "smart" });
-assert.equal(session.invalidate(order), true);
-assert.equal(session.snapshot(order).status, "stale");
-assert.equal(session.snapshot(order).previewId, null);
-
-await session.preview(order, settings);
-commitError = "commit";
-await assert.rejects(session.commit(order), /server rejected preview/);
-const rejected = session.snapshot(order);
-assert.equal(rejected.status, "stale");
-assert.equal(rejected.previewId, null);
-assert.equal(rejected.error, "server rejected preview");
-assert.equal(calls.includes("server rejected preview"), false);
-assert.equal(calls.includes("Could not save the preview."), false);
-commitError = null;
-
-await session.preview(order, settings);
-commitError = "empty";
-assert.equal(await session.commit(order), false);
-assert.equal(session.snapshot(order).status, "stale");
-assert.equal(messages.at(-1), "Enregistrement non confirmé.");
-commitError = null;
+assert.equal(previewOk, false);
+assert.equal(apiCalls.length, 0);
+assert.match(String(messages.at(-1) || ""), /preview sessions are no longer used|معاينة|Recalculate/i);
 
 const traced = frm();
 presenter.renderPreviewPlan(traced, {
@@ -455,15 +430,6 @@ assert.equal(String(actionHost.html || "").includes("Cutting plan commands"), fa
 
 session.reset(order);
 editing = true;
-const blocked = await edit.saveEditing(order);
-assert.equal(blocked, false);
-assert.equal(messages.at(-1), "Recalculez d'abord.");
-
-await session.preview(order, settings);
-const saved = await edit.saveEditing(order);
-assert.equal(saved, true);
-assert.equal(alerts.at(-1), "Plan enregistré et coût mis à jour.");
-assert.equal(session.snapshot(order).status, "idle");
 console.log("plan preview locale ok");
 }
 

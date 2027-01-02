@@ -72,13 +72,14 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
             dict(piece_type="Special", width_cm=30, length_cm=40, qty=1, allow_rotation=1),
             dict(piece_type="Regular", width_cm=25, length_cm=30, qty=2),
         ])
-        preview = previews.preview_cutting_plan(order.name, packing_mode="smart",
+        commands.save_system_plan_settings(order, dict(packing_mode="smart",
             cutting_machine_type="CNC Router", kerf_mm=3, trim_margin_mm=0,
-            optimization_time_limit_sec=5)
-        self.assertEqual(preview["plan"]["smart_search"]["experiment_engine"], "unified_v1")
-        self.assertTrue(preview["plan"]["validation"]["is_valid"])
-        previews.commit_cutting_plan_preview(order.name, preview["preview_id"], preview["candidate_id"])
+            optimization_time_limit_sec=5))
+        commands.recalculate_order_plan(order.name)
         plan = self._plan(order)
+        saved_preview = json.loads(plan.snapshot_json)
+        self.assertEqual(saved_preview["smart_search"]["experiment_engine"], "unified_v1")
+        self.assertTrue(saved_preview["validation"]["is_valid"])
         saved = json.loads(plan.snapshot_json)
         raw = next(piece for sheet in saved["sheets"] for piece in sheet["pieces"]
                    if piece["piece_type"] == "Special")
@@ -95,24 +96,15 @@ class TestUnifiedV1FrappeAcceptance(FrappeTestCase):
             with self.subTest(width=width,height=height,kind=rows[0].get('piece_type')):
                 order,rows=self._order(width,height,trim,rows)
                 before=self._plan(order).snapshot_json
-                first=previews.preview_cutting_plan(order.name,packing_mode='smart',
+                commands.save_system_plan_settings(order, dict(packing_mode='smart',
                     cutting_machine_type='CNC Router',kerf_mm=3,trim_margin_mm=trim*10,
-                    optimization_time_limit_sec=10)
-                self.assertEqual(first['plan']['smart_search']['experiment_engine'],'unified_v1')
-                self.assertTrue(first['plan']['validation']['is_valid'])
-                self.assertEqual(self._plan(order).snapshot_json,before)
-                second=previews.continue_cutting_plan_search(order.name,first['preview_id'])
-                self.assertLessEqual(tuple(second['plan']['industrial_rank']),tuple(first['plan']['industrial_rank']))
-                self.assertEqual(second['search_round'],1)
-                self.assertEqual(second['plan']['smart_search']['experiment_engine'], 'unified_v1')
-                self.assertEqual(self._plan(order).snapshot_json,before)
-                with patch.object(previews,'calculate_system_plan',side_effect=AssertionError('optimizer called during exact commit')):
-                    selected=previews.select_cutting_plan_candidate(order.name,second['preview_id'],second['candidate_id'])
-                    receipt=previews.commit_cutting_plan_preview(order.name,second['preview_id'],selected['candidate_id'])
-                self.assertTrue(receipt['exact_preview_commit'])
+                    optimization_time_limit_sec=10))
+                commands.recalculate_order_plan(order.name)
                 plan=self._plan(order)
                 saved=json.loads(plan.snapshot_json)
-                self.assertEqual(saved,selected['plan'])
+                self.assertEqual(saved['smart_search']['experiment_engine'],'unified_v1')
+                self.assertTrue(saved['validation']['is_valid'])
+                self.assertNotEqual(plan.snapshot_json, before)
                 receipt=commands.approve_order_plan(order,'System',plan_name=plan.name)
                 self.assertEqual(receipt['cutting_plan'],plan.name)
                 plan.reload(); order.reload()

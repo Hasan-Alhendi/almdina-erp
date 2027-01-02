@@ -212,6 +212,31 @@ class TestSystemPlanRecalculationJob(unittest.TestCase):
         self.assertEqual(decision.action, MARK_PENDING_RERUN)
         self.assertEqual(decision.reason, "same_fingerprint")
 
+    def test_explicit_recalculate_enqueues_even_when_the_saved_plan_is_fresh(self) -> None:
+        decision = decide_enqueue_system_plan_recalculation(
+            _facts(system_draft_is_stale=False, force_recalculate=True)
+        )
+        self.assertEqual(decision.action, ENQUEUE)
+        self.assertEqual(decision.reason, "explicit_recalculate")
+
+    def test_repeated_explicit_recalculate_with_same_settings_is_coalesced(self) -> None:
+        current = JobState(
+            "DCO-1",
+            RUNNING,
+            generation=4,
+            settings_fingerprint='{"kerf_mm":3}',
+        )
+        decision = decide_enqueue_system_plan_recalculation(
+            _facts(
+                force_recalculate=True,
+                settings_fingerprint='{"kerf_mm":3}',
+                system_draft_is_stale=False,
+            ),
+            current,
+        )
+        self.assertEqual(decision.action, "skip")
+        self.assertEqual(decision.reason, "already_active_same_request")
+
     def test_presentation_omits_error_except_on_failure(self) -> None:
         idle = job_presentation(None)
         self.assertEqual(idle["status"], IDLE)

@@ -58,37 +58,14 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         }
         preview = ast.unparse(functions["preview_cutting_plan"])
         commit = ast.unparse(functions["commit_cutting_plan_preview"])
-
-        builder = ast.unparse(functions["_build_session"])
-        session_guard = ast.unparse(functions["_session"])
-        response = ast.unparse(functions["_response"])
-        calculation = ast.unparse(functions["_validated_candidates"])
-        self.assertIn("_validated_candidates(order, source, settings", builder)
-        self.assertIn("calculate_system_plan(order, preview_plan", calculation)
-        self.assertNotIn("FrappeCuttingPlanPreviewStore", calculation)
-        self.assertIn("_build_session(order, source_plan, settings)", preview)
-        for body in (preview, builder, calculation, ast.unparse(functions["_system_draft"])):
-            self.assertNotIn("save_document", body)
-            self.assertNotIn(".insert(", body)
-        self.assertNotIn("save_document", preview)
-        self.assertNotIn(".save(", preview)
-        self.assertNotIn(".insert(", preview)
-
-        self.assertIn("apply_exact_system_preview", commit)
-        self.assertLess(commit.index("_trusted_committed_tool_diameters"), commit.index("consume(token)"))
-        self.assertLess(commit.index("_apply_committed_tool_diameters"), commit.index("apply_exact_system_preview"))
-        self.assertIn("repository.save_document(plan)", commit)
-        self.assertNotIn("calculate_system_plan", commit)
-        self.assertNotIn("optimize_order_plan", commit)
-        self.assertIn("session.source_plan_modified", session_guard)
-        self.assertIn("session.user != frappe.session.user", session_guard)
-        self.assertIn("result['committed_preview_id'] = token", commit)
-        self.assertIn("result['exact_preview_commit'] = True", commit)
-        self.assertLess(commit.index("repository.save_document(plan)"),
-                        commit.index("result['exact_preview_commit'] = True"))
-        self.assertIn("source_plan_name=session.source_plan_name", response)
-        self.assertIn("source_plan_revision=int(source.revision or 0)", response)
-        self.assertIn("source_plan_modified=session.source_plan_modified", response)
+        self.assertIn("_retired_preview_session()", preview)
+        self.assertIn("_retired_preview_session()", commit)
+        self.assertLess(preview.index("_retired_preview_session()"), preview.index("frappe.get_doc"))
+        job = (APP / "services" / "cutting_plan_recalculation_job_service.py").read_text(encoding="utf-8")
+        self.assertIn("persist_system_plan_result(", job)
+        self.assertIn("persist_requested_plan_settings(", job)
+        self.assertIn("frappe.enqueue(", job)
+        self.assertNotIn("preview_cutting_plan", job)
 
     def test_exact_commit_recomputes_input_fingerprint_and_rejects_invalid_geometry(self) -> None:
         source = (
@@ -122,11 +99,9 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         )
         self.assertIn("__almdinaPlanPreviewSession", source)
         self.assertIn("almdina:plan-preview-updated", source)
-        self.assertIn("api.preview(orderName", source)
-        self.assertIn(
-            "api.commitPreview(orderName, previewId, state.payload?.candidate_id, state.pendingToolSettings)",
-            source,
-        )
+        self.assertIn("preview sessions are no longer used", source)
+        self.assertNotIn("api.preview(orderName", source)
+        self.assertNotIn("api.commitPreview(", source)
         self.assertIn("function isCommittable(frm)", source)
         self.assertIn('String(validation.status || "") === "Valid"', source)
         self.assertNotIn("AlmdinaWorkspaceStore", source)
@@ -139,7 +114,7 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         self.assertIn("owner.isCommittable(frm)", source)
         self.assertIn("button.disabled = !allowed", source)
         self.assertIn("owner.invalidate(frm)", source)
-        self.assertIn("await owner.commit(frm, diameterUpdates)", source)
+        self.assertIn("await job.enqueueManual(frm, { ...(draft || {}), ...diameterUpdates })", source)
         self.assertIn("api.saveSettings", source)
         self.assertNotIn("legacy.saveEditing(frm)", source)
         message_id = "The current preview did not pass the engineering check. Try other settings, then recalculate."
@@ -188,14 +163,12 @@ class TestPlanPreviewSessionExactCommit(unittest.TestCase):
         )
 
         self.assertIn("(firstPlan || workspaceEditing(frm))", controls)
-        self.assertIn('typeof previews.preview === "function"', controls)
+        self.assertIn('typeof job.enqueueManual === "function"', controls)
         self.assertNotIn('transport.bootstrapPlan', controls)
         self.assertNotIn('Create and save the first cutting plan and update the cost automatically', controls)
         self.assertNotIn("await transport.bootstrapPlan(frm.doc.name, settings)", controls)
-        self.assertIn("await editor.startEditing(frm)", controls)
-        self.assertIn('typeof previews.preview === "function"', controls)
-        self.assertIn("await previews.preview(frm, settings)", controls)
-        self.assertIn('"almdina:plan-preview-updated"', controls)
+        self.assertIn("await job.enqueueManual(frm, settings)", controls)
+        self.assertNotIn("await previews.preview(frm, settings)", controls)
         self.assertNotIn("transport.recalculate(frm.doc.name, settings)", controls)
         self.assertNotIn(".dco-recalculate-plan", controller)
         self.assertNotIn("bindPreviewButton", controller)

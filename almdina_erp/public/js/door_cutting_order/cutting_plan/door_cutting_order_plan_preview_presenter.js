@@ -542,78 +542,12 @@
             + "</svg></button>";
     }
 
-    function galleryMarkup(frm, canvas) {
-        const owner = window.AlmdinaPlanPreviewSession;
-        if (!owner?.isReady?.(frm)) return canvas;
-        const state = owner.snapshot(frm), payload = state.payload;
-        if (!payload?.candidates?.length) return canvas;
-        if (typeof frm.__almdinaCandidateGalleryCollapsed !== "boolean") {
-            frm.__almdinaCandidateGalleryCollapsed = Boolean(window.matchMedia?.("(max-width: 767px)").matches);
-        }
-        const collapsed = frm.__almdinaCandidateGalleryCollapsed;
-        const cards = payload.candidates.map((candidate, index) => {
-            const totals = candidate.summary?.totals || {}, quality = candidate.summary?.quality || {};
-            const selected = candidate.candidate_id === payload.candidate_id;
-            const boards = Number(totals.required_boards || 0);
-            const offcut = Number(quality.largest_reusable_free_area_m2 || 0).toFixed(3);
-            const badgeLabel = index === 0 ? translate("Recommended") : translate("Alternative layout");
-            const badgeClass = index === 0
-                ? "dco-candidate-card__badge is-recommended"
-                : "dco-candidate-card__badge is-alternative";
-            const offcutFull = translate("Reusable offcut: {0} m²", [offcut]);
-            return `<button type="button" class="dco-candidate-card${selected ? " is-selected" : ""}"
-                data-candidate-id="${escapeHtml(candidate.candidate_id)}" aria-pressed="${selected}" ${state.candidateBusy ? "disabled" : ""}>
-                <span class="dco-candidate-card__heading">
-                    <strong>${escapeHtml(translate("Plan {0}", [index + 1]))}</strong>
-                    <span class="${badgeClass}">${escapeHtml(badgeLabel)}</span>
-                </span>
-                <span class="dco-candidate-card__metrics">
-                    <span>${escapeHtml(translate("Boards: {0}", [boards]))}</span>
-                    <span title="${escapeHtml(offcutFull)}">${escapeHtml(translate("Offcut: {0} m²", [offcut]))}</span>
-                </span>
-                </button>`;
-        }).join("");
-        const ui = window.AlmdinaUi;
-        const toggle = galleryToggleMarkup(collapsed);
-        const more = ui?.button?.({label: translate("Continue search (+{0} seconds)", [payload.search_budget_sec]),
-            className: "dco-candidate-continue", disabled: state.candidateBusy || !payload.can_continue,
-            attrs: {"data-gallery-action": "continue"}}) || "";
-        return `<div class="almdina-ui dco-candidate-layout${collapsed ? " is-collapsed" : ""}">
-            <aside class="dco-candidate-gallery" dir="${escapeHtml(uiDirection())}" aria-label="${escapeHtml(translate("Plan alternatives"))}">
-                <div class="dco-candidate-gallery__header">
-                    <strong class="dco-candidate-gallery__title">${htmlMessage("Plan alternatives")}</strong>
-                    ${toggle}
-                </div>
-                <div class="dco-candidate-gallery__body">
-                <div class="dco-candidate-gallery__cards">${cards}</div>${more}
-                <span class="dco-candidate-gallery__notice">${htmlMessage(state.candidateBusy ? "Searching or loading a plan…" : "Search is limited to three batches per preview.")}</span>
-                </div></aside><div class="dco-candidate-canvas" dir="${escapeHtml(uiDirection())}">${canvas}</div></div>`;
+    function galleryMarkup(_frm, canvas) {
+        return canvas;
     }
 
-    function bindGallery(frm, wrapper) {
-        const root = wrapper?.[0] || wrapper;
-        if (!root?.querySelector) return;
-        const host = root.querySelector(".dco-candidate-gallery");
-        if (!host || host.__almdinaBound) return;
-        host.__almdinaBound = true;
-        host.addEventListener("click", async event => {
-            const control = event.target.closest?.("[data-candidate-id],[data-gallery-action]");
-            if (!control || control.disabled || window.cur_frm !== frm) return;
-            const owner = window.AlmdinaPlanPreviewSession;
-            try {
-                const action = control.getAttribute("data-gallery-action");
-                if (action === "toggle") {
-                    frm.__almdinaCandidateGalleryCollapsed = !frm.__almdinaCandidateGalleryCollapsed;
-                    window.AlmdinaPlanTabsUX?.renderDualTabs?.(frm);
-                } else if (action === "continue") {
-                    await owner.continueSearch(frm);
-                } else {
-                    await owner.selectCandidate(frm, control.getAttribute("data-candidate-id"));
-                }
-            } catch (error) {
-                frappe.msgprint(translate("Could not load the plan alternative. Create a new preview if it expired."));
-            }
-        });
+    function bindGallery() {
+        return;
     }
 
     window.AlmdinaPlanPreviewPresenter = Object.freeze({

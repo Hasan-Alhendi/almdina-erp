@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 IDLE = "idle"
@@ -43,6 +44,20 @@ def has_cuttable_pieces(rows: list[Any] | tuple[Any, ...] | None) -> bool:
     return False
 
 
+def _settings_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return {str(key): value[key] for key in value}
+    return {}
+
+
+def settings_fingerprint(settings: Mapping[str, Any] | None) -> str:
+    payload = {
+        str(key): settings[key]
+        for key in sorted((settings or {}), key=lambda item: str(item))
+    }
+    return json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
+
+
 def system_draft_is_stale(
     *,
     has_system_draft: bool,
@@ -72,6 +87,8 @@ class RecalculationFacts:
     system_draft_is_stale: bool
     save_in_progress: bool = False
     input_fingerprint: str = ""
+    force_recalculate: bool = False
+    settings_fingerprint: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +102,12 @@ class JobState:
     job_id: str = ""
     input_fingerprint: str = ""
     requested_by: str = ""
+    force_recalculate: bool = False
+    requested_settings: dict[str, Any] = field(default_factory=dict)
+    pending_settings: dict[str, Any] = field(default_factory=dict)
+    settings_fingerprint: str = ""
+    plan_name: str = ""
+    plan_revision: int = 0
 
     def as_cache_value(self) -> dict[str, Any]:
         return {
@@ -97,6 +120,12 @@ class JobState:
             "job_id": str(self.job_id or ""),
             "input_fingerprint": str(self.input_fingerprint or ""),
             "requested_by": str(self.requested_by or ""),
+            "force_recalculate": bool(self.force_recalculate),
+            "requested_settings": dict(self.requested_settings or {}),
+            "pending_settings": dict(self.pending_settings or {}),
+            "settings_fingerprint": str(self.settings_fingerprint or ""),
+            "plan_name": str(self.plan_name or ""),
+            "plan_revision": int(self.plan_revision or 0),
         }
 
     @classmethod
@@ -117,6 +146,12 @@ class JobState:
             job_id=str(value.get("job_id") or ""),
             input_fingerprint=str(value.get("input_fingerprint") or ""),
             requested_by=str(value.get("requested_by") or ""),
+            force_recalculate=bool(value.get("force_recalculate")),
+            requested_settings=_settings_dict(value.get("requested_settings")),
+            pending_settings=_settings_dict(value.get("pending_settings")),
+            settings_fingerprint=str(value.get("settings_fingerprint") or ""),
+            plan_name=str(value.get("plan_name") or ""),
+            plan_revision=int(value.get("plan_revision") or 0),
         )
 
 
@@ -140,7 +175,11 @@ def decide_enqueue_system_plan_recalculation(
     if not facts.has_cuttable_pieces:
         return EnqueueDecision(SKIP, "no_pieces")
 
-    needs_work = (not facts.has_system_draft) or facts.system_draft_is_stale
+    needs_work = (
+        facts.force_recalculate
+        or (not facts.has_system_draft)
+        or facts.system_draft_is_stale
+    )
     if not needs_work:
         return EnqueueDecision(SKIP, "fresh")
 
@@ -148,32 +187,50 @@ def decide_enqueue_system_plan_recalculation(
     current_status = str(current.status or IDLE) if current else IDLE
     current_fingerprint = str(current.input_fingerprint or "") if current else ""
     requested_fingerprint = str(facts.input_fingerprint or "")
+    current_settings = str(current.settings_fingerprint or "") if current else ""
+    requested_settings = str(facts.settings_fingerprint or "")
 
     if facts.save_in_progress:
         return EnqueueDecision(WAIT_FOR_SAVE, "save_in_progress", generation)
 
     if current_status in IN_FLIGHT_STATUSES:
+        same_settings = (
+            not requested_settings
+            or not current_settings
+            or requested_settings == current_settings
+        )
+        if (
+            facts.force_recalculate
+            and same_settings
+            and current_status != CANCELLING
+        ):
+            return EnqueueDecision(SKIP, "already_active_same_request", generation)
         if (
             requested_fingerprint
             and current_fingerprint
             and requested_fingerprint == current_fingerprint
+            and same_settings
             and current_status != CANCELLING
         ):
             return EnqueueDecision(MARK_PENDING_RERUN, "same_fingerprint", generation)
         return EnqueueDecision(MARK_PENDING_RERUN, "already_active", generation)
 
     if current_status == WAITING_FOR_SAVE:
-        return EnqueueDecision(
-            ENQUEUE,
-            "stale" if facts.has_system_draft else "missing_system_draft",
-            generation + 1,
-        )
+        if facts.force_recalculate:
+            reason = "explicit_recalculate"
+        elif facts.has_system_draft:
+            reason = "stale"
+        else:
+            reason = "missing_system_draft"
+        return EnqueueDecision(ENQUEUE, reason, generation + 1)
 
-    return EnqueueDecision(
-        ENQUEUE,
-        "stale" if facts.has_system_draft else "missing_system_draft",
-        generation + 1,
-    )
+    if facts.force_recalculate:
+        reason = "explicit_recalculate"
+    elif facts.has_system_draft:
+        reason = "stale"
+    else:
+        reason = "missing_system_draft"
+    return EnqueueDecision(ENQUEUE, reason, generation + 1)
 
 
 def decide_after_system_plan_recalculation_job(
@@ -182,14 +239,16 @@ def decide_after_system_plan_recalculation_job(
     pending_rerun: bool,
     still_stale: bool,
     cancelled: bool = False,
+    force_recalculate: bool = False,
 ) -> str:
     """Choose the next job status after one optimizer run finishes or stops."""
 
+    needs_follow_up = pending_rerun and (still_stale or force_recalculate)
     if cancelled:
-        if pending_rerun and still_stale:
+        if needs_follow_up:
             return ENQUEUE
         return CANCELLED
-    if pending_rerun and still_stale:
+    if needs_follow_up:
         return ENQUEUE
     if succeeded:
         return COMPLETED
@@ -218,6 +277,10 @@ def job_presentation(state: JobState | None) -> dict[str, Any]:
         "generation": int(state.generation or 0),
         "pending_rerun": bool(state.pending_rerun),
         "error": error,
+        "job_id": str(state.job_id or ""),
+        "plan_name": str(state.plan_name or ""),
+        "plan_revision": int(state.plan_revision or 0),
+        "force_recalculate": bool(state.force_recalculate),
     }
 
 
@@ -244,5 +307,6 @@ __all__ = [
     "decide_enqueue_system_plan_recalculation",
     "has_cuttable_pieces",
     "job_presentation",
+    "settings_fingerprint",
     "system_draft_is_stale",
 ]

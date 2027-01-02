@@ -198,8 +198,9 @@ class TestCapabilityExecutionContract(unittest.TestCase):
             plan_api,
         )
         self.assertIn("AlmdinaPlanWorkspaceAPI", controls)
-        self.assertIn("AlmdinaPlanPreviewSession", controls)
-        self.assertIn("await previews.preview(frm, settings)", controls)
+        self.assertIn("AlmdinaPlanRecalculationJob", controls)
+        self.assertIn("await job.enqueueManual(frm, settings)", controls)
+        self.assertNotIn("await previews.preview(frm, settings)", controls)
         self.assertNotIn("transport.recalculate(frm.doc.name, settings)", controls)
         self.assertNotIn("RECALCULATE_METHOD", controls)
         self.assertNotIn("order_plan_permission_service.recalculate_order", controls)

@@ -58,6 +58,12 @@ def begin_order_save_priority(doc: Any) -> None:
                         job_id=current.job_id,
                         input_fingerprint=current.input_fingerprint,
                         requested_by=current.requested_by,
+                        force_recalculate=bool(current.force_recalculate),
+                        requested_settings=dict(current.requested_settings or {}),
+                        pending_settings=dict(current.pending_settings or {}),
+                        settings_fingerprint=current.settings_fingerprint,
+                        plan_name=current.plan_name,
+                        plan_revision=int(current.plan_revision or 0),
                     )
                 )
             frappe.db.after_commit.add(lambda: finish_order_save_priority(name, succeeded=True))
@@ -87,6 +93,12 @@ def begin_order_save_priority(doc: Any) -> None:
             job_id=current.job_id,
             input_fingerprint=current.input_fingerprint,
             requested_by=current.requested_by,
+            force_recalculate=bool(current.force_recalculate),
+            requested_settings=dict(current.requested_settings or {}),
+            pending_settings=dict(current.pending_settings or {}),
+            settings_fingerprint=current.settings_fingerprint,
+            plan_name=current.plan_name,
+            plan_revision=int(current.plan_revision or 0),
         )
         store.put(cancelling)
         store.publish(cancelling)

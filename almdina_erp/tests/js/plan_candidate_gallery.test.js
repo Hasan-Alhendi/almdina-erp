@@ -1,97 +1,128 @@
 "use strict";
-const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
-const root=path.resolve(__dirname,'../../');
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+const root = path.resolve(__dirname, "../../");
 const presenterSource = fs.readFileSync(
-    path.join(root, 'public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_preview_presenter.js'),
-    'utf8'
+    path.join(root, "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_preview_presenter.js"),
+    "utf8"
 );
-const galleryCss = fs.readFileSync(
-    path.join(root, 'public/css/door_cutting_order_plan_workspace_layout.css'),
-    'utf8'
+const sessionSource = fs.readFileSync(
+    path.join(root, "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_preview_session.js"),
+    "utf8"
 );
-const catalog = fs.readFileSync(path.join(root, 'translations/ar.csv'), 'utf8');
-const assets = fs.readFileSync(path.join(root, 'frontend_assets.py'), 'utf8');
+const controlsSource = fs.readFileSync(
+    path.join(root, "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_controls_ux.js"),
+    "utf8"
+);
+const jobSource = fs.readFileSync(
+    path.join(root, "public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_recalculation_job.js"),
+    "utf8"
+);
+const catalog = fs.readFileSync(path.join(root, "translations/ar.csv"), "utf8");
 
-assert.match(presenterSource, /dco-candidate-gallery__header/);
-assert.match(presenterSource, /galleryToggleMarkup/);
-assert.match(presenterSource, /Expand gallery|Collapse gallery/);
-assert.match(presenterSource, /dco-candidate-card__badge/);
-assert.match(presenterSource, /Boards: \{0\}/);
-assert.match(presenterSource, /Offcut: \{0\} m²/);
-assert.doesNotMatch(presenterSource, /Choose a layout to preview\. Nothing is saved until you press Save\./);
-assert.doesNotMatch(presenterSource, /Manufacturing checks passed/);
-assert.doesNotMatch(presenterSource, /dco-candidate-gallery__intro/);
-assert.match(galleryCss, /\.dco-candidate-gallery__header/);
-assert.match(galleryCss, /\.dco-candidate-card__badge\.is-recommended/);
-assert.match(galleryCss, /\.dco-candidate-card__badge\.is-alternative/);
-assert.match(galleryCss, /\.dco-candidate-card__metrics/);
-const layoutVersions = [...assets.matchAll(/door_cutting_order_plan_workspace_layout\.css\?v=(\d+)"/g)];
-assert.equal(layoutVersions.length, 1);
-assert.ok(Number(layoutVersions[0][1]) >= 15, "gallery layout stylesheet revision must not regress");
-assert.ok(catalog.includes('Collapse gallery,طي المعرض'));
-assert.ok(catalog.includes('Expand gallery,توسيع المعرض'));
-assert.ok(catalog.includes('Boards: {0},الألواح: {0}'));
-assert.ok(catalog.includes('Offcut: {0} m²,الفضلة: {0} م²'));
+assert.doesNotMatch(presenterSource, /dco-candidate-gallery/);
+assert.doesNotMatch(presenterSource, /Continue search/);
+assert.doesNotMatch(presenterSource, /Plan alternatives/);
+assert.match(presenterSource, /function galleryMarkup\(_frm, canvas\) \{\s*return canvas;/);
+assert.match(sessionSource, /preview sessions are no longer used/);
+assert.doesNotMatch(sessionSource, /api\.preview\(orderName/);
+assert.doesNotMatch(sessionSource, /api\.commitPreview/);
+assert.doesNotMatch(sessionSource, /api\.continueSearch/);
+assert.match(controlsSource, /await job\.enqueueManual\(frm, settings\)/);
+assert.doesNotMatch(controlsSource, /await previews\.preview\(frm, settings\)/);
+assert.match(jobSource, /Calculating the cutting plan/);
+assert.doesNotMatch(jobSource, /POLL_MS|schedulePoll/);
+assert.ok(catalog.includes("Calculating the cutting plan,جارٍ حساب خطة القص"));
+assert.ok(catalog.includes("You can keep working in the rest of the system,يمكنك متابعة العمل في بقية النظام"));
 
-const settings={packing_mode:'smart',cutting_machine_type:'CNC Router',kerf_mm:3,trim_margin_mm:0,optimization_time_limit_sec:10,liner_tool_diameter_mm:3,handle_recess_tool_diameter_mm:6,rear_groove_tool_diameter_mm:5};
-const candidates=['a','b'].map((id,index)=>({candidate_id:id,manufacturing_status:'Validated',summary:{settings,totals:{required_boards:index+1},quality:{largest_reusable_free_area_m2:.4+index},validation:{status:'Valid',needs_recalculation:false}}}));
-const plan=id=>({sheets:[{id}],preview_candidate_id:id});
-let previews=0, selects=0, commits=0, continuations=0, pendingSelect=null, receiptId='b';
-let now=1000;
-const frm={doctype:'Door Cutting Order',doc:{name:'DCO'}};
-const window={cur_frm:frm,addEventListener(){},dispatchEvent(){},AlmdinaDocumentContext:{formIdentity:f=>f.doc.name},
- AlmdinaPlanWorkspaceAPI:{
-  async preview(){previews++;return {preview_id:'p',order_name:'DCO',source_plan_name:'CP',source_plan_revision:1,source_plan_modified:'before',candidates,candidate_id:'a',plan:plan('a'),summary:candidates[0].summary,can_continue:true,search_budget_sec:10,expires_in_sec:60};},
-  async selectCandidate(name,token,id){selects++;if(pendingSelect)return pendingSelect;return {preview_id:token,order_name:name,candidate_id:id,plan:plan(id),summary:candidates.find(c=>c.candidate_id===id).summary};},
-  async continueSearch(){continuations++;return {...(await this.preview()),preview_id:'p2',search_round:1};},
-  async commitPreview(name,token,id){commits++;return {exact_preview_commit:true,committed_preview_id:token,committed_candidate_id:receiptId,name,cutting_plan:'CP',plan_revision:1,plan_source_type:'System',plan_status:'Draft',...settings};}
- }};
-const context=vm.createContext({window,frappe:{msgprint(){},utils:{escape_html:String}},CustomEvent:class{},Date:{now:()=>now},__:m=>m,console});
-vm.runInContext(fs.readFileSync(path.join(root,'public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_preview_session.js'),'utf8'),context);
-const owner=window.AlmdinaPlanPreviewSession;
-async function firstPlanFlow(){
- const state={status:'ready',data:{plans:{},calculation_settings:settings},editing:false};
- const first={doctype:'Door Cutting Order',doc:{name:'FIRST',status:'Draft'},fields_dict:{},is_new:()=>false,trigger(){}};
- let previewCalls=0;
- const surface={cur_frm:first,addEventListener(){},requestAnimationFrame(){return 1;},
-  AlmdinaPermissions:{canDocument:(_frm,capability)=>capability==='recalculate_plan'},
-  AlmdinaPlanWorkspaceAPI:{}, // No bootstrap/save transport is needed.
-  AlmdinaPlanWorkspaceState:{snapshot:()=>state,activePlan:()=>null,storeFor:()=>({beginEdit(seed){state.editing=true;state.draft=seed;}})},
-  AlmdinaPlanWorkspacePresenterAdapter:{activeSettings:()=>settings},
-  AlmdinaPlanPreviewSession:{reset(){},isBusy:()=>false,async preview(){previewCalls++;return true;}},
-  AlmdinaPlanEditSessionUX:{syncPhaseLocks(){},canEditPlanSettings:()=>false,isEditing:()=>state.editing,startEditing(){assert.fail('settings-edit authority required for initial preview');}},
-  AlmdinaTextBoardPlanUX:{preparePlanInputs:async()=>true}
- };
- const ctx=vm.createContext({window:surface,frappe:{ui:{form:{on(){}}},msgprint(){assert.fail('unexpected dialog');}},console,__:m=>m});
- for(const name of ['controls_ux','preview_edit_ux'])vm.runInContext(fs.readFileSync(path.join(root,`public/js/door_cutting_order/cutting_plan/door_cutting_order_plan_${name}.js`),'utf8'),ctx);
- assert.equal(surface.AlmdinaPlanControlsUX.canCalculate(first),true);
- assert.equal(await surface.AlmdinaPlanControlsUX.runRecalculation(first),true);
- assert.equal(previewCalls,1);assert.equal(state.editing,true);
- assert.equal(surface.AlmdinaPlanEditSessionUX.canEditPlanSettings(first),false,'physical controls remain locked');
+const settings = {
+    packing_mode: "smart",
+    cutting_machine_type: "CNC Router",
+    kerf_mm: 3,
+    trim_margin_mm: 0,
+    optimization_time_limit_sec: 10,
+};
+const messages = [];
+const frm = { doctype: "Door Cutting Order", doc: { name: "DCO" } };
+const windowObject = {
+    cur_frm: frm,
+    addEventListener() {},
+    dispatchEvent() {},
+    AlmdinaDocumentContext: { formIdentity: (form) => form.doc.name },
+};
+const context = vm.createContext({
+    window: windowObject,
+    frappe: { msgprint(message) { messages.push(String(message)); }, utils: { escape_html: String } },
+    CustomEvent: class {},
+    Date,
+    __: (message) => message,
+    console,
+});
+vm.runInContext(sessionSource, context);
+vm.runInContext(presenterSource, context);
+const owner = windowObject.AlmdinaPlanPreviewSession;
+const presenter = windowObject.AlmdinaPlanPreviewPresenter;
+
+async function firstPlanFlow() {
+    const state = { status: "ready", data: { plans: {}, calculation_settings: settings }, editing: false };
+    const first = {
+        doctype: "Door Cutting Order",
+        doc: { name: "FIRST", status: "Draft" },
+        fields_dict: {},
+        is_new: () => false,
+        trigger() {},
+    };
+    let enqueueCalls = 0;
+    const surface = {
+        cur_frm: first,
+        addEventListener() {},
+        requestAnimationFrame() { return 1; },
+        AlmdinaPermissions: { canDocument: (_frm, capability) => capability === "recalculate_plan" },
+        AlmdinaPlanWorkspaceAPI: {},
+        AlmdinaPlanWorkspaceState: {
+            snapshot: () => state,
+            activePlan: () => null,
+            storeFor: () => ({ beginEdit(seed) { state.editing = true; state.draft = seed; } }),
+        },
+        AlmdinaPlanWorkspacePresenterAdapter: { activeSettings: () => settings },
+        AlmdinaPlanRecalculationJob: {
+            isActive: () => false,
+            async enqueueManual() { enqueueCalls += 1; return true; },
+        },
+        AlmdinaPlanEditSessionUX: {
+            syncPhaseLocks() {},
+            canEditPlanSettings: () => false,
+            isEditing: () => state.editing,
+            startEditing() { assert.fail("settings-edit authority required for initial calculation"); },
+        },
+        AlmdinaTextBoardPlanUX: { preparePlanInputs: async () => true },
+    };
+    const ctx = vm.createContext({
+        window: surface,
+        frappe: { ui: { form: { on() {} } }, msgprint() { assert.fail("unexpected dialog"); } },
+        console,
+        __: (message) => message,
+    });
+    vm.runInContext(controlsSource, ctx);
+    assert.equal(surface.AlmdinaPlanControlsUX.canCalculate(first), true);
+    assert.equal(await surface.AlmdinaPlanControlsUX.runRecalculation(first), true);
+    assert.equal(enqueueCalls, 1);
+    assert.equal(state.editing, false);
 }
-async function run(){
- assert.equal(await owner.preview(frm,settings),true);
- assert.equal(await owner.selectCandidate(frm,'b'),true);
- assert.equal(owner.previewPlan(frm).sheets[0].id,'b');
- assert.equal(previews,1);assert.equal(selects,1);assert.equal(commits,0);
- assert.equal(await owner.selectCandidate(frm,'forged'),false);
- assert.equal((await owner.commit(frm)).committed_candidate_id,'b');
- await owner.preview(frm,settings);await owner.selectCandidate(frm,'b');receiptId='a';
- assert.equal(await owner.commit(frm),false,'wrong candidate receipt must never be accepted');
- await owner.preview(frm,settings);assert.equal(await owner.continueSearch(frm),true);assert.equal(continuations,1);assert.equal(owner.snapshot(frm).previewId,'p2');
- owner.reset(frm);assert.equal(owner.isReady(frm),false);
- await owner.preview(frm,settings);now+=61000;assert.equal(owner.isCommittable(frm),false,'expired preview cannot save');
- owner.reset(frm);await owner.preview(frm,settings);
- let resolve;pendingSelect=new Promise(r=>{resolve=r;});const request=owner.selectCandidate(frm,'b');
- assert.equal(owner.isCommittable(frm),false,'selection request locks Save');
- owner.invalidate(frm);pendingSelect=null;
- resolve({preview_id:'p',order_name:'DCO',candidate_id:'b',plan:plan('b'),summary:candidates[1].summary});
- assert.equal(await request,false);assert.equal(owner.isBusy(frm),false,'invalidating in-flight selection must unlock the next preview');
- await owner.preview(frm,settings);
- pendingSelect=Promise.resolve({preview_id:'p',order_name:'DCO',candidate_id:'b',plan:plan('a'),summary:candidates[1].summary});
- await assert.rejects(owner.selectCandidate(frm,'b'),/Invalid cutting-plan candidate response/);
- pendingSelect=null;assert.equal(owner.isCommittable(frm),false,'mismatched snapshot identity fails closed');
- await firstPlanFlow();
- console.log('Candidate selection, exact receipt, continuation, expiry and stale response tests passed');
+
+async function run() {
+    assert.equal(await owner.preview(frm, settings), false);
+    assert.equal(await owner.selectCandidate(frm, "b"), false);
+    assert.equal(await owner.continueSearch(frm), false);
+    assert.equal(await owner.commit(frm), false);
+    assert.equal(presenter.galleryMarkup(frm, "<canvas></canvas>"), "<canvas></canvas>");
+    assert.ok(messages.length >= 1);
+    await firstPlanFlow();
+    console.log("Background recalculation replaced gallery, continuation and preview save");
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+run().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

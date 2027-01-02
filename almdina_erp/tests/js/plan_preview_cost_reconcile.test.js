@@ -95,13 +95,23 @@ async function validatePostCommitCostReconciliation() {
     // saveEditing report that the mutation itself failed.
     calls.length = 0;
     alerts.length = 0;
-    fakeWindow.AlmdinaPlanPreviewSession = {
-        isCommittable() { return true; },
-        isBusy() { return false; },
-        async commit() {
-            calls.push(["commit"]);
+    fakeWindow.AlmdinaPlanRecalculationJob = {
+        async enqueueManual() {
+            calls.push(["enqueue"]);
             return true;
         },
+    };
+    fakeWindow.AlmdinaPlanWorkspaceState = {
+        storeFor() {
+            return { snapshot() { return { draft: { packing_mode: "smart", kerf_mm: 4 } }; } };
+        },
+        snapshot() {
+            return { draft: { packing_mode: "smart", kerf_mm: 4 }, data: { calculation_settings: { packing_mode: "auto" } } };
+        },
+    };
+    fakeWindow.AlmdinaPlanWorkspacePresenterAdapter = {
+        activeSettings() { return { packing_mode: "auto", kerf_mm: 3 }; },
+        project() { projected += 1; },
     };
     fakeWindow.AlmdinaWorkspaceSyncCoordinator.refresh = async (_frm, resources, options) => {
         calls.push(["refresh", Array.from(resources), { ...options }]);
@@ -110,22 +120,9 @@ async function validatePostCommitCostReconciliation() {
 
     const saved = await fakeWindow.AlmdinaPlanEditSessionUX.saveEditing(frm);
     assert.equal(saved, true, "a post-commit refresh failure must not turn a durable commit into failure");
-    assert.deepEqual(calls.slice(0, 3), [
-        ["commit"],
-        ["invalidate", ["plan", "cost"], "plan_changed"],
-        ["refresh", ["plan", "cost"], { force: true, reason: "plan_changed" }],
-    ]);
+    assert.deepEqual(calls.slice(0, 1), [["enqueue"]]);
     assert.equal(alerts.length, 1);
-    assert.equal(alerts[0].options.indicator, "orange");
-    assert.match(alerts[0].options.message, /The preview plan was saved/);
-
-    calls.length = 0;
-    alerts.length = 0;
-    fakeWindow.AlmdinaPlanPreviewSession.commit = async () => ({ reconciled_commit: true });
-    fakeWindow.AlmdinaWorkspaceSyncCoordinator.refresh = async () => {};
-    assert.equal(await fakeWindow.AlmdinaPlanEditSessionUX.saveEditing(frm), true);
-    assert.equal(alerts[0].options.indicator, "orange");
-    assert.match(alerts[0].options.message, /verified on the server/);
+    assert.match(alerts[0].options.message, /Calculating the cutting plan/);
 }
 
 async function validateCoordinatorCommitsDisplayedPreview() {
@@ -205,20 +202,23 @@ async function validateCoordinatorCommitsDisplayedPreview() {
         cancelEditing(target) { return coordinator.cancel(target, "plan"); },
     });
 
-    fakeWindow.AlmdinaPlanPreviewSession = {
-        reset() { previewResets += 1; },
-        snapshot() {
-            return {
-                status: "ready",
-                payload: { plan: { sheets: [{ id: "preview-sheet" }] } },
-            };
-        },
-        isCommittable() { return true; },
-        isBusy() { return false; },
-        async commit() {
+    fakeWindow.AlmdinaPlanRecalculationJob = {
+        async enqueueManual() {
             commitCalls += 1;
-            return { exact_preview_commit: true };
+            return true;
         },
+    };
+    fakeWindow.AlmdinaPlanWorkspaceState = {
+        storeFor() {
+            return { snapshot() { return { draft: { packing_mode: "smart", kerf_mm: 4 } }; } };
+        },
+        snapshot() {
+            return { draft: { packing_mode: "smart", kerf_mm: 4 }, data: { calculation_settings: {} } };
+        },
+    };
+    fakeWindow.AlmdinaPlanWorkspacePresenterAdapter = {
+        activeSettings() { return { packing_mode: "auto", kerf_mm: 3 }; },
+        project() {},
     };
 
     fakeWindow.AlmdinaWorkspaceSyncCoordinator = {
@@ -252,15 +252,12 @@ async function validateCoordinatorCommitsDisplayedPreview() {
     assert.equal(coordinator.snapshot(frm).phase, "editing");
 
     assert.equal(await coordinator.save(frm, "plan"), true);
-    assert.equal(commitCalls, 1, "coordinator Save must commit the exact displayed preview");
-    assert.equal(baseSaveCalls, 0, "legacy settings-only Save must not run after preview decoration");
-    assert.equal(baseCancelCalls, 1, "post-commit cleanup must use the raw base cancel exactly once");
-    assert.equal(workspaceEditing, false, "the Plan workspace edit projection must close with the commit");
+    assert.equal(commitCalls, 1, "coordinator Save must enqueue background recalculation");
+    assert.equal(baseSaveCalls, 0, "legacy settings-only Save must not run after the background decoration");
+    assert.equal(baseCancelCalls, 1, "post-enqueue cleanup must use the raw base cancel exactly once");
+    assert.equal(workspaceEditing, false, "the Plan workspace edit projection must close after enqueue");
     assert.equal(coordinator.snapshot(frm).phase, "idle");
     assert.equal(coordinator.snapshot(frm).activeKind, null);
-    assert.equal(invalidations, 1);
-    assert.equal(refreshes, 1);
-    assert.ok(previewResets >= 1, "a fresh edit session must clear any previous preview");
 }
 
 (async () => {

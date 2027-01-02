@@ -160,6 +160,10 @@ function planPayload(orderName, approvedPlan) {
     vm.runInContext(source("door_cutting_order/core/door_cutting_order_workspace_store.js"), context);
     vm.runInContext(source("door_cutting_order/cutting_plan/door_cutting_order_plan_workspace_api.js"), context);
     vm.runInContext(source("door_cutting_order/cutting_plan/door_cutting_order_plan_workspace_state.js"), context);
+    fakeWindow.AlmdinaPlanRecalculationJob = {
+        isActive() { return false; },
+        enqueueManual() { return Promise.resolve(true); },
+    };
     vm.runInContext(source("door_cutting_order/cutting_plan/door_cutting_order_plan_controls_ux.js"), context);
     vm.runInContext(source("door_cutting_order/cutting_plan/door_cutting_order_plan_edit_session_ux.js"), context);
 

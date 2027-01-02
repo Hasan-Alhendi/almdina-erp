@@ -207,9 +207,7 @@
 
 	function displayedPlanForTab(frm, tab) {
 		if (tab === "System") {
-			const preview = window.AlmdinaPlanPreviewSession;
-			const row = preview && preview.displayedPreviewRow && preview.displayedPreviewRow(frm);
-			if (row) return parseJsonField(row.snapshot_json);
+			return getPlanForTab(frm, tab);
 		}
 		if (tab === "BoardEditor") {
 			return getPlanForTab(frm, "BoardEditor");
@@ -611,10 +609,8 @@
 		if (!planHtml) {
 			return emptyState("There is no system plan to display.");
 		}
-		const preview = window.AlmdinaPlanPreviewSession;
-		const banner = !(preview && preview.displayedPreviewRow && preview.displayedPreviewRow(frm))
-			? planStatusBanner(frm, "System") : "";
-		return window.AlmdinaPlanPreviewPresenter?.galleryMarkup?.(frm, `${banner}${planHtml}`) || `${banner}${planHtml}`;
+		const banner = planStatusBanner(frm, "System");
+		return `${banner}${planHtml}`;
 	}
 
 	function ensureApprovedPlanLoaded(frm) {

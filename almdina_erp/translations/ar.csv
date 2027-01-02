@@ -1755,8 +1755,8 @@ You can only view the plan because the current stage is assigned to another user
 Assign the current stage to a user before editing the cutting plan.,أسند المرحلة الحالية إلى مستخدم قبل تعديل خطة القص.
 Save the order before calculating the cutting plan.,احفظ الطلب أولًا قبل حساب خطة القص.
 Wait until the cutting plan finishes loading.,انتظر حتى يكتمل تحميل خطة القص.
-"Press “Edit” to try new settings, then recalculate to preview.",اضغط «تعديل» لتجربة إعدادات جديدة ثم أعد الحساب للمعاينة.
-Wait until the current preview or save finishes.,انتظر حتى تكتمل عملية المعاينة أو الحفظ الحالية.
+"Press “Edit” to try new settings, then recalculate.",اضغط «تعديل» لتجربة إعدادات جديدة ثم أعد الحساب.
+Wait until the current cutting plan calculation finishes.,انتظر حتى يكتمل حساب خطة القص الحالي.
 The approved plan cannot be recalculated outside the planning stage.,الخطة المعتمدة لا يمكن إعادة حسابها خارج مرحلة التخطيط.
 You need the “Recalculate plan” permission to run the engine.,تحتاج صلاحية «إعادة حساب الخطة» لتشغيل المحرك.
 "Enter the board item, its dimensions, and at least one valid measurement before calculating the cutting plan.",أدخل صنف اللوح ومقاساته وقياسًا واحدًا صحيحًا على الأقل قبل حساب خطة القص.
@@ -4956,3 +4956,9 @@ Print using the factory preference: print without coloring,الطباعة وفق
 Choose a different print mode for this print only,اختيار طريقة طباعة أخرى لهذه المرة فقط
 Cutting plan print preference must be colored or plain.,يجب أن يكون تفضيل طباعة خطة القص ملوناً أو بدون تلوين.
 You do not have permission to view the cutting plan print preference.,ليست لديك صلاحية عرض تفضيل طباعة خطة القص.
+Calculating the cutting plan,جارٍ حساب خطة القص
+Waiting to start the cutting plan calculation,بانتظار بدء حساب خطة القص
+You can keep working in the rest of the system,يمكنك متابعة العمل في بقية النظام
+The cutting plan calculation failed. The previous saved plan was kept.,فشل حساب خطة القص. تم الإبقاء على الخطة السابقة المحفوظة.
+Could not start the cutting plan calculation. Reload the page and try again.,تعذر بدء حساب خطة القص. أعد تحميل الصفحة ثم حاول مرة أخرى.
+Cutting plan preview sessions are no longer used. Recalculate the plan to save the first recommended result.,لم تعد جلسات معاينة خطة القص مستخدمة. أعد حساب الخطة لحفظ أول نتيجة موصى بها.

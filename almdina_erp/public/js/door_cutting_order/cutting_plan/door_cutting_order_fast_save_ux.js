@@ -304,7 +304,7 @@
             title: translateCopy("The cutting plan needs recalculation"),
             body: translateCopy(
                 blocked
-                || "Press “Edit” to try new settings, then recalculate to preview."
+                || "Press “Edit” to try new settings, then recalculate."
             ),
         };
     }
@@ -382,11 +382,9 @@
         if (jobIsActive(frm)) {
             const stalled = Boolean(job && job.stalled);
             const title = translateCopy(stalled
-                ? "Cutting plan calculation is still waiting"
-                : "Recalculating the cutting plan and cost in the background");
-            const body = translateCopy(stalled
-                ? "The save succeeded, but the background worker has not started yet. You can keep working or use manual recalculation."
-                : "You can keep working on the order. The cutting plan and cost will update automatically when the calculation finishes.");
+                ? "Waiting to start the cutting plan calculation"
+                : "Calculating the cutting plan");
+            const body = translateCopy("You can keep working in the rest of the system");
             if (inEditLayout && renderEditActionBar(frm, wrapper, {
                 calculating: true,
                 stalled,

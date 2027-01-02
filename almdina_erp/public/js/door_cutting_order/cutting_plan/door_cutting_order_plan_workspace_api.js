@@ -182,8 +182,7 @@
             PREVIEW_METHOD,
             settingsArgs(orderName, settings),
             {
-                freeze: true,
-                freezeMessage: translateCopy(FREEZE_PREVIEW),
+                freeze: false,
                 silent: true,
             }
         );

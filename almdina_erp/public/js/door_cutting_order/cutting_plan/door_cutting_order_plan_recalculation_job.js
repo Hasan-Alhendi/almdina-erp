@@ -13,11 +13,9 @@
     const OWNER_KEY = "__almdinaPlanRecalcJobOwner";
     const STATUS_REQUEST_KEY = "__almdinaPlanRecalcStatusRequest";
     const STATUS_INFLIGHT_KEY = "__almdinaPlanRecalcStatusInFlight";
-    const POLL_DELAY_KEY = "__almdinaPlanRecalcPollDelay";
     const LISTENER_KEY = "__almdinaPlanRecalcRealtimeBound";
-    const POLL_MS = 4000;
-    const POLL_BACKUP_MS = 8000;
-    const POLL_MAX_MS = 12000;
+    const OVERLAY_KEY = "__almdinaPlanRecalcOverlay";
+    const INFLIGHT_KEY = "__almdinaPlanRecalcInFlight";
     const QUEUE_STALL_MS = 60000;
     const ACTIVE = new Set(["queued", "running", "cancelling", "waiting_for_save"]);
     const TERMINAL = new Set(["idle", "completed", "failed", "cancelled"]);
@@ -35,6 +33,17 @@
         return typeof permissions.can === "function" && Boolean(permissions.can(capability));
     }
 
+    function translate(message, replacements) {
+        const locale = window.AlmdinaLocale;
+        if (locale && typeof locale.translate === "function") {
+            return locale.translate(message, replacements);
+        }
+        if (typeof __ === "function") {
+            return replacements === undefined ? __(message) : __(message, replacements);
+        }
+        return String(message == null ? "" : message);
+    }
+
     function emptyState() {
         return {
             status: "idle",
@@ -43,6 +52,9 @@
             error: "",
             queuedAt: 0,
             stalled: false,
+            job_id: "",
+            plan_name: "",
+            plan_revision: 0,
         };
     }
 
@@ -77,6 +89,26 @@
         return ACTIVE.has(String(snapshot(frm).status || "idle"));
     }
 
+    function planTabActive(frm) {
+        const bootstrap = window.AlmdinaCuttingPlanSurfaceBootstrap;
+        if (bootstrap && typeof bootstrap.workspaceActive === "function") {
+            return Boolean(bootstrap.workspaceActive(frm));
+        }
+        const coordinator = window.AlmdinaWorkspaceSyncCoordinator;
+        if (coordinator && typeof coordinator.isActive === "function") {
+            return Boolean(coordinator.isActive(frm, "plan"));
+        }
+        const fieldname = String(
+            frm
+            && frm.layout
+            && frm.layout.current_tab
+            && frm.layout.current_tab.df
+            && frm.layout.current_tab.df.fieldname
+            || ""
+        );
+        return fieldname === "results_tab";
+    }
+
     function dispatch(frm) {
         window.dispatchEvent(new CustomEvent(LOCAL_EVENT, {
             detail: {
@@ -85,6 +117,7 @@
                 state: snapshot(frm),
             },
         }));
+        syncOverlay(frm);
     }
 
     function applyState(frm, payload, options = {}) {
@@ -118,12 +151,16 @@
                 ? (current.queuedAt || Date.now())
                 : 0,
             stalled: false,
+            job_id: String((payload && payload.job_id) || current.job_id || ""),
+            plan_name: String((payload && payload.plan_name) || current.plan_name || ""),
+            plan_revision: Number((payload && payload.plan_revision) || current.plan_revision || 0),
         };
         if (next.status === "queued" && next.queuedAt && (Date.now() - next.queuedAt) >= QUEUE_STALL_MS) {
             next.stalled = true;
         }
         frm[STATE_KEY] = next;
         frm[OWNER_KEY] = capture(frm);
+        if (ACTIVE.has(next.status)) frm[INFLIGHT_KEY] = true;
         dispatch(frm);
         return next;
     }
@@ -141,109 +178,143 @@
         return window.AlmdinaWorkspaceSyncCoordinator || null;
     }
 
-    async function refreshWorkspaces(frm, ownerToken = capture(frm)) {
+    async function refreshPlanWorkspace(frm, ownerToken = capture(frm)) {
         if (!ownsCurrent(frm, ownerToken)) return;
-        const costOwner = window.AlmdinaCostWorkspaceState;
-        const before = costOwner && typeof costOwner.snapshot === "function"
-            ? costOwner.snapshot(frm)
-            : null;
-        const priorStatus = before && before.data
-            ? String(before.data.price_approval_status || "")
-            : "";
+        if (!planTabActive(frm)) return;
         const coordinator = syncCoordinator();
         if (!coordinator || typeof coordinator.refresh !== "function") return;
-        await coordinator.refresh(frm, ["plan", "cost"], {
+        await coordinator.refresh(frm, ["plan"], {
             force: true,
-            activeOnly: false,
+            activeOnly: true,
             reason: "background_recalculation",
             ownerToken,
         });
-        if (!ownsCurrent(frm, ownerToken)) return;
-        const after = costOwner && typeof costOwner.snapshot === "function"
-            ? costOwner.snapshot(frm)
+    }
+
+    function planTabRoot(frm) {
+        const wrapper = frm && frm.wrapper;
+        const node = wrapper && (wrapper.nodeType ? wrapper : wrapper[0]);
+        if (node && node.querySelector) {
+            const pane = node.querySelector(
+                "#door-cutting-order-results_tab, .tab-pane[id$='-results_tab'], .form-tab-content [data-fieldname='results_tab'], [data-fieldname='results_tab'].form-section, .tab-pane[data-fieldname='results_tab']"
+            );
+            if (pane) return pane;
+        }
+        const field = frm && frm.fields_dict && (
+            frm.fields_dict.results_tab || frm.fields_dict.cutting_plan_html
+        );
+        if (field && field.$wrapper && field.$wrapper.length) return field.$wrapper.get(0);
+        return node && node.querySelector
+            ? node.querySelector('[data-fieldname="cutting_plan_html"]')
             : null;
-        const nextStatus = after && after.data
-            ? String(after.data.price_approval_status || "")
-            : "";
-        const approvalUx = window.AlmdinaFinalPriceApprovalUX;
-        if (
-            priorStatus === "Approved"
-            && nextStatus === "Unapproved"
-            && approvalUx
-            && typeof approvalUx.notifyAutoInvalidation === "function"
-        ) {
-            approvalUx.notifyAutoInvalidation(frm, { signal: true });
+    }
+
+    function overlayCopy(state) {
+        if (state && state.status === "queued") {
+            return {
+                title: translate("Waiting to start the cutting plan calculation"),
+                body: translate("You can keep working in the rest of the system"),
+            };
         }
+        return {
+            title: translate("Calculating the cutting plan"),
+            body: translate("You can keep working in the rest of the system"),
+        };
     }
 
-    function stopPolling(frm) {
-        const context = documentContext();
-        if (context && typeof context.cancelEffect === "function") {
-            context.cancelEffect(frm, "plan-recalculation-poll");
+    function syncOverlay(frm) {
+        if (!frm || frm.doctype !== "Door Cutting Order") return;
+        const root = planTabRoot(frm);
+        if (!root) return;
+        const active = isActive(frm) && planTabActive(frm);
+        let overlay = root.querySelector(".dco-plan-recalc-overlay");
+        const failed = String(snapshot(frm).status || "") === "failed" && planTabActive(frm);
+        let failure = root.querySelector(".dco-plan-recalc-failure");
+        if (!failed) {
+            if (failure) failure.remove();
+        } else if (!failure) {
+            failure = document.createElement("div");
+            failure.className = "dco-plan-recalc-failure";
+            failure.setAttribute("role", "alert");
+            failure.textContent = snapshot(frm).error
+                || translate("The cutting plan calculation failed. The previous saved plan was kept.");
+            root.insertBefore(failure, root.firstChild);
+        } else {
+            failure.textContent = snapshot(frm).error
+                || translate("The cutting plan calculation failed. The previous saved plan was kept.");
         }
-    }
-
-    function backupPollDelay() {
-        return window[LISTENER_KEY] ? POLL_BACKUP_MS : POLL_MS;
-    }
-
-    function nextPollDelay(frm, failed) {
-        const baseline = backupPollDelay();
-        const current = Number(frm[POLL_DELAY_KEY] || baseline);
-        const next = failed ? Math.min(POLL_MAX_MS, Math.max(baseline, current * 2)) : baseline;
-        frm[POLL_DELAY_KEY] = next;
-        return next;
-    }
-
-    function schedulePoll(frm, delay) {
-        if (!isActive(frm)) {
-            stopPolling(frm);
-            frm[POLL_DELAY_KEY] = backupPollDelay();
+        if (!active) {
+            if (overlay) overlay.remove();
+            root.classList.remove("is-plan-recalculating");
+            root.removeAttribute("aria-busy");
+            frm[OVERLAY_KEY] = false;
             return;
         }
-        const context = documentContext();
-        if (!context || typeof context.schedule !== "function") return;
-        const ownerToken = capture(frm);
-        context.schedule(frm, "plan-recalculation-poll", async () => {
-            if (!ownsCurrent(frm, ownerToken)) return;
-            await fetchStatus(frm, { fromPoll: true });
-        }, delay == null ? Number(frm[POLL_DELAY_KEY] || backupPollDelay()) : delay);
+        const copy = overlayCopy(snapshot(frm));
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.className = "dco-plan-recalc-overlay";
+            overlay.setAttribute("role", "status");
+            overlay.setAttribute("aria-live", "polite");
+            overlay.innerHTML = `
+                <div class="dco-plan-recalc-overlay__panel">
+                    <span class="dco-plan-recalc-overlay__spinner" aria-hidden="true"></span>
+                    <strong class="dco-plan-recalc-overlay__title"></strong>
+                    <span class="dco-plan-recalc-overlay__body"></span>
+                </div>`;
+            if (getComputedStyle(root).position === "static") {
+                root.style.position = "relative";
+            }
+            root.appendChild(overlay);
+        }
+        overlay.querySelector(".dco-plan-recalc-overlay__title").textContent = copy.title;
+        overlay.querySelector(".dco-plan-recalc-overlay__body").textContent = copy.body;
+        root.classList.add("is-plan-recalculating");
+        root.setAttribute("aria-busy", "true");
+        frm[OVERLAY_KEY] = true;
     }
 
     async function fetchStatus(frm, options = {}) {
         if (!frm || !frm.doc || !frm.doc.name || (frm.is_new && frm.is_new())) return snapshot(frm);
         const ownerToken = capture(frm);
         if (!ownsCurrent(frm, ownerToken)) return snapshot(frm);
+        if (!options.force && !planTabActive(frm) && !options.allowInactive) return snapshot(frm);
         if (frm[STATUS_INFLIGHT_KEY]) return snapshot(frm);
         const orderName = frm.doc.name;
         const requestId = (Number(frm[STATUS_REQUEST_KEY] || 0) + 1);
         frm[STATUS_REQUEST_KEY] = requestId;
         frm[STATUS_INFLIGHT_KEY] = true;
-        const stateAtStart = frm[STATE_KEY];
         try {
             const payload = await call(STATUS_METHOD, { order_name: orderName });
             if (!ownsCurrent(frm, ownerToken)
                 || frm[STATUS_REQUEST_KEY] !== requestId) return snapshot(frm);
             const previous = snapshot(frm);
             const next = applyState(frm, payload || emptyState());
-            frm[POLL_DELAY_KEY] = backupPollDelay();
-            if (ACTIVE.has(previous.status) && !ACTIVE.has(next.status)) {
-                stopPolling(frm);
-                await refreshWorkspaces(frm, ownerToken);
-            } else if (ownsCurrent(frm, ownerToken) && isActive(frm)) {
-                schedulePoll(frm);
-            } else {
-                stopPolling(frm);
+            const finishedInFlight = Boolean(frm[INFLIGHT_KEY]) && !ACTIVE.has(next.status);
+            if ((ACTIVE.has(previous.status) || finishedInFlight) && !ACTIVE.has(next.status) && planTabActive(frm)) {
+                await refreshPlanWorkspace(frm, ownerToken);
+                await closePlanEditAfterSuccess(frm, next);
+                frm[INFLIGHT_KEY] = false;
             }
             return next;
         } catch (error) {
             console.debug("System plan recalculation status read failed", error);
-            if (ownsCurrent(frm, ownerToken) && isActive(frm)) {
-                schedulePoll(frm, nextPollDelay(frm, true));
-            }
             return snapshot(frm);
         } finally {
             if (frm[STATUS_REQUEST_KEY] === requestId) frm[STATUS_INFLIGHT_KEY] = false;
+        }
+    }
+
+    async function closePlanEditAfterSuccess(frm, state) {
+        if (!state || state.status !== "completed") return;
+        const editor = window.AlmdinaPlanEditSessionUX;
+        if (editor && typeof editor.isEditing === "function" && editor.isEditing(frm)
+            && typeof editor.cancelEditing === "function") {
+            try {
+                await editor.cancelEditing(frm);
+            } catch (error) {
+                console.debug("Plan edit session close after auto-save failed", error);
+            }
         }
     }
 
@@ -256,29 +327,25 @@
         if (context && token && typeof context.isCurrent === "function" && !context.isCurrent(frm, token)) {
             return;
         }
+        if (!planTabActive(frm)) {
+            return;
+        }
         const previous = snapshot(frm);
         const incomingGeneration = Number(payload.generation || 0);
         if (incomingGeneration && Number(previous.generation || 0) > incomingGeneration) {
             return;
         }
-        const next = applyState(frm, payload);
-        if (ACTIVE.has(next.status)) {
-            if (!frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm, backupPollDelay());
-            return;
-        }
-        stopPolling(frm);
-        if (ACTIVE.has(previous.status) && !ACTIVE.has(next.status)) {
-            refreshWorkspaces(frm, token).catch((error) => {
-                console.debug("Workspace refresh after background recalc failed", error);
-            });
-        }
+        applyState(frm, payload);
+        fetchStatus(frm, { force: true }).catch((error) => {
+            console.debug("Plan tab status sync after realtime failed", error);
+        });
     }
 
     function onRealtimeConnect() {
         const frm = window.cur_frm;
         if (!frm || frm.doctype !== "Door Cutting Order") return;
-        if (!isActive(frm) || frm[STATUS_INFLIGHT_KEY]) return;
-        fetchStatus(frm).catch((error) => {
+        if (!planTabActive(frm) || frm[STATUS_INFLIGHT_KEY]) return;
+        fetchStatus(frm, { force: true }).catch((error) => {
             console.debug("System plan recalculation reconnect sync failed", error);
         });
     }
@@ -314,14 +381,16 @@
         const context = documentContext();
         if (context && typeof context.registerCleanup === "function") {
             context.registerCleanup(frm, "plan-recalculation-job", () => {
-                stopPolling(frm);
+                syncOverlay(frm);
             });
         }
         const overlay = overlayFromPlan(frm);
-        if (overlay && ACTIVE.has(String(overlay.status || ""))) {
-            applyState(frm, overlay);
+        if (overlay) applyState(frm, overlay);
+        if (planTabActive(frm) && !frm[STATUS_INFLIGHT_KEY]) {
+            fetchStatus(frm, { force: true }).catch(() => {});
+        } else {
+            syncOverlay(frm);
         }
-        if (isActive(frm) && !frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm);
         return true;
     }
 
@@ -335,6 +404,30 @@
         return resources.includes("plan");
     }
 
+    function settingsArgs(orderName, settings) {
+        const values = settings || {};
+        const args = {
+            order_name: orderName,
+            force_recalculate: 1,
+        };
+        [
+            "packing_mode",
+            "cutting_machine_type",
+            "kerf_mm",
+            "trim_margin_mm",
+            "optimization_time_limit_sec",
+            "deduct_edge_thickness",
+            "liner_tool_diameter_mm",
+            "handle_recess_tool_diameter_mm",
+            "rear_groove_tool_diameter_mm",
+        ].forEach((fieldname) => {
+            if (Object.prototype.hasOwnProperty.call(values, fieldname) && values[fieldname] !== undefined) {
+                args[fieldname] = values[fieldname];
+            }
+        });
+        return args;
+    }
+
     async function enqueueAfterSave(frm, impact) {
         if (!shouldEnqueueAfterSave(frm, impact)) return snapshot(frm);
         const ownerToken = capture(frm);
@@ -344,11 +437,9 @@
         try {
             const payload = await call(ENQUEUE_METHOD, { order_name: orderName });
             if (!ownsCurrent(frm, ownerToken)) return snapshot(frm);
-            // A status poll or realtime event may already have advanced this job.
             const next = frm[STATE_KEY] === stateAtStart
                 ? applyState(frm, payload || emptyState())
                 : snapshot(frm);
-            if (isActive(frm) && !frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm);
             if (payload && payload.queued) {
                 const coordinator = syncCoordinator();
                 if (coordinator && typeof coordinator.invalidate === "function") {
@@ -362,9 +453,34 @@
         }
     }
 
+    async function enqueueManual(frm, settings) {
+        if (!frm || !frm.doc || !frm.doc.name) return false;
+        const ownerToken = capture(frm);
+        if (!ownsCurrent(frm, ownerToken)) return false;
+        const payload = await call(ENQUEUE_METHOD, settingsArgs(frm.doc.name, settings));
+        if (!ownsCurrent(frm, ownerToken)) return false;
+        applyState(frm, payload || emptyState(), { force: true });
+        if (payload && payload.queued === false && payload.reason && payload.status === "idle") {
+            if (payload.reason === "fresh") return true;
+            frappe.msgprint(translate("Could not start the cutting plan calculation. Reload the page and try again."));
+            return false;
+        }
+        return true;
+    }
+
     frappe.ui.form.on("Door Cutting Order", {
         onload(frm) { bind(frm); },
         refresh(frm) { bind(frm); },
+        on_tab_change(frm) {
+            bindRealtime();
+            if (planTabActive(frm)) {
+                fetchStatus(frm, { force: true }).catch((error) => {
+                    console.debug("Plan tab status sync after tab return failed", error);
+                });
+            } else {
+                syncOverlay(frm);
+            }
+        },
     });
 
     window.addEventListener("almdina:workspace-freshness-changed", () => {
@@ -373,8 +489,14 @@
         const overlay = overlayFromPlan(frm);
         if (!overlay) return;
         applyState(frm, overlay);
-        if (isActive(frm) && !frm[STATUS_INFLIGHT_KEY]) schedulePoll(frm);
-        else stopPolling(frm);
+    });
+
+    window.addEventListener("almdina:plan-workspace-updated", () => {
+        const frm = window.cur_frm;
+        if (!frm || frm.doctype !== "Door Cutting Order") return;
+        const overlay = overlayFromPlan(frm);
+        if (overlay) applyState(frm, overlay);
+        else syncOverlay(frm);
     });
 
     window.AlmdinaPlanRecalculationJob = Object.freeze({
@@ -384,10 +506,13 @@
         QUEUE_STALL_MS,
         snapshot,
         isActive,
+        planTabActive,
         shouldEnqueueAfterSave,
         enqueueAfterSave,
+        enqueueManual,
         fetchStatus,
         bind,
         applyState,
+        syncOverlay,
     });
 })();

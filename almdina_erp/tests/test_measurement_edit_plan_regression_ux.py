@@ -63,7 +63,7 @@ def test_preview_persists_pending_order_inputs_before_server_preview_call() -> N
     run_body = plan_controls.split("async function runRecalculation(frm)", 1)[1]
     prepare_pos = run_body.index("await preparePlanInputs(frm)")
     persist_pos = run_body.index("await persistPendingOrderInputs(frm)")
-    preview_pos = run_body.index("await previews.preview(frm, settings)")
+    preview_pos = run_body.index("await job.enqueueManual(frm, settings)")
     assert prepare_pos < persist_pos < preview_pos
     assert "transport.recalculate(frm.doc.name, settings)" not in run_body
 

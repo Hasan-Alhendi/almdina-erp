@@ -297,185 +297,26 @@
         return String(message == null ? "" : message);
     }
 
-    async function preview(frm, settings) {
-        if (!frm || !frm.doc || !frm.doc.name || isBusy(frm)) return false;
-        const api = window.AlmdinaPlanWorkspaceAPI;
-        if (!api || typeof api.preview !== "function") {
-            frappe.msgprint(translate("Could not load the cutting plan preview service. Reload the page."));
-            return false;
-        }
-
-        const state = stateFor(frm);
-        const requestIdentity = identity(frm);
-        const orderName = frm.doc.name;
-        const requested = settingsSnapshot({ ...(settings || {}), packing_mode: "smart" });
-        const generation = ++state.generation;
-        state.activeRequestGeneration = generation;
-        state.requestedSettings = requested;
-        state.identity = requestIdentity;
-        state.documentToken = window.AlmdinaDocumentContext?.capture?.(frm) || requestIdentity;
-        const current = () => frm[STATE_KEY] === state
-            && state.generation === generation
-            && state.activeRequestGeneration === generation
-            && identity(frm) === requestIdentity
-            && ownsVisit(frm, state.documentToken);
-        state.status = "previewing";
-        state.previewId = null;
-        state.payload = null;
-        state.error = null;
-        state.addonCutterRejections = [];
-        dispatch(frm);
-        try {
-            const payload = await api.preview(orderName, { ...requested });
-            if (!current()) return false;
-            if (payload && payload.calculation_rejected) {
-                applyCalculationRejection(state, payload);
-                dispatch(frm);
-                return false;
-            }
-            if (!payload || !payload.preview_id || !payload.plan
-                || payload.order_name !== orderName
-                || !payload.source_plan_name
-                || !payload.source_plan_modified
-                || !Number.isInteger(Number(payload.source_plan_revision))
-                || Number(payload.source_plan_revision) < 1) {
-                throw new Error("Invalid cutting-plan preview response");
-            }
-            if (!matchesSettings(payload, requested) || !validPortfolio(payload)) {
-                throw new Error("Cutting-plan preview settings do not match the requested settings");
-            }
-            state.status = "ready";
-            state.previewId = payload.preview_id;
-            state.payload = payload;
-            state.expiresAt = payload.expires_in_sec == null ? null : Date.now() + Number(payload.expires_in_sec) * 1000;
-            armExpiry(frm, state);
-            state.error = null;
-            state.addonCutterRejections = [];
-            dispatch(frm);
-            return true;
-        } catch (error) {
-            if (!current()) return false;
-            state.status = "error";
-            state.previewId = null;
-            state.payload = null;
-            state.error = publicCalculationError(error);
-            dispatch(frm);
-            throw error;
-        }
+    function retiredPreviewMessage() {
+        return "Cutting plan preview sessions are no longer used. Recalculate the plan to save the first recommended result.";
     }
 
-    async function commit(frm, toolSettings) {
-        if (!frm || !frm.doc || !isCommittable(frm) || isBusy(frm)) return false;
-        const api = window.AlmdinaPlanWorkspaceAPI;
-        if (!api || typeof api.commitPreview !== "function") return false;
-
-        const state = stateFor(frm);
-        const previewId = state.previewId;
-        const commitGeneration = state.generation;
-        const requestIdentity = identity(frm);
-        const orderName = frm.doc.name;
-        const requestToken = window.AlmdinaDocumentContext?.capture?.(frm) || requestIdentity;
-        const current = () => frm[STATE_KEY] === state
-            && state.generation === commitGeneration
-            && state.previewId === previewId
-            && state.status === "saving"
-            && identity(frm) === requestIdentity
-            && ownsVisit(frm, requestToken);
-        state.pendingToolSettings = toolSettings && typeof toolSettings === "object" ? toolSettings : null;
-        state.status = "saving";
-        state.error = null;
-        dispatch(frm);
-        async function finishUncertain(allowReconciliation = true) {
-            const confirmed = allowReconciliation
-                && await reconcileCommittedPreview(api, state, orderName);
-            if (!current()) return false;
-            if (confirmed) {
-                frm[STATE_KEY] = { ...emptyState(), generation: state.generation + 1 };
-                dispatch(frm);
-                return { reconciled_commit: true };
-            }
-            state.status = "stale";
-            state.previewId = null;
-            state.payload = null;
-            state.error = "The cutting plan save could not be confirmed. Check the saved plan, then create a new preview.";
-            dispatch(frm);
-            frappe.msgprint(translate(state.error));
-            return false;
-        }
-        try {
-            const result = await api.commitPreview(orderName, previewId, state.payload?.candidate_id, state.pendingToolSettings);
-            if (!current()) return false;
-            if (!exactCommitReceipt(result, state, orderName)) {
-                // A contradictory receipt is never promoted to a success by a
-                // later read. Only absent or lost replies need reconciliation.
-                return finishUncertain(result == null || result === false);
-            }
-            dropExpiry(state);
-            frm[STATE_KEY] = { ...emptyState(), generation: state.generation + 1 };
-            dispatch(frm);
-            return result;
-        } catch (error) {
-            if (!current()) return false;
-            const reconciled = await finishUncertain();
-            if (reconciled) return reconciled;
-            // A rejected or uncertain transaction consumes the token; the
-            // operator must create a new preview instead of replaying it.
-            state.error = String((error && (error.message || error)) || "Could not save the preview.");
-            dispatch(frm);
-            throw error;
-        }
+    async function preview(frm, _settings) {
+        if (!frm || !frm.doc || !frm.doc.name) return false;
+        frappe.msgprint(translate(retiredPreviewMessage()));
+        return false;
     }
 
-    async function candidateRequest(frm, candidateId, continueSearch = false) {
-        if (!isReady(frm) || isBusy(frm)) return false;
-        const state = stateFor(frm), api = window.AlmdinaPlanWorkspaceAPI;
-        if (!api) return false;
-        if (continueSearch && !state.payload.can_continue) return false;
-        if (!continueSearch && !state.payload.candidates?.some(c => c.candidate_id === candidateId)) return false;
-        const token = state.previewId, generation = ++state.generation;
-        state.candidateBusy = true;
-        dispatch(frm);
-        const current = () => frm[STATE_KEY] === state && state.generation === generation
-            && state.previewId === token && state.identity === identity(frm) && ownsVisit(frm, state.documentToken);
-        try {
-            const payload = continueSearch ? await api.continueSearch(frm.doc.name, token)
-                : await api.selectCandidate(frm.doc.name, token, candidateId);
-            if (!current()) return false;
-            if (continueSearch && payload && payload.calculation_rejected) {
-                applyCalculationRejection(state, payload);
-                return false;
-            }
-            if (!payload?.plan || payload.order_name !== frm.doc.name || !matchesSettings(payload, state.requestedSettings)
-                || (!continueSearch && (payload.preview_id !== token || payload.candidate_id !== candidateId
-                    || payload.plan.preview_candidate_id !== candidateId
-                    || (state.payload.candidates.find(c => c.candidate_id === candidateId)?.geometry_fingerprint
-                        && payload.geometry_fingerprint !== state.payload.candidates.find(c => c.candidate_id === candidateId).geometry_fingerprint)))) {
-                throw new Error("Invalid cutting-plan candidate response");
-            }
-            if (continueSearch) {
-                if (!payload.preview_id || !validPortfolio(payload)) throw new Error("Invalid search response");
-                state.previewId = payload.preview_id;
-                state.payload = payload;
-                state.expiresAt = Date.now() + Number(payload.expires_in_sec || 0) * 1000;
-                armExpiry(frm, state);
-            } else {
-                state.payload = { ...state.payload, plan: payload.plan, summary: payload.summary, candidate_id: candidateId };
-            }
-            return true;
-        } catch (error) {
-            if (current()) {
-                state.status = "stale";
-                state.previewId = null;
-                state.payload = null;
-                state.error = String(error?.message || error);
-            }
-            throw error;
-        } finally {
-            if (frm[STATE_KEY] === state && state.generation === generation) {
-                state.candidateBusy = false;
-                dispatch(frm);
-            }
-        }
+    async function commit(frm, _toolSettings) {
+        if (!frm || !frm.doc) return false;
+        frappe.msgprint(translate(retiredPreviewMessage()));
+        return false;
+    }
+
+    async function candidateRequest(frm, _candidateId, _continueSearch = false) {
+        if (!frm || !frm.doc) return false;
+        frappe.msgprint(translate(retiredPreviewMessage()));
+        return false;
     }
 
     function applyCalculationRejection(state, payload) {

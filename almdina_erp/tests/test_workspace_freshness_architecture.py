@@ -178,7 +178,8 @@ class TestWorkspaceFreshnessArchitecture(unittest.TestCase):
         self.assertIn("AlmdinaWorkspaceSyncCoordinator", source)
         self.assertIn('coordinator.invalidate(frm, ["plan", "cost"], "plan_changed")', source)
         self.assertIn('await coordinator.refresh(frm, ["plan", "cost"]', source)
-        self.assertIn("The preview plan was saved", source)
+        self.assertIn("Calculating the cutting plan", source)
+        self.assertIn("enqueueManual", source)
 
     def test_freshness_ux_never_owns_persistence(self) -> None:
         source = (

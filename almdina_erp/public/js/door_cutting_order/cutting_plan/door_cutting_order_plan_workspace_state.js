@@ -506,11 +506,6 @@
     }
 
     function displayedPlanForTab(frm, tab) {
-        if (tab === "System") {
-            const preview = window.AlmdinaPlanPreviewSession;
-            const row = preview && preview.displayedPreviewRow && preview.displayedPreviewRow(frm);
-            if (row) return row;
-        }
         return planForTab(frm, tab);
     }
 

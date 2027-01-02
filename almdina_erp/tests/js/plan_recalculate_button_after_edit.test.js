@@ -166,9 +166,9 @@ function loadControls() {
         AlmdinaPlanWorkspaceState: {
             snapshot(frm) { return frm.__planState; },
         },
-        AlmdinaPlanPreviewSession: {
-            isBusy: () => busy,
-            preview() { return Promise.resolve(true); },
+        AlmdinaPlanRecalculationJob: {
+            isActive: () => busy,
+            enqueueManual() { return Promise.resolve(true); },
         },
         AlmdinaPlanWorkspaceAPI: { preview() { return Promise.resolve(true); } },
     };
@@ -251,7 +251,7 @@ async function run() {
 
     const controlsSource = source("cutting_plan/door_cutting_order_plan_controls_ux.js");
     assert.match(controlsSource, /firstPlan \|\| workspaceEditing\(frm\)/);
-    assert.match(controlsSource, /previews\.isBusy\(frm\)/);
+    assert.match(controlsSource, /calculationBusy\(frm\)/);
     assert.doesNotMatch(
         controlsSource.slice(controlsSource.indexOf("function canCalculate"), controlsSource.indexOf("function recalculationDisabledReason")),
         /dirty/,
@@ -274,7 +274,7 @@ async function run() {
 
     const busy = decisions.form({ editing: true, busy: true });
     assert.equal(decisions.canCalculate(busy), false);
-    assert.match(decisions.reason(busy), /current preview or save/);
+    assert.match(decisions.reason(busy), /current cutting plan calculation/);
 
     const assignedLaterStage = decisions.form({
         editing: true,
