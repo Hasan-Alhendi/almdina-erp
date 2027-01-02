@@ -289,7 +289,13 @@
         }
         if (!permissionsResolved()) return "Checking edit permissions.";
         if (kind === "order") return "You do not have permission to edit the order, or its current status does not allow editing.";
-        if (kind === "plan") return "You do not have permission to edit the cutting plan settings, or the current order status does not allow it.";
+        if (kind === "plan") {
+            const job = window.AlmdinaPlanRecalculationJob;
+            if (job && typeof job.isActive === "function" && job.isActive(frm)) {
+                return "Wait until the cutting plan calculation finishes.";
+            }
+            return "You do not have permission to edit the cutting plan settings, or the current order status does not allow it.";
+        }
         return "You do not have permission to edit the cost or the special door prices for this document.";
     }
 
@@ -632,6 +638,7 @@
         "almdina:surfaces-settled",
         "almdina:plan-workspace-updated",
         "almdina:cost-workspace-updated",
+        "almdina:plan-recalculation-updated",
     ].forEach((eventName) => {
         window.addEventListener(eventName, () => {
             const frm = window.cur_frm;

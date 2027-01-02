@@ -434,6 +434,10 @@
         if (!ownsCurrent(frm, ownerToken)) return snapshot(frm);
         const orderName = frm.doc.name;
         const stateAtStart = frm[STATE_KEY];
+        applyState(frm, {
+            status: "queued",
+            generation: Number((stateAtStart && stateAtStart.generation) || 0),
+        }, { force: true });
         try {
             const payload = await call(ENQUEUE_METHOD, { order_name: orderName });
             if (!ownsCurrent(frm, ownerToken)) return snapshot(frm);
@@ -449,6 +453,7 @@
             return next;
         } catch (error) {
             console.error("Background system plan recalculation enqueue failed", error);
+            applyState(frm, emptyState(), { force: true });
             return snapshot(frm);
         }
     }
@@ -457,15 +462,24 @@
         if (!frm || !frm.doc || !frm.doc.name) return false;
         const ownerToken = capture(frm);
         if (!ownsCurrent(frm, ownerToken)) return false;
-        const payload = await call(ENQUEUE_METHOD, settingsArgs(frm.doc.name, settings));
-        if (!ownsCurrent(frm, ownerToken)) return false;
-        applyState(frm, payload || emptyState(), { force: true });
-        if (payload && payload.queued === false && payload.reason && payload.status === "idle") {
-            if (payload.reason === "fresh") return true;
-            frappe.msgprint(translate("Could not start the cutting plan calculation. Reload the page and try again."));
-            return false;
+        applyState(frm, {
+            status: "queued",
+            generation: Number(snapshot(frm).generation || 0),
+        }, { force: true });
+        try {
+            const payload = await call(ENQUEUE_METHOD, settingsArgs(frm.doc.name, settings));
+            if (!ownsCurrent(frm, ownerToken)) return false;
+            applyState(frm, payload || emptyState(), { force: true });
+            if (payload && payload.queued === false && payload.reason && payload.status === "idle") {
+                if (payload.reason === "fresh") return true;
+                frappe.msgprint(translate("Could not start the cutting plan calculation. Reload the page and try again."));
+                return false;
+            }
+            return true;
+        } catch (error) {
+            if (ownsCurrent(frm, ownerToken)) applyState(frm, emptyState(), { force: true });
+            throw error;
         }
-        return true;
     }
 
     frappe.ui.form.on("Door Cutting Order", {

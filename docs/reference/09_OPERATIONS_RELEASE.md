@@ -49,7 +49,7 @@ bench --site <site> migrate
 build/refresh assets when frontend assets changed
 clear/reload caches when required
 restart relevant workers/services
-ensure the Frappe `long` queue worker is running; Save-triggered and manual System plan recalculation are enqueued there and will stay queued if no worker is available
+ensure the Frappe `long` queue worker is running; Save-triggered and manual System plan recalculation are enqueued there and will stay queued if no worker is available. A queued job is not treated as failed merely because it is waiting. If a running worker dies, heartbeat expiry plus the RQ failure callback and the minute scheduler mark the job failed and publish Realtime without browser polling.
 ensure scheduler is enabled and a `long` queue worker is running for scheduled/manual backup and restore preparation jobs
 smoke test
 ```

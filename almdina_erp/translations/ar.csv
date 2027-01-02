@@ -1757,6 +1757,8 @@ Save the order before calculating the cutting plan.,احفظ الطلب أولً
 Wait until the cutting plan finishes loading.,انتظر حتى يكتمل تحميل خطة القص.
 "Press “Edit” to try new settings, then recalculate.",اضغط «تعديل» لتجربة إعدادات جديدة ثم أعد الحساب.
 Wait until the current cutting plan calculation finishes.,انتظر حتى يكتمل حساب خطة القص الحالي.
+Wait until the cutting plan calculation finishes.,انتظر حتى انتهاء حساب خطة القص
+The cutting plan calculation stopped before it finished.,توقف حساب خطة القص قبل أن يكتمل.
 The approved plan cannot be recalculated outside the planning stage.,الخطة المعتمدة لا يمكن إعادة حسابها خارج مرحلة التخطيط.
 You need the “Recalculate plan” permission to run the engine.,تحتاج صلاحية «إعادة حساب الخطة» لتشغيل المحرك.
 "Enter the board item, its dimensions, and at least one valid measurement before calculating the cutting plan.",أدخل صنف اللوح ومقاساته وقياسًا واحدًا صحيحًا على الأقل قبل حساب خطة القص.

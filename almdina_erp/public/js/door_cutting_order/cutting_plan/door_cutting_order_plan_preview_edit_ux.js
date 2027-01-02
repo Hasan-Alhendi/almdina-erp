@@ -267,14 +267,21 @@
         return typeof fallback === "function" ? fallback(frm) : false;
     }
 
+    function calculationBlocksPlanEdit(frm) {
+        const job = window.AlmdinaPlanRecalculationJob;
+        return Boolean(job && typeof job.isActive === "function" && job.isActive(frm));
+    }
+
     function firstPlanPreviewAllowed(frm) {
         const data = window.AlmdinaPlanWorkspaceState?.snapshot?.(frm)?.data;
         return Boolean(data && !data.plans?.system_draft
+            && !calculationBlocksPlanEdit(frm)
             && window.AlmdinaPlanControlsUX?.canCalculate?.(frm) === true
             && window.AlmdinaPermissions?.canDocument?.(frm, "recalculate_plan"));
     }
 
     async function startEditingCommand(frm, sessionContext = null) {
+        if (calculationBlocksPlanEdit(frm)) return false;
         if (legacy.syncPhaseLocks) legacy.syncPhaseLocks(frm);
         const owner = previewOwner();
         if (owner) owner.reset(frm);
@@ -466,7 +473,8 @@
             baseCoordinatorAdapter = base;
             return {
                 ...base,
-                canStart: frm => firstPlanPreviewAllowed(frm) || base.canStart?.(frm) === true,
+                canStart: frm => !calculationBlocksPlanEdit(frm)
+                    && (firstPlanPreviewAllowed(frm) || base.canStart?.(frm) === true),
                 start: startEditingCommand,
                 save: saveEditingCommand,
                 cancel: cancelEditingCommand,
@@ -494,6 +502,7 @@
         "almdina:plan-workspace-updated",
         "almdina:permissions-updated",
         "almdina:stage-context-ready",
+        "almdina:plan-recalculation-updated",
     ].forEach((eventName) => {
         window.addEventListener(eventName, () => {
             const frm = window.cur_frm;

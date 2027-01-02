@@ -146,10 +146,11 @@ def test_plan_settings_are_read_only_until_explicit_edit_button() -> None:
     assert "function planSettingsMayWrite()" in edit_session
     assert "return false;" in write_gate
     assert 'can(frm, "edit_optimizer_settings")' in edit_session
-    assert (
-        'return Boolean(can(frm, "edit_optimizer_settings") && lifecycleAllowsEdit(frm));'
-        in edit_session
-    )
+    assert "calculationBlocksPlanEdit(frm)" in edit_session
+    assert "AlmdinaPlanRecalculationJob" in edit_session
+    assert "job.isActive(frm)" in edit_session
+    assert "lifecycleAllowsEdit(frm)" in edit_session
+    assert "!calculationBlocksPlanEdit(frm)" in edit_session
     assert "context.canTuneCuttingAlgorithm(frm)" not in edit_session
     assert "function lifecycleAllowsEdit(frm)" in edit_session
     assert "function hasActiveRoutedLifecycle(frm)" in edit_session

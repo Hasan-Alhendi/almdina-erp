@@ -336,8 +336,17 @@
         return DRAFT_LIKE.has(status);
     }
 
+    function calculationBlocksPlanEdit(frm) {
+        const job = window.AlmdinaPlanRecalculationJob;
+        return Boolean(job && typeof job.isActive === "function" && job.isActive(frm));
+    }
+
     function canEditPlanSettings(frm) {
-        return Boolean(can(frm, "edit_optimizer_settings") && lifecycleAllowsEdit(frm));
+        return Boolean(
+            can(frm, "edit_optimizer_settings")
+            && lifecycleAllowsEdit(frm)
+            && !calculationBlocksPlanEdit(frm)
+        );
     }
 
     function isEditing(frm) {
@@ -1316,6 +1325,9 @@
     }
 
     async function startEditing(frm, sessionContext = null) {
+        if (calculationBlocksPlanEdit(frm)) {
+            return false;
+        }
         if (!can(frm, "edit_optimizer_settings")) {
             frappe.msgprint(translate("You do not have permission to edit the cutting plan settings."));
             return false;
@@ -1492,6 +1504,7 @@
         "almdina:surfaces-settled",
         "almdina:plan-workspace-updated",
         "almdina:plan-selection-changed",
+        "almdina:plan-recalculation-updated",
     ].forEach((eventName) => {
         window.addEventListener(eventName, () => {
             const frm = window.cur_frm;

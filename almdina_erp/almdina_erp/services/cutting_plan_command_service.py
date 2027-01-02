@@ -1019,15 +1019,22 @@ def persist_requested_plan_settings(
     order: Any,
     plan: Any,
     updates: dict[str, Any] | None = None,
+    *,
+    previous_deduct_edge_thickness: Any = None,
 ) -> list[str]:
     """Write requested settings onto the live System draft after a successful calculation."""
 
     updates = dict(updates or {})
     if not updates:
         return []
-    previous_deduct = coerce_deduct_edge_thickness(
-        getattr(plan, "deduct_edge_thickness", None)
-    )
+    repository = FrappeCuttingPlanCommandRepository(Capability.EDIT_OPTIMIZER_SETTINGS)
+    if previous_deduct_edge_thickness is None:
+        stored = repository.get_document(plan.name)
+        previous_deduct = coerce_deduct_edge_thickness(
+            getattr(stored, "deduct_edge_thickness", None)
+        )
+    else:
+        previous_deduct = coerce_deduct_edge_thickness(previous_deduct_edge_thickness)
     changed = apply_requested_plan_settings_in_memory(plan, updates)
     if changed:
         require_cutting_plan_capability(
@@ -1035,15 +1042,18 @@ def persist_requested_plan_settings(
             Capability.EDIT_OPTIMIZER_SETTINGS,
             message=_("لا تملك صلاحية تغيير خوارزمية أو إعدادات محسن خطة القص."),
         )
-        repository = FrappeCuttingPlanCommandRepository(Capability.EDIT_OPTIMIZER_SETTINGS)
         repository.save_document(plan)
     committed_deduct = coerce_deduct_edge_thickness(
         getattr(plan, "deduct_edge_thickness", None)
     )
     if "deduct_edge_thickness" in updates and committed_deduct != previous_deduct:
-        _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
+        _sync_saved_cut_policy(order, committed_deduct)
+        if getattr(order, "name", None):
+            order.reload()
     elif "deduct_edge_thickness" in changed:
-        _sync_saved_cut_policy(order, updates["deduct_edge_thickness"])
+        _sync_saved_cut_policy(order, committed_deduct)
+        if getattr(order, "name", None):
+            order.reload()
     return changed
 
 

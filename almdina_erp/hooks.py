@@ -96,6 +96,7 @@ scheduler_events = {
     "cron": {
         "* * * * *": [
             "almdina_erp.almdina_erp.services.backup_restore_service.scheduled_backup_tick",
+            "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service.reclaim_abandoned_system_plan_recalculation_jobs",
         ],
     },
 }

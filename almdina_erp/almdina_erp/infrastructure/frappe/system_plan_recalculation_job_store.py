@@ -19,6 +19,8 @@ LOCK_PREFIX = "almdina:system-plan-recalc-lock"
 DIAG_PREFIX = "almdina:system-plan-recalc-diag"
 TEST_HOLD_PREFIX = "almdina:system-plan-recalc-test-hold"
 HEARTBEAT_PREFIX = "almdina:system-plan-recalc-heartbeat"
+ACTIVE_INDEX_KEY = "almdina:system-plan-recalc-active"
+ACTIVE_INDEX_STATUSES = frozenset({"queued", "running", "cancelling", "waiting_for_save"})
 DEFAULT_TTL_SECONDS = 30 * 60
 SAVE_TTL_SECONDS = 120
 HEARTBEAT_TTL_SECONDS = 20
@@ -94,6 +96,40 @@ class FrappeSystemPlanRecalculationJobStore:
             state.as_cache_value(),
             expires_in_sec=self.ttl_seconds,
         )
+        self._sync_active_index(state)
+
+    def _active_index(self) -> dict[str, int]:
+        raw: Any = self._raw_cache_get(ACTIVE_INDEX_KEY)
+        if not isinstance(raw, dict):
+            return {}
+        index: dict[str, int] = {}
+        for order_name, generation in raw.items():
+            name = str(order_name or "").strip()
+            if not name:
+                continue
+            try:
+                index[name] = int(generation or 0)
+            except (TypeError, ValueError):
+                continue
+        return index
+
+    def _sync_active_index(self, state: JobState) -> None:
+        name = str(state.order_name or "").strip()
+        if not name:
+            return
+        index = self._active_index()
+        if str(state.status or "") in ACTIVE_INDEX_STATUSES:
+            index[name] = int(state.generation or 0)
+        else:
+            index.pop(name, None)
+        frappe.cache.set_value(
+            ACTIVE_INDEX_KEY,
+            index,
+            expires_in_sec=self.ttl_seconds,
+        )
+
+    def list_active_orders(self) -> tuple[str, ...]:
+        return tuple(self._active_index())
 
     def publish(self, state: JobState) -> None:
         frappe.publish_realtime(
@@ -371,6 +407,7 @@ __all__ = [
     "DEFAULT_TTL_SECONDS",
     "DIAG_PREFIX",
     "FrappeSystemPlanRecalculationJobStore",
+    "ACTIVE_INDEX_KEY",
     "HEARTBEAT_PREFIX",
     "HEARTBEAT_TTL_SECONDS",
     "LOCK_PREFIX",

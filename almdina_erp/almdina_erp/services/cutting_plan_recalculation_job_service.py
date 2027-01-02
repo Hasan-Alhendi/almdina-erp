@@ -217,10 +217,70 @@ def _enqueue_worker(
         timeout=_job_timeout_sec(order, requested_settings),
         enqueue_after_commit=True,
         job_id=_job_id(order.name, generation),
+        on_failure=(
+            "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service."
+            "on_system_plan_recalculation_job_failure"
+        ),
         order_name=order.name,
         requested_by=requested_by,
         generation=int(generation),
     )
+    _schedule_job_watchdog(order.name, generation)
+
+
+def _rollback_quietly() -> None:
+    try:
+        frappe.db.rollback()
+    except Exception:
+        pass
+
+
+def _rq_job_status(job_id: str) -> str:
+    name = str(job_id or "").strip()
+    if not name:
+        return ""
+    try:
+        from frappe.utils.background_jobs import get_job_status
+
+        status = get_job_status(name)
+    except Exception:
+        return ""
+    return str(getattr(status, "value", status) or "").strip().lower()
+
+
+def _rq_job_is_alive(job_id: str) -> bool:
+    return _rq_job_status(job_id) in {"queued", "started", "deferred", "scheduled"}
+
+
+def _schedule_job_watchdog(order_name: str, generation: int) -> None:
+    name = str(order_name or "").strip()
+    if not name:
+        return
+    try:
+        from datetime import timedelta
+
+        from frappe.utils.background_jobs import execute_job, get_queue
+
+        get_queue("short").enqueue_in(
+            timedelta(seconds=25),
+            execute_job,
+            site=frappe.local.site,
+            method=(
+                "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service."
+                "watch_system_plan_recalculation_job"
+            ),
+            event=None,
+            job_name="watch-system-plan-recalculation",
+            kwargs={"order_name": name, "generation": int(generation or 0)},
+            user=frappe.session.user,
+            is_async=True,
+            timeout=60,
+        )
+    except Exception:
+        frappe.logger("almdina_plan_recalc").debug(
+            "Could not schedule system plan recalculation watchdog",
+            exc_info=True,
+        )
 
 
 def overlay_background_recalculation(order_name: str) -> dict[str, Any]:
@@ -289,40 +349,116 @@ def _queued_age_seconds(state: JobState) -> float:
         return 0.0
 
 
+def _fail_abandoned_job(
+    order_name: str,
+    current: JobState,
+    *,
+    error: str,
+) -> JobState:
+    store = _store()
+    latest = store.get(order_name) or current
+    if int(latest.generation or 0) != int(current.generation or 0):
+        return latest
+    if str(latest.status or "") not in IN_FLIGHT_STATUSES:
+        return latest
+    store.record_diagnostic(
+        order_name,
+        "abandoned_job_reclaimed",
+        generation=int(latest.generation or 0),
+        job_id=latest.job_id,
+        status=latest.status,
+    )
+    failed = replace(
+        latest,
+        status=FAILED,
+        pending_rerun=False,
+        error=error,
+    )
+    store.clear_cancel(order_name)
+    store.clear_heartbeat(order_name)
+    return _persist(failed, notify=True)
+
+
 def _reclaim_abandoned_job(order_name: str, current: JobState | None) -> JobState | None:
-    """Drop an in-flight slot whose worker died or never started."""
+    """Fail an in-flight slot only after the worker is confirmed gone."""
 
     if current is None:
         return None
     store = _store()
+    latest = store.get(order_name) or current
+    if int(latest.generation or 0) != int(current.generation or 0):
+        return latest
     if store.save_in_progress(order_name):
-        return current
-    status = str(current.status or "")
-    if status not in IN_FLIGHT_STATUSES and status != WAITING_FOR_SAVE:
-        return current
-    if store.heartbeat_alive(order_name, int(current.generation or 0)):
-        return current
-    if status == QUEUED and _queued_age_seconds(current) < 90:
-        return current
+        return latest
+    status = str(latest.status or "")
     if status == WAITING_FOR_SAVE:
-        return current
-    store.record_diagnostic(
+        return latest
+    if status not in IN_FLIGHT_STATUSES:
+        return latest
+    if store.heartbeat_alive(order_name, int(latest.generation or 0)):
+        return latest
+    if status == QUEUED:
+        rq_status = _rq_job_status(latest.job_id)
+        if rq_status in {"failed", "stopped", "canceled", "cancelled"}:
+            return _fail_abandoned_job(
+                order_name,
+                latest,
+                error=_("The cutting plan calculation stopped before it finished."),
+            )
+        return latest
+    return _fail_abandoned_job(
         order_name,
-        "abandoned_job_reclaimed",
-        generation=int(current.generation or 0),
-        job_id=current.job_id,
-        status=status,
+        latest,
+        error=_("The cutting plan calculation stopped before it finished."),
     )
-    reclaimed = replace(
+
+
+def watch_system_plan_recalculation_job(order_name: str, generation: int = 0) -> None:
+    name = str(order_name or "").strip()
+    expected = int(generation or 0)
+    if not name:
+        return
+    current = _store().get(name)
+    if current is None or int(current.generation or 0) != expected:
+        return
+    current = _reclaim_abandoned_job(name, current)
+    if current and str(current.status or "") in {
+        QUEUED,
+        RUNNING,
+        CANCELLING,
+        WAITING_FOR_SAVE,
+    }:
+        _schedule_job_watchdog(name, expected)
+
+
+def on_system_plan_recalculation_job_failure(job, *args, **kwargs) -> None:
+    payload: dict[str, Any] = {}
+    try:
+        raw = getattr(job, "kwargs", None) or {}
+        nested = raw.get("kwargs") if isinstance(raw, dict) else None
+        payload = dict(nested or raw or {})
+    except Exception:
+        payload = {}
+    name = str(payload.get("order_name") or "").strip()
+    generation = int(payload.get("generation") or 0)
+    if not name:
+        return
+    current = _store().get(name)
+    if current is None or int(current.generation or 0) != generation:
+        return
+    if str(current.status or "") not in IN_FLIGHT_STATUSES:
+        return
+    _fail_abandoned_job(
+        name,
         current,
-        status=CANCELLED,
-        pending_rerun=True,
-        error="",
+        error=_("The cutting plan calculation stopped before it finished."),
     )
-    store.clear_cancel(order_name)
-    store.clear_heartbeat(order_name)
-    _persist(reclaimed, notify=False)
-    return reclaimed
+
+
+def reclaim_abandoned_system_plan_recalculation_jobs() -> None:
+    store = _store()
+    for name in store.list_active_orders():
+        _reclaim_abandoned_job(name, store.get(name))
 
 
 def _enqueue_decision_locked(
@@ -805,17 +941,41 @@ def run_system_plan_recalculation_job(
             Capability.RECALCULATE_PLAN,
             message=_("لا تملك صلاحية إعادة حساب خطة القص لهذا الطلب."),
         )
+        previous_deduct = getattr(plan, "deduct_edge_thickness", None)
         if requested_settings:
             apply_requested_plan_settings_in_memory(plan, requested_settings)
+        live_fingerprint = plan_input_fingerprint(order, plan)
+        if str(live_fingerprint or "") != str(prepared["fingerprint"] or ""):
+            _rollback_quietly()
+            raise CalculationCancelled()
+        store.touch_heartbeat(name, expected_generation)
+        persist_fingerprint = prepared["fingerprint"]
+        if requested_settings:
+            persist_requested_plan_settings(
+                order,
+                plan,
+                requested_settings,
+                previous_deduct_edge_thickness=previous_deduct,
+            )
+            order = frappe.get_doc("Door Cutting Order", name)
+            plan = frappe.get_doc("Cutting Plan", prepared["plan_name"])
+            if requested_settings:
+                apply_requested_plan_settings_in_memory(plan, requested_settings)
+            persist_fingerprint = plan_input_fingerprint(order, plan)
         persist_system_plan_result(
             order,
             plan,
             outcome,
-            fingerprint=prepared["fingerprint"],
+            fingerprint=persist_fingerprint,
             changed_fields=prepared["changed_fields"],
         )
-        if requested_settings:
-            persist_requested_plan_settings(order, plan, requested_settings)
+        latest = store.get(name) or running
+        if int(latest.generation or 0) != expected_generation:
+            _rollback_quietly()
+            return
+        if token.is_cancelled() or store.save_in_progress(name):
+            _rollback_quietly()
+            raise CalculationCancelled()
         frappe.db.commit()
 
         latest = store.get(name) or running
@@ -894,14 +1054,11 @@ def run_system_plan_recalculation_job(
             requested_at=token.cancelled_at,
         )
     except Exception as exc:
+        _rollback_quietly()
         latest = store.get(name) or running
         if int(latest.generation or 0) != expected_generation:
             return
         if token.is_cancelled() or store.save_in_progress(name):
-            try:
-                frappe.db.rollback()
-            except Exception:
-                pass
             _finish_cancelled_job(
                 name,
                 running,
@@ -971,4 +1128,7 @@ __all__ = [
     "get_system_plan_recalculation_status",
     "overlay_background_recalculation",
     "run_system_plan_recalculation_job",
+    "watch_system_plan_recalculation_job",
+    "on_system_plan_recalculation_job_failure",
+    "reclaim_abandoned_system_plan_recalculation_jobs",
 ]

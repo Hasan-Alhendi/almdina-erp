@@ -65,6 +65,8 @@ class TestAutomaticBackgroundPlanRecalculation(FrappeTestCase):
             frappe.db.delete("Cutting Plan", {"door_cutting_order": name})
             frappe.db.delete("Door Cutting Order Detail", {"parent": name})
             frappe.db.delete("Door Cutting Order", {"name": name})
+        for band in getattr(self, "bands", []):
+            frappe.db.delete("Edge Banding Type", {"name": band})
         frappe.db.commit()
         super().tearDown()
 
@@ -225,7 +227,8 @@ class TestAutomaticBackgroundPlanRecalculation(FrappeTestCase):
         )
         self.store.clear_heartbeat(order.name)
         status = get_system_plan_recalculation_status(order.name)
-        self.assertIn(status["status"], {"idle", "cancelled", "queued", "completed"})
+        self.assertEqual(status["status"], FAILED)
+        self.assertTrue(status["error"])
         self.assertNotEqual(status["status"], RUNNING)
 
     def test_preview_endpoints_are_retired(self):
@@ -388,3 +391,264 @@ class TestAutomaticBackgroundPlanRecalculation(FrappeTestCase):
         frappe.db.commit()
         order.reload()
         self.assertFalse(_still_stale(order))
+
+    def _edge_order(self, *, deduct):
+        band = "TEST-RECALC-BAND-" + frappe.generate_hash(length=8)
+        self._insert("Edge Banding Type", dict(name=band, thickness_mm=2, disabled=0))
+        self.bands = getattr(self, "bands", [])
+        self.bands.append(band)
+        rows = [dict(
+            width_cm=40,
+            length_cm=30,
+            qty=1,
+            edge_long_left=1,
+            edge_long_right=1,
+            edge_width_top=1,
+            edge_width_bottom=1,
+            edge_long_type=band,
+            edge_width_type=band,
+            edge_long_left_type_override=band,
+            edge_long_right_type_override=band,
+            edge_width_top_type_override=band,
+            edge_width_bottom_type_override=band,
+            cut_width_cm=39.6 if deduct else 40,
+            cut_length_cm=29.6 if deduct else 30,
+        )]
+        order, _ = self._order(80, 60, 0, rows)
+        frappe.db.set_value("Door Cutting Order", order.name, "default_edge_type", band)
+        commands.save_system_plan_settings(order, dict(
+            packing_mode="smart",
+            cutting_machine_type="CNC Router",
+            kerf_mm=3,
+            trim_margin_mm=0,
+            optimization_time_limit_sec=0.4,
+            deduct_edge_thickness=1 if deduct else 0,
+        ))
+        commands.recalculate_order_plan(order.name)
+        order.reload()
+        return order
+
+    def test_deduct_edge_thickness_syncs_cut_dimensions_in_both_directions(self):
+        order = self._edge_order(deduct=True)
+        piece = order.pieces[0]
+        self.assertAlmostEqual(float(piece.cut_width_cm), 39.6, places=3)
+        self.assertAlmostEqual(float(piece.cut_length_cm), 29.6, places=3)
+
+        off = enqueue_system_plan_recalculation(
+            order.name,
+            deduct_edge_thickness=0,
+            force_recalculate=1,
+        )
+        self._run_worker(order.name, off["generation"])
+        order.reload()
+        plan = self._plan(order)
+        plan.reload()
+        self.assertEqual(int(plan.deduct_edge_thickness or 0), 0)
+        self.assertAlmostEqual(float(order.pieces[0].cut_width_cm), 40.0, places=3)
+        self.assertAlmostEqual(float(order.pieces[0].cut_length_cm), 30.0, places=3)
+        self.assertFalse(_still_stale(order))
+
+        on = enqueue_system_plan_recalculation(
+            order.name,
+            deduct_edge_thickness=1,
+            force_recalculate=1,
+        )
+        self._run_worker(order.name, on["generation"])
+        order.reload()
+        plan = self._plan(order)
+        plan.reload()
+        self.assertEqual(int(plan.deduct_edge_thickness or 0), 1)
+        self.assertAlmostEqual(float(order.pieces[0].cut_width_cm), 39.6, places=3)
+        self.assertAlmostEqual(float(order.pieces[0].cut_length_cm), 29.6, places=3)
+        self.assertFalse(_still_stale(order))
+
+    def _saved_state(self, order):
+        frappe.db.commit()
+        plan_name = self._plan(order).name
+        plan_row = frappe.db.get_value(
+            "Cutting Plan",
+            plan_name,
+            [
+                "snapshot_json",
+                "kerf_mm",
+                "deduct_edge_thickness",
+                "mdf_cost_usd",
+                "total_cost_usd",
+                "plan_needs_recalculation",
+            ],
+            as_dict=True,
+        )
+        piece = frappe.db.get_value(
+            "Door Cutting Order Detail",
+            {"parent": order.name},
+            ["cut_width_cm", "cut_length_cm"],
+            as_dict=True,
+        )
+        return {
+            "plan": plan_row,
+            "piece": piece,
+        }
+
+    def _assert_saved_state_unchanged(self, order, before):
+        after = self._saved_state(order)
+        self.assertEqual(after["plan"]["snapshot_json"], before["plan"]["snapshot_json"])
+        self.assertEqual(float(after["plan"]["kerf_mm"]), float(before["plan"]["kerf_mm"]))
+        self.assertEqual(
+            int(after["plan"]["deduct_edge_thickness"] or 0),
+            int(before["plan"]["deduct_edge_thickness"] or 0),
+        )
+        self.assertEqual(float(after["plan"]["mdf_cost_usd"] or 0), float(before["plan"]["mdf_cost_usd"] or 0))
+        self.assertEqual(float(after["plan"]["total_cost_usd"] or 0), float(before["plan"]["total_cost_usd"] or 0))
+        self.assertEqual(float(after["piece"]["cut_width_cm"]), float(before["piece"]["cut_width_cm"]))
+        self.assertEqual(float(after["piece"]["cut_length_cm"]), float(before["piece"]["cut_length_cm"]))
+
+    def test_partial_plan_write_rolls_back_the_previous_plan(self):
+        order, _ = self._fresh_order()
+        before = self._saved_state(order)
+        result = enqueue_system_plan_recalculation(order.name, kerf_mm=5, force_recalculate=1)
+        original = commands.persist_system_plan_result
+
+        def write_then_fail(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError("failed after writing plan rows")
+
+        with patch(
+            "almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service.persist_system_plan_result",
+            side_effect=write_then_fail,
+        ):
+            self._run_worker(order.name, result["generation"])
+        self._assert_saved_state_unchanged(order, before)
+        self.assertEqual(get_system_plan_recalculation_status(order.name)["status"], FAILED)
+
+    def test_cost_update_failure_rolls_back_plan_and_cost(self):
+        order, _ = self._fresh_order()
+        before = self._saved_state(order)
+        result = enqueue_system_plan_recalculation(order.name, kerf_mm=5, force_recalculate=1)
+        original = commands.refresh_order_commercial_totals
+
+        def write_then_fail(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError("failed during cost update")
+
+        with patch(
+            "almdina_erp.almdina_erp.services.cutting_plan_command_service.refresh_order_commercial_totals",
+            side_effect=write_then_fail,
+        ):
+            self._run_worker(order.name, result["generation"])
+        self._assert_saved_state_unchanged(order, before)
+        self.assertEqual(get_system_plan_recalculation_status(order.name)["status"], FAILED)
+
+    def test_cut_dimension_sync_failure_rolls_back_settings_and_sizes(self):
+        order = self._edge_order(deduct=True)
+        before = self._saved_state(order)
+        result = enqueue_system_plan_recalculation(
+            order.name,
+            deduct_edge_thickness=0,
+            force_recalculate=1,
+        )
+        original = commands._sync_saved_cut_policy
+
+        def write_then_fail(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError("failed during cut-dimension sync")
+
+        with patch(
+            "almdina_erp.almdina_erp.services.cutting_plan_command_service._sync_saved_cut_policy",
+            side_effect=write_then_fail,
+        ):
+            self._run_worker(order.name, result["generation"])
+        self._assert_saved_state_unchanged(order, before)
+        self.assertEqual(get_system_plan_recalculation_status(order.name)["status"], FAILED)
+
+    def test_failure_before_final_commit_rolls_back_and_skips_success_event(self):
+        order, _ = self._fresh_order()
+        before = self._saved_state(order)
+        result = enqueue_system_plan_recalculation(order.name, kerf_mm=5, force_recalculate=1)
+        published = []
+        original_publish = FrappeSystemPlanRecalculationJobStore.publish
+        original_commit = frappe.db.commit
+        commit_count = {"n": 0}
+
+        def capture_publish(store, state):
+            published.append(str(state.status))
+            return original_publish(store, state)
+
+        def fail_final_commit(*args, **kwargs):
+            commit_count["n"] += 1
+            if commit_count["n"] >= 3:
+                raise RuntimeError("failed before final commit")
+            return original_commit(*args, **kwargs)
+
+        with patch.object(FrappeSystemPlanRecalculationJobStore, "publish", capture_publish), patch.object(
+            frappe.db, "commit", side_effect=fail_final_commit
+        ):
+            run_system_plan_recalculation_job(order.name, "Administrator", result["generation"])
+        original_commit()
+        self._assert_saved_state_unchanged(order, before)
+        self.assertNotIn(COMPLETED, published)
+        self.assertEqual(get_system_plan_recalculation_status(order.name)["status"], FAILED)
+
+    def test_queued_job_is_not_failed_while_waiting(self):
+        order, _ = self._fresh_order()
+        queued = enqueue_system_plan_recalculation(order.name, force_recalculate=1)
+        self.store.clear_heartbeat(order.name)
+        status = get_system_plan_recalculation_status(order.name)
+        self.assertEqual(status["status"], QUEUED)
+        self.assertEqual(status["generation"], queued["generation"])
+
+    def test_dead_running_worker_is_failed_without_replacing_the_saved_plan(self):
+        order, _ = self._fresh_order()
+        before = self._plan(order).snapshot_json
+        self.store.put(
+            JobState(
+                order_name=order.name,
+                status=RUNNING,
+                generation=4,
+                queued_at=str(frappe.utils.now_datetime()),
+                job_id="dead-worker-realtime",
+                requested_by="Administrator",
+            )
+        )
+        self.store.clear_heartbeat(order.name)
+        published = []
+        original_publish = FrappeSystemPlanRecalculationJobStore.publish
+
+        def capture_publish(store, state):
+            published.append((str(state.status), int(state.generation or 0)))
+            return original_publish(store, state)
+
+        with patch.object(FrappeSystemPlanRecalculationJobStore, "publish", capture_publish):
+            from almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service import (
+                watch_system_plan_recalculation_job,
+            )
+
+            watch_system_plan_recalculation_job(order.name, 4)
+        frappe.db.commit()
+        status = get_system_plan_recalculation_status(order.name)
+        self.assertEqual(status["status"], FAILED)
+        self.assertIn((FAILED, 4), published)
+        self.assertEqual(self._plan(order).snapshot_json, before)
+
+    def test_old_generation_failure_does_not_replace_a_newer_job(self):
+        order, _ = self._fresh_order()
+        self.store.put(
+            JobState(
+                order_name=order.name,
+                status=RUNNING,
+                generation=8,
+                queued_at=str(frappe.utils.now_datetime()),
+                job_id="newer-job",
+                requested_by="Administrator",
+            )
+        )
+        self.store.touch_heartbeat(order.name, 8)
+        from almdina_erp.almdina_erp.services.cutting_plan_recalculation_job_service import (
+            on_system_plan_recalculation_job_failure,
+        )
+
+        on_system_plan_recalculation_job_failure(
+            type("Job", (), {"kwargs": {"kwargs": {"order_name": order.name, "generation": 7}}})()
+        )
+        current = self.store.get(order.name)
+        self.assertEqual(current.status, RUNNING)
+        self.assertEqual(current.generation, 8)

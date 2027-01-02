@@ -12,10 +12,10 @@
 The Plan workspace owns the canonical row returned by `planForTab()`.
 `displayedPlanForTab()` returns that canonical row for System, Custom and
 Approved. Recalculate enqueues the existing System Plan Recalculation Job,
-keeps a tab-local overlay on the visible `results_tab` pane, closes the plan edit session after the calculation is queued so other tabs stay usable, and refreshes the saved plan after
+keeps a tab-local overlay on the visible `results_tab` pane, closes the plan edit session after the calculation is queued so other tabs stay usable, disables only the cutting-plan Edit action while the job is active, and refreshes the saved plan after
 the realtime completion event when the operator is still on that tab. Returning
 to the plan tab performs one status read so a missed realtime event cannot leave
-the overlay stuck. Preview
+the overlay stuck. Server-side heartbeat, RQ failure callbacks, and a short watchdog detect a dead worker without browser polling. Preview
 sessions, candidate galleries and Continue search are retired. A forced
 canonical Plan load is deferred while its workspace owns an edit draft, then
 reconciled after exit.
